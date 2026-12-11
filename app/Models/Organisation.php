@@ -1,0 +1,53 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\OrganisationRole;
+use Database\Factories\OrganisationFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+#[Fillable(['name', 'slug', 'personal'])]
+class Organisation extends Model
+{
+    /** @use HasFactory<OrganisationFactory> */
+    use HasFactory, SoftDeletes;
+
+    protected function casts(): array
+    {
+        return ['personal' => 'boolean'];
+    }
+
+    /** @return BelongsToMany<User, $this, Membership, 'membership'> */
+    public function members(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class)
+            ->using(Membership::class)
+            ->as('membership')
+            ->withPivot('role')
+            ->withTimestamps();
+    }
+
+    /** @return HasMany<Project, $this> */
+    public function projects(): HasMany
+    {
+        return $this->hasMany(Project::class);
+    }
+
+    /** @return HasMany<AuditEvent, $this> */
+    public function auditEvents(): HasMany
+    {
+        return $this->hasMany(AuditEvent::class);
+    }
+
+    public function roleOf(User $user): ?OrganisationRole
+    {
+        $member = $this->members()->whereKey($user->id)->first();
+
+        return $member?->membership->role;
+    }
+}

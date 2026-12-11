@@ -1,0 +1,48 @@
+# UI plan
+
+Status: proposed. Desktop first. Blade + Livewire, styled with Lifna's shared design system, [`lifnaio/lifna-ui`](https://github.com/Lifnaio/lifna-ui).
+
+## Design system
+
+`lifnaio/lifna-ui` already provides the Lifna look: tokens (primary `#6d28d9`, canvas `#f7f8fa`, white surfaces, Inter, 12 px card radius), a Tailwind 3 preset, and Blade components `<x-lifna::button>`, `card`, `badge`, `status-dot`, `alert`, `page-header`, `empty-state`, `input`, `label`, `field-error`, `confirm-modal`, `toast`, `usage-meter`.
+
+Pilot uses these as they are. Prerequisites in `lifna-ui`, raised as separate PRs there:
+
+1. Widen its `illuminate/*` constraint to include `^13.0`.
+2. Tag a release (README refers to `v0.1.0`; no tag exists yet).
+
+Components Pilot needs that are generic enough to add to `lifna-ui` rather than Pilot: `tabs`, `stepper` (workflow stages), `avatar`, `diff-stat`. Pilot-only components (task conversation, log stream, diff viewer) live in Pilot.
+
+Icons: Iconify (`lucide:*`), as in Lifna. No hosting navigation (sites, backups, domains) appears anywhere in Pilot.
+
+## Navigation
+
+Left sidebar, Lifna pattern: Dashboard · My tasks · All tasks · Projects · Workflows · Agents · Integrations · Settings. Organisation switcher at the top of the sidebar. Primary action "New task" (purple) in the page header.
+
+## Screens
+
+### Dashboard
+Sections in this order, each a card with at most 5 rows and a "View all" link: **Needs my attention** (approvals assigned to me, clarification requests, failed tasks I own), Awaiting approval, In testing (with an "Open preview" button), Active, Blocked, Recently completed. Then Connected integrations and Recent activity. No charts.
+
+### Task workspace
+Two columns. Left (main): header with title, status badge, current stage and **the required human action as a prominent button group** (Approve plan / Request changes / Pause / Cancel). Tabs: Overview, Plan, Changes, Tests, Preview, Activity.
+Right (fixed, ~380 px): conversation with the agent, execution progress (stage stepper), and live log tail.
+
+- **Plan**: rendered plan, revision selector, approve / amend / ask for clarification.
+- **Changes**: changed files, unified and side-by-side diff, "Request simplification", and (phase 3) Monaco editing with revision lock indicator.
+- **Tests**: automated results separate from manual testing instructions.
+- **Preview**: URL, status, source commit, health, last deploy, testing instructions, record feedback, approve acceptance.
+
+### Workflow builder
+Vertical list of stages (not a free-form canvas): drag to reorder, toggle enable, assign reviewers. Stage type shown by icon and colour: automated (grey), AI (purple), human review (amber), preview (blue), condition (outline). Stages locked by agency policy show a lock and cannot be disabled. A run view reuses the same list with the current stage, the responsible person and failures highlighted.
+
+### Projects, Agents, Integrations, Settings
+Standard Lifna list + detail pages built from `card`, `page-header`, `badge` and `empty-state`.
+
+## Real-time
+
+Livewire polling (`wire:poll.3s`, visible-only) over a `task_events` cursor; Reverb broadcasting later as an optimisation. Reload restores state from the database.
+
+## Verification
+
+Each UI PR includes before/after screenshots at 1440 px and a Pest browser or feature test for the primary action.

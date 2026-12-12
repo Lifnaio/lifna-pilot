@@ -29,6 +29,7 @@ It is **not** a chatbot and **not** an IDE. It is part of the Lifna ecosystem bu
 - Every behaviour change ships with Pest tests in `tests/Feature/`.
 - Comments explain *why*, not *what*.
 - New dependencies need a one-line justification in the PR.
+- No runtime calls to third-party CDNs: fonts and icons are bundled at build time.
 
 ## Commands
 
@@ -60,6 +61,8 @@ CI runs Pint, `composer audit` and Pest against SQLite and MySQL 8.
 | `app/Enums/OrganisationRole.php` | Roles and what each may do |
 | `app/Models/Organisation.php`, `Membership.php`, `Project.php` | Tenancy |
 | `app/Models/AuditEvent.php`, `app/Services/AuditLogger.php` | Append-only audit trail |
+| `app/Actions/Fortify/`, `app/Providers/FortifyServiceProvider.php` | Sign-up (creates a personal organisation), password reset, auth views |
+| `resources/views/components/layouts/` | `guest` and `app` layouts, built from `<x-lifna::…>` components |
 | `app/Services/` | All business logic |
 | `app/Policies/` | Authorisation; reuse, never bypass |
 | `docs/` | Architecture, threat model, roadmap, API contracts, decisions |

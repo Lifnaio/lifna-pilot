@@ -1,6 +1,6 @@
 # Architecture
 
-Status: proposed. Sections marked **(open)** depend on `docs/decisions.md`.
+Status: agreed. Decision references (D2–D9) point to `docs/decisions.md`.
 
 ## Shape
 
@@ -64,7 +64,7 @@ A workflow is versioned JSON stored in the database, validated by a schema: an o
 ## AI providers and runtimes
 
 - `ModelProvider` interface: `chat()`, `capabilities()` (context window, tool calling, streaming, JSON mode), `estimateCost()`. Adapters: OpenAI-compatible (covers OpenAI, Ollama, vLLM, LM Studio and the future Lifna-managed service), Anthropic.
-- `AgentRuntime` interface: runs inside the worker sandbox and does the edit loop. **(open: D4)**
+- `AgentRuntime` interface: runs inside the worker sandbox and does the edit loop (D4).
 - Routing policy is evaluated in the control plane before any job is leased: `local_only`, `approved_cloud_only`, `local_preferred_cloud_with_approval`, `local_preferred_cloud_auto`. A job leased under `local_only` carries no cloud credentials at all, so a fallback cannot happen by accident.
 - Capability checks fail closed: a model without tool calling is never offered for implementation stages.
 
@@ -74,7 +74,7 @@ A workflow is versioned JSON stored in the database, validated by a schema: an o
 - Registration produces a hashed, revocable worker token, scoped to one organisation or to a shared pool.
 - A lease contains: task revision, repo URL, a **per-job, per-repository, short-lived git credential**, model routing details, time and resource limits. It expires; heartbeats extend it; an expired lease is reassigned safely because every step is idempotent and keyed by `job_id + step`.
 - One task branch has one writer: a DB-level lock on `(repository_id, branch)` prevents conflicting runs, and manual edits bump the revision so an AI run on an older revision cannot push.
-- Sandbox mechanism **(open: D3)**. Whatever is chosen: no host Docker socket, no access to the control-plane database, egress restricted to the git host, package registries and the allowed model endpoints.
+- Sandbox mechanism: gVisor for self-hosted workers, a managed microVM sandbox for Lifna-managed workers (D3, D9). In both cases: no host Docker socket, no access to the control-plane database, egress restricted to the git host, package registries and the allowed model endpoints.
 
 ## Real-time
 

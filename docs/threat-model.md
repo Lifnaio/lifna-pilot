@@ -44,6 +44,6 @@ Outside attacker; malicious or compromised tenant user; malicious repository con
 
 When a cloud model is used, the prompt (task text, selected file excerpts, diffs, test output) is sent to that provider and is subject to its retention terms. Pilot will show, per organisation, which providers are allowed and what categories of data each stage sends. Pilot never sends data for training and will set provider opt-outs where an API offers them, but cannot guarantee a third party's behaviour. Local-only mode keeps all inference on infrastructure the operator controls.
 
-## Open items
+## Related decisions
 
-Sandbox mechanism (D3), git credential model (D5), and whether model calls are proxied through the control plane (D7) change several controls above. See `docs/decisions.md`.
+Sandbox mechanism (D3, D9), git credentials via a GitHub App (D5) and model calls proxied through the control plane (D7) are decided; see `docs/decisions.md`.

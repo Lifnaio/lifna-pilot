@@ -2,7 +2,7 @@
 
 Open-source, self-hostable AI development workflow platform. Pilot takes a development request, understands the project, implements a small change in an isolated workspace, tests it and hands a pull request to humans for review, with approvals at every stage you choose.
 
-**Status: early foundation.** Organisations, projects, roles and the audit log exist. Tasks, AI providers, execution workers and the UI are on the [roadmap](docs/roadmap.md).
+**Status: early foundation.** Sign-in, organisations, projects, roles and the audit log exist. Tasks, AI providers, execution workers and the UI are on the [roadmap](docs/roadmap.md).
 
 ## Principles
 
@@ -34,6 +34,7 @@ Or with PHP 8.3+ and Composer: `composer install`, copy `.env.example` to `.env`
 - [UI plan](docs/ui-plan.md)
 - [Decisions](docs/decisions.md)
 - [Hosting Lifna-managed Pilot](docs/hosting.md)
+- [Deploying to Laravel Cloud](docs/deploy-laravel-cloud.md)
 
 ## Security
 

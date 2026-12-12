@@ -12,13 +12,13 @@
 | A6 | Append-only audit log from day one | Required by §15; cheap to start early, hard to retrofit |
 | A7 | No Lifna Core code copied | The Lifna repo is private and this one is public; see D2 |
 | A8 | Livewire not installed until the first UI PR | Keep each PR to one concern |
+| A10 | Licence: Apache-2.0 (replacing the initial MIT file) | Chosen by the project owner on 12 Dec 2026: permissive, with an explicit patent grant |
 | A9 | Laravel skeleton's GitHub workflows removed (they belong to laravel/laravel and included Dependabot auto-merge) | §10/§24: no automatic merging |
 
 ## Open: need a human decision
 
 | # | Question | Options | Recommendation |
 | --- | --- | --- | --- |
-| D1 | **Licence.** The repo already has an MIT licence. Keep it? | MIT; Apache-2.0 (adds patent grant); AGPL-3.0 (hosted forks must publish changes) | Undecided by the agent; the spec requires human approval |
 | D2 | **Reusing private Lifna code.** May code from the private Lifna repo be copied into this public repo? | Clean-room only; port named generic pieces (Composer audit parser, GitHub checks normaliser) | Clean-room by default; port only named pieces with approval |
 | D3 | **Sandbox for untrusted code.** | gVisor (`runsc`) under Docker; Kata/Firecracker microVMs; plain Docker for trusted single-tenant installs only | gVisor as the default and required for multi-tenant; plain Docker allowed only behind an explicit "trusted workloads" setting; microVMs for Lifna-managed hosting |
 | D4 | **Agent runtime.** | Build a minimal Pilot agent loop; wrap an existing open-source CLI agent (e.g. Aider, OpenHands, OpenCode) inside the sandbox | Define `AgentRuntime`, ship one wrapped open-source agent first (supports Ollama and cloud models), keep a minimal built-in loop as fallback |

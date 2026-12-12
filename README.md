@@ -40,4 +40,4 @@ Please report vulnerabilities privately through GitHub's "Report a vulnerability
 
 ## Licence
 
-See [LICENSE](LICENSE).
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

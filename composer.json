@@ -4,7 +4,7 @@
     "type": "project",
     "description": "Open-source AI development workflow platform with human oversight.",
     "keywords": ["ai", "development", "workflow", "laravel"],
-    "license": "MIT",
+    "license": "Apache-2.0",
     "require": {
         "php": "^8.3",
         "laravel/framework": "^13.17",

@@ -29,7 +29,7 @@ The project owner accepted the recommendations below. The D numbers are kept so 
 | D6 | Laravel's own authentication (via Laravel Fortify) now; OIDC/SAML for agencies in phase 3. |
 | D7 | All model calls are proxied through the control plane. Provider keys never enter a sandbox. |
 | D8 | Security reports through GitHub private vulnerability reporting until a dedicated address exists. |
-| D9 | Vercel Sandbox for Lifna-managed workers, behind the worker adapter. Revisit when an EU provider (Vallic Cloud, Bunny) meets the requirements in `docs/hosting.md`; the Vallic owner is being asked. |
+| D9 | Vercel Sandbox for Lifna-managed workers, behind the worker adapter. Revisit when an EU provider meets the requirements in `docs/hosting.md`. Vallic Cloud was ruled out on 12 Dec 2026 (no egress allowlist, no root containers); Bunny is waiting on its egress gateway. |
 
 ## Open
 

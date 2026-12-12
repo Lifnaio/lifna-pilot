@@ -5,8 +5,8 @@ Each line is meant to be one small, reviewable pull request. Order follows the f
 ## Phase 1: standalone foundation
 
 1. ✅ Laravel 13 app, DDEV, CI (Pint, `composer audit`, Pest on SQLite and MySQL), organisations, roles, projects, tenant isolation tests, append-only audit log, AGENTS.md, architecture docs.
-2. Authentication: registration, login, password reset, personal organisation on sign-up. Sanctum API tokens. (D6.)
-3. Lifna UI shell: install `lifnaio/lifna-ui` (needs a tag and Laravel 13 support there first), app layout, navigation, projects list and create.
+2. ✅ Authentication with Fortify: registration (can be turned off), login with rate limiting, password reset, personal organisation on sign-up, `__Host-` session cookie. (D6.) Sanctum API tokens move to the first API endpoint.
+3. Lifna UI shell: ✅ `lifnaio/lifna-ui` installed with bundled icons and font; still to do: sidebar navigation, projects list and create.
 4. GitHub connection: GitHub App installation, repositories per project, encrypted installation IDs. (D5.)
 
 ## Phase 2: working AI lifecycle

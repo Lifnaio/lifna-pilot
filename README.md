@@ -33,6 +33,7 @@ Or with PHP 8.3+ and Composer: `composer install`, copy `.env.example` to `.env`
 - [Lifna Core integration API (draft)](docs/api/core-integration-v1.md)
 - [UI plan](docs/ui-plan.md)
 - [Decisions](docs/decisions.md)
+- [Hosting Lifna-managed Pilot](docs/hosting.md)
 
 ## Security
 

@@ -1,0 +1,30 @@
+<?php
+
+namespace App\Policies;
+
+use App\Enums\OrganisationRole;
+use App\Models\Organisation;
+use App\Models\User;
+
+class OrganisationPolicy
+{
+    public function view(User $user, Organisation $organisation): bool
+    {
+        return $organisation->roleOf($user) !== null;
+    }
+
+    public function manageMembers(User $user, Organisation $organisation): bool
+    {
+        return (bool) $organisation->roleOf($user)?->canManageMembers();
+    }
+
+    public function createProject(User $user, Organisation $organisation): bool
+    {
+        return (bool) $organisation->roleOf($user)?->canManageProjects();
+    }
+
+    public function delete(User $user, Organisation $organisation): bool
+    {
+        return $organisation->roleOf($user) === OrganisationRole::Owner;
+    }
+}

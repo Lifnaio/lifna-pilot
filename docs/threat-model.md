@@ -1,0 +1,49 @@
+# Threat model
+
+Status: proposed. "Control" columns describe the design; a control only counts as present once it has a test. Current state is in the last column.
+
+## Assets
+
+Customer source code (often private); git and AI provider credentials; organisation data, tasks, tickets and conversations; the audit trail; the control-plane database and app key; worker hosts; preview environments and any data in them.
+
+## Trust boundaries
+
+1. Browser / API client → control plane (authenticated users, API tokens).
+2. Control plane → execution worker (worker token, job lease).
+3. Worker sandbox → everything else (untrusted repository code and model-driven tools run here).
+4. Control plane / worker → AI providers (data leaves the installation unless local).
+5. Control plane ↔ Lifna Core, GitHub, Jira (third-party APIs, webhooks).
+
+## Actors
+
+Outside attacker; malicious or compromised tenant user; malicious repository contents (code, build scripts, dependencies, AGENTS.md, issue text); a compromised or misbehaving model; a compromised worker host; a compromised integration (Core, Jira webhook).
+
+## Threats and controls
+
+| # | Threat | Control | State |
+| --- | --- | --- | --- |
+| T1 | Cross-tenant read or write through a missing scope | `organisation_id` on every tenant row, `visibleTo()` scopes, policies on every route, cross-tenant tests for each model | Projects and orgs: tested |
+| T2 | Privilege escalation inside an organisation (e.g. removing the last owner, reviewer approving own code) | Role matrix in one enum, last-owner guard with row lock, approval rules forbid self-approval when the policy requires it | Role matrix and last-owner guard: tested |
+| T3 | Hostile repository code escapes the sandbox (postinstall scripts, test suites, compromised dependencies) | Hardened sandbox (D3), no host Docker socket, read-only base image, non-root, seccomp, CPU/memory/disk/time limits, destroyed after each job | Not built |
+| T4 | Sandbox reaches internal services (metadata endpoints, control-plane DB, other workspaces) | Default-deny egress; allow only git host, package registries and permitted model endpoints; separate network per job | Not built |
+| T5 | Credential theft from the workspace | Per-job, per-repository, short-lived git tokens (GitHub App installation tokens limited to one repo), injected per command, never written to `.git/config`, revoked at job end; AI keys held by the control plane when a model proxy is used | Not built |
+| T6 | Prompt injection via repo files, tickets or issues ("ignore instructions, push to main", "send ~/.ssh to…") | Untrusted content is labelled and never changes policy; tool permissions are fixed by the lease, not by the model; push only to the task branch; no merge or deploy tools exist in the sandbox; network egress limits contain exfiltration | Not built |
+| T7 | Data sent to an external provider against policy | Routing decided in the control plane; `local_only` leases carry no cloud credentials or endpoints; tests assert no external call in local-only mode | Not built |
+| T8 | Secrets leaked to providers or logs | Secret scanning and redaction before context leaves the sandbox; log redaction; secrets encrypted at rest and never in API responses | Not built |
+| T9 | Stale or forged approvals (approve plan A, ship plan B) | Approvals bound to revision ID and commit SHA; new revision marks approvals stale; approvals are audit events | Not built |
+| T10 | Duplicate or conflicting runs on one branch | Unique lease per task revision, lock on `(repository, branch)`, idempotent step keys | Not built |
+| T11 | Stolen or rogue worker | Hashed revocable worker tokens, scoped to organisation or pool; leases only give the minimum for one job; revocation cancels leases | Not built |
+| T12 | Forged Core callbacks or replayed requests | HMAC signatures with timestamp window, nonce/idempotency key store, scoped integration credentials | Contract drafted |
+| T13 | Audit tampering | Append-only model (update/delete throw); retention pruning by query job only; later: hash chain or external export | Append-only: tested |
+| T14 | Workspace data retained too long | Retention policy per organisation; workspace destroyed on job end; checkout volumes wiped | Not built |
+| T15 | Supply chain of Pilot itself | `composer audit` in CI, pinned actions, signed releases (phase 5), Dependabot without auto-merge | `composer audit` in CI |
+| T16 | Production impact | Pilot has no production credentials; never merges or deploys by default; production actions go through the host platform's own approval (e.g. Core) | By design |
+| T17 | Model generated changes that weaken security | Review stage checks for weakened auth, new dependencies, unrelated files; human code review stage mandatory by default | Not built |
+
+## Provider data flows
+
+When a cloud model is used, the prompt (task text, selected file excerpts, diffs, test output) is sent to that provider and is subject to its retention terms. Pilot will show, per organisation, which providers are allowed and what categories of data each stage sends. Pilot never sends data for training and will set provider opt-outs where an API offers them, but cannot guarantee a third party's behaviour. Local-only mode keeps all inference on infrastructure the operator controls.
+
+## Open items
+
+Sandbox mechanism (D3), git credential model (D5), and whether model calls are proxied through the control plane (D7) change several controls above. See `docs/decisions.md`.

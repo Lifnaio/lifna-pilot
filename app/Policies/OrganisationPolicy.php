@@ -5,12 +5,16 @@ namespace App\Policies;
 use App\Enums\OrganisationRole;
 use App\Models\Organisation;
 use App\Models\User;
+use Illuminate\Auth\Access\Response;
 
 class OrganisationPolicy
 {
-    public function view(User $user, Organisation $organisation): bool
+    // Outsiders get a 404 rather than a 403 so ids can't be probed for existence.
+    public function view(User $user, Organisation $organisation): Response
     {
-        return $organisation->roleOf($user) !== null;
+        return $organisation->roleOf($user) !== null
+            ? Response::allow()
+            : Response::denyAsNotFound();
     }
 
     public function manageMembers(User $user, Organisation $organisation): bool

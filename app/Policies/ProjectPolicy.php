@@ -4,12 +4,16 @@ namespace App\Policies;
 
 use App\Models\Project;
 use App\Models\User;
+use Illuminate\Auth\Access\Response;
 
 class ProjectPolicy
 {
-    public function view(User $user, Project $project): bool
+    // Outsiders get a 404 rather than a 403 so ids can't be probed for existence.
+    public function view(User $user, Project $project): Response
     {
-        return $project->organisation->roleOf($user) !== null;
+        return $project->organisation->roleOf($user) !== null
+            ? Response::allow()
+            : Response::denyAsNotFound();
     }
 
     public function update(User $user, Project $project): bool

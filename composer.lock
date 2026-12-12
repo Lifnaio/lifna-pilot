@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "c35fdbd96c49659b1475c166557c9d5e",
+    "content-hash": "8501f7b7f1cc2a59890527df4fecf919",
     "packages": [
         {
             "name": "bacon/bacon-qr-code",
@@ -2330,16 +2330,16 @@
         },
         {
             "name": "lifnaio/lifna-ui",
-            "version": "dev-claude/project-thread-ydm5dj",
+            "version": "dev-main",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Lifnaio/lifna-ui.git",
-                "reference": "e1aad4edd4e3f6f9d7544ad3ae5fdb83f1c3479a"
+                "reference": "3742bd1f2837a5e80546dec77d9b1425d348ec14"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Lifnaio/lifna-ui/zipball/e1aad4edd4e3f6f9d7544ad3ae5fdb83f1c3479a",
-                "reference": "e1aad4edd4e3f6f9d7544ad3ae5fdb83f1c3479a",
+                "url": "https://api.github.com/repos/Lifnaio/lifna-ui/zipball/3742bd1f2837a5e80546dec77d9b1425d348ec14",
+                "reference": "3742bd1f2837a5e80546dec77d9b1425d348ec14",
                 "shasum": ""
             },
             "require": {
@@ -2352,6 +2352,7 @@
                 "orchestra/testbench": "^9.0|^10.0|^11.0",
                 "pestphp/pest": "^3.0|^4.0"
             },
+            "default-branch": true,
             "type": "library",
             "extra": {
                 "laravel": {
@@ -2383,10 +2384,10 @@
             ],
             "description": "Lifna's shared Blade components",
             "support": {
-                "source": "https://github.com/Lifnaio/lifna-ui/tree/claude/project-thread-ydm5dj",
+                "source": "https://github.com/Lifnaio/lifna-ui/tree/main",
                 "issues": "https://github.com/Lifnaio/lifna-ui/issues"
             },
-            "time": "2026-12-12T15:32:22+00:00"
+            "time": "2026-12-12T23:15:28+00:00"
         },
         {
             "name": "monolog/monolog",

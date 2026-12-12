@@ -29,6 +29,10 @@ jobs:
           php-version: '8.3'
           coverage: none
       - run: composer install --no-interaction --prefer-dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci && npm run build
       - run: cp .env.example .env && php artisan key:generate
       - run: ./vendor/bin/pint --test
       - run: composer audit

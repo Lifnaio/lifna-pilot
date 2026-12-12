@@ -36,13 +36,13 @@ Laravel Cloud cannot run untrusted code itself: no root, no Docker, no custom ru
 | Daytona | Not stated | Yes: domain allowlist (up to 100) or block-all | Outbound proxy only | Not confirmed | US | Good second |
 | E2B | microVM | Yes: allow/deny rules | No | Managed service not in EU; self-host or bring your own cloud | US | Good if self-hosted on our own cloud |
 | Bunny Sandbox | gVisor | **No** (gateway planned) | No | Yes, many | EU | Revisit when the gateway ships; 20-app limit |
-| Vallic Cloud | Unknown | Unknown | Unknown | EU (Croatia-based) | EU | Ask; see requirements below |
+| Vallic Cloud | Podman, no root Docker | **No**: egress is all-or-nothing (`egress: internet`) | No | EU (Croatia-based) | EU | **Ruled out** (owner confirmed, 12 Dec 2026) |
 
 Vercel's credential brokering matters most: the per-job GitHub token and model access can be injected at the network edge, so even code that fully compromises the sandbox never sees a credential. Its SDKs are TypeScript and Python, so Pilot needs a thin HTTP client or a tiny sidecar; check that before committing.
 
 ## Requirements for any worker provider
 
-Use this list to evaluate any host, including asking Vallic directly.
+Use this list to evaluate any host.
 
 1. **Strong isolation for hostile code**: microVM (Firecracker, Kata, Cloud Hypervisor) or gVisor. Plain shared-kernel containers are not enough.
 2. **Egress control set from outside the sandbox**: deny by default, allow named hosts (git host, package registries, Pilot's control plane).

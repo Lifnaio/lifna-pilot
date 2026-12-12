@@ -7,13 +7,21 @@
         "dev": "vite"
     },
     "devDependencies": {
-        "@tailwindcss/vite": "^4.0.0",
+        "@lifnaio/ui": "github:Lifnaio/lifna-ui#main",
+        "@tailwindcss/forms": "^0.5.11",
+        "@tailwindcss/typography": "^0.5.20",
+        "autoprefixer": "^10.7.1",
         "concurrently": "^10.0.3",
         "laravel-vite-plugin": "^3.1",
-        "tailwindcss": "^4.0.0",
+        "postcss": "^8.5.35",
+        "tailwindcss": "^3.4.19",
         "vite": "^8.0.0"
     },
     "optionalDependencies": {
         "@laravel/multiplex": "^0.4.1"
+    },
+    "dependencies": {
+        "@iconify-json/lucide": "^1.2.165",
+        "iconify-icon": "^3.0.5"
     }
 }

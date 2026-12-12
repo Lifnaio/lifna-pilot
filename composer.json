@@ -7,8 +7,10 @@
     "license": "Apache-2.0",
     "require": {
         "php": "^8.3",
+        "laravel/fortify": "^1.45",
         "laravel/framework": "^13.17",
-        "laravel/tinker": "^3.0"
+        "laravel/tinker": "^3.0",
+        "lifnaio/lifna-ui": "dev-claude/project-thread-ydm5dj"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",
@@ -83,5 +85,11 @@
         }
     },
     "minimum-stability": "stable",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "repositories": {
+        "lifna-ui": {
+            "type": "vcs",
+            "url": "https://github.com/Lifnaio/lifna-ui"
+        }
+    }
 }

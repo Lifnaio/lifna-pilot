@@ -152,12 +152,14 @@ class GitHubApp
     /**
      * Open issues, most recently updated first. GitHub lists pull requests as issues too, so those are dropped.
      *
-     * @return array{issues: list<array{number: int, title: string, url: string, author: string, labels: list<string>, comments: int, updated_at: string}>, more: bool}
+     * $assignee is a GitHub login, or "none" for unassigned issues; null means anyone's.
+     *
+     * @return array{issues: list<array{number: int, title: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string}>, more: bool}
      */
-    public function openIssues(int $installationId, string $fullName, int $page = 1): array
+    public function openIssues(int $installationId, string $fullName, int $page = 1, ?string $assignee = null, ?string $label = null): array
     {
         $batch = $this->repo($installationId)
-            ->get("/repos/{$fullName}/issues", ['state' => 'open', 'sort' => 'updated', 'per_page' => 50, 'page' => $page])
+            ->get("/repos/{$fullName}/issues", array_filter(['state' => 'open', 'sort' => 'updated', 'per_page' => 50, 'page' => $page, 'assignee' => $assignee, 'labels' => $label]))
             ->throw()
             ->json();
 
@@ -170,7 +172,7 @@ class GitHubApp
         return ['issues' => $issues, 'more' => count($batch) === 50];
     }
 
-    /** @return array{number: int, title: string, body: string, url: string, author: string, labels: list<string>, comments: int, updated_at: string}|null */
+    /** @return array{number: int, title: string, body: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string}|null */
     public function issue(int $installationId, string $fullName, int $number): ?array
     {
         $response = $this->repo($installationId)->get("/repos/{$fullName}/issues/{$number}");
@@ -272,7 +274,7 @@ class GitHubApp
         return ['number' => (int) $response->json('number'), 'url' => (string) $response->json('html_url')];
     }
 
-    /** @return array{number: int, title: string, url: string, author: string, labels: list<string>, comments: int, updated_at: string} */
+    /** @return array{number: int, title: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string} */
     private function issueSummary(array $issue): array
     {
         return [
@@ -281,6 +283,7 @@ class GitHubApp
             'url' => (string) $issue['html_url'],
             'author' => (string) ($issue['user']['login'] ?? 'ghost'),
             'labels' => collect($issue['labels'] ?? [])->map(fn ($label) => (string) (is_array($label) ? $label['name'] : $label))->values()->all(),
+            'assignees' => collect($issue['assignees'] ?? [])->map(fn ($user) => (string) ($user['login'] ?? ''))->filter()->values()->all(),
             'comments' => (int) ($issue['comments'] ?? 0),
             'updated_at' => (string) ($issue['updated_at'] ?? ''),
         ];

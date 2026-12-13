@@ -39,7 +39,7 @@ class JiraIssueImporter
     /**
      * Builds the JQL from fixed choices and validated values only, so a filter can never inject its own query.
      *
-     * @param  array{scope?: string, status?: string, jira_project?: ?string, label?: ?string, sprint?: bool, text?: ?string}  $filters
+     * @param  array{scope?: string, status?: string, jira_project?: ?string, jira_projects?: list<string>, label?: ?string, sprint?: bool, text?: ?string}  $filters
      */
     public static function jql(array $filters): string
     {
@@ -64,6 +64,17 @@ class JiraIssueImporter
                 throw new InvalidArgumentException('A Jira project key is letters and numbers, like SHOP.');
             }
             $clauses[] = "project = \"{$project}\"";
+        }
+
+        $projects = array_values(array_unique(array_map(fn ($key) => strtoupper(trim((string) $key)), $filters['jira_projects'] ?? [])));
+
+        if ($projects !== []) {
+            foreach ($projects as $key) {
+                if (! preg_match(self::PROJECT_PATTERN, $key)) {
+                    throw new InvalidArgumentException('A Jira project key is letters and numbers, like SHOP.');
+                }
+            }
+            $clauses[] = 'project in ("'.implode('", "', $projects).'")';
         }
 
         $label = (string) ($filters['label'] ?? '');

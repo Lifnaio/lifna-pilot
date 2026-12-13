@@ -119,7 +119,7 @@ test('importing an issue starts a task with the issue as the first message', fun
     $this->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('GitHub issue acme/shop#12')
         ->assertSee('https://github.com/acme/shop/issues/12', false)
-        ->assertSee('Imported by');
+        ->assertSee('Picked up by');
 
     $this->get(route('projects.issues.index', $project))->assertSee('Open task');
 });
@@ -215,12 +215,12 @@ test('the pull request for an imported issue closes it on merge, or only refers 
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/pulls') && str_contains($r['body'], "{$keyword} #12"));
 })->with(['closes by default' => [true, 'Closes'], 'refers when off' => [false, 'Refs']]);
 
-test('the project page groups import sources in one menu', function () {
+test('the project page groups pick-up sources in one menu', function () {
     [$user, $project] = issueTeam();
 
     $this->actingAs($user)->get(route('projects.show', $project))
         ->assertOk()
-        ->assertSee('data-import-menu', false)
+        ->assertSee('data-pick-up-menu', false)
         ->assertSee(route('projects.issues.index', $project), false)
         ->assertDontSee(route('projects.jira.index', $project), false);
 
@@ -230,11 +230,11 @@ test('the project page groups import sources in one menu', function () {
         ->assertSee(route('projects.jira.index', $project), false);
 });
 
-test('the import menu is hidden until a repository is linked', function () {
+test('the pick-up menu is hidden until a repository is linked', function () {
     [$user, $project, $repository] = issueTeam();
     $repository->delete();
 
     $this->actingAs($user)->get(route('projects.show', $project))
         ->assertOk()
-        ->assertDontSee('data-import-menu', false);
+        ->assertDontSee('data-pick-up-menu', false);
 });

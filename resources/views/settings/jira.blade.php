@@ -11,7 +11,7 @@
                 <p class="text-sm text-slate-600">Whoever runs this Pilot needs to register an Atlassian OAuth app and set <code>ATLASSIAN_CLIENT_ID</code> and <code>ATLASSIAN_CLIENT_SECRET</code>. The steps are in <code>docs/jira.md</code>.</p>
             </x-lifna::card>
         @else
-            <x-lifna::card title="Team Jira site" subtitle="Tickets are imported from one Jira site per team.">
+            <x-lifna::card title="Team Jira site" subtitle="Tickets are picked up from one Jira site per team.">
                 @if ($organisation->hasJiraSite())
                     <div class="flex items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3">
                         <x-lifna::status-dot tone="success" />
@@ -75,7 +75,7 @@
             @endif
 
             @if ($organisation->hasJiraSite() && $projects->isNotEmpty())
-                <x-lifna::card title="Jira projects for each Pilot project" subtitle="Imports start in a project's first Work link. With pickup on, any ticket labelled {{ $pickupLabel }} in that Jira project becomes a task by itself.">
+                <x-lifna::card title="Jira projects for each Pilot project" subtitle="The Jira picker starts in a project's first Work link. With pickup on, any ticket labelled {{ $pickupLabel }} in that Jira project becomes a task by itself.">
                     <form method="POST" action="{{ route('settings.jira.projects') }}" class="space-y-5">
                         @csrf
                         @method('PUT')

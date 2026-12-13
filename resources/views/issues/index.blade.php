@@ -1,11 +1,11 @@
-<x-layouts.app title="Import a GitHub issue">
-    <x-lifna::page-header title="Import a GitHub issue" :subtitle="$project->name"
+<x-layouts.app title="Pick up a GitHub issue">
+    <x-lifna::page-header title="Pick up a GitHub issue" :subtitle="$project->name"
         :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'GitHub issues']]" />
 
     @if (! $repository)
         <x-lifna::card class="max-w-4xl">
             <x-lifna::empty-state icon="lucide:github" title="No repositories yet"
-                description="Add a GitHub repository to this project first, then import its issues as tasks." />
+                description="Add a GitHub repository to this project first, then pick up its issues as tasks." />
         </x-lifna::card>
     @else
         <div class="max-w-4xl space-y-4">
@@ -21,7 +21,7 @@
                 </form>
             @endif
 
-            <x-lifna::card :title="'Open issues · '.$repository->full_name" subtitle="Importing an issue starts a task with the issue as its first message. The agent then asks questions and proposes a plan for approval." padding="p-0">
+            <x-lifna::card :title="'Open issues · '.$repository->full_name" subtitle="Picking up an issue starts a task with the issue as its first message. The agent then asks questions and proposes a plan for approval." padding="p-0">
                 @if ($error)
                     <div class="px-6 py-4"><x-lifna::alert tone="danger">{{ $error }}</x-lifna::alert></div>
                 @endif
@@ -46,8 +46,8 @@
                                 @csrf
                                 <input type="hidden" name="repository_id" value="{{ $repository->id }}">
                                 <input type="hidden" name="number" value="{{ $issue['number'] }}">
-                                <x-lifna::button size="sm" icon="lucide:download">Import</x-lifna::button>
-                                <x-lifna::button size="sm" variant="ghost" icon="lucide:moon" name="overnight" value="1" title="Import and plan overnight at half price" aria-label="Import and plan overnight at half price"></x-lifna::button>
+                                <x-lifna::button size="sm" icon="lucide:hand">Pick up</x-lifna::button>
+                                <x-lifna::button size="sm" variant="ghost" icon="lucide:moon" name="overnight" value="1" title="Pick up now and plan overnight at half price">Overnight</x-lifna::button>
                             </form>
                         @endif
                     </div>

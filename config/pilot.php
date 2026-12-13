@@ -26,4 +26,11 @@ return [
         ],
     ],
 
+    // Shown on the public privacy page. Self-hosters should set their own: the operator is whoever runs this installation.
+    'privacy' => [
+        'operator' => env('PILOT_OPERATOR_NAME'),
+        'contact' => env('PILOT_PRIVACY_EMAIL'),
+        'hosting' => env('PILOT_HOSTING_DESCRIPTION'),
+    ],
+
 ];

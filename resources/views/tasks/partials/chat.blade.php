@@ -41,8 +41,11 @@
                             [&_li]:my-0.5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-slate-900 [&_pre]:p-3 [&_pre]:text-slate-100 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
                             {!! \Illuminate\Support\Str::markdown((string) $message->body, ['html_input' => 'escape', 'allow_unsafe_links' => false]) !!}
                         </div>
+                        @if ($plan = $plans->get($message->id))
+                            @include('tasks.partials.plan', ['plan' => $plan, 'isLatest' => $plan->id === $latestPlanId])
+                        @endif
                         @if ($canSeeSpend && $message->model)
-                            <p class="mt-1 text-[11px] text-slate-400">{{ $message->model }} · {{ number_format($message->input_tokens + $message->cache_read_tokens + $message->cache_write_tokens) }} in ({{ number_format($message->cache_read_tokens) }} cached) · {{ number_format($message->output_tokens) }} out · ~${{ number_format($message->estimatedCost(), 4) }}</p>
+                            <p class="mt-1 text-[11px] text-slate-400">{{ $message->model }} · {{ number_format($message->input_tokens + $message->cache_read_tokens + $message->cache_write_tokens) }} in ({{ number_format($message->cache_read_tokens) }} from cache{{ $message->cache_write_tokens ? ', '.number_format($message->cache_write_tokens).' cached for next time' : '' }}) · {{ number_format($message->output_tokens) }} out · ~${{ number_format($message->estimatedCost(), 4) }}</p>
                         @endif
                     @endif
                 </div>

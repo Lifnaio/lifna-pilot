@@ -100,6 +100,23 @@
             </ul>
         </x-lifna::card>
 
+        @if ($canManage)
+            <x-lifna::card title="Approvals" subtitle="Who can approve a task's plan before code is written, and sign off UAT before a pull request is ready.">
+                <form method="POST" action="{{ route('settings.approvals') }}" class="flex flex-wrap items-center gap-2">
+                    @csrf
+                    @method('PUT')
+                    <label for="approver_role" class="sr-only">Who can approve</label>
+                    <select id="approver_role" name="approver_role" class="rounded-lg border-slate-300 py-2 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                        @foreach (\App\Enums\OrganisationRole::approverChoices() as $choice)
+                            <option value="{{ $choice->value }}" @selected($organisation->approverRole() === $choice)>{{ $choice->approverChoiceLabel() }}</option>
+                        @endforeach
+                    </select>
+                    <x-lifna::button variant="secondary" icon="lucide:check">Save</x-lifna::button>
+                </form>
+                <p class="mt-2 text-xs text-slate-500">Agencies often choose owners and admins, or invite client contacts as reviewers so they can approve their own projects.</p>
+            </x-lifna::card>
+        @endif
+
         <x-lifna::card title="What each role can do">
             <dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[8rem_1fr]">
                 @foreach ($roles as $option)

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AcceptInvitationController;
 use App\Http\Controllers\AiSettingsController;
+use App\Http\Controllers\ApprovalSettingsController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GitHubConnectionController;
 use App\Http\Controllers\InvitationController;
@@ -12,6 +13,7 @@ use App\Http\Controllers\ProjectRepositoryController;
 use App\Http\Controllers\RepositoryHealthController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TaskMessageController;
+use App\Http\Controllers\TaskPlanController;
 use App\Http\Controllers\TeamController;
 use Illuminate\Support\Facades\Route;
 
@@ -33,6 +35,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/settings/members', [MemberController::class, 'index'])->name('members.index');
     Route::patch('/settings/members/{member}', [MemberController::class, 'update'])->name('members.update');
     Route::delete('/settings/members/{member}', [MemberController::class, 'destroy'])->name('members.destroy');
+    Route::put('/settings/approvals', ApprovalSettingsController::class)->name('settings.approvals');
     Route::post('/settings/invitations', [InvitationController::class, 'store'])->name('member-invitations.store');
     Route::post('/settings/invitations/{invitation}/resend', [InvitationController::class, 'resend'])->name('member-invitations.resend');
     Route::delete('/settings/invitations/{invitation}', [InvitationController::class, 'destroy'])->name('member-invitations.destroy');
@@ -41,6 +44,8 @@ Route::middleware('auth')->group(function () {
     Route::resource('projects.tasks', TaskController::class)->only(['create', 'store', 'show'])->scoped();
     Route::get('/projects/{project}/tasks/{task}/messages', [TaskController::class, 'messages'])->scopeBindings()->name('projects.tasks.messages');
     Route::post('/projects/{project}/tasks/{task}/messages', [TaskMessageController::class, 'store'])->scopeBindings()->name('projects.tasks.messages.store');
+    Route::post('/projects/{project}/tasks/{task}/plans/{plan}/approve', [TaskPlanController::class, 'approve'])->scopeBindings()->name('projects.tasks.plans.approve');
+    Route::post('/projects/{project}/tasks/{task}/plans/{plan}/changes', [TaskPlanController::class, 'requestChanges'])->scopeBindings()->name('projects.tasks.plans.changes');
     Route::post('/projects/{project}/tasks/{task}/retry', [TaskMessageController::class, 'retry'])->scopeBindings()->name('projects.tasks.retry');
     Route::post('/projects/{project}/repositories/{repository}/scan', [RepositoryHealthController::class, 'scan'])->scopeBindings()->name('projects.repositories.scan');
     Route::post('/projects/{project}/repositories/{repository}/suggestions/{check}', [RepositoryHealthController::class, 'createTask'])->scopeBindings()->name('projects.repositories.suggestions.task');

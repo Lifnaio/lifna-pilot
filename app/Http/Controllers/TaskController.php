@@ -71,6 +71,9 @@ class TaskController extends Controller
             'messages' => $messages,
             'pending' => $messages->contains(fn ($m) => $m->isPending()),
             'canChat' => $request->user()->can('createTask', $project),
+            'canApprove' => $request->user()->can('approvePlan', $project),
+            'plans' => $task->plans()->with('decider:id,name')->get()->keyBy('task_message_id'),
+            'latestPlanId' => $task->latestPlan()?->id,
             'canSeeSpend' => $request->user()->can('update', $project) || $task->created_by === $request->user()->id,
         ];
     }

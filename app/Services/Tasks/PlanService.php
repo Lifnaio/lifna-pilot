@@ -1,0 +1,83 @@
+<?php
+
+namespace App\Services\Tasks;
+
+use App\Models\Task;
+use App\Models\TaskMessage;
+use App\Models\TaskPlan;
+use App\Models\User;
+use App\Services\AuditLogger;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+
+class PlanService
+{
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly TaskService $tasks,
+    ) {}
+
+    /** Turns a <plan>…</plan> block in an agent reply into a new plan version awaiting review. */
+    public function recordFromReply(Task $task, TaskMessage $reply): ?TaskPlan
+    {
+        if (! preg_match('#<plan>(.*?)</plan>#s', (string) $reply->body, $match) || trim($match[1]) === '') {
+            return null;
+        }
+
+        return DB::transaction(function () use ($task, $reply, $match): TaskPlan {
+            // A new plan replaces any earlier one, so an old approval can never apply to new content.
+            $task->plans()->whereIn('status', [TaskPlan::STATUS_PROPOSED, TaskPlan::STATUS_APPROVED])
+                ->update(['status' => TaskPlan::STATUS_SUPERSEDED]);
+
+            $plan = $task->plans()->create([
+                'task_message_id' => $reply->id,
+                'version' => (int) $task->plans()->max('version') + 1,
+                'body' => trim($match[1]),
+            ]);
+
+            $reply->update(['body' => trim(preg_replace('#<plan>.*?</plan>#s', '', (string) $reply->body))]);
+            $task->update(['status' => Task::STATUS_PLAN_READY]);
+
+            return $plan;
+        });
+    }
+
+    public function approve(TaskPlan $plan, User $actor): void
+    {
+        DB::transaction(function () use ($plan, $actor): void {
+            $plan = $this->lockedLatest($plan);
+            $task = $plan->task;
+
+            $plan->update(['status' => TaskPlan::STATUS_APPROVED, 'decided_by' => $actor->id, 'decided_at' => now()]);
+            $task->update(['status' => Task::STATUS_APPROVED]);
+            $this->audit->record($task->project->organisation, $actor, 'task.plan_approved', $plan, ['task_id' => $task->id, 'version' => $plan->version]);
+        });
+    }
+
+    public function requestChanges(TaskPlan $plan, User $actor, string $note): void
+    {
+        DB::transaction(function () use ($plan, $actor, $note): void {
+            $plan = $this->lockedLatest($plan);
+            $plan->update(['status' => TaskPlan::STATUS_CHANGES_REQUESTED, 'decided_by' => $actor->id, 'decided_at' => now(), 'decision_note' => $note]);
+            $plan->task->update(['status' => Task::STATUS_PLANNING]);
+            $this->audit->record($plan->task->project->organisation, $actor, 'task.plan_changes_requested', $plan, ['task_id' => $plan->task_id, 'version' => $plan->version]);
+        });
+
+        $this->tasks->sendMessage($plan->task, $actor, "Changes requested on plan v{$plan->version}: {$note}");
+    }
+
+    private function lockedLatest(TaskPlan $plan): TaskPlan
+    {
+        $fresh = TaskPlan::whereKey($plan->id)->lockForUpdate()->first();
+
+        if (! $fresh || $fresh->status !== TaskPlan::STATUS_PROPOSED) {
+            throw new InvalidArgumentException('This plan has already been decided or replaced by a newer one.');
+        }
+
+        if ($fresh->task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists()) {
+            throw new InvalidArgumentException('Wait for the agent to finish replying first.');
+        }
+
+        return $fresh;
+    }
+}

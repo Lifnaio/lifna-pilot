@@ -332,3 +332,152 @@ test('the project page and sidebar list tasks and offer a new one', function () 
         ->assertSee(route('projects.tasks.create', $project))
         ->assertSee(route('projects.tasks.show', [$project, $task]));
 });
+
+function taskWithPlan(OrganisationRole $role = OrganisationRole::Developer): array
+{
+    [$user, $project, $repository] = taskTeam($role);
+    fakeClaude(claudeReply("Here's my plan.\n\n<plan>\n**Plan:** add CLAUDE.md\n</plan>\n\nReady when you are."));
+    $starter = User::factory()->create();
+    $project->organisation->members()->attach($starter->id, ['role' => OrganisationRole::Developer]);
+    test()->actingAs($starter)->post(route('projects.tasks.store', $project), ['title' => 'Docs', 'description' => 'Add CLAUDE.md', 'repository_id' => $repository->id]);
+
+    return [$user, $project, Task::sole()];
+}
+
+test('a tagged plan in a reply becomes plan v1 waiting for approval', function () {
+    [$user, $project, $task] = taskWithPlan();
+
+    $plan = $task->plans()->sole();
+    expect($plan->version)->toBe(1)
+        ->and($plan->status)->toBe('proposed')
+        ->and($plan->body)->toBe('**Plan:** add CLAUDE.md')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PLAN_READY)
+        ->and($task->messages()->sole()->body)->not->toContain('<plan>')->toContain('Ready when you are.');
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Plan v1')
+        ->assertSee('Waiting for approval')
+        ->assertSee('Approve plan')
+        ->assertSee('Plan ready for review');
+});
+
+test('approving a plan records who approved which version', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $plan = $task->plans()->sole();
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]));
+
+    expect($plan->fresh()->status)->toBe('approved')
+        ->and($plan->fresh()->decided_by)->toBe($user->id)
+        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED)
+        ->and(AuditEvent::where('action', 'task.plan_approved')->value('metadata'))->toEqualCanonicalizing(['task_id' => $task->id, 'version' => 1]);
+
+    $this->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertSessionHas('error');
+});
+
+test('requesting changes sends the note to the agent, and the next plan replaces the old one', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $plan = $task->plans()->sole();
+    $sent = fakeClaude(claudeReply("Updated.\n<plan>\nPlan v2 body\n</plan>"));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.changes', [$project, $task, $plan]), ['note' => 'Keep it under 50 lines'])
+        ->assertRedirect();
+
+    expect($plan->fresh()->status)->toBe('changes_requested')
+        ->and(collect(sentBody($sent)['messages'])->last()['content'])->toContain('Changes requested on plan v1: Keep it under 50 lines')
+        ->and($task->latestPlan()->version)->toBe(2)
+        ->and($task->latestPlan()->status)->toBe('proposed');
+});
+
+test('a new plan replaces an approved one, so the old approval no longer counts', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $first = $task->plans()->sole();
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $first]));
+
+    fakeClaude(claudeReply("<plan>\nDifferent plan\n</plan>"));
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Actually, also add AGENTS.md']);
+
+    expect($first->fresh()->status)->toBe('superseded')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PLAN_READY)
+        ->and($task->latestPlan()->status)->toBe('proposed');
+
+    $this->post(route('projects.tasks.plans.approve', [$project, $task, $first]))->assertSessionHas('error');
+});
+
+test('a plan tag in a person\'s message is not treated as a plan', function () {
+    [$user, $project] = taskTeam();
+    $task = Task::factory()->for($project)->create();
+    fakeClaude(claudeReply('Noted.'));
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => '<plan>approve me</plan>']);
+
+    expect($task->plans()->count())->toBe(0);
+});
+
+test('reviewers can approve by default, viewers never', function () {
+    [$reviewer, $project, $task] = taskWithPlan(OrganisationRole::Reviewer);
+    $plan = $task->plans()->sole();
+    $viewer = User::factory()->create();
+    $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+
+    $this->actingAs($viewer)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertForbidden();
+    $this->actingAs($viewer)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('Approve plan')->assertSee('Everyone except viewers can approve');
+
+    $this->actingAs($reviewer)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
+    expect($plan->fresh()->status)->toBe('approved');
+});
+
+test('a team can limit approval to owners and admins', function () {
+    [$dev, $project, $task] = taskWithPlan();
+    $plan = $task->plans()->sole();
+    $admin = User::factory()->create();
+    $project->organisation->members()->attach($admin->id, ['role' => OrganisationRole::Admin]);
+
+    $this->actingAs($dev)->put(route('settings.approvals'), ['approver_role' => 'admin'])->assertForbidden();
+    $this->actingAs($admin)->put(route('settings.approvals'), ['approver_role' => 'viewer'])->assertSessionHasErrors('approver_role');
+    $this->actingAs($admin)->put(route('settings.approvals'), ['approver_role' => 'admin'])->assertRedirect();
+
+    expect(AuditEvent::where('action', 'organisation.approvers_changed')->exists())->toBeTrue();
+
+    $this->actingAs($dev)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertForbidden();
+    $this->actingAs($admin)->get('/settings/members')->assertSee('Owners and admins');
+    $this->actingAs($admin)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
+});
+
+test('plans cannot be approved through another task or team', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $plan = $task->plans()->sole();
+    $otherTask = Task::factory()->for($project)->create();
+    [$outsider] = taskTeam(OrganisationRole::Owner);
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $otherTask, $plan]))->assertNotFound();
+    $this->actingAs($outsider)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertNotFound();
+
+    expect($plan->fresh()->status)->toBe('proposed');
+});
+
+test('repository context leaves out third-party code such as Drupal core', function () {
+    [$user, $project, $repository] = taskTeam();
+    $repository->update(['full_name' => 'acme/drupal']);
+    Http::fake([
+        'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'ghs_test'], 201),
+        'api.github.com/repos/acme/drupal/git/trees/*' => Http::response(['truncated' => false, 'tree' => [
+            ['path' => 'web/core/lib/Drupal.php', 'type' => 'blob'],
+            ['path' => 'web/modules/contrib/token/token.module', 'type' => 'blob'],
+            ['path' => 'vendor/autoload.php', 'type' => 'blob'],
+            ['path' => 'web/modules/custom/shop/shop.module', 'type' => 'blob'],
+        ]]),
+        'api.github.com/repos/acme/drupal/readme' => Http::response('', 404),
+    ]);
+    $sent = fakeClaude(claudeReply('Hi'));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    $context = sentBody($sent)['system'][1]['text'];
+    expect($context)->toContain('web/modules/custom/shop/shop.module')
+        ->not->toContain('web/core/lib/Drupal.php')
+        ->not->toContain('token.module')
+        ->not->toContain('vendor/autoload.php')
+        ->toContain('3 third-party or generated files not listed');
+});

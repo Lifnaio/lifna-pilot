@@ -57,7 +57,7 @@
                         <p class="truncate text-sm font-medium text-slate-800">{{ $task->title }}</p>
                         <p class="text-xs text-slate-500">{{ $task->creator?->name ?? 'A former member' }} · updated {{ $task->updated_at->diffForHumans() }}</p>
                     </div>
-                    <x-lifna::badge tone="purple">Planning</x-lifna::badge>
+                    <x-lifna::badge :tone="$task->status === 'approved' ? 'success' : ($task->status === 'plan_ready' ? 'warning' : 'purple')">{{ $task->statusLabel() }}</x-lifna::badge>
                 </a>
             @empty
                 <x-lifna::empty-state

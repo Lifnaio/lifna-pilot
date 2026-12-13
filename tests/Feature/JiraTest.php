@@ -407,7 +407,7 @@ test('owners link several Jira projects to a Pilot project, with a purpose and p
     [$owner, , $project] = jiraTeam();
     fakeAtlassian();
 
-    $this->actingAs($owner)->get(route('settings.jira'))->assertOk()->assertSee('Jira projects for each Pilot project')->assertSee('Add a Jira project');
+    $this->actingAs($owner)->get(route('settings.jira'))->assertOk()->assertSee('Linked Jira projects')->assertSee('No Jira projects linked yet.')->assertSee('Add a Jira project');
 
     $this->actingAs($owner)->put(route('settings.jira.projects'), ['links' => [$project->id => [
         ['key' => 'shop', 'purpose' => 'work'],
@@ -423,7 +423,15 @@ test('owners link several Jira projects to a Pilot project, with a purpose and p
         ->and($links[0]->picksUp())->toBeFalse()
         ->and(AuditEvent::where('action', 'project.jira_links_changed')->sole()->metadata)->toEqual(['from' => [], 'to' => ['SHOP work', 'WEB support pickup overnight']]);
 
-    $this->actingAs($owner)->get(route('settings.jira'))->assertSee('Checks every 5 minutes as '.$owner->name);
+    $this->actingAs($owner)->get(route('settings.jira'))->assertSee('Checks every 5 minutes as '.$owner->name)
+        ->assertSee('Build changes')->assertSee('Triage support')->assertSee('What Pilot does with its tickets')->assertDontSee('No Jira projects linked yet.');
+
+    $this->actingAs($owner)->put(route('settings.jira.projects'), ['links' => [$project->id => [
+        ['key' => 'SHOP', 'purpose' => 'work', 'remove' => '1'],
+        ['key' => 'WEB', 'purpose' => 'support', 'pickup' => '1', 'overnight' => '1'],
+        ['key' => '', 'purpose' => 'work'],
+    ]]])->assertRedirect(route('settings.jira'));
+    expect($project->jiraLinks()->pluck('jira_project_key')->all())->toBe(['WEB']);
 
     $this->actingAs($owner)->put(route('settings.jira.projects'), ['links' => [$project->id => [['key' => '', 'purpose' => 'work']]]]);
     expect($project->jiraLinks()->count())->toBe(0);
@@ -436,7 +444,7 @@ test('links can only be set within the team, by people who manage projects', fun
     fakeAtlassian();
 
     $this->actingAs($owner)->put(route('settings.jira.projects'), ['links' => [$otherProject->id => [['key' => 'WEB']]]]);
-    $this->actingAs($dev)->get(route('settings.jira'))->assertOk()->assertDontSee('Jira projects for each Pilot project');
+    $this->actingAs($dev)->get(route('settings.jira'))->assertOk()->assertDontSee('Linked Jira projects');
     $this->actingAs($dev)->put(route('settings.jira.projects'), ['links' => [$devProject->id => [['key' => 'SHOP']]]]);
     $this->actingAs($owner)->put(route('settings.jira.projects'), ['links' => [$project->id => [['key' => 'SHOP" OR 1=1']]]])->assertSessionHasErrors();
 

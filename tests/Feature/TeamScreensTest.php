@@ -1,0 +1,178 @@
+<?php
+
+use App\Enums\OrganisationRole;
+use App\Models\AuditEvent;
+use App\Models\Organisation;
+use App\Models\User;
+use App\Services\OrganisationService;
+
+function teamWith(OrganisationRole ...$roles): array
+{
+    $organisation = Organisation::factory()->create();
+    $users = array_map(function (OrganisationRole $role) use ($organisation) {
+        $user = User::factory()->create();
+        $organisation->members()->attach($user->id, ['role' => $role]);
+
+        return $user;
+    }, $roles);
+
+    return [$organisation, ...$users];
+}
+
+test('anyone signed in can create a team, becomes its owner and is switched into it', function () {
+    $user = User::factory()->create();
+    app(OrganisationService::class)->create($user, 'Me', personal: true);
+
+    $this->actingAs($user)->get('/teams/create')->assertOk()->assertSee('Team name');
+
+    $this->post('/teams', ['name' => '  Acme Agency '])
+        ->assertRedirect(route('members.index'));
+
+    $team = Organisation::where('name', 'Acme Agency')->sole();
+    expect($team->personal)->toBeFalse()
+        ->and($team->roleOf($user))->toBe(OrganisationRole::Owner)
+        ->and(AuditEvent::where('organisation_id', $team->id)->where('action', 'organisation.created')->exists())->toBeTrue();
+
+    $this->get('/settings/members')->assertOk()->assertSee('Acme Agency');
+});
+
+test('a team needs a name', function () {
+    $this->actingAs(User::factory()->create())
+        ->post('/teams', ['name' => ''])
+        ->assertSessionHasErrors('name');
+
+    expect(Organisation::count())->toBe(0);
+});
+
+test('the sidebar offers a new team and the members page', function () {
+    [, $viewer] = teamWith(OrganisationRole::Viewer);
+
+    $this->actingAs($viewer)->get('/projects')
+        ->assertSee(route('teams.create'))
+        ->assertSee(route('members.index'));
+});
+
+test('every member can see the member list, but only managers get controls', function () {
+    [$team, $owner, $viewer] = teamWith(OrganisationRole::Owner, OrganisationRole::Viewer);
+
+    $this->actingAs($viewer)->get('/settings/members')
+        ->assertOk()
+        ->assertSee($owner->email)
+        ->assertDontSee(route('members.update', $owner));
+
+    $this->actingAs($owner)->get('/settings/members')
+        ->assertOk()
+        ->assertSee(route('members.update', $viewer));
+});
+
+test('the members page never lists people from another team', function () {
+    [, $owner] = teamWith(OrganisationRole::Owner);
+    [, $stranger] = teamWith(OrganisationRole::Owner);
+
+    $this->actingAs($owner)->get('/settings/members')->assertDontSee($stranger->email);
+});
+
+test('an admin can change a developer\'s role and it is audited', function () {
+    [$team, $admin, $dev] = teamWith(OrganisationRole::Admin, OrganisationRole::Developer);
+
+    $this->actingAs($admin)->patch(route('members.update', $dev), ['role' => 'reviewer'])
+        ->assertRedirect()
+        ->assertSessionHas('status');
+
+    expect($team->roleOf($dev))->toBe(OrganisationRole::Reviewer)
+        ->and($team->auditEvents()->where('action', 'member.role_changed')->value('metadata'))
+        ->toEqualCanonicalizing(['from' => 'developer', 'to' => 'reviewer']);
+});
+
+test('an admin cannot promote anyone to owner or touch an owner', function () {
+    [$team, $owner, $admin, $dev] = teamWith(OrganisationRole::Owner, OrganisationRole::Admin, OrganisationRole::Developer);
+
+    $this->actingAs($admin)->patch(route('members.update', $dev), ['role' => 'owner'])->assertForbidden();
+    $this->actingAs($admin)->patch(route('members.update', $owner), ['role' => 'viewer'])->assertForbidden();
+    $this->actingAs($admin)->delete(route('members.destroy', $owner))->assertForbidden();
+
+    expect($team->roleOf($dev))->toBe(OrganisationRole::Developer)
+        ->and($team->roleOf($owner))->toBe(OrganisationRole::Owner);
+});
+
+test('an owner can make another owner', function () {
+    [$team, $owner, $admin] = teamWith(OrganisationRole::Owner, OrganisationRole::Admin);
+
+    $this->actingAs($owner)->patch(route('members.update', $admin), ['role' => 'owner'])->assertRedirect();
+
+    expect($team->roleOf($admin))->toBe(OrganisationRole::Owner);
+});
+
+test('developers, reviewers and viewers cannot change roles or remove people', function (OrganisationRole $role) {
+    [$team, $actor, $other] = teamWith($role, OrganisationRole::Viewer);
+
+    $this->actingAs($actor)->patch(route('members.update', $other), ['role' => 'admin'])->assertForbidden();
+    $this->actingAs($actor)->delete(route('members.destroy', $other))->assertForbidden();
+
+    expect($team->roleOf($other))->toBe(OrganisationRole::Viewer);
+})->with([OrganisationRole::Developer, OrganisationRole::Reviewer, OrganisationRole::Viewer]);
+
+test('an unknown role is rejected', function () {
+    [, $owner, $dev] = teamWith(OrganisationRole::Owner, OrganisationRole::Developer);
+
+    $this->actingAs($owner)->patch(route('members.update', $dev), ['role' => 'superuser'])
+        ->assertSessionHasErrors('role');
+});
+
+test('the last owner cannot be demoted from the members page', function () {
+    [$team, $owner] = teamWith(OrganisationRole::Owner);
+
+    $this->actingAs($owner)->patch(route('members.update', $owner), ['role' => 'admin'])
+        ->assertSessionHas('error');
+
+    expect($team->roleOf($owner))->toBe(OrganisationRole::Owner);
+});
+
+test('a manager can remove a member, who then loses access', function () {
+    [$team, $admin, $dev] = teamWith(OrganisationRole::Admin, OrganisationRole::Developer);
+
+    $this->actingAs($admin)->delete(route('members.destroy', $dev))->assertRedirect()->assertSessionHas('status');
+
+    expect($team->roleOf($dev))->toBeNull()
+        ->and($team->auditEvents()->where('action', 'member.removed')->exists())->toBeTrue();
+
+    $this->actingAs($dev)->get('/settings/members')->assertNotFound();
+});
+
+test('any member can leave a team', function () {
+    [$team, $owner, $viewer] = teamWith(OrganisationRole::Owner, OrganisationRole::Viewer);
+
+    $this->actingAs($viewer)->delete(route('members.destroy', $viewer))
+        ->assertRedirect(route('dashboard'));
+
+    expect($team->roleOf($viewer))->toBeNull();
+});
+
+test('the last owner cannot leave', function () {
+    [$team, $owner, $dev] = teamWith(OrganisationRole::Owner, OrganisationRole::Developer);
+
+    $this->actingAs($owner)->delete(route('members.destroy', $owner))
+        ->assertSessionHas('error', 'You are the last owner. Make someone else an owner before you leave.');
+
+    expect($team->roleOf($owner))->toBe(OrganisationRole::Owner);
+});
+
+test('members of another team cannot be changed or removed', function () {
+    [, $owner] = teamWith(OrganisationRole::Owner);
+    [$otherTeam, $stranger] = teamWith(OrganisationRole::Developer);
+
+    $this->actingAs($owner)->patch(route('members.update', $stranger), ['role' => 'viewer'])->assertNotFound();
+    $this->actingAs($owner)->delete(route('members.destroy', $stranger))->assertNotFound();
+
+    expect($otherTeam->roleOf($stranger))->toBe(OrganisationRole::Developer);
+});
+
+test('a personal workspace explains it is just you and offers a team', function () {
+    $user = User::factory()->create();
+    app(OrganisationService::class)->create($user, 'Me', personal: true);
+
+    $this->actingAs($user)->get('/settings/members')
+        ->assertOk()
+        ->assertSee('This is your personal workspace')
+        ->assertDontSee('Leave team');
+});

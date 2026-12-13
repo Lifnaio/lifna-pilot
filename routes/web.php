@@ -1,18 +1,39 @@
 <?php
 
+use App\Http\Controllers\AcceptInvitationController;
 use App\Http\Controllers\AiSettingsController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GitHubConnectionController;
+use App\Http\Controllers\InvitationController;
+use App\Http\Controllers\MemberController;
 use App\Http\Controllers\OrganisationSwitchController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\ProjectRepositoryController;
+use App\Http\Controllers\TeamController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard');
 
+// Invitation links work signed in or out, so a new person can join even when public sign-up is off.
+Route::middleware('throttle:30,1')->group(function () {
+    Route::get('/invitations/{token}', [AcceptInvitationController::class, 'show'])->name('invitations.show');
+    Route::post('/invitations/{token}/accept', [AcceptInvitationController::class, 'accept'])->middleware('auth')->name('invitations.accept');
+    Route::post('/invitations/{token}/register', [AcceptInvitationController::class, 'register'])->middleware('guest')->name('invitations.register');
+});
+
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
     Route::post('/organisations/{organisation}/switch', OrganisationSwitchController::class)->name('organisations.switch');
+    Route::get('/teams/create', [TeamController::class, 'create'])->name('teams.create');
+    Route::post('/teams', [TeamController::class, 'store'])->name('teams.store');
+
+    Route::get('/settings/members', [MemberController::class, 'index'])->name('members.index');
+    Route::patch('/settings/members/{member}', [MemberController::class, 'update'])->name('members.update');
+    Route::delete('/settings/members/{member}', [MemberController::class, 'destroy'])->name('members.destroy');
+    Route::post('/settings/invitations', [InvitationController::class, 'store'])->name('member-invitations.store');
+    Route::post('/settings/invitations/{invitation}/resend', [InvitationController::class, 'resend'])->name('member-invitations.resend');
+    Route::delete('/settings/invitations/{invitation}', [InvitationController::class, 'destroy'])->name('member-invitations.destroy');
+
     Route::resource('projects', ProjectController::class)->only(['index', 'create', 'store', 'show']);
     Route::resource('projects.repositories', ProjectRepositoryController::class)->only(['create', 'store', 'destroy'])->scoped();
 

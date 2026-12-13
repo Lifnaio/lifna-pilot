@@ -1,0 +1,122 @@
+@php($canManage = $myRole?->canManageMembers() && ! $organisation->personal)
+<x-layouts.app title="Members">
+    <x-lifna::page-header title="Members" :subtitle="$organisation->name" icon="lucide:users" />
+
+    <div class="max-w-3xl space-y-6">
+        @if ($organisation->personal)
+            <x-lifna::alert tone="info" title="This is your personal workspace">
+                Only you can see it. To work with other people, create a team.
+                <x-slot:actions>
+                    <x-lifna::button size="sm" icon="lucide:plus" :href="route('teams.create')">New team</x-lifna::button>
+                </x-slot:actions>
+            </x-lifna::alert>
+        @endif
+
+        @if ($canManage)
+            <x-lifna::card title="Invite people" subtitle="They'll get an email with a link that works for 7 days, whether or not they have an account yet.">
+                <form method="POST" action="{{ route('member-invitations.store') }}" class="flex flex-wrap items-start gap-2">
+                    @csrf
+                    <div class="min-w-56 flex-1">
+                        <x-lifna::label for="invite-email" class="sr-only">Email</x-lifna::label>
+                        <x-lifna::input id="invite-email" name="email" type="email" :value="old('email')" required placeholder="name@company.com" :invalid="$errors->has('email')" />
+                        <x-lifna::field-error :messages="$errors->get('email')" />
+                    </div>
+                    <label for="invite-role" class="sr-only">Role</label>
+                    <select id="invite-role" name="role" class="rounded-lg border-slate-300 py-2 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                        @foreach ($roles as $option)
+                            @continue($option === \App\Enums\OrganisationRole::Owner && $myRole !== \App\Enums\OrganisationRole::Owner)
+                            <option value="{{ $option->value }}" @selected(old('role', 'developer') === $option->value)>{{ $option->label() }}</option>
+                        @endforeach
+                    </select>
+                    <x-lifna::button icon="lucide:send">Send invite</x-lifna::button>
+                </form>
+
+                @if ($invitations->isNotEmpty())
+                    <h4 class="mt-6 text-xs font-semibold uppercase tracking-wide text-slate-500">Pending</h4>
+                    <ul class="mt-2 divide-y divide-slate-100">
+                        @foreach ($invitations as $invitation)
+                            @php($canTouch = $myRole === \App\Enums\OrganisationRole::Owner || $invitation->role !== \App\Enums\OrganisationRole::Owner)
+                            <li class="flex flex-wrap items-center gap-3 py-3">
+                                <span class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500"><iconify-icon icon="lucide:mail"></iconify-icon></span>
+                                <div class="min-w-0 flex-1">
+                                    <p class="truncate text-sm font-medium text-slate-900">{{ $invitation->email }}</p>
+                                    <p class="truncate text-xs text-slate-500">{{ $invitation->role->label() }} · invited by {{ $invitation->inviter?->name ?? 'a former member' }} · expires {{ $invitation->expires_at->diffForHumans() }}</p>
+                                </div>
+                                @if ($canTouch)
+                                    <form method="POST" action="{{ route('member-invitations.resend', $invitation) }}">
+                                        @csrf
+                                        <x-lifna::button size="sm" variant="ghost" icon="lucide:refresh-cw">Resend</x-lifna::button>
+                                    </form>
+                                    <form method="POST" action="{{ route('member-invitations.destroy', $invitation) }}">
+                                        @csrf
+                                        @method('DELETE')
+                                        <x-lifna::button size="sm" variant="ghost" icon="lucide:x">Revoke</x-lifna::button>
+                                    </form>
+                                @endif
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+            </x-lifna::card>
+        @endif
+
+        <x-lifna::card :title="$members->count().' '.str('member')->plural($members->count())">
+            <ul class="-my-2 divide-y divide-slate-100">
+                @foreach ($members as $member)
+                    @php($role = $member->membership->role)
+                    @php($isMe = $member->is(auth()->user()))
+                    @php($canEdit = $canManage && ! $isMe && ($myRole === \App\Enums\OrganisationRole::Owner || $role !== \App\Enums\OrganisationRole::Owner))
+                    <li class="flex flex-wrap items-center gap-3 py-3">
+                        <span class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-purple-100 text-sm font-semibold text-purple-800">{{ mb_strtoupper(mb_substr($member->name, 0, 1)) }}</span>
+                        <div class="min-w-0 flex-1">
+                            <p class="truncate text-sm font-medium text-slate-900">{{ $member->name }} @if ($isMe)<span class="font-normal text-slate-400">(you)</span>@endif</p>
+                            <p class="truncate text-xs text-slate-500">{{ $member->email }}</p>
+                        </div>
+
+                        @if ($canEdit)
+                            <form method="POST" action="{{ route('members.update', $member) }}" class="flex items-center gap-2">
+                                @csrf
+                                @method('PATCH')
+                                <label for="role-{{ $member->id }}" class="sr-only">Role for {{ $member->name }}</label>
+                                <select id="role-{{ $member->id }}" name="role" onchange="this.form.requestSubmit()"
+                                    class="rounded-lg border-slate-300 py-1.5 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                                    @foreach ($roles as $option)
+                                        @continue($option === \App\Enums\OrganisationRole::Owner && $myRole !== \App\Enums\OrganisationRole::Owner)
+                                        <option value="{{ $option->value }}" @selected($option === $role)>{{ $option->label() }}</option>
+                                    @endforeach
+                                </select>
+                                <noscript><x-lifna::button size="sm" variant="secondary">Save</x-lifna::button></noscript>
+                            </form>
+                            <form method="POST" action="{{ route('members.destroy', $member) }}" onsubmit="return confirm('Remove this member from the team?')">
+                                @csrf
+                                @method('DELETE')
+                                <x-lifna::button size="sm" variant="ghost" icon="lucide:user-minus" aria-label="Remove {{ $member->name }}">Remove</x-lifna::button>
+                            </form>
+                        @else
+                            <x-lifna::badge :tone="$role === \App\Enums\OrganisationRole::Owner ? 'purple' : 'neutral'">{{ $role->label() }}</x-lifna::badge>
+                        @endif
+                    </li>
+                @endforeach
+            </ul>
+        </x-lifna::card>
+
+        <x-lifna::card title="What each role can do">
+            <dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[8rem_1fr]">
+                @foreach ($roles as $option)
+                    <dt class="font-medium text-slate-900">{{ $option->label() }}</dt>
+                    <dd class="text-slate-600">{{ $option->description() }}</dd>
+                @endforeach
+            </dl>
+        </x-lifna::card>
+
+        @unless ($organisation->personal)
+            <x-lifna::card title="Leave team" subtitle="You'll lose access to its projects and tasks. Your past work stays.">
+                <form method="POST" action="{{ route('members.destroy', auth()->user()) }}" onsubmit="return confirm('Leave this team?')">
+                    @csrf
+                    @method('DELETE')
+                    <x-lifna::button variant="secondary" icon="lucide:log-out">Leave {{ $organisation->name }}</x-lifna::button>
+                </form>
+            </x-lifna::card>
+        @endunless
+    </div>
+</x-layouts.app>

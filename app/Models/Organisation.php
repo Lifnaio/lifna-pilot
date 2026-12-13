@@ -56,6 +56,12 @@ class Organisation extends Model
         return $this->jira_cloud_id !== null;
     }
 
+    /** @return HasMany<HostingConnection, $this> */
+    public function hostingConnections(): HasMany
+    {
+        return $this->hasMany(HostingConnection::class);
+    }
+
     /** @return HasMany<AiCredential, $this> */
     public function aiCredentials(): HasMany
     {

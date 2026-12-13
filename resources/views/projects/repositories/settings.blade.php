@@ -68,4 +68,40 @@
             </div>
         </form>
     </x-lifna::card>
+    @foreach ($hostingProviders as $key => $provider)
+        <x-lifna::card class="mt-6 max-w-3xl" :title="'Preview sites on '.$provider->name()" subtitle="Link the project that deploys this repository, and each task shows the preview environment for its branch or pull request.">
+            @if (! $hostingConnections->has($key))
+                <p class="text-sm text-slate-600">
+                    {{ $provider->name() }} isn't connected for this team yet.
+                    @can('manageIntegrations', $project->organisation)
+                        <a href="{{ route('settings.hosting') }}" class="font-medium text-purple-700 hover:underline">Add a token in Hosting settings</a>.
+                    @else
+                        Ask an owner or admin to add a token in Hosting settings.
+                    @endcan
+                </p>
+            @else
+                <form method="POST" action="{{ route('projects.repositories.hosting', [$project, $repository]) }}" class="space-y-4">
+                    @csrf
+                    @method('PUT')
+                    <input type="hidden" name="provider" value="{{ $key }}">
+                    <div>
+                        <x-lifna::label for="site_id-{{ $key }}">{{ $provider->name() }} project ID</x-lifna::label>
+                        <x-lifna::input id="site_id-{{ $key }}" name="site_id" maxlength="64" spellcheck="false" class="font-mono"
+                            :value="old('site_id', $repository->hosting_provider === $key ? $repository->hosting_site_id : '')" :invalid="$errors->has('site_id')" />
+                        <x-lifna::field-error :messages="$errors->get('site_id')" />
+                        @if ($repository->hosting_provider === $key && $repository->hosting_site_name)
+                            <p class="mt-1 text-xs text-slate-600">Linked to <span class="font-medium">{{ $repository->hosting_site_name }}</span>.</p>
+                        @endif
+                        <p class="mt-1 text-xs text-slate-500">
+                            @if ($key === 'upsun')
+                                The ID is in the project's address in the Upsun Console, or run <code>upsun project:info id</code>.
+                            @endif
+                            Leave it empty and save to unlink.
+                        </p>
+                    </div>
+                    <x-lifna::button variant="secondary" icon="lucide:link">Save link</x-lifna::button>
+                </form>
+            @endif
+        </x-lifna::card>
+    @endforeach
 </x-layouts.app>

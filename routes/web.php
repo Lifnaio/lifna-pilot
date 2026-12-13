@@ -10,6 +10,7 @@ use App\Http\Controllers\GitHubConnectionController;
 use App\Http\Controllers\GitHubIssueController;
 use App\Http\Controllers\GitHubSignInController;
 use App\Http\Controllers\GitHubWebhookController;
+use App\Http\Controllers\HostingSettingsController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\JiraCommentController;
 use App\Http\Controllers\JiraConnectionController;
@@ -20,6 +21,7 @@ use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\ProjectRepositoryController;
 use App\Http\Controllers\PullRequestConflictController;
 use App\Http\Controllers\RepositoryHealthController;
+use App\Http\Controllers\RepositoryHostingController;
 use App\Http\Controllers\RepositorySettingsController;
 use App\Http\Controllers\SpendReportController;
 use App\Http\Controllers\TaskController;
@@ -90,6 +92,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/repositories/{repository}/suggestions/{check}', [RepositoryHealthController::class, 'createTask'])->scopeBindings()->name('projects.repositories.suggestions.task');
     Route::get('/projects/{project}/repositories/{repository}/settings', [RepositorySettingsController::class, 'edit'])->scopeBindings()->name('projects.repositories.settings');
     Route::put('/projects/{project}/repositories/{repository}/settings', [RepositorySettingsController::class, 'update'])->scopeBindings()->name('projects.repositories.settings.update');
+    Route::put('/projects/{project}/repositories/{repository}/hosting', [RepositoryHostingController::class, 'update'])->scopeBindings()->name('projects.repositories.hosting');
     Route::resource('projects.repositories', ProjectRepositoryController::class)->only(['create', 'store', 'destroy'])->scoped();
 
     Route::get('/reports/spend', [SpendReportController::class, 'show'])->name('reports.spend');
@@ -100,6 +103,10 @@ Route::middleware('auth')->group(function () {
     Route::put('/settings/ai/model', [AiSettingsController::class, 'updateModel'])->name('settings.ai.model');
     Route::put('/settings/ai/plan-detail', [AiSettingsController::class, 'updatePlanDetail'])->name('settings.ai.plan-detail');
     Route::delete('/settings/ai', [AiSettingsController::class, 'destroy'])->name('settings.ai.destroy');
+
+    Route::get('/settings/hosting', [HostingSettingsController::class, 'show'])->name('settings.hosting');
+    Route::put('/settings/hosting/{provider}', [HostingSettingsController::class, 'update'])->name('settings.hosting.update');
+    Route::delete('/settings/hosting/{provider}', [HostingSettingsController::class, 'destroy'])->name('settings.hosting.destroy');
 
     Route::get('/settings/jira', [JiraConnectionController::class, 'show'])->name('settings.jira');
     Route::post('/settings/jira/site', [JiraConnectionController::class, 'chooseSite'])->name('settings.jira.site');

@@ -38,7 +38,7 @@ Each module is a folder of services, models and policies in the one app. Modules
 | AI | Providers, models, capabilities, routing policy, usage | Phase 2 |
 | Execution | Workers, job leases, sandboxes, logs | Phase 2 |
 | Context | Retrieval, redaction, prompt assembly | Phase 2 |
-| Previews | Preview provider interface, generic URL, Lifna | Phase 4 |
+| Hosting | Hosting provider interface, preview environments (Upsun first), generic URL, Lifna | Phase 4 (Upsun previews built early) |
 | Integrations | GitHub, Jira, Lifna Core API | Phases 1–4 |
 
 ## Tenancy model
@@ -86,7 +86,7 @@ Every UI action calls the same service as the JSON API (`/api/v1`, Sanctum token
 
 ## Extension points
 
-Interfaces with one working reference implementation each, documented in `docs/extending/` as they land: `ModelProvider`, `AgentRuntime`, `GitProvider`, `TaskSource` (GitHub Issues, Jira; Linear and GitLab later), `PreviewProvider` (manual URL, Lifna Core), workflow stage handlers, test reporters, notification channels. Registered in config; no plugin marketplace.
+Interfaces with one working reference implementation each, documented in `docs/extending/` as they land: `ModelProvider`, `AgentRuntime`, `GitProvider`, `TaskSource` (GitHub Issues, Jira; Linear and GitLab later), `HostingProvider` with capability interfaces such as `ProvidesPreviews` (Upsun; Lifna Core and a manual URL later), workflow stage handlers, test reporters, notification channels. Registered in config; no plugin marketplace.
 
 ## Operating models
 

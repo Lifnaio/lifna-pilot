@@ -1,0 +1,47 @@
+<x-layouts.app title="Hosting">
+    <x-lifna::page-header title="Hosting" :subtitle="$organisation->name" icon="lucide:server" />
+
+    <div class="max-w-2xl space-y-6">
+        @foreach ($providers as $key => $provider)
+            @php($connection = $connections->get($key))
+            <x-lifna::card :title="$provider->name()" subtitle="Pilot reads environments from here, so each task shows its preview site. It never deploys or changes anything.">
+                @if ($connection)
+                    <div class="flex items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3">
+                        <x-lifna::status-dot tone="success" />
+                        <div class="min-w-0 flex-1 text-sm">
+                            <p class="font-medium text-emerald-900">Connected · token ending <span class="font-mono">{{ $connection->credential_hint }}</span></p>
+                            <p class="text-emerald-800">Verified {{ $connection->verified_at?->diffForHumans() }}</p>
+                        </div>
+                        <form method="POST" action="{{ route('settings.hosting.destroy', $key) }}">
+                            @csrf
+                            @method('DELETE')
+                            <x-lifna::button variant="ghost" size="sm" icon="lucide:trash-2">Remove</x-lifna::button>
+                        </form>
+                    </div>
+                @endif
+
+                <form method="POST" action="{{ route('settings.hosting.update', $key) }}" class="{{ $connection ? 'mt-5' : '' }} space-y-4">
+                    @csrf
+                    @method('PUT')
+                    <div>
+                        <x-lifna::label for="credential-{{ $key }}">{{ $connection ? 'Replace token' : 'API token' }}</x-lifna::label>
+                        <x-lifna::input id="credential-{{ $key }}" name="credential" type="password" required autocomplete="off" spellcheck="false" :invalid="$errors->has('credential')" />
+                        <x-lifna::field-error :messages="$errors->get('credential')" />
+                        @if ($key === 'upsun')
+                            <p class="mt-1 text-xs text-slate-500">
+                                Upsun tokens can do whatever their user can, so create one for a separate machine user that has only the Viewer role on the projects Pilot should see.
+                                In the Upsun Console, open that user's account settings and choose API tokens.
+                                Pilot checks the token with Upsun, stores it encrypted and never shows it again.
+                            </p>
+                        @endif
+                    </div>
+                    <x-lifna::button icon="lucide:key-round">{{ $connection ? 'Replace token' : 'Save and verify' }}</x-lifna::button>
+                </form>
+
+                @if ($connection)
+                    <p class="mt-4 text-xs text-slate-500">Next, link each repository to its {{ $provider->name() }} project in the repository's settings.</p>
+                @endif
+            </x-lifna::card>
+        @endforeach
+    </div>
+</x-layouts.app>

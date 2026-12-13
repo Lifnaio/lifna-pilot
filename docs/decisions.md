@@ -39,4 +39,10 @@ The project owner accepted the recommendations below. The D numbers are kept so 
 
 ## Open
 
-None at the moment. New open questions go here before anything they affect is built.
+New open questions go here before anything they affect is built.
+
+| # | Question | Recommendation (built this way until the project owner decides) |
+| --- | --- | --- |
+| O1 | Upsun API tokens can't be scoped: a token has its user's roles. What should a team connect? | A dedicated Upsun machine user with only the Viewer role, on only the projects Pilot should see. Pilot itself only sends GET requests (tested). See `docs/upsun.md` |
+| O2 | What hosting data may be sent to Claude? | Nothing yet. Later: environment status and a redacted tail of a failed deploy log, only when the team turns it on, and never for a team whose AI policy is local-only. Runtime and PHP logs need SSH, so they wait for the sandbox worker |
+| O3 | The planned `PreviewProvider` becomes a wider `HostingProvider`? | Yes: one interface per platform, with capability interfaces (`ProvidesPreviews` now; deployments, logs, backups and security findings when Lifna Core needs them), so a provider only implements what its platform offers |

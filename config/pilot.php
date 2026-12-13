@@ -1,5 +1,7 @@
 <?php
 
+use App\Services\Hosting\Upsun\UpsunProvider;
+
 return [
 
     // Lets people whose Pilot account is already linked to GitHub sign in through GitHub. Needs the GitHub App (docs/github-app.md).
@@ -38,6 +40,13 @@ return [
         'pickup_label' => env('PILOT_JIRA_LABEL', 'lifna-pilot'),
         // Caps how many tickets one project picks up per run, so a bulk relabel can't start dozens of AI replies at once.
         'pickup_per_run' => 10,
+    ],
+
+    'hosting' => [
+        // Hosting platforms teams can connect, read-only. Each implements App\Services\Hosting\HostingProvider.
+        'providers' => [
+            UpsunProvider::class,
+        ],
     ],
 
     // Shown on the public privacy page. Self-hosters should set their own: the operator is whoever runs this installation.

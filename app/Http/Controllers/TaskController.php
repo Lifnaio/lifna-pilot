@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreTaskRequest;
 use App\Models\Project;
 use App\Models\Task;
+use App\Services\Hosting\PreviewFinder;
 use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PullRequestSync;
@@ -22,6 +23,7 @@ class TaskController extends Controller
         private readonly PullRequestSync $pullRequests,
         private readonly ConflictResolver $conflicts,
         private readonly OvernightPlanner $overnight,
+        private readonly PreviewFinder $previews,
     ) {}
 
     public function create(Request $request, Project $project): View|RedirectResponse
@@ -62,7 +64,8 @@ class TaskController extends Controller
     {
         $this->authorize('view', $project);
 
-        return view('tasks.show', $this->viewData($request, $project, $task));
+        // Only on the full page: the chat partial is polled and shouldn't call the hosting platform.
+        return view('tasks.show', [...$this->viewData($request, $project, $task), 'preview' => $this->previews->for($task)]);
     }
 
     public function messages(Request $request, Project $project, Task $task): View

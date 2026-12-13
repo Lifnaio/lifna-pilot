@@ -884,7 +884,7 @@ test('the agent looks things up in the repository before replying, and says what
 
     $first = sentBody($sent, 0);
     expect($sent)->toHaveCount(3)
-        ->and(collect($first['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file'])
+        ->and(collect($first['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'ask_questions'])
         ->and($first['tools'][0]['input_schema']['required'])->toBe(['path'])
         ->and($first)->not->toHaveKey('tool_choice')
         ->and($first['system'][0]['text'])->toContain('Never tell the team you can\'t see a file');

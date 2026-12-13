@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['task_id', 'user_id', 'role', 'source', 'external_id', 'body', 'status', 'batch_id', 'error', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cache_write_1h_tokens', 'stage'])]
+#[Fillable(['task_id', 'user_id', 'role', 'source', 'external_id', 'body', 'questions', 'status', 'batch_id', 'error', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cache_write_1h_tokens', 'stage'])]
 class TaskMessage extends Model
 {
     public const ROLE_USER = 'user';
@@ -46,6 +46,31 @@ class TaskMessage extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        return ['questions' => 'array'];
+    }
+
+    /**
+     * Whether these are the agent's open questions: nobody has written since. Pass the task's messages
+     * when they are already loaded, to save a query per message.
+     *
+     * @param  iterable<TaskMessage>|null  $messages
+     */
+    public function hasOpenQuestions(?iterable $messages = null): bool
+    {
+        if (! $this->questions || $this->status !== self::STATUS_COMPLETE) {
+            return false;
+        }
+
+        if ($messages !== null) {
+            return collect($messages)->max('id') === $this->id;
+        }
+
+        return ! self::where('task_id', $this->task_id)->where('id', '>', $this->id)->exists();
     }
 
     public function isFromGitHub(): bool

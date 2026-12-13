@@ -75,7 +75,7 @@
 
             <div class="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                 <div class="space-y-6">
-                    <x-lifna::card title="Waiting on you" subtitle="Plans and Jira comments you can approve." padding="p-0">
+                    <x-lifna::card title="Waiting on you" subtitle="Questions from the agent, and plans and Jira comments you can approve." padding="p-0">
                         @forelse ($dashboard['waiting'] as $item)
                             <a href="{{ route('projects.tasks.show', [$item['task']->project_id, $item['task']]) }}" class="flex items-center gap-3 border-t border-slate-100 px-5 py-3 first:border-t-0 hover:bg-slate-50">
                                 <iconify-icon icon="{{ $item['icon'] }}" class="text-lg text-amber-600"></iconify-icon>
@@ -87,7 +87,7 @@
                             </a>
                         @empty
                             <div class="flex items-center gap-3 px-5 pb-5 text-sm text-slate-500">
-                                <iconify-icon icon="lucide:circle-check" class="text-lg text-emerald-600"></iconify-icon> Nothing needs your approval right now.
+                                <iconify-icon icon="lucide:circle-check" class="text-lg text-emerald-600"></iconify-icon> Nothing is waiting on you right now.
                             </div>
                         @endforelse
                     </x-lifna::card>

@@ -89,6 +89,7 @@ class TaskController extends Controller
             'task' => $task->load('creator:id,name', 'repository'),
             'messages' => $messages,
             'pending' => $messages->contains(fn ($m) => $m->isPending()),
+            'openQuestions' => $messages->last()?->hasOpenQuestions($messages) ? $messages->last() : null,
             'canChat' => $request->user()->can('createTask', $project),
             'canApprove' => $request->user()->can('approvePlan', $project),
             'plans' => $task->plans()->with('decider:id,name')->get()->keyBy('task_message_id'),

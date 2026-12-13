@@ -48,6 +48,9 @@
                         @if ($step['at'])
                             <p class="text-xs text-slate-400" title="{{ $step['at']->toDayDateTimeString() }}">{{ $step['at']->diffForHumans() }}</p>
                         @endif
+                        @if ($state === 'waiting' && $openQuestions && $canChat)
+                            <a href="#questions" class="mt-2 inline-flex items-center gap-1 text-xs font-medium text-amber-700 hover:text-amber-800">Answer {{ count($openQuestions->questions) === 1 ? 'the question' : 'the questions' }} <iconify-icon icon="lucide:arrow-down"></iconify-icon></a>
+                        @endif
                         @if ($state === 'failed' && $canChat)
                             <form method="POST" action="{{ route('projects.tasks.retry', [$project, $task]) }}" class="mt-2">
                                 @csrf

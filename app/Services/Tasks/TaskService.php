@@ -129,6 +129,20 @@ class TaskService
         return $message;
     }
 
+    /**
+     * Sends the person's answers to the agent's open questions as one message.
+     *
+     * @param  array<int, array{choice?: ?string, other?: ?string}>  $answers  keyed by question index
+     */
+    public function answerQuestions(Task $task, TaskMessage $questions, User $actor, array $answers, ?string $note): TaskMessage
+    {
+        if ($questions->task_id !== $task->id || ! $questions->hasOpenQuestions()) {
+            throw new InvalidArgumentException('These questions have already been answered.');
+        }
+
+        return $this->sendMessage($task, $actor, AgentQuestions::answerBody($questions->questions, $answers, $note));
+    }
+
     public function retry(Task $task): void
     {
         $last = $task->messages()->reorder('id', 'desc')->first();

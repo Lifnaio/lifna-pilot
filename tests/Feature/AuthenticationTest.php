@@ -143,3 +143,7 @@ test('the production session cookie is host-only and secure', function () {
         ->and($config['domain'])->toBeNull()
         ->and($config['path'])->toBe('/');
 });
+
+test('pages link the Pilot favicon', function () {
+    $this->get('/login')->assertSee('favicon.svg')->assertSee('apple-touch-icon.png');
+});

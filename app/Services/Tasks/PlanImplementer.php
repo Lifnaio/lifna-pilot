@@ -13,6 +13,7 @@ use App\Services\AI\AnthropicChat;
 use App\Services\GitHub\GitHubApp;
 use App\Services\Reports\BudgetGuard;
 use App\Services\Repositories\BranchNamer;
+use App\Services\Repositories\RepositoryPaths;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -31,9 +32,6 @@ class PlanImplementer
     private const MAX_READ_BYTES = 60_000;
 
     private const MAX_WRITE_BYTES = 300_000;
-
-    // Files that may hold secrets are never read into a prompt or written by the agent.
-    private const SECRET_PATHS = '#(^|/)(\.env(\..*)?|\.npmrc|\.pypirc|id_[a-z0-9]+|.*\.(pem|key|p12|pfx)|auth\.json|credentials(\..*)?|settings\.local\.php)$#i';
 
     private const INSTRUCTIONS = <<<'TXT'
         You are Pilot's development agent. A person has approved the plan below, and you are now carrying it out.
@@ -236,14 +234,9 @@ class PlanImplementer
 
     private function cleanPath(string $path): ?string
     {
-        $path = trim(str_replace('\\', '/', $path), " \t\n/");
+        $path = RepositoryPaths::clean($path);
 
-        if ($path === '' || strlen($path) > 255 || str_contains($path, '..') || str_starts_with($path, '.git/')
-            || str_starts_with($path, '.github/workflows/') || preg_match(self::SECRET_PATHS, $path)) {
-            return null;
-        }
-
-        return $path;
+        return $path === null || str_starts_with($path, '.github/workflows/') ? null : $path;
     }
 
     /**

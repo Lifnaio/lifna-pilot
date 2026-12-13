@@ -85,7 +85,10 @@ test('a task planned overnight is sent to the batch API instead of answered stra
         ->and((string) $request->getUri())->toStartWith('https://api.anthropic.com/v1/messages/batches')
         ->and($body['requests'][0]['custom_id'])->toBe("reply-{$reply->id}")
         ->and($body['requests'][0]['params']['model'])->toBe('claude-opus-5-5')
-        ->and($body['requests'][0]['params']['messages'][0]['content'])->toContain('Add CLAUDE.md');
+        ->and($body['requests'][0]['params']['messages'][0]['content'])->toContain('Add CLAUDE.md')
+        // A batch is one call, so it can't run repository tools and carry on.
+        ->and($body['requests'][0]['params'])->not->toHaveKey('tools')
+        ->and($body['requests'][0]['params']['system'][0]['text'])->not->toContain('find_files');
 
     $task = Task::sole();
     $this->get(route('projects.tasks.show', [$project, $task]))

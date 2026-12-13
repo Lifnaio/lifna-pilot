@@ -16,12 +16,13 @@ class AnthropicChat
 
     /**
      * @param  list<array{text: string, cache?: bool}>  $system
-     * @param  list<array{role: string, content: string}>  $messages
+     * @param  list<array{role: string, content: string|list<array<string, mixed>>}>  $messages
+     * @param  list<array<string, mixed>>|null  $tools
      */
-    public function send(#[\SensitiveParameter] string $apiKey, string $model, array $system, array $messages, int $maxTokens, bool $fallback = true, ?array $thinking = null, ?array $outputConfig = null): BetaMessage
+    public function send(#[\SensitiveParameter] string $apiKey, string $model, array $system, array $messages, int $maxTokens, bool $fallback = true, ?array $thinking = null, ?array $outputConfig = null, ?array $tools = null, ?array $toolChoice = null): BetaMessage
     {
         return $this->client($apiKey)->beta->messages->create(
-            ...$this->params($model, $system, $messages, $maxTokens, $fallback, $thinking, $outputConfig),
+            ...$this->params($model, $system, $messages, $maxTokens, $fallback, $thinking, $outputConfig, $tools, $toolChoice),
             betas: $fallback ? [self::FALLBACK_BETA] : null,
         );
     }
@@ -58,7 +59,7 @@ class AnthropicChat
     }
 
     /** @return array<string, mixed> */
-    private function params(string $model, array $system, array $messages, int $maxTokens, bool $fallback, ?array $thinking = null, ?array $outputConfig = null): array
+    private function params(string $model, array $system, array $messages, int $maxTokens, bool $fallback, ?array $thinking = null, ?array $outputConfig = null, ?array $tools = null, ?array $toolChoice = null): array
     {
         return array_filter([
             'maxTokens' => $maxTokens,
@@ -73,6 +74,8 @@ class AnthropicChat
             ]), $system),
             'thinking' => $thinking,
             'outputConfig' => $outputConfig,
+            'tools' => $tools,
+            'toolChoice' => $toolChoice,
             // If Claude declines on policy grounds, Anthropic retries on its default fallback model.
             'fallbacks' => $fallback ? 'default' : null,
         ], fn ($value) => $value !== null);

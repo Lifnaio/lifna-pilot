@@ -29,8 +29,14 @@
                     @if ($task->pull_request_url)
                         <div><dt class="text-xs text-slate-500">Pull request</dt><dd><a href="{{ $task->pull_request_url }}" class="inline-flex items-center gap-1 font-medium text-purple-700 hover:underline" target="_blank" rel="noopener"><iconify-icon icon="lucide:git-pull-request"></iconify-icon> #{{ $task->pull_request_number }}</a></dd></div>
                     @endif
-                    <div><dt class="text-xs text-slate-500">Source</dt><dd class="text-slate-800">Created in Pilot</dd></div>
-                    <div><dt class="text-xs text-slate-500">Started by</dt><dd class="text-slate-800">{{ $task->creator?->name ?? 'A former member' }}</dd></div>
+                    <div><dt class="text-xs text-slate-500">Source</dt><dd class="text-slate-800">
+                        @if ($task->external_url)
+                            <a href="{{ $task->external_url }}" class="inline-flex items-center gap-1 font-medium text-purple-700 hover:underline" target="_blank" rel="noopener"><iconify-icon icon="lucide:circle-dot"></iconify-icon> {{ $task->sourceLabel() }}</a>
+                        @else
+                            {{ $task->sourceLabel() }}
+                        @endif
+                    </dd></div>
+                    <div><dt class="text-xs text-slate-500">{{ $task->isImported() ? 'Imported by' : 'Started by' }}</dt><dd class="text-slate-800">{{ $task->creator?->name ?? 'A former member' }}</dd></div>
                     @if ($canSeeSpend)
                         <div><dt class="text-xs text-slate-500">Spend so far</dt><dd class="text-slate-800">~${{ number_format($task->estimatedCost(), 2) }} · {{ number_format($task->tokensUsed()) }} tokens</dd></div>
                     @endif

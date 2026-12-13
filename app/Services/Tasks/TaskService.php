@@ -12,6 +12,7 @@ use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AuditLogger;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -28,16 +29,64 @@ class TaskService
 
         $needsName = blank($title);
 
-        $task = DB::transaction(function () use ($project, $actor, $title, $description, $repository, $needsName): Task {
-            $task = $project->tasks()->create([
-                'project_repository_id' => $repository?->id,
-                'created_by' => $actor->id,
-                'title' => $needsName ? Str::limit(Str::squish($description), 80) : trim($title),
-                'description' => $description,
-                'source' => Task::SOURCE_MANUAL,
-            ]);
+        return $this->start($project, $actor, [
+            'project_repository_id' => $repository?->id,
+            'title' => $needsName ? Str::limit(Str::squish($description), 80) : trim($title),
+            'description' => $description,
+            'source' => Task::SOURCE_MANUAL,
+        ], $needsName);
+    }
 
-            $this->audit->record($project->organisation, $actor, 'task.created', $task, ['source' => Task::SOURCE_MANUAL]);
+    /**
+     * Starts a task from an issue or ticket elsewhere. Importing the same item again returns the
+     * task that already exists, so the conversation and approvals stay in one place.
+     */
+    public function import(Project $project, User $actor, ProjectRepository $repository, string $source, string $externalId, string $externalUrl, string $title, string $description): Task
+    {
+        if ($repository->project_id !== $project->id) {
+            throw new InvalidArgumentException('That repository is not part of this project.');
+        }
+
+        // The link is shown to the team, so only accept a web address.
+        if (! str_starts_with($externalUrl, 'https://')) {
+            throw new InvalidArgumentException('The source link must be an https:// address.');
+        }
+
+        $existing = fn () => $project->tasks()->withTrashed()->where('source', $source)->where('external_id', $externalId)->first();
+
+        if ($task = $existing()) {
+            if ($task->trashed()) {
+                $task->restore();
+            }
+
+            return $task;
+        }
+
+        try {
+            return $this->start($project, $actor, [
+                'project_repository_id' => $repository->id,
+                'title' => Str::limit(Str::squish($title), 200, ''),
+                'description' => $description,
+                'source' => $source,
+                'external_id' => $externalId,
+                'external_url' => $externalUrl,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            // Two people imported the same issue at once; both end up on the one task.
+            return $existing();
+        }
+    }
+
+    /** @param  array<string, mixed>  $attributes */
+    private function start(Project $project, User $actor, array $attributes, bool $needsName = false): Task
+    {
+        $task = DB::transaction(function () use ($project, $actor, $attributes): Task {
+            $task = $project->tasks()->create([...$attributes, 'created_by' => $actor->id]);
+
+            $this->audit->record($project->organisation, $actor, 'task.created', $task, array_filter([
+                'source' => $task->source,
+                'external_id' => $task->external_id,
+            ]));
 
             return $task;
         });

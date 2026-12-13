@@ -25,7 +25,7 @@ On GitHub, go to **Settings → Developer settings → GitHub Apps → New GitHu
 | Metadata | Read-only | Mandatory; lists repositories |
 | Contents | Read and write | Read files for planning; commit an approved plan's files to a new `pilot/…` branch |
 | Pull requests | Read and write | Open draft pull requests for approved plans (never merges) |
-| Issues | Read-only | Import GitHub issues as tasks (planned) |
+| Issues | Read-only | Import GitHub issues as tasks |
 
 ### Organisation permissions
 

@@ -10,13 +10,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'created_by', 'title', 'description', 'source', 'status', 'branch', 'pull_request_number', 'pull_request_url'])]
+#[Fillable(['project_id', 'project_repository_id', 'created_by', 'title', 'description', 'source', 'external_id', 'external_url', 'status', 'branch', 'pull_request_number', 'pull_request_url'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
     use HasFactory, SoftDeletes;
 
     public const SOURCE_MANUAL = 'manual';
+
+    public const SOURCE_GITHUB_ISSUE = 'github_issue';
 
     public const STATUS_PLANNING = 'open';
 
@@ -37,6 +39,19 @@ class Task extends Model
             self::STATUS_PR_OPEN => 'Pull request open',
             default => 'Planning',
         };
+    }
+
+    public function sourceLabel(): string
+    {
+        return match ($this->source) {
+            self::SOURCE_GITHUB_ISSUE => 'GitHub issue '.$this->external_id,
+            default => 'Created in Pilot',
+        };
+    }
+
+    public function isImported(): bool
+    {
+        return $this->source !== self::SOURCE_MANUAL;
     }
 
     /** @return BelongsTo<Project, $this> */

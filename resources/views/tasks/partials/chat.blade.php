@@ -2,7 +2,7 @@
     <div class="flex gap-3">
         <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-purple-100 text-xs font-semibold text-purple-800">{{ mb_strtoupper(mb_substr($task->creator?->name ?? '?', 0, 1)) }}</span>
         <div class="min-w-0 flex-1">
-            <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">{{ $task->creator?->name ?? 'A former member' }}</span> · {{ $task->created_at->diffForHumans() }}</p>
+            <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">{{ $task->creator?->name ?? 'A former member' }}</span>@if ($task->isImported()) imported <a href="{{ $task->external_url }}" class="text-purple-700 hover:underline" target="_blank" rel="noopener">{{ $task->sourceLabel() }}</a>@endif · {{ $task->created_at->diffForHumans() }}</p>
             <div class="mt-1 whitespace-pre-line rounded-2xl rounded-tl-sm bg-white px-4 py-3 text-sm text-slate-800 shadow-sm ring-1 ring-slate-200">{{ $task->description }}</div>
         </div>
     </div>

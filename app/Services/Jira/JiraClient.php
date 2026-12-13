@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Http;
  */
 class JiraClient
 {
-    public const SCOPES = ['read:jira-work', 'offline_access'];
+    public const SCOPES = ['read:jira-work', 'write:jira-work', 'offline_access'];
 
     private const ISSUE_FIELDS = ['summary', 'status', 'issuetype', 'assignee', 'reporter', 'project', 'updated', 'priority', 'labels'];
 
@@ -155,6 +155,45 @@ class JiraClient
         usort($statuses, fn (array $a, array $b) => ($order[$a['category']] ?? 3) <=> ($order[$b['category']] ?? 3));
 
         return $statuses;
+    }
+
+    /**
+     * Posts as the signed-in person. Marked internal, so on a service desk customers never see a comment their agent didn't mean to share.
+     *
+     * @return string the new comment's id
+     */
+    public function addComment(JiraConnection $connection, string $cloudId, string $key, string $text): string
+    {
+        return (string) $this->site($connection, $cloudId)
+            ->post('/rest/api/3/issue/'.rawurlencode($key).'/comment', [
+                'body' => $this->textToAdf($text),
+                'properties' => [['key' => 'sd.public.comment', 'value' => ['internal' => true]]],
+            ])
+            ->throw()
+            ->json('id');
+    }
+
+    /** Plain text to Atlassian Document Format: blank lines split paragraphs, single newlines become line breaks. */
+    public function textToAdf(string $text): array
+    {
+        $paragraphs = [];
+
+        foreach (preg_split('/\R{2,}/', trim($text)) as $block) {
+            $content = [];
+
+            foreach (preg_split('/\R/', $block) as $i => $line) {
+                if ($i > 0) {
+                    $content[] = ['type' => 'hardBreak'];
+                }
+                if ($line !== '') {
+                    $content[] = ['type' => 'text', 'text' => $line];
+                }
+            }
+
+            $paragraphs[] = ['type' => 'paragraph', 'content' => $content];
+        }
+
+        return ['type' => 'doc', 'version' => 1, 'content' => $paragraphs];
     }
 
     /** Atlassian Document Format to plain text, keeping paragraphs, lists and code readable. */

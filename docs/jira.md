@@ -7,7 +7,7 @@ Pilot only reads Jira for now. It never changes tickets.
 ## 1. Create the Atlassian app
 
 1. Go to the [Atlassian developer console](https://developer.atlassian.com/console/myapps/) and choose **Create → OAuth 2.0 integration**.
-2. Under **Permissions**, add **Jira API** and enable the `read:jira-work` scope.
+2. Under **Permissions**, add **Jira API** and enable the `read:jira-work` and `write:jira-work` scopes. Pilot uses write access only to post comments a person has approved.
 3. Under **Authorization**, set the callback URL to `https://pilot.example.com/integrations/jira/callback`, using your `APP_URL`.
 4. Under **Distribution**, make the app shareable if people from more than one Atlassian organisation will connect.
 5. Copy the client ID and secret from **Settings**.
@@ -39,9 +39,15 @@ On **Jira projects for each Pilot project**, an owner or admin can turn on **Pic
 - A picked-up task someone deleted is not picked up again.
 - Change the label with `PILOT_JIRA_LABEL`. The scheduler must be running (see `docs/deploy-laravel-cloud.md`).
 
+## Support triage
+
+A ticket imported or picked up from a Jira project linked as **Support** becomes a triage task instead of a change task. The agent investigates the ticket against the repository and drafts a Jira comment: what it found, the likely cause, what else is needed from the reporter and a suggested next step. It doesn't write a code plan.
+
+The draft appears in the task chat. Someone with approval rights can edit it and choose **Post to Jira**; it's posted as them, as an internal note on service desk tickets, and audited. A newer draft from the agent replaces an unposted one, so an old draft can't be posted by mistake. If the ticket needs a code change, start a separate task.
+
 ## Security
 
-- Pilot asks only for `read:jira-work` and `offline_access`.
+- Pilot asks for `read:jira-work`, `write:jira-work` and `offline_access`. Write access is used for one thing: posting a triage comment a person approved, as that person, marked internal on service desk tickets. Accounts linked before write access was added must unlink and link again to post comments.
 - Access and refresh tokens are stored encrypted, one pair per person per team, and are never shown or logged. Atlassian rotates refresh tokens, and Pilot saves each new one.
 - If a person revokes Pilot in their Atlassian account, Pilot unlinks them and asks them to connect again.
 - Disconnecting the site removes every person's link for that team. Imported tasks stay.

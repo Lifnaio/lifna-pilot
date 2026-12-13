@@ -81,6 +81,7 @@ class TaskController extends Controller
             'canApprove' => $request->user()->can('approvePlan', $project),
             'plans' => $task->plans()->with('decider:id,name')->get()->keyBy('task_message_id'),
             'latestPlanId' => $task->latestPlan()?->id,
+            'jiraComments' => $task->jiraComments()->with('poster:id,name')->get()->keyBy('task_message_id'),
             'steps' => $this->progress->steps($task),
             'canSeeSpend' => $request->user()->can('update', $project) || $task->created_by === $request->user()->id,
         ];

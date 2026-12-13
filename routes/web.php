@@ -8,6 +8,7 @@ use App\Http\Controllers\GitHubConnectionController;
 use App\Http\Controllers\GitHubIssueController;
 use App\Http\Controllers\GitHubWebhookController;
 use App\Http\Controllers\InvitationController;
+use App\Http\Controllers\JiraCommentController;
 use App\Http\Controllers\JiraConnectionController;
 use App\Http\Controllers\JiraIssueController;
 use App\Http\Controllers\MemberController;
@@ -62,6 +63,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/tasks/{task}/messages', [TaskMessageController::class, 'store'])->scopeBindings()->name('projects.tasks.messages.store');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/approve', [TaskPlanController::class, 'approve'])->scopeBindings()->name('projects.tasks.plans.approve');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/changes', [TaskPlanController::class, 'requestChanges'])->scopeBindings()->name('projects.tasks.plans.changes');
+    Route::post('/projects/{project}/tasks/{task}/jira-comments/{jiraComment}', [JiraCommentController::class, 'post'])->scopeBindings()->name('projects.tasks.jira-comments.post');
     Route::post('/projects/{project}/tasks/{task}/reply-now', [TaskMessageController::class, 'replyNow'])->scopeBindings()->name('projects.tasks.reply-now');
     Route::post('/projects/{project}/tasks/{task}/retry', [TaskMessageController::class, 'retry'])->scopeBindings()->name('projects.tasks.retry');
     Route::post('/projects/{project}/repositories/{repository}/scan', [RepositoryHealthController::class, 'scan'])->scopeBindings()->name('projects.repositories.scan');

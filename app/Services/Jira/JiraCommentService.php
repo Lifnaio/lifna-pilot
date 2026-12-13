@@ -1,0 +1,103 @@
+<?php
+
+namespace App\Services\Jira;
+
+use App\Models\JiraComment;
+use App\Models\Task;
+use App\Models\TaskMessage;
+use App\Models\User;
+use App\Services\AuditLogger;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+
+/**
+ * Support triage: the agent drafts a Jira comment, and nothing reaches Jira until a person with approval rights posts it.
+ */
+class JiraCommentService
+{
+    public const MAX_BODY = 20000;
+
+    public function __construct(
+        private readonly JiraClient $jira,
+        private readonly JiraConnectionService $connections,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    public function recordFromReply(Task $task, TaskMessage $reply): ?JiraComment
+    {
+        if (! $task->isTriage() || ! preg_match('#<jira_comment>(.*?)</jira_comment>#s', (string) $reply->body, $match) || trim($match[1]) === '') {
+            return null;
+        }
+
+        return DB::transaction(function () use ($task, $reply, $match): JiraComment {
+            // A new draft replaces the old one, so nobody can post a draft the agent has since revised.
+            $task->jiraComments()->where('status', JiraComment::STATUS_PROPOSED)->update(['status' => JiraComment::STATUS_SUPERSEDED]);
+
+            $comment = $task->jiraComments()->create([
+                'task_message_id' => $reply->id,
+                'body' => mb_substr(trim($match[1]), 0, self::MAX_BODY),
+            ]);
+
+            $reply->update(['body' => trim(preg_replace('#<jira_comment>.*?</jira_comment>#s', '', (string) $reply->body))]);
+            $task->update(['status' => Task::STATUS_COMMENT_READY]);
+
+            return $comment;
+        });
+    }
+
+    /**
+     * Posts exactly the text the approver submitted, as the approver's own Atlassian account.
+     *
+     * @throws InvalidArgumentException when the draft is stale or the person can't post
+     */
+    public function post(JiraComment $comment, User $actor, string $body): JiraComment
+    {
+        $body = trim($body);
+        $task = $comment->task;
+        $organisation = $task->project->organisation;
+
+        if ($body === '' || mb_strlen($body) > self::MAX_BODY) {
+            throw new InvalidArgumentException('Write a comment of up to 20,000 characters.');
+        }
+        if ($task->source !== Task::SOURCE_JIRA || ! $organisation->hasJiraSite()) {
+            throw new InvalidArgumentException('This task is not linked to a Jira ticket.');
+        }
+
+        $connection = $this->connections->connectionFor($organisation, $actor)
+            ?? throw new InvalidArgumentException('Link your Atlassian account to post comments to Jira.');
+
+        return DB::transaction(function () use ($comment, $actor, $body, $task, $organisation, $connection): JiraComment {
+            $comment = JiraComment::whereKey($comment->id)->lockForUpdate()->firstOrFail();
+
+            if ($comment->status !== JiraComment::STATUS_PROPOSED) {
+                throw new InvalidArgumentException('This draft has been replaced or already posted.');
+            }
+
+            try {
+                $id = $this->jira->addComment($connection, $organisation->jira_cloud_id, $task->external_id, $body);
+            } catch (RequestException $e) {
+                throw new InvalidArgumentException(in_array($e->response->status(), [401, 403], true)
+                    ? 'Your Atlassian link can\'t post comments yet. Unlink it in Jira settings and link it again to allow commenting.'
+                    : 'Jira could not take the comment. Please try again.');
+            }
+
+            $comment->update([
+                'status' => JiraComment::STATUS_POSTED,
+                'posted_by' => $actor->id,
+                'posted_body' => $body,
+                'jira_comment_id' => $id,
+                'posted_at' => now(),
+            ]);
+            $task->update(['status' => Task::STATUS_COMMENT_POSTED]);
+
+            $this->audit->record($organisation, $actor, 'jira.comment_posted', $comment, [
+                'key' => $task->external_id,
+                'jira_comment_id' => $id,
+                'edited' => $body !== $comment->body,
+            ]);
+
+            return $comment;
+        });
+    }
+}

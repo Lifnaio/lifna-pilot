@@ -46,14 +46,12 @@
             @endforelse
         </x-lifna::card>
 
-        <x-lifna::card title="Tasks" padding="p-0">
+        {{-- overflow-visible lets the Import menu open past the card edge. --}}
+        <x-lifna::card title="Tasks" padding="p-0" class="overflow-visible">
             @if ($canCreateTask && $tasks->isNotEmpty())
                 <x-slot:actions>
                     @if ($repositories->isNotEmpty())
-                        <x-lifna::button variant="secondary" size="sm" icon="lucide:github" :href="route('projects.issues.index', $project)">Import issue</x-lifna::button>
-                        @if ($project->organisation->hasJiraSite())
-                            <x-lifna::button variant="secondary" size="sm" icon="lucide:ticket" :href="route('projects.jira.index', $project)">Import from Jira</x-lifna::button>
-                        @endif
+                        <x-import-menu :project="$project" size="sm" />
                     @endif
                     <x-lifna::button size="sm" icon="lucide:plus" :href="route('projects.tasks.create', $project)">New task</x-lifna::button>
                 </x-slot:actions>
@@ -80,10 +78,7 @@
                             <div class="flex flex-wrap justify-center gap-2">
                                 <x-lifna::button icon="lucide:plus" :href="route('projects.tasks.create', $project)">New task</x-lifna::button>
                                 @if ($repositories->isNotEmpty())
-                                    <x-lifna::button variant="secondary" icon="lucide:github" :href="route('projects.issues.index', $project)">Import a GitHub issue</x-lifna::button>
-                                    @if ($project->organisation->hasJiraSite())
-                                        <x-lifna::button variant="secondary" icon="lucide:ticket" :href="route('projects.jira.index', $project)">Import from Jira</x-lifna::button>
-                                    @endif
+                                    <x-import-menu :project="$project" />
                                 @endif
                             </div>
                         </x-slot:action>

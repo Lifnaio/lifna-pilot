@@ -34,7 +34,8 @@ class Task extends Model
     {
         return match ($this->status) {
             self::STATUS_PLAN_READY => 'Plan ready for review',
-            self::STATUS_APPROVED => 'Plan approved',
+            // Approval moves straight to implementing, so resting here means the last attempt failed.
+            self::STATUS_APPROVED => 'Needs a retry',
             self::STATUS_IMPLEMENTING => 'Writing the change',
             self::STATUS_PR_OPEN => 'Pull request open',
             default => 'Planning',
@@ -52,6 +53,16 @@ class Task extends Model
     public function isImported(): bool
     {
         return $this->source !== self::SOURCE_MANUAL;
+    }
+
+    public function statusTone(): string
+    {
+        return match ($this->status) {
+            self::STATUS_PR_OPEN => 'success',
+            self::STATUS_PLAN_READY => 'warning',
+            self::STATUS_APPROVED => 'danger',
+            default => 'purple',
+        };
     }
 
     /** @return BelongsTo<Project, $this> */

@@ -604,3 +604,81 @@ test('a draft pull request falls back to a normal one when drafts are not allowe
     expect($pr)->toBe(['number' => 8, 'url' => 'https://github.com/acme/nodraft/pull/8']);
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/acme/nodraft/pulls') && $r['draft'] === false);
 });
+
+test('the progress panel follows a task from planning to an open pull request', function () {
+    [$user, $project, $repository] = taskTeam();
+    fakeClaude(claudeReply('Which pages should change?'));
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Docs', 'description' => 'Add docs', 'repository_id' => $repository->id]);
+    $task = Task::sole();
+
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSeeInOrder(['Progress', 'Planning', 'The agent is clarifying the request', 'Plan review', 'Building', 'Pull request', 'UAT sign-off', 'Merged']);
+});
+
+test('the progress panel shows a plan waiting for review, then the revision', function () {
+    [$approver, $project, $task] = taskWithPlan();
+    $this->actingAs($approver)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('v1 is waiting for approval');
+
+    fakeClaude(claudeReply('Should AGENTS.md just point to CLAUDE.md?'));
+    $this->post(route('projects.tasks.plans.changes', [$project, $task, $task->plans()->sole()]), ['note' => 'Also add AGENTS.md']);
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Revising the plan')
+        ->assertSee('Changes requested on v1');
+});
+
+test('after the pull request opens, the steps show who approved and the pull request', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    fakeClaude(...implementationReplies());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Plan approved')
+        ->assertSee('v1 by Sam')
+        ->assertSee('Change written')
+        ->assertSee('Pull request open')
+        ->assertSee('#7, waiting for review in GitHub');
+});
+
+test('a change that stopped part way shows as failed with Try again, instead of running forever', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $plan = $task->plans()->sole();
+    $plan->update(['status' => 'approved', 'decided_by' => $user->id, 'decided_at' => now()->subMinutes(15)]);
+    $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+    $progress = $task->messages()->create(['role' => 'assistant', 'status' => TaskMessage::STATUS_PENDING]);
+    TaskMessage::whereKey($progress->id)->update(['created_at' => now()->subMinutes(15)]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Building failed')
+        ->assertSee('Pilot stopped before the change was finished. Try again.')
+        ->assertSee('Needs a retry');
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
+
+    fakeGitHubWrites();
+    fakeClaude(...implementationReplies());
+    $this->post(route('projects.tasks.retry', [$project, $task]))->assertRedirect();
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
+});
+
+test('a task left on "Writing the change" after its attempt failed is recovered on the next view', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $task->plans()->sole()->update(['status' => 'approved', 'decided_by' => $user->id, 'decided_at' => now()]);
+    $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+    $task->messages()->create(['role' => 'assistant', 'status' => TaskMessage::STATUS_FAILED, 'error' => 'The agent stopped before replying. Try again.']);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Building failed');
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
+});
+
+test('the polled chat carries fresh progress steps for the sidebar', function () {
+    [$user, $project, $task] = taskWithPlan();
+
+    $this->actingAs($user)->get(route('projects.tasks.messages', [$project, $task]), ['X-Requested-With' => 'XMLHttpRequest'])
+        ->assertSee('<template data-progress>', false)
+        ->assertSee('v1 is waiting for approval');
+});

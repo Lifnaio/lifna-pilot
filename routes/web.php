@@ -9,6 +9,8 @@ use App\Http\Controllers\MemberController;
 use App\Http\Controllers\OrganisationSwitchController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\ProjectRepositoryController;
+use App\Http\Controllers\TaskController;
+use App\Http\Controllers\TaskMessageController;
 use App\Http\Controllers\TeamController;
 use Illuminate\Support\Facades\Route;
 
@@ -35,10 +37,15 @@ Route::middleware('auth')->group(function () {
     Route::delete('/settings/invitations/{invitation}', [InvitationController::class, 'destroy'])->name('member-invitations.destroy');
 
     Route::resource('projects', ProjectController::class)->only(['index', 'create', 'store', 'show']);
+    Route::resource('projects.tasks', TaskController::class)->only(['create', 'store', 'show'])->scoped();
+    Route::get('/projects/{project}/tasks/{task}/messages', [TaskController::class, 'messages'])->scopeBindings()->name('projects.tasks.messages');
+    Route::post('/projects/{project}/tasks/{task}/messages', [TaskMessageController::class, 'store'])->scopeBindings()->name('projects.tasks.messages.store');
+    Route::post('/projects/{project}/tasks/{task}/retry', [TaskMessageController::class, 'retry'])->scopeBindings()->name('projects.tasks.retry');
     Route::resource('projects.repositories', ProjectRepositoryController::class)->only(['create', 'store', 'destroy'])->scoped();
 
     Route::get('/settings/ai', [AiSettingsController::class, 'show'])->name('settings.ai');
     Route::put('/settings/ai', [AiSettingsController::class, 'update'])->name('settings.ai.update');
+    Route::put('/settings/ai/model', [AiSettingsController::class, 'updateModel'])->name('settings.ai.model');
     Route::delete('/settings/ai', [AiSettingsController::class, 'destroy'])->name('settings.ai.destroy');
 
     Route::post('/github/connect', [GitHubConnectionController::class, 'start'])->name('github.connect');

@@ -93,8 +93,23 @@
                         @php($isCurrent = $currentProject instanceof \App\Models\Project && $currentProject->is($sidebarProject))
                         <x-sidebar.link :href="route('projects.show', $sidebarProject)" :icon="$isCurrent ? 'lucide:folder-open' : 'lucide:folder'" :active="$isCurrent && request()->routeIs('projects.show')">{{ $sidebarProject->name }}</x-sidebar.link>
                         @if ($isCurrent)
-                            {{-- Tasks will list here with their status once the task model lands. --}}
-                            <p class="py-1 pl-11 text-xs text-slate-400 group-data-[collapsed=true]/sidebar:hidden">No tasks yet</p>
+                            <div class="space-y-0.5 pl-6 group-data-[collapsed=true]/sidebar:hidden">
+                                @forelse ($sidebarTasks as $sidebarTask)
+                                    @php($isCurrentTask = request()->route('task') instanceof \App\Models\Task && request()->route('task')->is($sidebarTask))
+                                    <a href="{{ route('projects.tasks.show', [$sidebarProject, $sidebarTask]) }}" title="{{ $sidebarTask->title }}" @class([
+                                        'block truncate rounded-lg px-3 py-1.5 text-xs transition-colors',
+                                        'bg-purple-50 font-medium text-purple-800' => $isCurrentTask,
+                                        'text-slate-600 hover:bg-white/70 hover:text-slate-900' => ! $isCurrentTask,
+                                    ])>{{ $sidebarTask->title }}</a>
+                                @empty
+                                    <p class="px-3 py-1 text-xs text-slate-400">No tasks yet</p>
+                                @endforelse
+                                @can('createTask', $sidebarProject)
+                                    <a href="{{ route('projects.tasks.create', $sidebarProject) }}" class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-slate-500 hover:bg-white/70 hover:text-purple-700">
+                                        <iconify-icon icon="lucide:plus"></iconify-icon> New task
+                                    </a>
+                                @endcan
+                            </div>
                         @endif
                     @empty
                         <p class="px-3 text-xs text-slate-400 group-data-[collapsed=true]/sidebar:hidden">No projects yet</p>

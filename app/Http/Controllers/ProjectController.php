@@ -57,6 +57,8 @@ class ProjectController extends Controller
             'project' => $project,
             'repositories' => $project->repositories()->orderBy('full_name')->get(),
             'canUpdate' => $request->user()->can('update', $project),
+            'canCreateTask' => $request->user()->can('createTask', $project),
+            'tasks' => $project->tasks()->latest('updated_at')->with('creator:id,name')->limit(50)->get(),
         ]);
     }
 }

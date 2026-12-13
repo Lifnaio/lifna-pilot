@@ -43,11 +43,36 @@
             @endforelse
         </x-lifna::card>
 
-        <x-lifna::card title="Tasks">
-            <x-lifna::empty-state
-                icon="lucide:list-checks"
-                title="No tasks yet"
-                description="Once a repository is connected you'll be able to describe a change and review Pilot's plan before any code is written." />
+        <x-lifna::card title="Tasks" padding="p-0">
+            @if ($canCreateTask && $tasks->isNotEmpty())
+                <x-slot:actions>
+                    <x-lifna::button size="sm" icon="lucide:plus" :href="route('projects.tasks.create', $project)">New task</x-lifna::button>
+                </x-slot:actions>
+            @endif
+
+            @forelse ($tasks as $task)
+                <a href="{{ route('projects.tasks.show', [$project, $task]) }}" class="flex items-center gap-3 border-t border-slate-100 px-6 py-3 first:border-t-0 hover:bg-slate-50">
+                    <iconify-icon icon="lucide:message-square-text" class="text-slate-400"></iconify-icon>
+                    <div class="min-w-0 flex-1">
+                        <p class="truncate text-sm font-medium text-slate-800">{{ $task->title }}</p>
+                        <p class="text-xs text-slate-500">{{ $task->creator?->name ?? 'A former member' }} · updated {{ $task->updated_at->diffForHumans() }}</p>
+                    </div>
+                    <x-lifna::badge tone="purple">Planning</x-lifna::badge>
+                </a>
+            @empty
+                <x-lifna::empty-state
+                    icon="lucide:list-checks"
+                    title="No tasks yet"
+                    :description="$canCreateTask
+                        ? 'Describe a change and chat with the agent about it. You approve the plan before any code is written.'
+                        : 'Owners, admins and developers can start tasks.'">
+                    @if ($canCreateTask)
+                        <x-slot:action>
+                            <x-lifna::button icon="lucide:plus" :href="route('projects.tasks.create', $project)">New task</x-lifna::button>
+                        </x-slot:action>
+                    @endif
+                </x-lifna::empty-state>
+            @endforelse
         </x-lifna::card>
     </div>
 </x-layouts.app>

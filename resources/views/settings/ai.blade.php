@@ -30,5 +30,26 @@
                 <x-lifna::button icon="lucide:key-round">{{ $anthropic ? 'Replace key' : 'Save and verify' }}</x-lifna::button>
             </form>
         </x-lifna::card>
+
+        @if ($anthropic)
+            <x-lifna::card title="Chat model" subtitle="Used when the agent replies in a task chat. Short jobs, such as naming tasks, always use Claude Haiku 5.5.">
+                <form method="POST" action="{{ route('settings.ai.model') }}" class="space-y-4">
+                    @csrf
+                    @method('PUT')
+                    <fieldset class="space-y-2">
+                        <legend class="sr-only">Chat model</legend>
+                        @foreach (config('pilot.ai.chat_models') as $value => $label)
+                            <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-slate-200 px-4 py-3 text-sm hover:border-purple-200 has-[:checked]:border-purple-300 has-[:checked]:bg-purple-50">
+                                <input type="radio" name="chat_model" value="{{ $value }}" @checked($anthropic->chatModel() === $value) class="text-purple-700 focus:ring-purple-700">
+                                <span class="text-slate-800">{{ $label }}</span>
+                            </label>
+                        @endforeach
+                    </fieldset>
+                    <x-lifna::field-error :messages="$errors->get('chat_model')" />
+                    <p class="text-xs text-slate-500">Pilot caches the project and repository context between replies, so follow-up messages cost much less than the first. Each reply is capped at {{ number_format(config('pilot.ai.max_reply_tokens')) }} output tokens and each task at {{ number_format(config('pilot.ai.task_token_limit')) }} tokens.</p>
+                    <x-lifna::button variant="secondary" icon="lucide:check">Save model</x-lifna::button>
+                </form>
+            </x-lifna::card>
+        @endif
     </div>
 </x-layouts.app>

@@ -119,6 +119,36 @@ class GitHubApp
         ], $repositories);
     }
 
+    /** @return array{paths: list<string>, truncated: bool} */
+    public function repositoryTree(int $installationId, string $fullName, string $branch): array
+    {
+        $response = $this->api()->withToken($this->installationToken($installationId))
+            ->get("/repos/{$fullName}/git/trees/".rawurlencode($branch), ['recursive' => 1])
+            ->throw();
+
+        $paths = collect($response->json('tree', []))
+            ->where('type', 'blob')
+            ->pluck('path')
+            ->map(fn ($path) => (string) $path)
+            ->values()
+            ->all();
+
+        return ['paths' => $paths, 'truncated' => (bool) $response->json('truncated')];
+    }
+
+    public function readme(int $installationId, string $fullName): ?string
+    {
+        $response = $this->api()->withToken($this->installationToken($installationId))
+            ->withHeaders(['Accept' => 'application/vnd.github.raw+json'])
+            ->get("/repos/{$fullName}/readme");
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        return $response->throw()->body();
+    }
+
     public function installationToken(int $installationId): string
     {
         return (string) $this->api()

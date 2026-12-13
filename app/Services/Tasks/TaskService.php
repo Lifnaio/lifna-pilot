@@ -1,0 +1,104 @@
+<?php
+
+namespace App\Services\Tasks;
+
+use App\Jobs\GenerateAgentReply;
+use App\Jobs\NameTask;
+use App\Models\Project;
+use App\Models\ProjectRepository;
+use App\Models\Task;
+use App\Models\TaskMessage;
+use App\Models\User;
+use App\Services\AuditLogger;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+
+class TaskService
+{
+    public function __construct(private readonly AuditLogger $audit) {}
+
+    public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository): Task
+    {
+        if ($repository && $repository->project_id !== $project->id) {
+            throw new InvalidArgumentException('That repository is not part of this project.');
+        }
+
+        $needsName = blank($title);
+
+        $task = DB::transaction(function () use ($project, $actor, $title, $description, $repository, $needsName): Task {
+            $task = $project->tasks()->create([
+                'project_repository_id' => $repository?->id,
+                'created_by' => $actor->id,
+                'title' => $needsName ? Str::limit(Str::squish($description), 80) : trim($title),
+                'description' => $description,
+                'source' => Task::SOURCE_MANUAL,
+            ]);
+
+            $this->audit->record($project->organisation, $actor, 'task.created', $task, ['source' => Task::SOURCE_MANUAL]);
+
+            return $task;
+        });
+
+        if ($needsName) {
+            NameTask::dispatchAfterResponse($task);
+        }
+
+        $this->askAgent($task);
+
+        return $task;
+    }
+
+    public function sendMessage(Task $task, User $actor, string $body): TaskMessage
+    {
+        if ($task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists()) {
+            throw new InvalidArgumentException('Wait for the agent to finish replying first.');
+        }
+
+        $message = $task->messages()->create([
+            'user_id' => $actor->id,
+            'role' => TaskMessage::ROLE_USER,
+            'body' => $body,
+        ]);
+
+        $task->touch();
+        $this->askAgent($task);
+
+        return $message;
+    }
+
+    public function retry(Task $task): void
+    {
+        $last = $task->messages()->reorder('id', 'desc')->first();
+
+        if (! $last || $last->role !== TaskMessage::ROLE_ASSISTANT || $last->status !== TaskMessage::STATUS_FAILED) {
+            throw new InvalidArgumentException('There is nothing to retry.');
+        }
+
+        $last->delete();
+        $this->askAgent($task);
+    }
+
+    private function askAgent(Task $task): void
+    {
+        $limit = (int) config('pilot.ai.task_token_limit');
+
+        if ($limit > 0 && $task->tokensUsed() >= $limit) {
+            $task->messages()->create([
+                'role' => TaskMessage::ROLE_ASSISTANT,
+                'status' => TaskMessage::STATUS_FAILED,
+                'error' => 'This task has reached its token limit of '.number_format($limit).'. Start a new task or ask an admin to raise PILOT_TASK_TOKEN_LIMIT.',
+            ]);
+
+            return;
+        }
+
+        $reply = $task->messages()->create([
+            'role' => TaskMessage::ROLE_ASSISTANT,
+            'status' => TaskMessage::STATUS_PENDING,
+        ]);
+
+        // Runs after the page is sent, so no queue worker is needed and the browser isn't kept waiting.
+        GenerateAgentReply::dispatchAfterResponse($reply);
+    }
+}

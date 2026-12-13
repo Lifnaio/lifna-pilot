@@ -166,6 +166,44 @@ class JiraIssueController extends Controller
             : ['error', "{$task->external_id} wasn't found, or your Jira account can't see it."]));
     }
 
+    /** The ticket preview the Tickets tab opens in a dialog: an HTML fragment, fetched as the person each time. */
+    public function preview(Request $request, Project $project, string $key): View
+    {
+        $this->authorize('view', $project);
+        $this->authorize('createTask', $project);
+
+        $organisation = $project->organisation;
+        $connection = $this->jira->isConfigured() && $organisation->hasJiraSite() ? $this->connections->connectionFor($organisation, $request->user()) : null;
+        $repositories = $project->repositories()->orderBy('full_name')->get();
+        $repository = $repositories->firstWhere('id', (int) $request->query('repository')) ?? $repositories->firstWhere('jira_default', true) ?? $repositories->first();
+        $issue = null;
+        $error = null;
+
+        if (! $connection) {
+            $error = 'Link your Atlassian account to preview Jira tickets.';
+        } elseif (! $repository) {
+            $error = 'Add a GitHub repository to this project first.';
+        } else {
+            try {
+                $issue = $this->importer->preview($project, $connection, $key);
+                $error = $issue ? null : "{$key} wasn't found, or your Jira account can't see it.";
+            } catch (JiraNeedsReconnect $e) {
+                $this->connections->unlink($organisation, $request->user());
+                $error = $e->getMessage();
+            } catch (RequestException|ConnectionException) {
+                $error = 'Jira could not be reached. Please try again.';
+            }
+        }
+
+        return view('jira.preview', [
+            'project' => $project,
+            'key' => $key,
+            'issue' => $issue,
+            'repository' => $repository,
+            'error' => $error,
+        ]);
+    }
+
     private function status(mixed $value): string
     {
         $value = (string) $value;

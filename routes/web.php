@@ -108,6 +108,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/integrations/jira/callback', [JiraConnectionController::class, 'callback'])->name('jira.callback');
     Route::get('/projects/{project}/jira', [JiraIssueController::class, 'index'])->name('projects.jira.index');
     Route::post('/projects/{project}/jira', [JiraIssueController::class, 'store'])->name('projects.jira.store');
+    Route::get('/projects/{project}/jira/{key}/preview', [JiraIssueController::class, 'preview'])->where('key', '[A-Z][A-Z0-9_]{0,49}-[1-9][0-9]{0,9}')->name('projects.jira.preview');
 
     Route::post('/github/connect', [GitHubConnectionController::class, 'start'])->name('github.connect');
     Route::get('/github/setup', [GitHubConnectionController::class, 'setup'])->name('github.setup');

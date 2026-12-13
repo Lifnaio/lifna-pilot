@@ -237,6 +237,37 @@ class JiraIssueImporter
         return $result;
     }
 
+    /**
+     * A ticket to preview before picking it up. Only tickets from Jira projects linked to this Pilot project, the same
+     * ones the Tickets tab lists, so the preview can't be used to read the rest of the Jira site. Returns null when the
+     * ticket isn't one of those, doesn't exist, or this person can't see it.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function preview(Project $project, JiraConnection $connection, string $key): ?array
+    {
+        $linked = $project->jiraLinks()->pluck('jira_project_key')->all();
+
+        if (! preg_match(self::KEY_PATTERN, $key) || ! in_array(explode('-', $key)[0], $linked, true)) {
+            return null;
+        }
+
+        $issue = $this->jira->issue($connection, $project->organisation->jira_cloud_id, $key);
+
+        // A moved ticket answers under its new key, which may belong to a project that isn't linked.
+        if (! $issue || ! preg_match(self::KEY_PATTERN, $issue['key']) || ! in_array($issue['project'], $linked, true)) {
+            return null;
+        }
+
+        return [
+            ...$issue,
+            'url' => $project->organisation->jira_site_url.'/browse/'.$issue['key'],
+            'description' => Str::limit(trim($issue['description']), self::MAX_BODY, "\n\n(Cut short; the full ticket is in Jira.)"),
+            'task' => $project->tasks()->where('source', Task::SOURCE_JIRA)->where('external_id', $issue['key'])->first(),
+            'routed' => $this->routedRepository($project, $issue['labels']),
+        ];
+    }
+
     /** Returns null when the ticket doesn't exist or this person can't see it. */
     public function import(Project $project, User $actor, JiraConnection $connection, ProjectRepository $repository, string $key, bool $overnight = false): ?Task
     {

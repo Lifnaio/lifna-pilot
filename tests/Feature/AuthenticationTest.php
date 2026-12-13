@@ -54,7 +54,7 @@ test('users can sign in and see their dashboard', function () {
 
     $this->post('/login', ['email' => $user->email, 'password' => 'password'])->assertRedirect('/dashboard');
 
-    $this->get('/dashboard')->assertOk()->assertSee('Acme')->assertSee('Log out');
+    $this->get('/dashboard')->assertOk()->assertSee('Acme')->assertSee('Sign out');
 });
 
 test('a wrong password does not sign in', function () {

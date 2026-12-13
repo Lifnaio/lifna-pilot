@@ -15,10 +15,13 @@ class AppServiceProvider extends ServiceProvider
 
         View::composer('components.layouts.app', function ($view) {
             $user = auth()->user();
+            $organisation = $user ? app(CurrentOrganisation::class)->for($user) : null;
 
             $view->with([
-                'currentOrganisation' => $user ? app(CurrentOrganisation::class)->for($user) : null,
+                'currentOrganisation' => $organisation,
                 'organisations' => $user?->organisations()->orderByDesc('personal')->orderBy('name')->get() ?? collect(),
+                'sidebarProjects' => $organisation?->projects()->orderBy('name')->get(['id', 'organisation_id', 'name']) ?? collect(),
+                'currentProject' => request()->route('project'),
             ]);
         });
     }

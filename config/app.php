@@ -15,6 +15,9 @@ return [
 
     'name' => env('APP_NAME', 'Laravel'),
 
+    // Shown in the sidebar; set it in the deploy so people can tell which release they're on.
+    'version' => env('PILOT_VERSION'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Environment

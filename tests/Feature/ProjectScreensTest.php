@@ -114,3 +114,15 @@ test('the dashboard and sidebar render for a new user', function () {
         ->assertSee('Create your first project')
         ->assertSee(route('projects.index'));
 });
+
+test('the sidebar lists the current organisation\'s projects only', function () {
+    [$user, $organisation] = memberOf(OrganisationRole::Developer);
+    $project = Project::factory()->for($organisation)->create(['name' => 'Sidebar project']);
+    Project::factory()->create(['name' => 'Not mine']);
+
+    $this->actingAs($user)->get(route('projects.show', $project))
+        ->assertOk()
+        ->assertSee('Sidebar project')
+        ->assertDontSee('Not mine')
+        ->assertDontSee('New project');
+});

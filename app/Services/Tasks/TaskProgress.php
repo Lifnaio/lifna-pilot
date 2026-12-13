@@ -47,12 +47,20 @@ class TaskProgress
 
         $steps[] = $this->buildStep($task, $approved);
 
-        $steps[] = $task->status === Task::STATUS_PR_OPEN
-            ? $this->step('pull_request', 'Pull request open', self::CURRENT, "#{$task->pull_request_number}, waiting for review in GitHub", null)
-            : $this->step('pull_request', 'Pull request', self::UPCOMING, null, null);
+        $steps[] = match ($task->status) {
+            Task::STATUS_PR_OPEN => $this->step('pull_request', 'Pull request open', self::CURRENT, "#{$task->pull_request_number}, waiting for review in GitHub", null),
+            Task::STATUS_MERGED => $this->step('pull_request', 'Pull request reviewed', self::DONE, "#{$task->pull_request_number}", null),
+            Task::STATUS_PR_CLOSED => $this->step('pull_request', 'Pull request closed', self::FAILED, "#{$task->pull_request_number} was closed without merging", null),
+            default => $this->step('pull_request', 'Pull request', self::UPCOMING, null, null),
+        };
 
-        $steps[] = $this->step('uat', 'UAT sign-off', self::UPCOMING, 'Coming soon to Pilot', null);
-        $steps[] = $this->step('done', 'Merged', self::UPCOMING, 'Merging stays with people in GitHub', null);
+        $uat = $this->step('uat', 'UAT sign-off', self::UPCOMING, 'Coming soon to Pilot', null);
+        $merge = $task->status === Task::STATUS_MERGED
+            ? $this->step('done', 'Merged', self::DONE, 'Done', $task->merged_at)
+            : $this->step('done', 'Merged', self::UPCOMING, 'Merging stays with people in GitHub', null);
+
+        // Each repository says whether people test before or after merging, and the steps follow that order.
+        array_push($steps, ...(($task->repository?->uat_before_merge ?? true) ? [$uat, $merge] : [$merge, $uat]));
 
         return $steps;
     }
@@ -60,7 +68,7 @@ class TaskProgress
     /** @return array{key: string, label: string, state: string, detail: ?string, at: ?Carbon} */
     private function buildStep(Task $task, ?TaskPlan $approved): array
     {
-        if ($task->status === Task::STATUS_PR_OPEN) {
+        if (in_array($task->status, [Task::STATUS_PR_OPEN, ...Task::FINISHED], true)) {
             return $this->step('build', 'Change written', self::DONE, $task->branch, null);
         }
 

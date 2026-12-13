@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\Project;
+use App\Models\Task;
 use App\Services\CurrentOrganisation;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -24,7 +25,7 @@ class AppServiceProvider extends ServiceProvider
                 'sidebarProjects' => $organisation?->projects()->orderBy('name')->get(['id', 'organisation_id', 'name']) ?? collect(),
                 'currentProject' => $currentProject = request()->route('project'),
                 'sidebarTasks' => $currentProject instanceof Project
-                    ? $currentProject->tasks()->latest('updated_at')->limit(8)->get(['id', 'project_id', 'title'])
+                    ? $currentProject->tasks()->whereNotIn('status', Task::FINISHED)->latest('updated_at')->limit(8)->get(['id', 'project_id', 'title'])
                     : collect(),
             ]);
         });

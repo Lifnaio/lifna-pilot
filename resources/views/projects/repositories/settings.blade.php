@@ -43,6 +43,25 @@
                 <x-lifna::field-error :messages="$errors->get('pr_title_format')" />
             </div>
 
+            <fieldset>
+                <legend class="mb-1 block text-sm font-medium text-slate-700">UAT sign-off happens</legend>
+                <div class="flex flex-wrap gap-4 text-sm text-slate-700">
+                    <label class="inline-flex items-center gap-2"><input type="radio" name="uat_before_merge" value="1" @checked((string) old('uat_before_merge', (int) $repository->uat_before_merge) === '1') class="text-purple-700 focus:ring-purple-700"> Before the pull request is merged</label>
+                    <label class="inline-flex items-center gap-2"><input type="radio" name="uat_before_merge" value="0" @checked((string) old('uat_before_merge', (int) $repository->uat_before_merge) === '0') class="text-purple-700 focus:ring-purple-700"> After it's merged</label>
+                </div>
+                <p class="mt-1 text-xs text-slate-500">Most teams test a preview of the pull request first. Choose after if UAT happens on a shared test site once changes are merged.</p>
+            </fieldset>
+
+            <fieldset>
+                <legend class="mb-1 block text-sm font-medium text-slate-700">When a pull request is merged</legend>
+                <label class="inline-flex items-start gap-2 text-sm text-slate-700">
+                    <input type="hidden" name="close_issue_on_merge" value="0">
+                    <input type="checkbox" name="close_issue_on_merge" value="1" @checked(old('close_issue_on_merge', $repository->close_issue_on_merge)) class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
+                    <span>Close the GitHub issue it came from. Pilot writes <code>Closes #12</code> in the pull request, so GitHub closes the issue when a person merges. Turned off, Pilot writes <code>Refs #12</code> and the issue stays open.</span>
+                </label>
+                <p class="mt-1 text-xs text-slate-500">Either way, the task is marked done and leaves the sidebar once the pull request merges.</p>
+            </fieldset>
+
             <div class="flex items-center gap-2">
                 <x-lifna::button icon="lucide:check">Save settings</x-lifna::button>
                 <x-lifna::button variant="ghost" :href="route('projects.show', $project)">Back to project</x-lifna::button>

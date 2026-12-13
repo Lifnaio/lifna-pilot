@@ -39,6 +39,8 @@ class RepositorySettingsController extends Controller
                 }
             }],
             'open_as_draft' => ['required', 'boolean'],
+            'close_issue_on_merge' => ['sometimes', 'boolean'],
+            'uat_before_merge' => ['sometimes', 'boolean'],
             'pr_title_format' => ['nullable', 'string', 'max:120', $this->tokens(BranchNamer::TITLE_TOKENS), function (string $attribute, string $value, Closure $fail) {
                 if (! str_contains($value, '{title}')) {
                     $fail('Include {title} so the pull request says what it does.');
@@ -46,6 +48,8 @@ class RepositorySettingsController extends Controller
             }],
         ]);
 
+        $data['close_issue_on_merge'] = $request->boolean('close_issue_on_merge');
+        $data['uat_before_merge'] = $request->boolean('uat_before_merge', $repository->uat_before_merge);
         $before = $repository->only(array_keys($data));
         $repository->update($data);
 

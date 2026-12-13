@@ -236,6 +236,25 @@ class GitHubApp
         return (string) $commit;
     }
 
+    /** @return array{state: string, merged: bool, merged_at: ?string, merged_by: ?string}|null */
+    public function pullRequest(int $installationId, string $fullName, int $number): ?array
+    {
+        $response = $this->repo($installationId)->get("/repos/{$fullName}/pulls/{$number}");
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        $pr = $response->throw()->json();
+
+        return [
+            'state' => (string) $pr['state'],
+            'merged' => (bool) ($pr['merged'] ?? false),
+            'merged_at' => $pr['merged_at'] ?? null,
+            'merged_by' => $pr['merged_by']['login'] ?? null,
+        ];
+    }
+
     /** @return array{number: int, url: string} */
     public function openPullRequest(int $installationId, string $fullName, string $head, string $base, string $title, string $body, bool $draft = true): array
     {

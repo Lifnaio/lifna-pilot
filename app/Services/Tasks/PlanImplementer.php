@@ -266,8 +266,8 @@ class PlanImplementer
     }
 
     /**
-     * Mentioning the issue makes GitHub link the pull request from the issue, with no extra
-     * permission. "Refs" rather than "Closes", so merging never closes the issue by surprise.
+     * Mentioning the issue makes GitHub link the pull request from the issue. Whether merging also
+     * closes it is a repository setting, so it never happens by surprise.
      */
     private function issueReference(Task $task, ProjectRepository $repository): string
     {
@@ -277,6 +277,9 @@ class PlanImplementer
 
         [$fullName, $number] = explode('#', $task->external_id, 2) + [1 => ''];
 
-        return "\n\nRefs ".($fullName === $repository->full_name ? '#'.$number : $task->external_id);
+        // "Closes" lets GitHub close the issue when a person merges, with no extra permission for Pilot.
+        $keyword = $repository->close_issue_on_merge ? 'Closes' : 'Refs';
+
+        return "\n\n{$keyword} ".($fullName === $repository->full_name ? '#'.$number : $task->external_id);
     }
 }

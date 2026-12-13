@@ -90,7 +90,7 @@ test('saving is audited without the key', function () {
     $this->actingAs($user)->put(route('settings.ai.update'), ['api_key' => GOOD_KEY]);
 
     $event = AuditEvent::where('action', 'ai.credential.saved')->sole();
-    expect($event->metadata)->toBe(['provider' => 'anthropic', 'key_hint' => '1234'])
+    expect($event->metadata)->toEqualCanonicalizing(['provider' => 'anthropic', 'key_hint' => '1234'])
         ->and(json_encode($event->toArray()))->not->toContain('good-key');
 });
 

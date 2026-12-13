@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\OrganisationRole;
 use App\Models\Organisation;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -35,6 +36,8 @@ class OrganisationService
             throw new InvalidArgumentException('Personal organisations cannot have other members.');
         }
 
+        $this->assertCanAssign($organisation, $actor, null, $role);
+
         if ($organisation->members()->whereKey($member->id)->exists()) {
             throw new InvalidArgumentException('That user is already a member.');
         }
@@ -47,6 +50,7 @@ class OrganisationService
     {
         DB::transaction(function () use ($organisation, $actor, $member, $role): void {
             $current = $this->lockedRole($organisation, $member);
+            $this->assertCanAssign($organisation, $actor, $current, $role);
 
             if ($current === OrganisationRole::Owner && $role !== OrganisationRole::Owner) {
                 $this->assertAnotherOwner($organisation, $member);
@@ -60,13 +64,37 @@ class OrganisationService
     public function removeMember(Organisation $organisation, User $actor, User $member): void
     {
         DB::transaction(function () use ($organisation, $actor, $member): void {
-            if ($this->lockedRole($organisation, $member) === OrganisationRole::Owner) {
+            $current = $this->lockedRole($organisation, $member);
+
+            // Anyone may leave; removing someone else follows the same rules as changing their role.
+            if (! $actor->is($member)) {
+                $this->assertCanAssign($organisation, $actor, $current, null);
+            }
+
+            if ($current === OrganisationRole::Owner) {
                 $this->assertAnotherOwner($organisation, $member);
             }
 
             $organisation->members()->detach($member->id);
             $this->audit->record($organisation, $actor, 'member.removed', $member);
         });
+    }
+
+    /**
+     * Admins manage members, but only owners can create, demote or remove owners,
+     * so an admin can never take over or lock out the people who own the team.
+     */
+    public function assertCanAssign(Organisation $organisation, User $actor, ?OrganisationRole $current, ?OrganisationRole $new): void
+    {
+        $actorRole = $organisation->roleOf($actor);
+
+        if (! $actorRole?->canManageMembers()) {
+            throw new AuthorizationException('You cannot manage members of this organisation.');
+        }
+
+        if (($current === OrganisationRole::Owner || $new === OrganisationRole::Owner) && $actorRole !== OrganisationRole::Owner) {
+            throw new AuthorizationException('Only an owner can add, change or remove owners.');
+        }
     }
 
     private function lockedRole(Organisation $organisation, User $member): OrganisationRole

@@ -68,6 +68,11 @@
                                 </button>
                             </form>
                         @endforeach
+                        <div class="my-1 border-t border-slate-100"></div>
+                        <a href="{{ route('teams.create') }}" role="menuitem" class="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-50">
+                            <iconify-icon icon="lucide:plus" class="flex-shrink-0 text-base text-slate-400"></iconify-icon>
+                            <span>New team</span>
+                        </a>
                     </div>
                 </div>
             @endif
@@ -96,9 +101,12 @@
                     @endforelse
                 </x-sidebar.section>
 
-                @if ($currentOrganisation && auth()->user()->can('manageIntegrations', $currentOrganisation))
-                    <x-sidebar.section label="Workspace">
-                        <x-sidebar.link :href="route('settings.ai')" icon="lucide:bot" :active="request()->routeIs('settings.ai*')">AI providers</x-sidebar.link>
+                @if ($currentOrganisation)
+                    <x-sidebar.section :label="$currentOrganisation->personal ? 'Workspace' : 'Team'">
+                        <x-sidebar.link :href="route('members.index')" icon="lucide:users" :active="request()->routeIs('members.*')">Members</x-sidebar.link>
+                        @can('manageIntegrations', $currentOrganisation)
+                            <x-sidebar.link :href="route('settings.ai')" icon="lucide:bot" :active="request()->routeIs('settings.ai*')">AI providers</x-sidebar.link>
+                        @endcan
                     </x-sidebar.section>
                 @endif
             </nav>

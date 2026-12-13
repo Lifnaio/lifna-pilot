@@ -96,11 +96,25 @@
                             <div class="space-y-0.5 pl-6 group-data-[collapsed=true]/sidebar:hidden">
                                 @forelse ($sidebarTasks as $sidebarTask)
                                     @php($isCurrentTask = request()->route('task') instanceof \App\Models\Task && request()->route('task')->is($sidebarTask))
-                                    <a href="{{ route('projects.tasks.show', [$sidebarProject, $sidebarTask]) }}" title="{{ $sidebarTask->title }}" @class([
-                                        'block truncate rounded-lg px-3 py-1.5 text-xs transition-colors',
+                                    <a href="{{ route('projects.tasks.show', [$sidebarProject, $sidebarTask]) }}" title="{{ $sidebarTask->title }} · {{ $sidebarTask->statusLabel() }}" @class([
+                                        'flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs transition-colors',
                                         'bg-purple-50 font-medium text-purple-800' => $isCurrentTask,
                                         'text-slate-600 hover:bg-white/70 hover:text-slate-900' => ! $isCurrentTask,
-                                    ])>{{ $sidebarTask->title }}</a>
+                                    ])>
+                                        <span data-task-status="{{ $sidebarTask->status }}" aria-hidden="true" @class([
+                                            'size-2 shrink-0 rounded-full',
+                                            // Same tones as the status badges on the dashboard and project page.
+                                            'bg-amber-500' => $sidebarTask->statusTone() === 'warning',
+                                            'bg-emerald-500' => $sidebarTask->statusTone() === 'success',
+                                            'bg-red-500' => $sidebarTask->statusTone() === 'danger',
+                                            'bg-slate-400' => $sidebarTask->statusTone() === 'neutral',
+                                            'bg-purple-500' => $sidebarTask->statusTone() === 'purple',
+                                            // Pulses while the agent is writing the change, the one state where nobody needs to act.
+                                            'animate-pulse' => $sidebarTask->status === \App\Models\Task::STATUS_IMPLEMENTING,
+                                        ])></span>
+                                        <span class="truncate">{{ $sidebarTask->title }}</span>
+                                        <span class="sr-only">({{ $sidebarTask->statusLabel() }})</span>
+                                    </a>
                                 @empty
                                     <p class="px-3 py-1 text-xs text-slate-400">No tasks yet</p>
                                 @endforelse

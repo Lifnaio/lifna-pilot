@@ -11,6 +11,10 @@
         </x-lifna::card>
     @else
         <div class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3" data-write-task>
+                <p class="text-sm text-slate-600">Pick up a ticket to start a task, or write one yourself if it isn't in Jira or GitHub.</p>
+                <x-lifna::button variant="secondary" size="sm" icon="lucide:pencil" :href="route('projects.tasks.create', [$project, 'write' => 1])">Write a task instead</x-lifna::button>
+            </div>
             <form method="GET" action="{{ route('projects.tickets', $project) }}" class="flex flex-wrap items-end gap-3" data-ticket-filters>
                 <div>
                     <x-lifna::label for="source">Source</x-lifna::label>
@@ -52,7 +56,7 @@
                 </div>
                 @if ($repositories->count() > 1)
                     <div>
-                        <x-lifna::label for="repository">Repository for Jira tickets</x-lifna::label>
+                        <x-lifna::label for="repository">{{ $repositories->contains(fn ($option) => $option->jiraLabels() !== []) ? 'Repository when no label matches' : 'Repository for Jira tickets' }}</x-lifna::label>
                         <select id="repository" name="repository" class="rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
                             @foreach ($repositories as $option)
                                 <option value="{{ $option->id }}" @selected($option->id === $repository->id)>{{ $option->full_name }}</option>
@@ -60,6 +64,7 @@
                         </select>
                     </div>
                 @endif
+                @include('jira.partials.saved-filters', ['statusNames' => collect($jiraStatuses)->flatten(1)->pluck('name', 'id')->all(), 'on' => $filters['use_saved']])
                 <label class="mb-2 inline-flex items-center gap-2 text-sm text-slate-700">
                     <input type="checkbox" name="hide_imported" value="1" @checked($filters['hide_imported']) class="rounded border-slate-300 text-purple-700 focus:ring-purple-700"> Hide tickets already picked up
                 </label>

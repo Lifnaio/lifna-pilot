@@ -69,6 +69,7 @@ function fakeAtlassian(array $sites = [JIRA_SITE], array $search = [], int $toke
             ]],
             ['name' => 'Story', 'statuses' => [['id' => '10001', 'name' => 'Backlog', 'statusCategory' => ['key' => 'new']]]],
         ]),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/project/*/statuses' => Http::response([]),
         'api.atlassian.com/ex/jira/cloud-1/rest/api/3/search/jql' => Http::response(['issues' => $search ?: [jiraIssue()], 'isLast' => true]),
         'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12*' => Http::response(jiraIssue('SHOP-12', ['description' => [
             'type' => 'doc', 'version' => 1, 'content' => [
@@ -669,4 +670,228 @@ test('posting needs the approver\'s own Atlassian link with comment permission',
     $organisation->jiraConnections()->delete();
     $this->actingAs($owner)->post(route('projects.tasks.jira-comments.post', [$project, $task, $comment]), ['body' => 'Draft'])
         ->assertSessionHas('error', 'Link your Atlassian account to post comments to Jira.');
+});
+
+test('owners save filters for a linked Jira project from its own workflow, and it is audited', function () {
+    [$owner, , $project] = jiraTeam();
+    linkJira($project, 'SHOP');
+    fakeAtlassian();
+
+    $this->actingAs($owner)->get(route('settings.jira'))->assertOk()
+        ->assertSee('Saved filters')->assertSee('Only tickets labelled')
+        ->assertSeeInOrder(['Hide tickets in these statuses', 'Backlog', 'Code review', 'Released']);
+
+    $this->put(route('settings.jira.projects'), ['links' => [$project->id => [
+        ['key' => 'SHOP', 'purpose' => 'work', 'filter_label' => 'AUC', 'hidden_statuses' => ['10003', '10002', '10003']],
+    ]]])->assertRedirect(route('settings.jira'));
+
+    $link = $project->jiraLinks()->sole();
+    expect($link->filter_label)->toBe('AUC')
+        ->and($link->hiddenStatusIds())->toBe(['10002', '10003'])
+        ->and(AuditEvent::where('action', 'project.jira_links_changed')->sole()->metadata['to'])->toBe(['SHOP work label:AUC hiding:10002,10003']);
+
+    // Clearing both turns the filters off.
+    $this->put(route('settings.jira.projects'), ['links' => [$project->id => [['key' => 'SHOP', 'purpose' => 'work', 'filter_label' => '']]]]);
+    expect($link->fresh()->hasSavedFilters())->toBeFalse();
+});
+
+test('saved filters keep their statuses when Jira cannot list the workflow', function () {
+    [$owner, , $project] = jiraTeam(linked: false);
+    linkJira($project, 'SHOP', ['hidden_status_ids' => ['10003']]);
+    fakeAtlassian();
+
+    $this->actingAs($owner)->get(route('settings.jira'))->assertOk()
+        ->assertSee('1 status hidden.')
+        ->assertSee('name="links['.$project->id.'][0][hidden_statuses][]" value="10003"', false);
+});
+
+test('saved filters refuse labels and statuses that are not plain values', function () {
+    [$owner, , $project] = jiraTeam();
+    fakeAtlassian();
+
+    $this->actingAs($owner)->put(route('settings.jira.projects'), ['links' => [$project->id => [['key' => 'SHOP', 'filter_label' => 'x" OR 1=1']]]])->assertSessionHasErrors();
+    $this->put(route('settings.jira.projects'), ['links' => [$project->id => [['key' => 'SHOP', 'hidden_statuses' => ['1) OR (1=1']]]]])->assertSessionHasErrors();
+
+    expect(JiraProjectLink::count())->toBe(0)
+        ->and(fn () => JiraIssueImporter::jql(['saved' => ['SHOP' => ['hidden_status_ids' => ['1) OR (1=1']]]]))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => JiraIssueImporter::jql(['saved' => ['SHOP' => ['label' => 'x" OR 1=1']]]))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => JiraIssueImporter::jql(['saved' => ['SHOP" OR 1=1' => ['label' => 'AUC']]]))->toThrow(InvalidArgumentException::class);
+});
+
+test('another team cannot change a project\'s saved filters', function () {
+    [, , $project] = jiraTeam();
+    $link = linkJira($project, 'SHOP');
+    [$outsider] = jiraTeam();
+    fakeAtlassian();
+
+    $this->actingAs($outsider)->put(route('settings.jira.projects'), ['links' => [$project->id => [['key' => 'SHOP', 'filter_label' => 'AUC', 'hidden_statuses' => ['10003']]]]]);
+    $this->actingAs($outsider)->get(route('settings.jira'))->assertDontSee('name="links['.$project->id.']', false);
+
+    expect($link->fresh()->hasSavedFilters())->toBeFalse();
+});
+
+test('the Jira picker applies saved filters, names them, and can leave them off for one search', function () {
+    [$user, , $project] = jiraTeam(OrganisationRole::Developer);
+    linkJira($project, 'SHOP', ['filter_label' => 'AUC', 'hidden_status_ids' => ['10003']]);
+    fakeAtlassian();
+
+    $this->actingAs($user)->get(route('projects.jira.index', $project))->assertOk()
+        ->assertSee('Use saved filters')->assertSee('SHOP: labelled AUC, hiding Released');
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && $r['jql'] === 'assignee = currentUser() AND statusCategory != Done AND project = "SHOP" AND (project != "SHOP" OR (labels = "AUC" AND status not in (10003))) ORDER BY updated DESC');
+
+    $this->get(route('projects.jira.index', [$project, 'use_saved' => '0']))->assertOk();
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && $r['jql'] === 'assignee = currentUser() AND statusCategory != Done AND project = "SHOP" ORDER BY updated DESC');
+});
+
+test('automatic pickup skips hidden statuses but keeps its own label', function () {
+    [$owner, , $project] = jiraTeam();
+    linkJira($project, 'SHOP', ['pickup_by' => $owner->id, 'filter_label' => 'AUC', 'hidden_status_ids' => ['10003', '10002']]);
+    fakeAtlassian();
+
+    app(JiraPickup::class)->run();
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && $r['jql'] === 'statusCategory != Done AND project = "SHOP" AND labels = "lifna-pilot" AND (project != "SHOP" OR (status not in (10003, 10002))) ORDER BY updated DESC');
+});
+
+test('owners choose to pick up tickets when they reach a status, and it is audited', function () {
+    [$owner, , $project] = jiraTeam();
+    fakeAtlassian();
+    linkJira($project, 'SHOP');
+
+    $this->actingAs($owner)->get(route('settings.jira'))->assertOk()
+        ->assertSee('Pick up tickets automatically')->assertSee('When they reach a status')->assertSee("Start a task when a ticket that isn't a task yet reaches one of these statuses", false);
+
+    $this->put(route('settings.jira.projects'), ['links' => [$project->id => [
+        ['key' => 'SHOP', 'purpose' => 'work', 'pickup' => '1', 'overnight' => '1', 'trigger' => 'status', 'pickup_statuses' => ['10002']],
+    ]]])->assertRedirect(route('settings.jira'));
+
+    $link = $project->jiraLinks()->sole();
+    expect($link->pickupTrigger())->toBe('status')
+        ->and($link->pickupStatusIds())->toBe(['10002'])
+        ->and(AuditEvent::where('action', 'project.jira_links_changed')->sole()->metadata['to'])->toBe(['SHOP work pickup on:status statuses:10002 overnight']);
+
+    $this->put(route('settings.jira.projects'), ['links' => [$project->id => [['key' => 'SHOP', 'pickup' => '1', 'trigger' => 'sometimes']]]])->assertSessionHasErrors();
+});
+
+test('pickup by status starts tickets that reach the status and are not tasks yet, planned overnight when asked', function () {
+    Bus::fake([SubmitOvernightReply::class]);
+    [$owner, , $project] = jiraTeam();
+    linkJira($project, 'SHOP', ['pickup_by' => $owner->id, 'pickup_overnight' => true, 'pickup_trigger' => 'status', 'pickup_status_ids' => ['10002'], 'hidden_status_ids' => ['10003']]);
+    fakeAtlassian();
+
+    expect(app(JiraPickup::class)->run())->toBe(1);
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && $r['jql'] === 'project = "SHOP" AND status in (10002) AND (project != "SHOP" OR (status not in (10003))) ORDER BY updated DESC');
+    Bus::assertDispatched(SubmitOvernightReply::class);
+
+    expect(app(JiraPickup::class)->run())->toBe(0)->and(Task::count())->toBe(1);
+});
+
+test('pickup on either the label or a status searches for both', function () {
+    [$owner, , $project] = jiraTeam();
+    linkJira($project, 'SHOP', ['pickup_by' => $owner->id, 'pickup_trigger' => 'either', 'pickup_status_ids' => ['10002', '10001']]);
+    fakeAtlassian();
+
+    app(JiraPickup::class)->run();
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && $r['jql'] === 'project = "SHOP" AND ((labels = "lifna-pilot" AND statusCategory != Done) OR status in (10002, 10001)) ORDER BY updated DESC');
+});
+
+test('pickup by status pauses until a status is chosen', function () {
+    [$owner, , $project] = jiraTeam();
+    $link = linkJira($project, 'SHOP', ['pickup_by' => $owner->id, 'pickup_trigger' => 'status']);
+    fakeAtlassian();
+
+    expect(app(JiraPickup::class)->run())->toBe(0)
+        ->and(app(JiraPickup::class)->blocker($link))->toBe('Choose at least one status to pick up from.');
+    Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql'));
+    $this->actingAs($owner)->get(route('settings.jira'))->assertSee('Pickup is paused. Choose at least one status to pick up from.');
+});
+
+test('owners send tickets to a repository by label, and it is audited', function () {
+    [$owner, , $project] = jiraTeam();
+    $auctions = $project->repositories()->sole();
+    $shop = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/bottle-shop']);
+    linkJira($project, 'SHOP');
+    fakeAtlassian();
+
+    $this->actingAs($owner)->get(route('settings.jira'))->assertOk()->assertSee('Send tickets to a repository by label');
+
+    $this->put(route('settings.jira.projects'), [
+        'links' => [$project->id => [['key' => 'SHOP', 'purpose' => 'work']]],
+        'routes' => [$project->id => [$auctions->id => 'AUC, auc ,', $shop->id => 'BS']],
+        'default_repository' => [$project->id => $shop->id],
+    ])->assertRedirect(route('settings.jira'));
+
+    expect($auctions->fresh()->jiraLabels())->toBe(['AUC'])
+        ->and($shop->fresh()->jiraLabels())->toBe(['BS'])
+        ->and($shop->fresh()->jira_default)->toBeTrue()
+        ->and($auctions->fresh()->jira_default)->toBeFalse()
+        ->and(AuditEvent::where('action', 'project.jira_routes_changed')->sole()->metadata['to'])->toBe(['acme/bottle-shop default labels:BS', 'acme/shop labels:AUC']);
+
+    $this->put(route('settings.jira.projects'), [
+        'links' => [$project->id => [['key' => 'SHOP']]],
+        'routes' => [$project->id => [$auctions->id => 'AUC OR 1=1"']],
+    ])->assertSessionHasErrors();
+});
+
+test('a project with one repository has no label routing', function () {
+    [$owner, , $project] = jiraTeam();
+    linkJira($project, 'SHOP');
+    fakeAtlassian();
+
+    $this->actingAs($owner)->get(route('settings.jira'))->assertOk()->assertDontSee('Send tickets to a repository by label');
+});
+
+test('a ticket goes to the repository its label is routed to, by hand or automatically', function () {
+    [$owner, , $project] = jiraTeam();
+    $default = $project->repositories()->sole();
+    $routed = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/auctions', 'jira_labels' => ['Checkout']]);
+    $link = linkJira($project, 'SHOP', ['pickup_by' => $owner->id]);
+    fakeAtlassian();
+
+    // The ticket is labelled "checkout"; matching ignores case.
+    $this->actingAs($owner)->post(route('projects.jira.store', $project), ['repository_id' => $default->id, 'key' => 'SHOP-12'])->assertRedirect();
+    expect(Task::sole()->project_repository_id)->toBe($routed->id);
+
+    Task::query()->forceDelete();
+    app(JiraPickup::class)->pickUp($link);
+    expect(Task::sole()->project_repository_id)->toBe($routed->id);
+});
+
+test('unrouted tickets go to the default repository', function () {
+    [$owner, , $project] = jiraTeam();
+    $first = $project->repositories()->sole();
+    $default = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/zz-default', 'jira_default' => true, 'jira_labels' => ['other']]);
+    $link = linkJira($project, 'SHOP', ['pickup_by' => $owner->id]);
+    fakeAtlassian();
+
+    app(JiraPickup::class)->pickUp($link);
+    expect(Task::sole()->project_repository_id)->toBe($default->id)->not->toBe($first->id);
+
+    $this->actingAs($owner)->get(route('projects.jira.index', $project))->assertOk()
+        ->assertSee('Repository when no label matches')
+        ->assertSee('<option value="'.$default->id.'" selected', false);
+});
+
+test('label routes cannot point at another project\'s or team\'s repository', function () {
+    [$owner, , $project] = jiraTeam();
+    ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/second']);
+    [, , $otherProject] = jiraTeam();
+    $theirs = $otherProject->repositories()->sole();
+    linkJira($project, 'SHOP');
+    fakeAtlassian();
+
+    $this->actingAs($owner)->put(route('settings.jira.projects'), [
+        'links' => [$project->id => [['key' => 'SHOP']], $otherProject->id => [['key' => 'SHOP']]],
+        'routes' => [$project->id => [$theirs->id => 'AUC'], $otherProject->id => [$theirs->id => 'AUC']],
+        'default_repository' => [$project->id => $theirs->id, $otherProject->id => $theirs->id],
+    ]);
+
+    expect($theirs->fresh()->jiraLabels())->toBe([])
+        ->and($theirs->fresh()->jira_default)->toBeFalse()
+        ->and($project->repositories()->where('jira_default', true)->exists())->toBeFalse();
 });

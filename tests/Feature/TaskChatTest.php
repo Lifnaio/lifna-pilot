@@ -198,7 +198,7 @@ test('without a Claude key the task is created and says how to fix it', function
     [$user, $project, $repository] = taskTeam(withKey: false);
     $sent = fakeClaude();
 
-    $this->actingAs($user)->get(route('projects.tasks.create', $project))->assertSee("The agent can't reply yet");
+    $this->actingAs($user)->get(route('projects.tasks.create', [$project, 'write' => 1]))->assertSee("The agent can't reply yet");
     $this->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
 
     expect(TaskMessage::sole()->status)->toBe(TaskMessage::STATUS_FAILED)

@@ -4,20 +4,24 @@ namespace App\Services\Jira;
 
 use App\Models\JiraProjectLink;
 use App\Models\Project;
+use App\Models\ProjectRepository;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Tasks\JiraIssueImporter;
 use Illuminate\Support\Facades\DB;
 
 class JiraProjectLinks
 {
     public const MAX_LINKS = 20;
 
+    public const MAX_ROUTE_LABELS = 20;
+
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
      * Replaces a project's Jira links with the given list. Pickup keeps running as whoever first turned it on for a link.
      *
-     * @param  list<array{key: string, purpose?: string, pickup?: bool, overnight?: bool}>  $links
+     * @param  list<array{key: string, purpose?: string, pickup?: bool, overnight?: bool, filter_label?: string, hidden_statuses?: list<string>, trigger?: string, pickup_statuses?: list<string>}>  $links
      */
     public function sync(Project $project, User $actor, array $links): void
     {
@@ -40,6 +44,11 @@ class JiraProjectLinks
                     'purpose' => $purpose,
                     'pickup_by' => ! empty($link['pickup']) ? ($current?->pickup_by ?? $actor->id) : null,
                     'pickup_overnight' => ! empty($link['overnight']),
+                    'filter_label' => trim((string) ($link['filter_label'] ?? '')) ?: null,
+                    // Sorted so the same choice always reads the same in the audit trail.
+                    'hidden_status_ids' => $this->statusIds($link['hidden_statuses'] ?? []) ?: null,
+                    'pickup_trigger' => in_array($link['trigger'] ?? '', JiraProjectLink::TRIGGERS, true) ? $link['trigger'] : JiraProjectLink::TRIGGER_LABEL,
+                    'pickup_status_ids' => $this->statusIds($link['pickup_statuses'] ?? []) ?: null,
                 ]);
             }
 
@@ -53,13 +62,76 @@ class JiraProjectLinks
     }
 
     /**
+     * Sets which labels send Jira tickets to which of the project's repositories, and where the rest go.
+     * Repositories from other projects are ignored, so a form can't reach across projects or teams.
+     *
+     * @param  array<int|string, string|list<string>>  $labels  labels by repository id, as typed ("AUC, auc-web") or a list
+     */
+    public function syncRoutes(Project $project, User $actor, array $labels, ?int $defaultRepositoryId): void
+    {
+        DB::transaction(function () use ($project, $actor, $labels, $defaultRepositoryId) {
+            $repositories = $project->repositories()->lockForUpdate()->orderBy('full_name')->get();
+            $before = $this->describeRoutes($repositories);
+
+            foreach ($repositories as $repository) {
+                $typed = $labels[$repository->id] ?? [];
+                $list = is_array($typed) ? $typed : explode(',', $typed);
+                $clean = collect($list)->map(fn ($label) => trim((string) $label))
+                    ->filter(fn ($label) => preg_match(JiraIssueImporter::LABEL_PATTERN, $label) === 1)
+                    ->unique(fn ($label) => mb_strtolower($label))->take(self::MAX_ROUTE_LABELS)->values()->all();
+
+                $repository->update(['jira_labels' => $clean ?: null, 'jira_default' => $repository->id === $defaultRepositoryId]);
+            }
+
+            $after = $this->describeRoutes($repositories);
+
+            if ($before !== $after) {
+                $this->audit->record($project->organisation, $actor, 'project.jira_routes_changed', $project, ['from' => $before, 'to' => $after]);
+            }
+        });
+    }
+
+    /**
+     * @param  iterable<ProjectRepository>  $repositories
+     * @return list<string>
+     */
+    private function describeRoutes(iterable $repositories): array
+    {
+        $described = [];
+
+        foreach ($repositories as $repository) {
+            if ($repository->jiraLabels() !== [] || $repository->jira_default) {
+                $described[] = $repository->full_name.($repository->jira_default ? ' default' : '').($repository->jiraLabels() !== [] ? ' labels:'.implode(',', $repository->jiraLabels()) : '');
+            }
+        }
+
+        return $described;
+    }
+
+    /**
+     * @param  list<mixed>  $ids
+     * @return list<string>
+     */
+    private function statusIds(array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('strval', $ids), fn ($id) => preg_match(JiraIssueImporter::STATUS_NUMBER_PATTERN, $id) === 1)));
+        sort($ids, SORT_NUMERIC);
+
+        return array_slice($ids, 0, JiraProjectLink::MAX_HIDDEN_STATUSES);
+    }
+
+    /**
      * @param  list<JiraProjectLink>  $links
      * @return list<string>
      */
     private function describe(array $links): array
     {
         $described = array_map(fn (JiraProjectLink $link) => $link->jira_project_key.' '.$link->purpose
-            .($link->pickup_by ? ' pickup' : '').($link->pickup_overnight ? ' overnight' : ''), $links);
+            .($link->pickup_by ? ' pickup' : '').($link->pickup_by && $link->pickupTrigger() !== JiraProjectLink::TRIGGER_LABEL ? ' on:'.$link->pickupTrigger() : '')
+            .($link->pickupStatusIds() !== [] ? ' statuses:'.implode(',', $link->pickupStatusIds()) : '')
+            .($link->pickup_overnight ? ' overnight' : '')
+            .($link->filter_label ? ' label:'.$link->filter_label : '')
+            .($link->hiddenStatusIds() !== [] ? ' hiding:'.implode(',', $link->hiddenStatusIds()) : ''), $links);
         sort($described);
 
         return $described;

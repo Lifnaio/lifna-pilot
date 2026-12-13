@@ -95,6 +95,9 @@
                                         @include('settings.partials.jira-link', ['index' => $project->jiraLinks->count(), 'link' => null])
                                     </div>
                                 </details>
+                                @if ($project->repositories->count() > 1)
+                                    @include('settings.partials.jira-routes')
+                                @endif
                             </section>
                         @endforeach
                         <p class="text-xs text-slate-500">When you pick up a ticket by hand, the list opens on the first Jira project set to build changes.</p>

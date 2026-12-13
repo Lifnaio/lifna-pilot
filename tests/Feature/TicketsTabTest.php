@@ -212,3 +212,50 @@ test('a linked GitHub account\'s username cannot be overwritten from the Tickets
         ->assertSessionHas('error');
     expect($user->fresh()->github_username)->toBe('sam-dev');
 });
+
+test('New task opens the tickets tab when the project has a repository, with writing a task as the other option', function () {
+    [$user, $project] = ticketsTeam(jira: false);
+
+    $this->actingAs($user)->get(route('projects.tasks.create', $project))
+        ->assertRedirect(route('projects.tickets', $project));
+
+    $this->get(route('projects.tickets', $project))
+        ->assertOk()
+        ->assertSee('Write a task instead')
+        ->assertSee(route('projects.tasks.create', [$project, 'write' => 1]), false);
+
+    $this->get(route('projects.tasks.create', [$project, 'write' => 1]))
+        ->assertOk()
+        ->assertSee('What needs doing?')
+        ->assertSee('Pick up a ticket instead');
+});
+
+test('New task keeps the form for a project with no repository, since there is nothing to pick up', function () {
+    [$user, $project, $repository] = ticketsTeam(jira: false);
+    $repository->delete();
+
+    $this->actingAs($user)->get(route('projects.tasks.create', $project))
+        ->assertOk()
+        ->assertSee('What needs doing?')
+        ->assertDontSee('Pick up a ticket instead');
+});
+
+test('New task from another team still reaches nothing', function () {
+    [, $project] = ticketsTeam(jira: false);
+    [$outsider] = ticketsTeam(OrganisationRole::Owner, jira: false);
+
+    $this->actingAs($outsider)->get(route('projects.tasks.create', $project))->assertNotFound();
+    $this->get(route('projects.tasks.create', [$project, 'write' => 1]))->assertNotFound();
+});
+
+test('the tickets tab narrows each Jira project by its own saved filters only', function () {
+    [$user, $project] = ticketsTeam();
+    $project->jiraLinks()->where('jira_project_key', 'SHOP')->update(['filter_label' => 'AUC', 'hidden_status_ids' => json_encode(['10010'])]);
+
+    $this->actingAs($user)->get(route('projects.tickets', $project))
+        ->assertOk()
+        ->assertSee('SHOP: labelled AUC, hiding Ready to Release');
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && str_contains($r['jql'], 'project in ("SHOP", "HELP") AND (project != "SHOP" OR (labels = "AUC" AND status not in (10010)))'));
+});

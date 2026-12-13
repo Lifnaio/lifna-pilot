@@ -51,14 +51,9 @@
                 <x-lifna::button icon="lucide:sparkles">Start task</x-lifna::button>
                 <x-lifna::button variant="ghost" :href="route('projects.show', $project)">Cancel</x-lifna::button>
                 @if ($repositories->isNotEmpty())
-                    <a href="{{ route('projects.issues.index', $project) }}" class="ml-auto inline-flex items-center gap-1.5 text-sm font-medium text-purple-700 hover:underline">
-                        <iconify-icon icon="lucide:github"></iconify-icon> Pick up a GitHub issue instead
+                    <a href="{{ route('projects.tickets', $project) }}" class="ml-auto inline-flex items-center gap-1.5 text-sm font-medium text-purple-700 hover:underline">
+                        <iconify-icon icon="lucide:hand"></iconify-icon> Pick up a ticket instead
                     </a>
-                    @if ($project->organisation->hasJiraSite())
-                        <a href="{{ route('projects.jira.index', $project) }}" class="inline-flex items-center gap-1.5 text-sm font-medium text-purple-700 hover:underline">
-                            <iconify-icon icon="lucide:ticket"></iconify-icon> Pick up a Jira ticket
-                        </a>
-                    @endif
                 @endif
             </div>
         </form>

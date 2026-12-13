@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['name', 'slug', 'personal', 'approver_role', 'monthly_ai_budget', 'pause_at_budget'])]
+#[Fillable(['name', 'slug', 'personal', 'approver_role', 'monthly_ai_budget', 'pause_at_budget', 'jira_cloud_id', 'jira_site_url', 'jira_site_name'])]
 class Organisation extends Model
 {
     /** @use HasFactory<OrganisationFactory> */
@@ -42,6 +42,17 @@ class Organisation extends Model
     public function invitations(): HasMany
     {
         return $this->hasMany(OrganisationInvitation::class);
+    }
+
+    /** @return HasMany<JiraConnection, $this> */
+    public function jiraConnections(): HasMany
+    {
+        return $this->hasMany(JiraConnection::class);
+    }
+
+    public function hasJiraSite(): bool
+    {
+        return $this->jira_cloud_id !== null;
     }
 
     /** @return HasMany<AiCredential, $this> */

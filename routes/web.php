@@ -8,6 +8,8 @@ use App\Http\Controllers\GitHubConnectionController;
 use App\Http\Controllers\GitHubIssueController;
 use App\Http\Controllers\GitHubWebhookController;
 use App\Http\Controllers\InvitationController;
+use App\Http\Controllers\JiraConnectionController;
+use App\Http\Controllers\JiraIssueController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\OrganisationSwitchController;
 use App\Http\Controllers\ProjectController;
@@ -73,6 +75,15 @@ Route::middleware('auth')->group(function () {
     Route::put('/settings/ai', [AiSettingsController::class, 'update'])->name('settings.ai.update');
     Route::put('/settings/ai/model', [AiSettingsController::class, 'updateModel'])->name('settings.ai.model');
     Route::delete('/settings/ai', [AiSettingsController::class, 'destroy'])->name('settings.ai.destroy');
+
+    Route::get('/settings/jira', [JiraConnectionController::class, 'show'])->name('settings.jira');
+    Route::post('/settings/jira/site', [JiraConnectionController::class, 'chooseSite'])->name('settings.jira.site');
+    Route::delete('/settings/jira/site', [JiraConnectionController::class, 'disconnectSite'])->name('settings.jira.site.destroy');
+    Route::delete('/settings/jira/link', [JiraConnectionController::class, 'unlink'])->name('settings.jira.unlink');
+    Route::post('/integrations/jira/connect', [JiraConnectionController::class, 'connect'])->name('jira.connect');
+    Route::get('/integrations/jira/callback', [JiraConnectionController::class, 'callback'])->name('jira.callback');
+    Route::get('/projects/{project}/jira', [JiraIssueController::class, 'index'])->name('projects.jira.index');
+    Route::post('/projects/{project}/jira', [JiraIssueController::class, 'store'])->name('projects.jira.store');
 
     Route::post('/github/connect', [GitHubConnectionController::class, 'start'])->name('github.connect');
     Route::get('/github/setup', [GitHubConnectionController::class, 'setup'])->name('github.setup');

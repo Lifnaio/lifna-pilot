@@ -25,7 +25,7 @@ class BranchNamer
             'task' => (string) $task->id,
             'slug' => Str::limit(Str::slug($task->title), 40, ''),
             'issue' => $this->issueNumber($task),
-            'jira' => '',
+            'jira' => $this->jiraKey($task),
         ]);
 
         // A token with no value (no Jira key yet, say) leaves separators behind; tidy them so the name stays valid.
@@ -41,7 +41,7 @@ class BranchNamer
             'title' => $title,
             'task' => (string) $task->id,
             'issue' => $this->issueNumber($task) !== '' ? '#'.$this->issueNumber($task) : '',
-            'jira' => '',
+            'jira' => $this->jiraKey($task),
         ]);
 
         return Str::limit(trim(preg_replace('/^[\s:\-]+/', '', $formatted)) ?: $title, 200);
@@ -77,5 +77,10 @@ class BranchNamer
         }
 
         return (string) Str::afterLast($task->external_id, '#');
+    }
+
+    private function jiraKey(Task $task): string
+    {
+        return $task->source === Task::SOURCE_JIRA ? (string) $task->external_id : '';
     }
 }

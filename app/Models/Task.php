@@ -20,6 +20,8 @@ class Task extends Model
 
     public const SOURCE_GITHUB_ISSUE = 'github_issue';
 
+    public const SOURCE_JIRA = 'jira';
+
     public const STATUS_PLANNING = 'open';
 
     public const STATUS_PLAN_READY = 'plan_ready';
@@ -60,6 +62,7 @@ class Task extends Model
     {
         return match ($this->source) {
             self::SOURCE_GITHUB_ISSUE => 'GitHub issue '.$this->external_id,
+            self::SOURCE_JIRA => 'Jira '.$this->external_id,
             default => 'Created in Pilot',
         };
     }

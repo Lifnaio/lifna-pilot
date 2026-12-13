@@ -18,6 +18,14 @@ return [
         'key' => env('POSTMARK_API_KEY'),
     ],
 
+    // Each Pilot installation registers its own Atlassian OAuth 2.0 app; see docs/jira.md.
+    'atlassian' => [
+        'client_id' => env('ATLASSIAN_CLIENT_ID'),
+        'client_secret' => env('ATLASSIAN_CLIENT_SECRET'),
+        'auth_url' => env('ATLASSIAN_AUTH_URL', 'https://auth.atlassian.com'),
+        'api_url' => env('ATLASSIAN_API_URL', 'https://api.atlassian.com'),
+    ],
+
     // Each Pilot installation registers its own GitHub App; see docs/github-app.md.
     'github' => [
         'app_id' => env('GITHUB_APP_ID'),

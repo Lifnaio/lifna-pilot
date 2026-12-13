@@ -51,6 +51,9 @@
                 <x-slot:actions>
                     @if ($repositories->isNotEmpty())
                         <x-lifna::button variant="secondary" size="sm" icon="lucide:github" :href="route('projects.issues.index', $project)">Import issue</x-lifna::button>
+                        @if ($project->organisation->hasJiraSite())
+                            <x-lifna::button variant="secondary" size="sm" icon="lucide:ticket" :href="route('projects.jira.index', $project)">Import from Jira</x-lifna::button>
+                        @endif
                     @endif
                     <x-lifna::button size="sm" icon="lucide:plus" :href="route('projects.tasks.create', $project)">New task</x-lifna::button>
                 </x-slot:actions>
@@ -78,6 +81,9 @@
                                 <x-lifna::button icon="lucide:plus" :href="route('projects.tasks.create', $project)">New task</x-lifna::button>
                                 @if ($repositories->isNotEmpty())
                                     <x-lifna::button variant="secondary" icon="lucide:github" :href="route('projects.issues.index', $project)">Import a GitHub issue</x-lifna::button>
+                                    @if ($project->organisation->hasJiraSite())
+                                        <x-lifna::button variant="secondary" icon="lucide:ticket" :href="route('projects.jira.index', $project)">Import from Jira</x-lifna::button>
+                                    @endif
                                 @endif
                             </div>
                         </x-slot:action>

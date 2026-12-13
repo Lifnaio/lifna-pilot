@@ -277,6 +277,11 @@ class PlanImplementer
      */
     private function issueReference(Task $task, ProjectRepository $repository): string
     {
+        if ($task->source === Task::SOURCE_JIRA && $task->external_id && $task->external_url) {
+            // The key in the description lets Jira's GitHub integration link the pull request to the ticket.
+            return "\n\nJira: [{$task->external_id}]({$task->external_url})";
+        }
+
         if ($task->source !== Task::SOURCE_GITHUB_ISSUE || ! $task->external_id) {
             return '';
         }

@@ -2,6 +2,8 @@
     <x-lifna::page-header :title="$project->name" :subtitle="$project->description" icon="lucide:folder-git-2"
         :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => $project->name]]" />
 
+    @include('projects.partials.tabs', ['current' => 'overview'])
+
     <div class="grid gap-6 lg:grid-cols-2">
         <x-lifna::card title="Repositories" padding="p-0">
             @if ($canUpdate && $repositories->isNotEmpty())
@@ -46,12 +48,12 @@
             @endforelse
         </x-lifna::card>
 
-        {{-- overflow-visible lets the Import menu open past the card edge. --}}
+        {{-- overflow-visible lets the Pick up menu open past the card edge. --}}
         <x-lifna::card title="Tasks" padding="p-0" class="overflow-visible">
             @if ($canCreateTask && $tasks->isNotEmpty())
                 <x-slot:actions>
                     @if ($repositories->isNotEmpty())
-                        <x-import-menu :project="$project" size="sm" />
+                        <x-pick-up-menu :project="$project" size="sm" />
                     @endif
                     <x-lifna::button size="sm" icon="lucide:plus" :href="route('projects.tasks.create', $project)">New task</x-lifna::button>
                 </x-slot:actions>
@@ -78,7 +80,7 @@
                             <div class="flex flex-wrap justify-center gap-2">
                                 <x-lifna::button icon="lucide:plus" :href="route('projects.tasks.create', $project)">New task</x-lifna::button>
                                 @if ($repositories->isNotEmpty())
-                                    <x-import-menu :project="$project" />
+                                    <x-pick-up-menu :project="$project" />
                                 @endif
                             </div>
                         </x-slot:action>

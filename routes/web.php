@@ -22,6 +22,7 @@ use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TaskMessageController;
 use App\Http\Controllers\TaskPlanController;
 use App\Http\Controllers\TeamController;
+use App\Http\Controllers\TicketController;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 
@@ -59,6 +60,8 @@ Route::middleware('auth')->group(function () {
     Route::resource('projects.tasks', TaskController::class)->only(['create', 'store', 'show'])->scoped();
     Route::get('/projects/{project}/issues', [GitHubIssueController::class, 'index'])->name('projects.issues.index');
     Route::post('/projects/{project}/issues', [GitHubIssueController::class, 'store'])->name('projects.issues.store');
+    Route::get('/projects/{project}/tickets', [TicketController::class, 'index'])->name('projects.tickets');
+    Route::put('/projects/{project}/tickets/github-username', [TicketController::class, 'updateGitHubUsername'])->name('projects.tickets.github-username');
     Route::get('/projects/{project}/tasks/{task}/messages', [TaskController::class, 'messages'])->scopeBindings()->name('projects.tasks.messages');
     Route::post('/projects/{project}/tasks/{task}/messages', [TaskMessageController::class, 'store'])->scopeBindings()->name('projects.tasks.messages.store');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/approve', [TaskPlanController::class, 'approve'])->scopeBindings()->name('projects.tasks.plans.approve');

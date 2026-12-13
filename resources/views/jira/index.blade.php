@@ -1,5 +1,5 @@
-<x-layouts.app title="Import a Jira ticket">
-    <x-lifna::page-header title="Import a Jira ticket" :subtitle="$project->name"
+<x-layouts.app title="Pick up a Jira ticket">
+    <x-lifna::page-header title="Pick up a Jira ticket" :subtitle="$project->name"
         :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'Jira']]" />
 
     <div class="max-w-4xl space-y-4">
@@ -17,7 +17,7 @@
             </x-lifna::card>
         @elseif (! $repository)
             <x-lifna::card>
-                <x-lifna::empty-state icon="lucide:github" title="No repositories yet" description="Add a GitHub repository to this project first, then import Jira tickets as tasks." />
+                <x-lifna::empty-state icon="lucide:github" title="No repositories yet" description="Add a GitHub repository to this project first, then pick up Jira tickets as tasks." />
             </x-lifna::card>
         @else
             <form method="GET" action="{{ route('projects.jira.index', $project) }}" class="flex flex-wrap items-end gap-3">
@@ -94,7 +94,7 @@
                 <x-lifna::button variant="secondary" icon="lucide:search">Filter</x-lifna::button>
             </form>
 
-            <x-lifna::card :title="($filters['scope'] === 'all' ? 'Tickets' : 'Your tickets').' · '.$organisation->jira_site_name" subtitle="Importing a ticket starts a task with the ticket as its first message. The agent then asks questions and proposes a plan for approval." padding="p-0">
+            <x-lifna::card :title="($filters['scope'] === 'all' ? 'Tickets' : 'Your tickets').' · '.$organisation->jira_site_name" subtitle="Picking up a ticket starts a task with the ticket as its first message. The agent then asks questions and proposes a plan for approval." padding="p-0">
                 @if ($error)
                     <div class="px-6 py-4"><x-lifna::alert tone="danger">{{ $error }}</x-lifna::alert></div>
                 @endif
@@ -118,8 +118,8 @@
                                 @csrf
                                 <input type="hidden" name="repository_id" value="{{ $repository->id }}">
                                 <input type="hidden" name="key" value="{{ $issue['key'] }}">
-                                <x-lifna::button size="sm" icon="lucide:download">Import</x-lifna::button>
-                                <x-lifna::button size="sm" variant="ghost" icon="lucide:moon" name="overnight" value="1" title="Import and plan overnight at half price" aria-label="Import and plan overnight at half price"></x-lifna::button>
+                                <x-lifna::button size="sm" icon="lucide:hand">Pick up</x-lifna::button>
+                                <x-lifna::button size="sm" variant="ghost" icon="lucide:moon" name="overnight" value="1" title="Pick up now and plan overnight at half price">Overnight</x-lifna::button>
                             </form>
                         @endif
                     </div>

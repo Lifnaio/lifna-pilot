@@ -1,0 +1,180 @@
+<?php
+
+use App\Enums\OrganisationRole;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectRepository;
+use App\Models\Task;
+use App\Models\User;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+
+function ticketsTeam(OrganisationRole $role = OrganisationRole::Developer, bool $jira = true): array
+{
+    $user = User::factory()->create(['github_username' => 'sam-dev']);
+    $organisation = Organisation::factory()->create($jira ? ['jira_cloud_id' => 'cloud-1', 'jira_site_url' => 'https://acme.atlassian.net', 'jira_site_name' => 'Acme'] : []);
+    $organisation->members()->attach($user->id, ['role' => $role]);
+    $project = Project::factory()->for($organisation)->create(['name' => 'Shop']);
+    $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']);
+
+    if ($jira) {
+        $organisation->jiraConnections()->create(['user_id' => $user->id, 'access_token' => 'at-live', 'refresh_token' => 'rt-1', 'expires_at' => now()->addHour()]);
+        $project->jiraLinks()->create(['jira_project_key' => 'SHOP']);
+        $project->jiraLinks()->create(['jira_project_key' => 'HELP', 'purpose' => 'support']);
+    }
+
+    return [$user, $project, $repository];
+}
+
+function ticketsJiraIssue(string $key, string $summary, string $updated): array
+{
+    return ['key' => $key, 'fields' => [
+        'summary' => $summary,
+        'status' => ['name' => 'Ready to Release', 'statusCategory' => ['key' => 'indeterminate']],
+        'issuetype' => ['name' => 'Task'], 'project' => ['key' => explode('-', $key)[0]],
+        'assignee' => ['displayName' => 'Sam'], 'priority' => ['name' => 'High'], 'labels' => [], 'updated' => $updated,
+    ]];
+}
+
+function ticketsGitHubIssue(int $number, string $title, string $updated, array $extra = []): array
+{
+    return array_replace([
+        'number' => $number, 'title' => $title, 'body' => '', 'html_url' => "https://github.com/acme/shop/issues/{$number}",
+        'user' => ['login' => 'octocat'], 'labels' => [['name' => 'bug']], 'assignees' => [['login' => 'sam-dev']],
+        'comments' => 0, 'updated_at' => $updated,
+    ], $extra);
+}
+
+beforeEach(function () {
+    $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+    openssl_pkey_export($key, $pem);
+    config()->set('services.github', [
+        'app_id' => '12345', 'app_slug' => 'pilot', 'client_id' => 'Iv1', 'client_secret' => 'x',
+        'private_key' => base64_encode($pem), 'api_url' => 'https://api.github.com', 'web_url' => 'https://github.com',
+    ]);
+    config()->set('services.atlassian', [
+        'client_id' => 'atl-client', 'client_secret' => 'atl-secret',
+        'auth_url' => 'https://auth.atlassian.com', 'api_url' => 'https://api.atlassian.com',
+    ]);
+
+    Http::fake([
+        'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'ghs_test'], 201),
+        'api.github.com/repos/acme/shop/issues*' => Http::response([
+            ticketsGitHubIssue(7, 'Gift wrap option', '2026-12-13T09:00:00Z'),
+            ticketsGitHubIssue(8, 'A pull request', '2026-12-13T11:00:00Z', ['pull_request' => ['url' => 'x']]),
+        ]),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/project/*/statuses' => Http::response([
+            ['name' => 'Task', 'statuses' => [['id' => '10010', 'name' => 'Ready to Release', 'statusCategory' => ['key' => 'indeterminate']]]],
+        ]),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/search/jql' => Http::response(['issues' => [
+            ticketsJiraIssue('SHOP-12', 'Fix VAT rounding', '2026-12-13T10:00:00.000+0000'),
+            ticketsJiraIssue('HELP-3', 'Customer cannot log in', '2026-12-12T10:00:00.000+0000'),
+        ], 'isLast' => false, 'nextPageToken' => 'p2']),
+    ]);
+});
+
+test('the tickets tab lists Jira and GitHub tickets together, newest first, searched as the person', function () {
+    [$user, $project] = ticketsTeam();
+
+    $this->actingAs($user)->get(route('projects.tickets', $project))
+        ->assertOk()
+        ->assertSee('data-project-tabs', false)
+        ->assertSeeInOrder(['Fix VAT rounding', 'Gift wrap option', 'Customer cannot log in'])
+        ->assertDontSee('A pull request')
+        ->assertSee('Pick up')
+        ->assertSee('Overnight')
+        ->assertSee('More Jira tickets');
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && $r['jql'] === 'assignee = currentUser() AND statusCategory != Done AND project in ("SHOP", "HELP") ORDER BY updated DESC');
+    Http::assertSent(fn (Request $r) => str_contains($r->url(), 'api.github.com/repos/acme/shop/issues') && $r['assignee'] === 'sam-dev');
+});
+
+test('tickets that are already tasks link to the task instead of offering pick up', function () {
+    [$user, $project, $repository] = ticketsTeam();
+    $task = Task::factory()->for($project)->create(['source' => Task::SOURCE_JIRA, 'external_id' => 'SHOP-12', 'project_repository_id' => $repository->id, 'created_by' => $user->id]);
+
+    $response = $this->actingAs($user)->get(route('projects.tickets', $project))->assertOk();
+    $html = $response->getContent();
+    preg_match('/data-ticket="SHOP-12".*?(?=data-ticket=|<\/main>)/s', $html, $row);
+
+    expect($row[0])->toContain(route('projects.tasks.show', [$project, $task]))->not->toContain('name="key"');
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'hide_imported' => 1]))
+        ->assertOk()
+        ->assertDontSee('Fix VAT rounding')
+        ->assertSee('Gift wrap option');
+});
+
+test('the source filter limits the list to one system', function () {
+    [$user, $project] = ticketsTeam();
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'source' => 'github']))
+        ->assertOk()->assertSee('Gift wrap option')->assertDontSee('Fix VAT rounding');
+    Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql'));
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'source' => 'jira']))
+        ->assertOk()->assertSee('Fix VAT rounding')->assertDontSee('Gift wrap option');
+});
+
+test('the status filter offers each linked Jira project\'s own workflow', function () {
+    [$user, $project] = ticketsTeam();
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'status' => 'status:10010']))
+        ->assertOk()
+        ->assertSeeInOrder(['General', 'Not done', 'SHOP workflow', 'Ready to Release', 'HELP workflow'])
+        ->assertDontSee('Gift wrap option');
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && str_contains($r['jql'], 'status = 10010 AND project in ("SHOP", "HELP")'));
+
+    // A status id from no linked workflow falls back to Not done rather than reaching Jira.
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'status' => 'status:999']))->assertOk();
+    Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql') && str_contains($r['jql'], 'status = 999'));
+});
+
+test('without a GitHub username, the tab asks for one and only shows Jira tickets as mine', function () {
+    [$user, $project] = ticketsTeam();
+    $user->update(['github_username' => null]);
+
+    $this->actingAs($user)->get(route('projects.tickets', $project))
+        ->assertOk()->assertSee('data-github-username', false)->assertDontSee('Gift wrap option');
+
+    $this->actingAs($user)->put(route('projects.tickets.github-username', $project), ['github_username' => 'bad name!'])
+        ->assertSessionHasErrors('github_username');
+
+    $this->actingAs($user)->put(route('projects.tickets.github-username', $project), ['github_username' => 'sam-dev'])
+        ->assertRedirect(route('projects.tickets', $project));
+    expect($user->fresh()->github_username)->toBe('sam-dev');
+});
+
+test('only owners and admins can see everyone\'s tickets', function (OrganisationRole $role, bool $all) {
+    [$user, $project] = ticketsTeam($role);
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'scope' => 'all']))->assertOk();
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql') && str_contains($r['jql'], 'assignee = currentUser()') === ! $all);
+    Http::assertSent(fn (Request $r) => str_contains($r->url(), 'api.github.com/repos/acme/shop/issues') && isset($r['assignee']) === ! $all);
+})->with([
+    'developer' => [OrganisationRole::Developer, false],
+    'admin' => [OrganisationRole::Admin, true],
+]);
+
+test('people who cannot start tasks, or are outside the team, cannot open the tab', function () {
+    [, $project] = ticketsTeam();
+    $viewer = User::factory()->create();
+    $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+    $outsider = User::factory()->create();
+
+    $this->actingAs($viewer)->get(route('projects.tickets', $project))->assertForbidden();
+    $this->actingAs($viewer)->get(route('projects.show', $project))->assertOk()->assertDontSee('data-project-tabs', false);
+    $this->actingAs($outsider)->get(route('projects.tickets', $project))->assertNotFound();
+});
+
+test('without Jira the tab still lists GitHub issues', function () {
+    [$user, $project] = ticketsTeam(jira: false);
+
+    $this->actingAs($user)->get(route('projects.tickets', $project))
+        ->assertOk()->assertSee('Gift wrap option')->assertDontSee('Link your Atlassian account');
+    Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'atlassian'));
+});

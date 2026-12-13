@@ -367,6 +367,21 @@ test('choosing all projects overrides the link, and a status from another workfl
         && $r['jql'] === 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC');
 });
 
+test('a project key typed by hand also brings that project\'s own statuses', function () {
+    [$user, , $project] = jiraTeam(OrganisationRole::Developer);
+    // An empty project list makes the page fall back to a text box for the key.
+    Http::fake(['api.atlassian.com/ex/jira/cloud-1/rest/api/3/project/search*' => Http::response(['values' => [], 'isLast' => true])]);
+    fakeAtlassian();
+
+    $this->actingAs($user)->get(route('projects.jira.index', [$project, 'jira_project' => 'shop', 'status' => 'status:10003']))
+        ->assertOk()
+        ->assertSee('name="jira_project"', false)
+        ->assertSeeInOrder(['SHOP workflow', 'Backlog', 'Code review', 'Released']);
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && $r['jql'] === 'assignee = currentUser() AND status = 10003 AND project = "SHOP" ORDER BY updated DESC');
+});
+
 test('status and label filters cannot inject JQL', function () {
     expect(JiraIssueImporter::jql(['status' => 'status:1 OR project = SECRET']))->toBe('assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC')
         ->and(JiraIssueImporter::jql(['status' => 'status:42']))->toBe('assignee = currentUser() AND status = 42 ORDER BY updated DESC')

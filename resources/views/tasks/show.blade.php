@@ -36,7 +36,7 @@
                             {{ $task->sourceLabel() }}
                         @endif
                     </dd></div>
-                    <div><dt class="text-xs text-slate-500">{{ $task->isImported() ? 'Imported by' : 'Started by' }}</dt><dd class="text-slate-800">{{ $task->creator?->name ?? 'A former member' }}</dd></div>
+                    <div><dt class="text-xs text-slate-500">{{ $task->isImported() ? 'Picked up by' : 'Started by' }}</dt><dd class="text-slate-800">{{ $task->creator?->name ?? 'A former member' }}</dd></div>
                     @if ($canSeeSpend)
                         <div><dt class="text-xs text-slate-500">Spend so far</dt><dd class="text-slate-800">~${{ number_format($task->estimatedCost(), 2) }} · {{ number_format($task->tokensUsed()) }} tokens</dd></div>
                     @endif

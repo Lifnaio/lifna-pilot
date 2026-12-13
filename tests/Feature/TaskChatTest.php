@@ -745,3 +745,201 @@ test('a team paused at its monthly budget gets no agent replies or builds', func
         ->and($task->fresh()->pull_request_number)->toBeNull()
         ->and($sent)->toHaveCount(0);
 });
+
+/** A Claude response that calls repository tools: each call is [name, input]. */
+function claudeToolUse(array $calls, array $usage = []): Response
+{
+    $content = [['type' => 'text', 'text' => 'Let me look.']];
+
+    foreach ($calls as $i => [$name, $input]) {
+        $content[] = ['type' => 'tool_use', 'id' => 'toolu_'.$i, 'name' => $name, 'input' => $input];
+    }
+
+    return claudeReply('', ['content' => $content, 'stop_reason' => 'tool_use', 'usage' => array_replace(
+        ['input_tokens' => 100, 'output_tokens' => 20, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0], $usage,
+    )]);
+}
+
+/** @return list<array<string, mixed>> the tool results sent back in a request */
+function toolResults(ArrayObject $sent, int $index): array
+{
+    return collect(sentBody($sent, $index)['messages'])->last()['content'];
+}
+
+// The shared fakes answer for acme/ops first, so these tests use their own repository.
+function fakeRepositoryFiles(ProjectRepository $repository): void
+{
+    $repository->update(['full_name' => 'acme/ops']);
+
+    Http::fake([
+        'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'ghs_test'], 201),
+        'api.github.com/repos/acme/ops/git/trees/*' => Http::response(['truncated' => false, 'tree' => [
+            ['path' => 'config/sync/system.site.yml', 'type' => 'blob'],
+            ['path' => 'config/sync/user.role.finance_administrator.yml', 'type' => 'blob'],
+            ['path' => 'config/sync/user.role.order_administrator.yml', 'type' => 'blob'],
+            ['path' => 'web/modules/contrib/commerce/commerce.permissions.yml', 'type' => 'blob'],
+        ]]),
+        'api.github.com/repos/acme/ops/readme' => Http::response('# Shop'),
+        'api.github.com/repos/acme/ops/contents/config/sync/user.role.finance_administrator.yml*' => Http::response("id: finance_administrator\npermissions:\n  - 'view seller invoices'\n"),
+        'api.github.com/repos/acme/ops/contents/config/sync*' => Http::response([
+            ['name' => 'user.role.finance_administrator.yml', 'type' => 'file', 'size' => 120],
+            ['name' => 'language', 'type' => 'dir', 'size' => 0],
+        ]),
+        'api.github.com/search/code*' => Http::response(['total_count' => 1, 'items' => [
+            ['path' => 'web/modules/custom/orders/orders.routing.yml', 'text_matches' => [['fragment' => "_permission: 'refresh orders'"]]],
+            ['path' => '.env', 'text_matches' => [['fragment' => 'SECRET=1']]],
+        ]]),
+    ]);
+}
+
+test('the agent looks things up in the repository before replying, and says what it read', function () {
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    $sent = fakeClaude(
+        claudeToolUse([['find_files', ['pattern' => 'user.role.*.yml']], ['list_directory', ['path' => 'config/sync']]]),
+        claudeToolUse([['read_file', ['path' => 'config/sync/user.role.finance_administrator.yml']], ['search_code', ['query' => '"refresh orders"']]]),
+        claudeReply('Finance Administrator lacks the refresh orders permission.'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Finance permissions', 'description' => 'Give finance the order buttons', 'repository_id' => $repository->id]);
+
+    $first = sentBody($sent, 0);
+    expect($sent)->toHaveCount(3)
+        ->and(collect($first['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file'])
+        ->and($first['tools'][0]['input_schema']['required'])->toBe(['path'])
+        ->and($first)->not->toHaveKey('tool_choice')
+        ->and($first['system'][0]['text'])->toContain('Never tell the team you can\'t see a file');
+
+    // The tool calls go back with the assistant turn, and each result is matched to its call.
+    $second = sentBody($sent, 1);
+    expect($second['messages'][1]['role'])->toBe('assistant')
+        ->and($second['messages'][1]['content'][1])->toBe(['type' => 'tool_use', 'id' => 'toolu_0', 'name' => 'find_files', 'input' => ['pattern' => 'user.role.*.yml']]);
+
+    [$found, $listed] = toolResults($sent, 1);
+    expect($found['tool_use_id'])->toBe('toolu_0')
+        ->and($found['content'])->toContain('2 matching files')
+        ->toContain('config/sync/user.role.finance_administrator.yml')
+        ->toContain('config/sync/user.role.order_administrator.yml')
+        ->not->toContain('system.site.yml')
+        ->and($listed['tool_use_id'])->toBe('toolu_1')
+        ->and($listed['content'])->toContain('language/')->toContain('user.role.finance_administrator.yml (120 bytes)');
+
+    [$read, $searched] = toolResults($sent, 2);
+    expect($read['content'])->toContain('<file path="config/sync/user.role.finance_administrator.yml">')
+        ->toContain("3:   - 'view seller invoices'")
+        ->and($read)->not->toHaveKey('is_error')
+        ->and($searched['content'])->toContain('orders.routing.yml')->toContain("_permission: 'refresh orders'")
+        ->not->toContain('SECRET=1');
+
+    Http::assertSent(fn ($r) => str_contains($r->url(), 'search/code') && $r['q'] === '"refresh orders" repo:acme/ops');
+
+    $reply = Task::sole()->messages()->sole();
+    expect($reply->status)->toBe(TaskMessage::STATUS_COMPLETE)
+        ->and($reply->body)->toStartWith('Finance Administrator lacks the refresh orders permission.')
+        ->toContain('Read `config/sync/user.role.finance_administrator.yml`; searched the code once.')
+        ->not->toContain('Let me look.')
+        // Every round counts towards the reply's usage.
+        ->and($reply->input_tokens)->toBe(320)
+        ->and($reply->output_tokens)->toBe(120);
+});
+
+test('repository tools never read secret files or leave the repository', function (string $tool, array $input) {
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    $sent = fakeClaude(claudeToolUse([[$tool, $input]]), claudeReply('Done'));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    expect(toolResults($sent, 1)[0]['is_error'])->toBeTrue();
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), '/contents/') && ! str_contains($r->url(), 'config/sync'));
+})->with([
+    'env file' => ['read_file', ['path' => '.env']],
+    'key' => ['read_file', ['path' => 'deploy/id_rsa']],
+    'auth.json' => ['read_file', ['path' => 'auth.json']],
+    'traversal' => ['read_file', ['path' => '../other/README.md']],
+    'git internals' => ['list_directory', ['path' => '.git']],
+    'unknown tool' => ['write_file', ['path' => 'x']],
+]);
+
+test('code search cannot be pointed at another repository', function () {
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    fakeClaude(claudeToolUse([['search_code', ['query' => 'password repo:acme/secrets org:acme user:bob', 'path' => 'web/modules']]]), claudeReply('Done'));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    Http::assertSent(fn ($r) => str_contains($r->url(), 'search/code') && $r['q'] === 'password path:web/modules repo:acme/ops');
+});
+
+test('long files are read in windows the agent can continue from', function () {
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    Http::fake(['api.github.com/repos/acme/ops/contents/src/Big.php*' => Http::response(implode("\n", array_map(fn ($i) => "line {$i}", range(1, 1000))))]);
+    $sent = fakeClaude(claudeToolUse([['read_file', ['path' => 'src/Big.php', 'start_line' => 401]]]), claudeReply('Done'));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    expect(toolResults($sent, 1)[0]['content'])->toContain('lines 401 to 800 of 1000; pass start_line 801 to read on')
+        ->toContain('401: line 401')->toContain('800: line 800')->not->toContain('801: line 801');
+});
+
+test('a GitHub failure during a lookup is reported to the agent instead of failing the reply', function () {
+    [$user, $project, $repository] = taskTeam();
+    Http::fake(['api.github.com/search/code*' => Http::response(['message' => 'rate limited'], 403)]);
+    fakeRepositoryFiles($repository);
+    $sent = fakeClaude(claudeToolUse([['search_code', ['query' => 'x']]]), claudeReply('I could not search, but…'));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    expect(toolResults($sent, 1)[0])->toMatchArray(['is_error' => true])
+        ->and(toolResults($sent, 1)[0]['content'])->toContain('rate limiting')
+        ->and(Task::sole()->messages()->sole()->status)->toBe(TaskMessage::STATUS_COMPLETE);
+});
+
+test('a reply that reaches the task token limit must answer instead of looking further', function () {
+    config(['pilot.ai.task_token_limit' => 3000]);
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    $sent = fakeClaude(
+        claudeToolUse([['find_files', ['pattern' => '*.yml']]], ['input_tokens' => 3000]),
+        claudeReply('Here is what I found so far.'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    expect($sent)->toHaveCount(2)
+        ->and(sentBody($sent, 1)['tool_choice'])->toBe(['type' => 'none'])
+        ->and(Task::sole()->messages()->sole()->body)->toBe('Here is what I found so far.');
+});
+
+test('a failure part way through a lookup still records the tokens spent', function () {
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    fakeClaude(claudeToolUse([['find_files', ['pattern' => '*.yml']]]), new Response(500, [], 'boom'), new Response(500, [], 'boom'), new Response(500, [], 'boom'));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    $reply = Task::sole()->messages()->sole();
+    expect($reply->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($reply->input_tokens)->toBe(100);
+});
+
+test('the repository context says plainly when the file list is incomplete', function () {
+    [$user, $project, $repository] = taskTeam();
+    $repository->update(['full_name' => 'acme/big']);
+    Http::fake([
+        'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'ghs_test'], 201),
+        'api.github.com/repos/acme/big/git/trees/*' => Http::response(['truncated' => true, 'tree' => array_map(
+            fn ($i) => ['path' => sprintf('config/sync/item.%04d.yml', $i), 'type' => 'blob'], range(1, 1600),
+        )]),
+        'api.github.com/repos/acme/big/readme' => Http::response('', 404),
+    ]);
+    $sent = fakeClaude(claudeReply('Hi'));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    expect(sentBody($sent)['system'][1]['text'])->toContain('config/sync/item.1500.yml')
+        ->not->toContain('config/sync/item.1501.yml')
+        ->toContain('This list is incomplete: 100 more files in the repository are not shown here.')
+        ->toContain('only part of the file tree');
+});

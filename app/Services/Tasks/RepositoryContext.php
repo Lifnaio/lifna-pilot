@@ -31,7 +31,7 @@ class RepositoryContext
 
     public function for(ProjectRepository $repository): ?string
     {
-        return Cache::remember("pilot:repo-context:v2:{$repository->id}", now()->addMinutes(30), function () use ($repository) {
+        return Cache::remember("pilot:repo-context:v3:{$repository->id}", now()->addMinutes(30), function () use ($repository) {
             try {
                 return $this->build($repository);
             } catch (Throwable $e) {
@@ -64,8 +64,13 @@ class RepositoryContext
             $lines[] = "({$skipped} third-party or generated files not listed, such as vendor/, node_modules/, Drupal core and contrib)";
         }
 
-        if ($omitted > 0 || $tree['truncated']) {
-            $lines[] = '(file list shortened)';
+        // Said plainly, so the agent knows a file missing from the list may still exist.
+        if ($omitted > 0) {
+            $lines[] = '(This list is incomplete: '.number_format($omitted).' more files in the repository are not shown here.)';
+        }
+
+        if ($tree['truncated']) {
+            $lines[] = '(GitHub returned only part of the file tree because the repository is very large, so more files exist than are listed.)';
         }
 
         if ($readme !== null) {

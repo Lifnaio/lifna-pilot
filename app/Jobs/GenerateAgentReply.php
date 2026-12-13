@@ -14,8 +14,9 @@ class GenerateAgentReply
 
     public function handle(AgentReplier $replier): void
     {
-        // A long reply can outlast PHP-FPM's usual 30-second limit; the response has already been sent.
-        set_time_limit(300);
+        // A reply with several rounds of repository lookups can outlast PHP-FPM's usual 30-second
+        // limit; the response has already been sent.
+        set_time_limit(600);
 
         $replier->reply($this->reply);
     }

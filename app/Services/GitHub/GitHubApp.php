@@ -219,6 +219,56 @@ class GitHubApp
         return $response->throw()->body();
     }
 
+    /**
+     * One directory's entries, straight from the contents API, so it stays complete when the
+     * recursive tree is too large for GitHub to return in full. Null when the path doesn't exist
+     * or is a file.
+     *
+     * @return list<array{name: string, type: string, size: int}>|null
+     */
+    public function directory(int $installationId, string $fullName, string $path, string $ref): ?array
+    {
+        $response = $this->repo($installationId)
+            ->get("/repos/{$fullName}/contents/".implode('/', array_map('rawurlencode', explode('/', $path))), ['ref' => $ref]);
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        $entries = $response->throw()->json();
+
+        if (! array_is_list($entries)) {
+            return null;
+        }
+
+        return array_map(fn (array $entry) => [
+            'name' => (string) $entry['name'],
+            'type' => (string) $entry['type'],
+            'size' => (int) ($entry['size'] ?? 0),
+        ], $entries);
+    }
+
+    /**
+     * GitHub code search within one repository (default branch only).
+     *
+     * @return array{total: int, items: list<array{path: string, fragments: list<string>}>}
+     */
+    public function searchCode(int $installationId, string $fullName, string $query): array
+    {
+        $response = $this->repo($installationId)
+            ->withHeaders(['Accept' => 'application/vnd.github.text-match+json'])
+            ->get('/search/code', ['q' => "{$query} repo:{$fullName}", 'per_page' => 20])
+            ->throw();
+
+        return [
+            'total' => (int) $response->json('total_count', 0),
+            'items' => collect($response->json('items', []))->map(fn (array $item) => [
+                'path' => (string) $item['path'],
+                'fragments' => collect($item['text_matches'] ?? [])->pluck('fragment')->map(fn ($f) => (string) $f)->values()->all(),
+            ])->values()->all(),
+        ];
+    }
+
     public function branchHead(int $installationId, string $fullName, string $branch): string
     {
         return (string) $this->repo($installationId)

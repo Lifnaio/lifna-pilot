@@ -62,7 +62,7 @@ test('people who cannot approve or see spend get a quieter dashboard', function 
 
     $this->actingAs($viewer)->get(route('dashboard'))
         ->assertOk()
-        ->assertSee('Nothing needs your approval right now.')
+        ->assertSee('Nothing is waiting on you right now.')
         ->assertDontSee('AI spend this month')
         ->assertDontSee('Finish setting up Pilot');
 });

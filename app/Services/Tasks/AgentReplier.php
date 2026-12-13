@@ -47,6 +47,10 @@ class AgentReplier
         For failed checks, work out the cause from the output and the code. The team lets Pilot apply a plan that answers failed checks without approval, so keep it to fixing the failure and nothing else; if the fix needs a decision from the team, say so instead of writing a plan. You can't run tests; the checks run again on GitHub after Pilot pushes. Workflow files under .github/workflows can't be changed.
         TXT;
 
+    private const QUESTION_INSTRUCTIONS = <<<'TXT'
+        When you need the team to decide something, ask with the ask_questions tool rather than listing questions in your text: Pilot shows them as a card with clickable options, which people answer far more readily. Give each question two to four likely answers and recommend one where you can. Put your findings first as normal text, then call ask_questions as the last step of the reply. Don't call it in the same reply as a tagged plan or comment.
+        TXT;
+
     // Rounds of tool use in one reply before the agent must answer with what it has.
     private const MAX_TOOL_ROUNDS = 12;
 
@@ -87,21 +91,22 @@ class AgentReplier
         $task = $reply->task()->with('repository.installation')->first();
         $tools = $task->repository ? $this->tools->start($task->repository, $task->hasOpenPullRequest() ? $task->branch : null) : null;
         $files = $this->attachments->start($task);
-        $definitions = [...($tools?->definitions() ?? []), ...($files ? [$files->definition()] : [])] ?: null;
+        $definitions = [...($tools?->definitions() ?? []), ...($files ? [$files->definition()] : []), AgentQuestions::definition()];
         $messages = $request['messages'];
         $usage = ['input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'cache_write_1h_tokens' => 0];
 
         try {
             for ($round = 1; ; $round++) {
                 // On the last round the agent may still see its earlier tool calls but must now answer.
-                $last = ! $definitions || $round > self::MAX_TOOL_ROUNDS || $this->atTokenLimit($task, $usage);
+                $last = $round > self::MAX_TOOL_ROUNDS || $this->atTokenLimit($task, $usage);
 
                 $response = $this->chat->send($request['api_key'], $request['model'], $request['system'], $messages, $request['max_tokens'],
                     outputConfig: ['effort' => config('pilot.ai.agent_effort')],
-                    tools: $definitions, toolChoice: $definitions && $last ? ['type' => 'none'] : null);
+                    tools: $definitions, toolChoice: $last ? ['type' => 'none'] : null);
                 $this->addUsage($usage, $response);
 
-                if ($last || $response->stopReason !== 'tool_use') {
+                // Asking the team ends the reply: the answers arrive later, as the next message.
+                if ($last || $response->stopReason !== 'tool_use' || $this->questionsIn($response) !== null) {
                     break;
                 }
 
@@ -159,7 +164,7 @@ class AgentReplier
         return [
             'api_key' => $credential->api_key,
             'model' => $credential->chatModel(),
-            'system' => $this->system($task, $withTools && $task->repository !== null, $withTools && TicketAttachments::listing($task, true) !== null),
+            'system' => $this->system($task, $withTools && $task->repository !== null, $withTools && TicketAttachments::listing($task, true) !== null, $withTools),
             'messages' => $this->history($task, $reply, $withTools),
             'max_tokens' => (int) config('pilot.ai.max_reply_tokens'),
         ];
@@ -197,10 +202,18 @@ class AgentReplier
             $text = trim($text)."\n\n".$lookedAt;
         }
 
-        $reply->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => trim($text)])->save();
+        $reply->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => trim($text), 'questions' => $this->questionsIn($response)])->save();
         $task = $reply->task;
         $task->isTriage() ? $this->comments->recordFromReply($task, $reply) : $this->plans->recordFromReply($task, $reply);
         $task->touch();
+    }
+
+    /** The questions from an ask_questions call in this response, if it made a usable one. */
+    private function questionsIn(BetaMessage $response): ?array
+    {
+        $call = collect($response->content)->first(fn ($block) => ($block->type ?? null) === 'tool_use' && $block->name === AgentQuestions::TOOL);
+
+        return $call ? AgentQuestions::parse(json_decode(json_encode($call->input), true) ?: []) : null;
     }
 
     public function fail(TaskMessage $reply, string $error): void
@@ -252,6 +265,8 @@ class AgentReplier
             ->filter(fn ($block) => ($block->type ?? null) === 'tool_use')
             ->map(function ($block) use ($tools, $files) {
                 $result = match (true) {
+                    // Only reached when the questions were unusable; a usable call ends the reply first.
+                    $block->name === AgentQuestions::TOOL => ['content' => 'Each question needs its text and two to four options, each with a label.', 'error' => true],
                     $block->name === 'read_attachment' && $files !== null => $files->run((array) $block->input),
                     $tools !== null => $tools->run($block->name, (array) $block->input),
                     default => ['content' => "There is no tool called {$block->name}.", 'error' => true],
@@ -269,7 +284,7 @@ class AgentReplier
     }
 
     /** @return list<array{text: string, cache?: bool}> */
-    private function system(Task $task, bool $withTools = false, bool $withAttachments = false): array
+    private function system(Task $task, bool $withTools = false, bool $withAttachments = false, bool $withQuestions = false): array
     {
         $project = "Project: {$task->project->name}";
 
@@ -291,6 +306,11 @@ class AgentReplier
 
         if (! $task->isTriage() && $task->hasOpenPullRequest()) {
             $instructions .= "\n\n".sprintf(self::PULL_REQUEST_INSTRUCTIONS, $task->pull_request_number, $task->branch);
+        }
+
+        // Overnight batch replies can't use tools, so they keep asking in their text.
+        if ($withQuestions) {
+            $instructions .= "\n\n".self::QUESTION_INSTRUCTIONS;
         }
 
         $blocks = [['text' => $instructions."\n\n".$project]];
@@ -331,6 +351,7 @@ class AgentReplier
                 $message->isFromGitHub() => $this->fromGitHub((string) $message->body),
                 $message->role === TaskMessage::ROLE_USER => ($message->user?->name ?? 'A team member').": {$message->body}",
                 $message->status === TaskMessage::STATUS_FAILED => "(Carrying out the approved plan failed: {$message->error})\n\n{$message->body}",
+                $message->questions !== null => trim($message->body."\n\n".AgentQuestions::asText($message->questions)),
                 default => (string) $message->body,
             };
 

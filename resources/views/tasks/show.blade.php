@@ -7,10 +7,10 @@
             @include('tasks.partials.chat')
 
             @if ($canChat)
-                <form method="POST" action="{{ route('projects.tasks.messages.store', [$project, $task]) }}" class="sticky bottom-4 rounded-2xl bg-white p-2 shadow-lg ring-1 ring-slate-200">
+                <form method="POST" action="{{ route('projects.tasks.messages.store', [$project, $task]) }}" @class(['rounded-2xl bg-white p-2 shadow-lg ring-1 ring-slate-200', 'sticky bottom-4' => ! $openQuestions])>
                     @csrf
                     <label for="body" class="sr-only">Message the agent</label>
-                    <textarea id="body" name="body" rows="2" required maxlength="20000" placeholder="Reply to the agent…" data-submit-on-enter
+                    <textarea id="body" name="body" rows="2" required maxlength="20000" placeholder="{{ $openQuestions ? 'Or reply in your own words…' : 'Reply to the agent…' }}" data-submit-on-enter
                         class="block w-full resize-none border-0 text-sm focus:ring-0">{{ old('body') }}</textarea>
                     <div class="flex items-center justify-between px-2 pb-1">
                         <p class="text-xs text-slate-400">Enter to send, Shift+Enter for a new line</p>

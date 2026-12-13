@@ -219,7 +219,7 @@ test('the agent opens a text attachment while replying, and Pilot keeps no copy'
     $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Check the spec']);
 
     $first = attachmentBody($sent, 0);
-    expect(collect($first['tools'])->pluck('name')->all())->toBe(['read_attachment'])
+    expect(collect($first['tools'])->pluck('name')->all())->toBe(['read_attachment', 'ask_questions'])
         ->and($first['system'][0]['text'])->toContain('Open the ones that bear on the request with read_attachment')
         ->and($first['messages'][0]['content'])->toContain("Files attached to the Jira ticket:\n- Eurotax spec.txt (id 10001, text/plain, 40 B)");
 

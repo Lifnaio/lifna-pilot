@@ -1,3 +1,5 @@
+import { initQuestionCards } from './question-card';
+
 // Refreshes the chat while the agent is replying, and sends on Enter.
 export function initTaskChat() {
     document.querySelectorAll('[data-submit-on-enter]').forEach((field) => {
@@ -24,6 +26,7 @@ export function initTaskChat() {
                     document.getElementById('task-progress')?.replaceWith(progress.content.cloneNode(true));
                     progress.remove();
                 }
+                if (fresh) initQuestionCards(fresh);
                 if (!fresh?.dataset.pollUrl) {
                     document.getElementById('latest')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     return;

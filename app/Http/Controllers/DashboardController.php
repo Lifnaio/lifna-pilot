@@ -3,18 +3,19 @@
 namespace App\Http\Controllers;
 
 use App\Services\CurrentOrganisation;
+use App\Services\Reports\Dashboard;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
-    public function __invoke(Request $request, CurrentOrganisation $current): View
+    public function __invoke(Request $request, CurrentOrganisation $current, Dashboard $dashboard): View
     {
         $organisation = $current->for($request->user());
 
         return view('dashboard', [
             'organisation' => $organisation,
-            'projects' => $organisation?->projects()->latest()->limit(5)->get() ?? collect(),
+            'dashboard' => $organisation ? $dashboard->for($organisation, $request->user()) : null,
             'canCreate' => $organisation && $request->user()->can('createProject', $organisation),
         ]);
     }

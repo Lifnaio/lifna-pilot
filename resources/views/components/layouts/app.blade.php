@@ -95,6 +95,12 @@
                         <p class="px-3 text-xs text-slate-400 group-data-[collapsed=true]/sidebar:hidden">No projects yet</p>
                     @endforelse
                 </x-sidebar.section>
+
+                @if ($currentOrganisation && auth()->user()->can('manageIntegrations', $currentOrganisation))
+                    <x-sidebar.section label="Workspace">
+                        <x-sidebar.link :href="route('settings.ai')" icon="lucide:bot" :active="request()->routeIs('settings.ai*')">AI providers</x-sidebar.link>
+                    </x-sidebar.section>
+                @endif
             </nav>
 
             {{-- Account --}}

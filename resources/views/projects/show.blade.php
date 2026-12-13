@@ -15,9 +15,12 @@
                     <iconify-icon icon="lucide:github" class="text-slate-500"></iconify-icon>
                     <div class="min-w-0 flex-1">
                         <p class="truncate text-sm font-medium text-slate-800">{{ $repository->full_name }}</p>
-                        <p class="text-xs text-slate-500">{{ $repository->default_branch }} · {{ $repository->private ? 'Private' : 'Public' }}</p>
+                        <p class="text-xs text-slate-500">{{ $repository->pullRequestBase() }} · {{ $repository->private ? 'Private' : 'Public' }}@if ($repository->branch_pattern) · branches <code>{{ $repository->branch_pattern }}</code>@endif</p>
                     </div>
                     @if ($canUpdate)
+                        <a href="{{ route('projects.repositories.settings', [$project, $repository]) }}" class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-purple-700" title="Repository settings" aria-label="Settings for {{ $repository->full_name }}">
+                            <iconify-icon icon="lucide:settings-2"></iconify-icon>
+                        </a>
                         <form method="POST" action="{{ route('projects.repositories.destroy', [$project, $repository]) }}">
                             @csrf
                             @method('DELETE')

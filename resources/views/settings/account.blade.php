@@ -69,7 +69,8 @@
                 @if ($user->github_username)
                     <p class="mb-4 text-sm text-slate-600">You told Pilot your GitHub username is <span class="font-medium text-slate-900">{{ $user->github_username }}</span>. Link your account to confirm it with GitHub.</p>
                 @else
-                    <p class="mb-4 text-sm text-slate-600">GitHub will ask you to authorise Pilot. Pilot keeps only your GitHub username and account number. Linking doesn't give Pilot access to any repositories, and you still sign in with your email and password.</p>
+                    <p class="mb-4 text-sm text-slate-600">GitHub will ask you to authorise Pilot. Pilot keeps only your GitHub username and account number. Linking doesn't give Pilot access to any repositories.
+                        {{ \App\Http\Controllers\GitHubSignInController::enabled() ? 'Once linked, you can also sign in with GitHub.' : 'You still sign in with your email and password.' }}</p>
                 @endif
                 <form method="POST" action="{{ route('settings.account.github') }}">
                     @csrf

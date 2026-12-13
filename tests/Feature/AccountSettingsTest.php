@@ -276,3 +276,89 @@ test('the GitHub account id cannot be set through mass assignment', function () 
 
     expect($user->fresh()->github_user_id)->toBeNull();
 });
+
+function accountSignIn($test)
+{
+    $test->post(route('login.github'));
+
+    return $test->get(route('login.github.callback', ['code' => 'abc', 'state' => session('github_sign_in.state')]));
+}
+
+test('sign in with GitHub is off unless the operator turns it on', function () {
+    accountGitHubConfigured();
+
+    $this->get(route('login'))->assertOk()->assertDontSee('data-github-sign-in', false);
+    $this->post(route('login.github'))->assertNotFound();
+    $this->get(route('login.github.callback', ['code' => 'abc', 'state' => 'x']))->assertNotFound();
+});
+
+test('sign in with GitHub needs the GitHub App as well as the setting', function () {
+    config()->set('pilot.github_sign_in', true);
+    config()->set('services.github.app_id', null);
+
+    $this->get(route('login'))->assertOk()->assertDontSee('data-github-sign-in', false);
+    $this->post(route('login.github'))->assertNotFound();
+});
+
+test('a person with a linked GitHub account can sign in with it', function () {
+    accountGitHubConfigured();
+    config()->set('pilot.github_sign_in', true);
+    accountFakeGitHub(id: 777, login: 'sam-gh');
+    $user = accountUser();
+    $user->forceFill(['github_user_id' => 777, 'github_username' => 'sam-gh', 'github_linked_at' => now()])->save();
+
+    $this->get(route('login'))->assertSee('data-github-sign-in', false);
+
+    $response = $this->post(route('login.github'));
+    parse_str(parse_url($response->headers->get('Location'), PHP_URL_QUERY), $query);
+    expect($query['redirect_uri'])->toBe(route('login.github.callback'))
+        ->and($query['code_challenge_method'])->toBe('S256');
+
+    $this->get(route('login.github.callback', ['code' => 'abc', 'state' => $query['state']]))
+        ->assertRedirect('/dashboard');
+
+    $this->assertAuthenticatedAs($user);
+    expect(AuditEvent::where('action', 'account.signed_in_with_github')->count())->toBe(2)
+        ->and(json_encode(session()->all()))->not->toContain('ghu_secret_token');
+});
+
+test('a GitHub account linked to nobody signs no one in, even when its email matches a Pilot account', function () {
+    accountGitHubConfigured();
+    config()->set('pilot.github_sign_in', true);
+    accountFakeGitHub(id: 999, login: 'sam-patel');
+    accountUser(['email' => 'sam@example.com']);
+
+    accountSignIn($this)
+        ->assertRedirect(route('login'))
+        ->assertSessionHasErrors('github');
+
+    $this->assertGuest();
+});
+
+test('a forged state signs no one in', function () {
+    accountGitHubConfigured();
+    config()->set('pilot.github_sign_in', true);
+    accountFakeGitHub(id: 777);
+    $user = accountUser();
+    $user->forceFill(['github_user_id' => 777])->save();
+
+    $this->post(route('login.github'));
+    $this->get(route('login.github.callback', ['code' => 'abc', 'state' => 'forged']))->assertSessionHasErrors('github');
+
+    $this->assertGuest();
+    Http::assertNothingSent();
+});
+
+test('after unlinking, GitHub no longer signs the person in', function () {
+    accountGitHubConfigured();
+    config()->set('pilot.github_sign_in', true);
+    accountFakeGitHub(id: 777);
+    $user = accountUser();
+    $user->forceFill(['github_user_id' => 777, 'github_username' => 'sam-gh'])->save();
+
+    $this->actingAs($user)->delete(route('settings.account.github.destroy'));
+    auth()->logout();
+
+    accountSignIn($this)->assertSessionHasErrors('github');
+    $this->assertGuest();
+});

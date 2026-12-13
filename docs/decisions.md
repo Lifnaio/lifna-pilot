@@ -17,6 +17,7 @@
 | A11 | Lifna-managed Pilot runs managed, not self-operated: control plane on Laravel Cloud (EU/UK region) behind Bunny CDN; workers on a managed sandbox service | Chosen by the project owner on 12 Dec 2026: Lifna runs the app, not servers. Self-hosted installs are unaffected; see `docs/hosting.md` |
 | A12 | Until the sandbox worker lands, an approved plan may be carried out as file edits made through the GitHub API: Claude writes the full contents of the planned files and Pilot commits them to a `pilot/…` branch and opens a draft pull request. No repository code, installs or tests run, and nothing merges. Code changes that need tests wait for the sandbox | Chosen by the project owner on 13 Dec 2026, so docs and config tasks produce pull requests now |
 | A13 | Each team sets the least senior role that may approve plans and sign off UAT (owners and admins, plus developers, or everyone except viewers; default everyone except viewers). A new plan supersedes any earlier one, so an approval never carries over to changed content | Requested by the project owner on 13 Dec 2026 for agencies |
+| A14 | People can sign in with GitHub, but only into a Pilot account they already linked to GitHub under Your account. Accounts are matched by GitHub's numeric account id, never by email, and GitHub sign-in never creates accounts, so sign-up and invitations keep their own rules. Operators turn it on with `PILOT_GITHUB_SIGN_IN` (off by default). Any future 2FA must apply to it too | Chosen by the project owner on 13 Dec 2026, when the account settings page added GitHub linking. Matching by email would let anyone with a GitHub account using that address take the Pilot account over |
 
 ## Decided on 12 Dec 2026
 
@@ -35,8 +36,4 @@ The project owner accepted the recommendations below. The D numbers are kept so 
 
 ## Open
 
-New open questions go here before anything they affect is built.
-
-| # | Question | Options | Recommendation |
-| --- | --- | --- | --- |
-| O1 | Should people be able to sign in with GitHub, or only link a GitHub account to their Pilot account? Raised 13 Dec 2026 with the account settings page, which ships link-only | (a) Link only: GitHub proves who someone is on GitHub, but they still sign in with email and password (D6). (b) Also sign in with GitHub: a linked account becomes a second way in, so a compromised GitHub account opens Pilot too, Pilot's own password rules and any future 2FA are bypassed, sign-up through GitHub has to respect `PILOT_REGISTRATION` and invitations, and matching by email could hand an existing Pilot account to whoever controls a GitHub account with that address | (a) for now. Revisit alongside OIDC/SAML in phase 3, where sign-in through an outside identity provider is designed once for every provider |
+None at the moment. New open questions go here before anything they affect is built.

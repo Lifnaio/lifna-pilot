@@ -28,6 +28,16 @@
             </label>
             <x-lifna::button class="w-full">Sign in</x-lifna::button>
         </form>
+
+        @if (\App\Http\Controllers\GitHubSignInController::enabled())
+            <div class="my-5 flex items-center gap-3 text-xs text-slate-400"><span class="h-px flex-1 bg-slate-200"></span>or<span class="h-px flex-1 bg-slate-200"></span></div>
+            <form method="POST" action="{{ route('login.github') }}" data-github-sign-in>
+                @csrf
+                <x-lifna::button variant="secondary" class="w-full" icon="lucide:log-in">Sign in with GitHub</x-lifna::button>
+            </form>
+            <x-lifna::field-error :messages="$errors->get('github')" />
+            <p class="mt-2 text-xs text-slate-500">Works once you've linked GitHub under Your account.</p>
+        @endif
     </x-lifna::card>
 
     @if (Route::has('register'))

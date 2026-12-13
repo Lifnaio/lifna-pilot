@@ -8,6 +8,7 @@ use App\Http\Controllers\ApprovalSettingsController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GitHubConnectionController;
 use App\Http\Controllers\GitHubIssueController;
+use App\Http\Controllers\GitHubSignInController;
 use App\Http\Controllers\GitHubWebhookController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\JiraCommentController;
@@ -42,6 +43,11 @@ Route::middleware('throttle:30,1')->group(function () {
     Route::get('/invitations/{token}', [AcceptInvitationController::class, 'show'])->name('invitations.show');
     Route::post('/invitations/{token}/accept', [AcceptInvitationController::class, 'accept'])->middleware('auth')->name('invitations.accept');
     Route::post('/invitations/{token}/register', [AcceptInvitationController::class, 'register'])->middleware('guest')->name('invitations.register');
+});
+
+Route::middleware(['guest', 'throttle:10,1'])->group(function () {
+    Route::post('/login/github', [GitHubSignInController::class, 'start'])->name('login.github');
+    Route::get('/login/github/callback', [GitHubSignInController::class, 'callback'])->name('login.github.callback');
 });
 
 Route::middleware('auth')->group(function () {

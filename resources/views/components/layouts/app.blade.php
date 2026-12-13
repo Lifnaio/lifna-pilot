@@ -8,66 +8,129 @@
 </head>
 <body class="min-h-screen bg-canvas font-sans text-slate-900 antialiased">
     <div class="flex min-h-screen">
-        <aside class="sticky top-0 flex h-screen w-64 flex-shrink-0 flex-col border-r border-slate-200 bg-white">
-            <div class="flex h-16 items-center px-5">
-                <a href="{{ route('dashboard') }}"><x-logo /></a>
+        {{-- Mobile top bar --}}
+        <div class="fixed inset-x-0 top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 lg:hidden">
+            <a href="{{ route('dashboard') }}"><x-logo /></a>
+            <button type="button" data-sidebar-open class="rounded-lg p-2 text-slate-600 hover:bg-slate-100" aria-label="Open navigation" aria-controls="sidebar">
+                <iconify-icon icon="lucide:menu" class="text-xl"></iconify-icon>
+            </button>
+        </div>
+        <div data-sidebar-backdrop class="fixed inset-0 z-40 hidden bg-slate-900/40 lg:hidden"></div>
+
+        <aside id="sidebar" data-collapsed="false"
+            class="group/sidebar pilot-sidebar fixed inset-y-0 left-0 z-50 flex w-64 -translate-x-full flex-col overflow-hidden border-r border-slate-200 transition-[width,transform] duration-150 data-[open=true]:translate-x-0
+                lg:sticky lg:top-4 lg:my-4 lg:ml-3 lg:h-[calc(100vh-2rem)] lg:w-60 lg:translate-x-0 lg:rounded-xl lg:border lg:data-[collapsed=true]:w-16">
+            {{-- Brand and collapse --}}
+            <div class="flex items-center justify-between gap-1 px-3 pb-2 pt-3 group-data-[collapsed=true]/sidebar:flex-col group-data-[collapsed=true]/sidebar:px-2">
+                <a href="{{ route('dashboard') }}" class="flex min-w-0 items-center gap-2 rounded-lg">
+                    <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-purple-700 text-white">
+                        <iconify-icon icon="lucide:sparkles" class="text-base"></iconify-icon>
+                    </span>
+                    <span class="truncate text-lg font-bold tracking-tight text-slate-950 group-data-[collapsed=true]/sidebar:hidden">Pilot</span>
+                </a>
+                <button type="button" data-sidebar-collapse aria-controls="sidebar" aria-expanded="true" aria-label="Collapse sidebar"
+                    class="hidden h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white hover:text-slate-700 lg:flex">
+                    <iconify-icon icon="lucide:panel-left-close" class="text-xl group-data-[collapsed=true]/sidebar:hidden"></iconify-icon>
+                    <iconify-icon icon="lucide:panel-left-open" class="hidden text-xl group-data-[collapsed=true]/sidebar:inline-block"></iconify-icon>
+                </button>
+                <button type="button" data-sidebar-close aria-label="Close navigation" class="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-white lg:hidden">
+                    <iconify-icon icon="lucide:x" class="text-xl"></iconify-icon>
+                </button>
             </div>
 
+            {{-- Organisation switcher --}}
             @if ($currentOrganisation)
-                <div class="px-3 pb-3">
-                    <details data-org-switcher class="group relative">
-                        <summary class="flex cursor-pointer list-none items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
-                            <iconify-icon icon="{{ $currentOrganisation->personal ? 'lucide:user' : 'lucide:building-2' }}" class="text-slate-500"></iconify-icon>
-                            <span class="min-w-0 flex-1 truncate font-medium text-slate-800">{{ $currentOrganisation->name }}</span>
-                            <iconify-icon icon="lucide:chevrons-up-down" class="text-slate-400"></iconify-icon>
-                        </summary>
-                        <div class="absolute left-0 right-0 top-full z-50 mt-1.5 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg shadow-slate-200/80">
-                            <p class="px-3 pb-1 pt-1.5 text-xs font-medium uppercase tracking-wide text-slate-400">Organisations</p>
-                            @foreach ($organisations as $org)
-                                <form method="POST" action="{{ route('organisations.switch', $org) }}">
-                                    @csrf
-                                    <button type="submit" @class([
-                                        'flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors',
-                                        'bg-purple-50 text-purple-900' => $org->is($currentOrganisation),
-                                        'text-slate-700 hover:bg-slate-50' => ! $org->is($currentOrganisation),
-                                    ])>
-                                        <span class="min-w-0 flex-1 truncate">{{ $org->name }}</span>
-                                        @if ($org->is($currentOrganisation))
-                                            <iconify-icon icon="lucide:check" class="text-purple-700"></iconify-icon>
-                                        @endif
-                                    </button>
-                                </form>
-                            @endforeach
-                        </div>
-                    </details>
+                <div class="relative px-2" data-menu>
+                    <button type="button" data-menu-toggle aria-haspopup="menu" aria-expanded="false" title="{{ $currentOrganisation->name }}"
+                        class="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-2 py-2 text-left shadow-sm transition-colors hover:border-purple-200
+                            group-data-[collapsed=true]/sidebar:justify-center group-data-[collapsed=true]/sidebar:border-0 group-data-[collapsed=true]/sidebar:bg-transparent group-data-[collapsed=true]/sidebar:shadow-none">
+                        <span class="flex h-6 w-6 flex-shrink-0 items-center justify-center text-slate-500">
+                            <iconify-icon icon="{{ $currentOrganisation->personal ? 'lucide:user-round' : 'lucide:building-2' }}" class="text-base"></iconify-icon>
+                        </span>
+                        <span class="min-w-0 flex-1 truncate text-sm font-medium text-slate-800 group-data-[collapsed=true]/sidebar:hidden">{{ $currentOrganisation->name }}</span>
+                        <iconify-icon icon="lucide:chevrons-up-down" class="flex-shrink-0 text-slate-400 group-data-[collapsed=true]/sidebar:hidden"></iconify-icon>
+                    </button>
+                    <div data-menu-panel role="menu" class="absolute left-2 right-2 z-30 mt-2 hidden rounded-2xl border border-slate-200 bg-white p-1 shadow-xl shadow-slate-950/20 group-data-[collapsed=true]/sidebar:left-full group-data-[collapsed=true]/sidebar:right-auto group-data-[collapsed=true]/sidebar:top-0 group-data-[collapsed=true]/sidebar:ml-2 group-data-[collapsed=true]/sidebar:mt-0 group-data-[collapsed=true]/sidebar:w-56">
+                        @foreach ($organisations as $org)
+                            <form method="POST" action="{{ route('organisations.switch', $org) }}">
+                                @csrf
+                                <button type="submit" role="menuitem" @class([
+                                    'flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm transition-colors',
+                                    'bg-purple-50 font-semibold text-purple-800' => $org->is($currentOrganisation),
+                                    'text-slate-700 hover:bg-slate-50' => ! $org->is($currentOrganisation),
+                                ])>
+                                    <iconify-icon icon="{{ $org->personal ? 'lucide:user-round' : 'lucide:building-2' }}" class="flex-shrink-0 text-base text-slate-400"></iconify-icon>
+                                    <span class="min-w-0 flex-1 truncate">{{ $org->name }}</span>
+                                    @if ($org->is($currentOrganisation))
+                                        <iconify-icon icon="lucide:check" class="text-purple-700"></iconify-icon>
+                                    @endif
+                                </button>
+                            </form>
+                        @endforeach
+                    </div>
                 </div>
             @endif
 
-            <nav class="flex-1 space-y-1 px-3" aria-label="Main">
-                <x-nav-link :href="route('dashboard')" icon="lucide:layout-dashboard" :active="request()->routeIs('dashboard')">Dashboard</x-nav-link>
-                <x-nav-link :href="route('projects.index')" icon="lucide:folder-git-2" :active="request()->routeIs('projects.*')">Projects</x-nav-link>
+            <nav class="flex-1 space-y-5 overflow-y-auto px-3 py-4 group-data-[collapsed=true]/sidebar:px-2" aria-label="Primary navigation">
+                <div class="space-y-1">
+                    <x-sidebar.link :href="route('dashboard')" icon="lucide:layout-dashboard" :active="request()->routeIs('dashboard')">Overview</x-sidebar.link>
+                    @if ($currentOrganisation && auth()->user()->can('createProject', $currentOrganisation))
+                        <x-sidebar.link :href="route('projects.create')" icon="lucide:square-pen" :active="request()->routeIs('projects.create')">New project</x-sidebar.link>
+                    @endif
+                </div>
+
+                <x-sidebar.section label="Projects">
+                    <x-slot:action>
+                        <a href="{{ route('projects.index') }}" class="text-xs font-medium text-slate-400 hover:text-purple-700">All</a>
+                    </x-slot:action>
+                    @forelse ($sidebarProjects as $sidebarProject)
+                        @php($isCurrent = $currentProject instanceof \App\Models\Project && $currentProject->is($sidebarProject))
+                        <x-sidebar.link :href="route('projects.show', $sidebarProject)" :icon="$isCurrent ? 'lucide:folder-open' : 'lucide:folder'" :active="$isCurrent && request()->routeIs('projects.show')">{{ $sidebarProject->name }}</x-sidebar.link>
+                        @if ($isCurrent)
+                            {{-- Tasks will list here with their status once the task model lands. --}}
+                            <p class="py-1 pl-11 text-xs text-slate-400 group-data-[collapsed=true]/sidebar:hidden">No tasks yet</p>
+                        @endif
+                    @empty
+                        <p class="px-3 text-xs text-slate-400 group-data-[collapsed=true]/sidebar:hidden">No projects yet</p>
+                    @endforelse
+                </x-sidebar.section>
             </nav>
 
-            <div class="border-t border-slate-200 p-3">
-                <div class="flex items-center gap-3 px-2 py-1">
-                    <div class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-purple-100 text-sm font-semibold text-purple-700">
+            {{-- Account --}}
+            <div class="relative border-t border-slate-200/80 p-3 group-data-[collapsed=true]/sidebar:px-2" data-menu>
+                <div class="flex items-center gap-3 rounded-xl px-2 py-2 group-data-[collapsed=true]/sidebar:justify-center group-data-[collapsed=true]/sidebar:px-0">
+                    <button type="button" data-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Account options"
+                        class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-purple-100 text-sm font-semibold text-purple-700 ring-1 ring-purple-200">
                         {{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}
-                    </div>
-                    <div class="min-w-0 flex-1">
-                        <p class="truncate text-sm font-medium text-slate-800">{{ auth()->user()->name }}</p>
+                    </button>
+                    <div class="min-w-0 flex-1 group-data-[collapsed=true]/sidebar:hidden">
+                        <p class="truncate text-sm font-semibold text-slate-900">{{ auth()->user()->name }}</p>
                         <p class="truncate text-xs text-slate-500">{{ auth()->user()->email }}</p>
                     </div>
+                    <button type="button" data-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Account options"
+                        class="rounded-md p-1 text-slate-700 transition-colors hover:bg-purple-100 hover:text-purple-700 group-data-[collapsed=true]/sidebar:hidden">
+                        <iconify-icon icon="lucide:ellipsis" class="text-xl"></iconify-icon>
+                    </button>
+                </div>
+                <div data-menu-panel role="menu" class="absolute bottom-[calc(100%+0.5rem)] right-3 z-40 hidden w-44 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/15 group-data-[collapsed=true]/sidebar:left-2 group-data-[collapsed=true]/sidebar:right-auto">
                     <form method="POST" action="{{ route('logout') }}">
                         @csrf
-                        <button type="submit" class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Log out" aria-label="Log out">
-                            <iconify-icon icon="lucide:log-out"></iconify-icon>
+                        <button type="submit" role="menuitem" class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-red-600 hover:bg-red-50">
+                            <iconify-icon icon="lucide:log-out"></iconify-icon> Sign out
                         </button>
                     </form>
                 </div>
+                @if (filled(config('app.version')))
+                    <p class="mt-1 px-2 text-[11px] font-medium text-slate-400 group-data-[collapsed=true]/sidebar:hidden">Pilot {{ config('app.version') }}</p>
+                @endif
             </div>
         </aside>
+        {{-- Runs before first paint so a collapsed sidebar doesn't flash open on every page load. --}}
+        <script>
+            document.getElementById('sidebar').dataset.collapsed = localStorage.getItem('pilot-sidebar-collapsed') === 'true' ? 'true' : 'false';
+        </script>
 
-        <main class="min-w-0 flex-1 px-8 py-8">
+        <main class="min-w-0 flex-1 px-4 pb-8 pt-20 sm:px-8 lg:pt-8">
             <div class="mx-auto max-w-5xl">
                 @if (session('status'))
                     <x-lifna::alert tone="success" class="mb-6">{{ session('status') }}</x-lifna::alert>
@@ -79,12 +142,5 @@
             </div>
         </main>
     </div>
-    <script>
-        document.addEventListener('click', (event) => {
-            document.querySelectorAll('[data-org-switcher][open]').forEach((menu) => {
-                if (!menu.contains(event.target)) menu.open = false;
-            });
-        });
-    </script>
 </body>
 </html>

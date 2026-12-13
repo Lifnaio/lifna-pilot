@@ -88,6 +88,9 @@ test('a task planned overnight is sent to the batch API instead of answered stra
         ->and($body['requests'][0]['params']['messages'][0]['content'])->toContain('Add CLAUDE.md')
         // A batch is one call, so it can't run repository tools and carry on.
         ->and($body['requests'][0]['params'])->not->toHaveKey('tools')
+        // The Batches API rejects refusal fallbacks, which failed every overnight request.
+        ->and($body['requests'][0]['params'])->not->toHaveKey('fallbacks')
+        ->and($request->getHeaderLine('anthropic-beta'))->not->toContain('server-side-fallback')
         ->and($body['requests'][0]['params']['system'][0]['text'])->not->toContain('find_files');
 
     $task = Task::sole();
@@ -179,6 +182,42 @@ test('the batch service rejecting the request fails the reply visibly', function
     $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Docs', 'description' => 'x', 'repository_id' => $repository->id, 'overnight' => '1']);
 
     expect(TaskMessage::sole())->status->toBe(TaskMessage::STATUS_FAILED)->error->toContain('could not be queued');
+});
+
+test('when Anthropic rejects the overnight request, owners and admins see its reason and others see only the summary', function () {
+    [$owner, $project, $repository] = overnightTeam();
+    overnightClaude(new Response(400, ['Content-Type' => 'application/json', 'request-id' => 'req_abc'], json_encode([
+        'type' => 'error', 'error' => ['type' => 'invalid_request_error', 'message' => 'requests.0.params.fallbacks: Extra inputs are not permitted'],
+    ])));
+
+    $this->actingAs($owner)->post(route('projects.tasks.store', $project), ['title' => 'Docs', 'description' => 'x', 'repository_id' => $repository->id, 'overnight' => '1']);
+
+    $reply = TaskMessage::sole();
+    expect($reply->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($reply->error)->toBe('The overnight request could not be queued. Try again.')
+        ->and($reply->error_detail)->toBe('Anthropic returned 400 (invalid_request_error): requests.0.params.fallbacks: Extra inputs are not permitted. Request ID req_abc.');
+
+    $task = Task::sole();
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('could not be queued')->assertSee('Extra inputs are not permitted')->assertSee('req_abc');
+
+    $developer = User::factory()->create();
+    $project->organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer]);
+    $this->actingAs($developer)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('could not be queued')->assertDontSee('Extra inputs are not permitted');
+});
+
+test('an errored batch result keeps Anthropic\'s reason for owners and admins', function () {
+    [$user, $project, $repository] = overnightTeam();
+    overnightClaude(batchJson());
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Docs', 'description' => 'x', 'repository_id' => $repository->id, 'overnight' => '1']);
+    $reply = TaskMessage::sole();
+
+    overnightClaude(batchJson('ended'), batchResults("reply-{$reply->id}", ['type' => 'errored', 'error' => ['type' => 'error', 'error' => ['type' => 'invalid_request_error', 'message' => 'prompt is too long']]]));
+    app(OvernightPlanner::class)->poll();
+
+    expect($reply->fresh())->error->toBe('The overnight request failed. Try again.')
+        ->error_detail->toBe('Anthropic could not run the request (invalid_request_error): prompt is too long');
 });
 
 test('people who cannot chat cannot skip the overnight wait, and outsiders get a 404', function () {

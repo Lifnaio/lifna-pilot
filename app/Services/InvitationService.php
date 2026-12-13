@@ -10,8 +10,10 @@ use App\Models\User;
 use App\Notifications\OrganisationInvitationNotification;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use InvalidArgumentException;
+use Throwable;
 
 class InvitationService
 {
@@ -125,8 +127,20 @@ class InvitationService
 
     private function send(OrganisationInvitation $invitation, string $token): void
     {
-        Notification::route('mail', $invitation->email)
-            ->notify(new OrganisationInvitationNotification($invitation, $token));
+        try {
+            Notification::route('mail', $invitation->email)
+                ->notify(new OrganisationInvitationNotification($invitation, $token));
+        } catch (Throwable $e) {
+            // The invitation is saved either way, so an admin can fix mail settings and resend
+            // instead of seeing a server error. The token is never logged.
+            Log::error('Invitation email could not be sent', [
+                'invitation_id' => $invitation->id,
+                'mailer' => config('mail.default'),
+                'error' => $e::class.': '.$e->getMessage(),
+            ]);
+
+            throw new InvitationEmailFailed("The invitation to {$invitation->email} is saved, but the email could not be sent. Check the mail settings, then use Resend.", previous: $e);
+        }
     }
 
     private function newToken(): string

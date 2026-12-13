@@ -171,6 +171,9 @@
                 @if (session('error'))
                     <x-lifna::alert tone="danger" class="mb-6">{{ session('error') }}</x-lifna::alert>
                 @endif
+                @if (session('error'))
+                    <x-lifna::alert tone="danger" class="mb-6">{{ session('error') }}</x-lifna::alert>
+                @endif
                 {{ $slot }}
             </div>
         </main>

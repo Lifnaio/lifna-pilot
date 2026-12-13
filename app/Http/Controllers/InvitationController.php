@@ -6,6 +6,7 @@ use App\Enums\OrganisationRole;
 use App\Models\Organisation;
 use App\Models\OrganisationInvitation;
 use App\Services\CurrentOrganisation;
+use App\Services\InvitationEmailFailed;
 use App\Services\InvitationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,6 +33,8 @@ class InvitationController extends Controller
             $this->invitations->invite($organisation, $request->user(), $data['email'], OrganisationRole::from($data['role']));
         } catch (InvalidArgumentException $e) {
             return back()->withInput()->withErrors(['email' => $e->getMessage()]);
+        } catch (InvitationEmailFailed $e) {
+            return back()->with('error', $e->getMessage());
         }
 
         return back()->with('status', "Invitation sent to {$data['email']}.");
@@ -39,7 +42,11 @@ class InvitationController extends Controller
 
     public function resend(Request $request, OrganisationInvitation $invitation): RedirectResponse
     {
-        $this->invitations->resend($this->invitation($request, $invitation), $request->user());
+        try {
+            $this->invitations->resend($this->invitation($request, $invitation), $request->user());
+        } catch (InvitationEmailFailed $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return back()->with('status', "Invitation sent again to {$invitation->email}.");
     }

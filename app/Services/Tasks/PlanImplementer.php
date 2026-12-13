@@ -25,7 +25,7 @@ use Throwable;
 /**
  * Carries out an approved plan as file edits through the GitHub API (decision A12): Claude writes
  * the full contents of the planned files, and Pilot commits them to a new branch and opens a draft
- * pull request. While that pull request is open, a later approved plan is a follow-up (A15): its
+ * pull request. While that pull request is open, a later approved plan is a follow-up (A17): its
  * commit goes on top of the same branch. No repository code runs anywhere, and nothing is merged.
  */
 class PlanImplementer

@@ -89,7 +89,7 @@ class PullRequestSync
         $finished = DB::transaction(function () use ($task, $merged, $at, $by): bool {
             $fresh = Task::query()->lockForUpdate()->find($task->id);
 
-            if (! $fresh || ! $fresh->hasOpenPullRequest()) {
+            if (! $fresh || $fresh->pull_request_number === null || in_array($fresh->status, Task::FINISHED, true)) {
                 return false;
             }
 

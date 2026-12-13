@@ -45,7 +45,7 @@ class PlanService
             return $plan;
         });
 
-        // The team chose to let Pilot fix its own failing checks without waiting for approval (A15).
+        // The team chose to let Pilot fix its own failing checks without waiting for approval (A17).
         if ($this->answersFailedChecks($task, $reply)) {
             $this->approve($plan, null, TaskPlan::AUTOMATIC_CHECKS_NOTE);
         }

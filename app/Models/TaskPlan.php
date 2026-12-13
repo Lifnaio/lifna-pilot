@@ -17,7 +17,7 @@ class TaskPlan extends Model
 
     public const STATUS_SUPERSEDED = 'superseded';
 
-    /** Recorded on a follow-up plan Pilot approved itself to fix failing checks (A15). */
+    /** Recorded on a follow-up plan Pilot approved itself to fix failing checks (A17). */
     public const AUTOMATIC_CHECKS_NOTE = 'Approved automatically to fix failing checks';
 
     protected function casts(): array

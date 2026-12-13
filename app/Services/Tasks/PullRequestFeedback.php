@@ -14,8 +14,9 @@ use Throwable;
 
 /**
  * Brings activity on Pilot's own pull requests into the task: reviews, comments and failed checks.
- * Each one becomes a chat message the agent answers, usually with a follow-up plan that a person
- * must approve before anything is pushed (decision A15). The text is written on GitHub, outside
+ * Each one becomes a chat message the agent answers, usually with a follow-up plan. A plan for a
+ * review or comment waits for a person's approval; one that only fixes failed checks is approved
+ * automatically (decision A17). The text is written on GitHub, outside
  * Pilot's approval rules, so it is kept marked as untrusted all the way to the model.
  */
 class PullRequestFeedback
@@ -168,7 +169,7 @@ class PullRequestFeedback
 
     /**
      * The pull request can't merge cleanly any more. The team lets Pilot resolve conflicts without
-     * approval (A15), so it starts straight away when nothing else is running; otherwise, or if it
+     * approval (A17), so it starts straight away when nothing else is running; otherwise, or if it
      * fails, the notice offers a Resolve conflicts button. Once per head commit, so a failed
      * attempt isn't repeated on its own.
      */

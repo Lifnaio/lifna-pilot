@@ -22,7 +22,7 @@ use RuntimeException;
 use Throwable;
 
 /**
- * Resolves merge conflicts on Pilot's own pull request when a person asks (decision A15): brings
+ * Resolves merge conflicts on Pilot's own pull request when a person asks (decision A17): brings
  * the base branch into the pull request's branch as a merge commit, with Claude writing the
  * resolved contents of the files both sides changed. Done through the GitHub API like A12, so no
  * repository code runs. It never force-pushes and never merges into the base branch.

@@ -9,6 +9,7 @@ use App\Http\Controllers\MemberController;
 use App\Http\Controllers\OrganisationSwitchController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\ProjectRepositoryController;
+use App\Http\Controllers\RepositoryHealthController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TaskMessageController;
 use App\Http\Controllers\TeamController;
@@ -41,6 +42,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/projects/{project}/tasks/{task}/messages', [TaskController::class, 'messages'])->scopeBindings()->name('projects.tasks.messages');
     Route::post('/projects/{project}/tasks/{task}/messages', [TaskMessageController::class, 'store'])->scopeBindings()->name('projects.tasks.messages.store');
     Route::post('/projects/{project}/tasks/{task}/retry', [TaskMessageController::class, 'retry'])->scopeBindings()->name('projects.tasks.retry');
+    Route::post('/projects/{project}/repositories/{repository}/scan', [RepositoryHealthController::class, 'scan'])->scopeBindings()->name('projects.repositories.scan');
+    Route::post('/projects/{project}/repositories/{repository}/suggestions/{check}', [RepositoryHealthController::class, 'createTask'])->scopeBindings()->name('projects.repositories.suggestions.task');
     Route::resource('projects.repositories', ProjectRepositoryController::class)->only(['create', 'store', 'destroy'])->scoped();
 
     Route::get('/settings/ai', [AiSettingsController::class, 'show'])->name('settings.ai');

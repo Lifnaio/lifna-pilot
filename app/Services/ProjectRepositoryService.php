@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\ScanRepository;
 use App\Models\GitHubInstallation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
@@ -57,6 +58,7 @@ class ProjectRepositoryService
         ]);
 
         $this->audit->record($project->organisation, $actor, 'project.repository.added', $repository, ['full_name' => $repo['full_name']]);
+        ScanRepository::dispatchAfterResponse($repository);
 
         return $repository;
     }

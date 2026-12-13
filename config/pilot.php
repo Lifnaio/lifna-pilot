@@ -26,6 +26,13 @@ return [
         ],
     ],
 
+    'jira' => [
+        // A ticket with this label in a Pilot project's Jira project becomes a task automatically, where the project allows it.
+        'pickup_label' => env('PILOT_JIRA_LABEL', 'lifna-pilot'),
+        // Caps how many tickets one project picks up per run, so a bulk relabel can't start dozens of AI replies at once.
+        'pickup_per_run' => 10,
+    ],
+
     // Shown on the public privacy page. Self-hosters should set their own: the operator is whoever runs this installation.
     'privacy' => [
         'operator' => env('PILOT_OPERATOR_NAME'),

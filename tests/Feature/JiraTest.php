@@ -1,8 +1,10 @@
 <?php
 
 use App\Enums\OrganisationRole;
+use App\Jobs\SubmitOvernightReply;
 use App\Models\AuditEvent;
 use App\Models\JiraConnection;
+use App\Models\JiraProjectLink;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
@@ -11,7 +13,9 @@ use App\Models\User;
 use App\Services\Jira\JiraClient;
 use App\Services\Repositories\BranchNamer;
 use App\Services\Tasks\JiraIssueImporter;
+use App\Services\Tasks\JiraPickup;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
@@ -52,6 +56,15 @@ function fakeAtlassian(array $sites = [JIRA_SITE], array $search = [], int $toke
     Http::fake([
         'auth.atlassian.com/oauth/token' => Http::response($tokenStatus === 200 ? ['access_token' => 'at-new', 'refresh_token' => 'rt-new', 'expires_in' => 3600] : ['error' => 'invalid_grant'], $tokenStatus),
         'api.atlassian.com/oauth/token/accessible-resources' => Http::response($sites),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/project/search*' => Http::response(['values' => [['key' => 'SHOP', 'name' => 'Shop'], ['key' => 'WEB', 'name' => 'Website']], 'isLast' => true]),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/project/SHOP/statuses' => Http::response([
+            ['name' => 'Bug', 'statuses' => [
+                ['id' => '10002', 'name' => 'Code review', 'statusCategory' => ['key' => 'indeterminate']],
+                ['id' => '10001', 'name' => 'Backlog', 'statusCategory' => ['key' => 'new']],
+                ['id' => '10003', 'name' => 'Released', 'statusCategory' => ['key' => 'done']],
+            ]],
+            ['name' => 'Story', 'statuses' => [['id' => '10001', 'name' => 'Backlog', 'statusCategory' => ['key' => 'new']]]],
+        ]),
         'api.atlassian.com/ex/jira/cloud-1/rest/api/3/search/jql' => Http::response(['issues' => $search ?: [jiraIssue()], 'isLast' => true]),
         'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12*' => Http::response(jiraIssue('SHOP-12', ['description' => [
             'type' => 'doc', 'version' => 1, 'content' => [
@@ -313,4 +326,158 @@ test('Atlassian document format becomes readable text', function () {
     ]]);
 
     expect($text)->toBe("Steps\n\n- Add item\n@Sam\n\n```\necho 1;\n```");
+});
+
+function linkJira(Project $project, string $key, array $attributes = []): JiraProjectLink
+{
+    return $project->jiraLinks()->create(['jira_project_key' => $key, ...$attributes]);
+}
+
+test('the picker starts in the project\'s first Work link and offers that project\'s own statuses', function () {
+    [$user, , $project] = jiraTeam(OrganisationRole::Developer);
+    linkJira($project, 'WEB', ['purpose' => 'support']);
+    linkJira($project, 'SHOP');
+    fakeAtlassian();
+
+    $this->actingAs($user)->get(route('projects.jira.index', $project))
+        ->assertOk()
+        ->assertSeeInOrder(['All projects', 'Linked to '.$project->name, 'Shop (SHOP)', 'Website (WEB)'])
+        ->assertSeeInOrder(['Not done', 'SHOP workflow', 'Backlog', 'Code review', 'Released']);
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && $r['jql'] === 'assignee = currentUser() AND statusCategory != Done AND project = "SHOP" ORDER BY updated DESC');
+
+    $this->actingAs($user)->get(route('projects.jira.index', [$project, 'status' => 'status:10002']))->assertOk();
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && $r['jql'] === 'assignee = currentUser() AND status = 10002 AND project = "SHOP" ORDER BY updated DESC');
+});
+
+test('choosing all projects overrides the link, and a status from another workflow falls back to not done', function () {
+    [$user, , $project] = jiraTeam(OrganisationRole::Developer);
+    linkJira($project, 'SHOP');
+    fakeAtlassian();
+
+    $this->actingAs($user)->get(route('projects.jira.index', [$project, 'jira_project' => '', 'status' => 'status:10002']))->assertOk()->assertDontSee('SHOP workflow');
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && $r['jql'] === 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC');
+});
+
+test('status and label filters cannot inject JQL', function () {
+    expect(JiraIssueImporter::jql(['status' => 'status:1 OR project = SECRET']))->toBe('assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC')
+        ->and(JiraIssueImporter::jql(['status' => 'status:42']))->toBe('assignee = currentUser() AND status = 42 ORDER BY updated DESC')
+        ->and(fn () => JiraIssueImporter::jql(['label' => 'x" OR project = SECRET']))->toThrow(InvalidArgumentException::class);
+});
+
+test('owners link several Jira projects to a Pilot project, with a purpose and pickup, and it is audited', function () {
+    [$owner, , $project] = jiraTeam();
+    fakeAtlassian();
+
+    $this->actingAs($owner)->get(route('settings.jira'))->assertOk()->assertSee('Jira projects for each Pilot project')->assertSee('Add a Jira project');
+
+    $this->actingAs($owner)->put(route('settings.jira.projects'), ['links' => [$project->id => [
+        ['key' => 'shop', 'purpose' => 'work'],
+        ['key' => 'WEB', 'purpose' => 'support', 'pickup' => '1', 'overnight' => '1'],
+        ['key' => '', 'purpose' => 'work'],
+    ]]])->assertRedirect(route('settings.jira'));
+
+    $links = $project->jiraLinks()->get();
+    expect($links->pluck('jira_project_key')->all())->toBe(['SHOP', 'WEB'])
+        ->and($links[1]->purpose)->toBe('support')
+        ->and($links[1]->pickup_by)->toBe($owner->id)
+        ->and($links[1]->pickup_overnight)->toBeTrue()
+        ->and($links[0]->picksUp())->toBeFalse()
+        ->and(AuditEvent::where('action', 'project.jira_links_changed')->sole()->metadata)->toEqual(['from' => [], 'to' => ['SHOP work', 'WEB support pickup overnight']]);
+
+    $this->actingAs($owner)->get(route('settings.jira'))->assertSee('Checks every 5 minutes as '.$owner->name);
+
+    $this->actingAs($owner)->put(route('settings.jira.projects'), ['links' => [$project->id => [['key' => '', 'purpose' => 'work']]]]);
+    expect($project->jiraLinks()->count())->toBe(0);
+});
+
+test('links can only be set within the team, by people who manage projects', function () {
+    [$owner, , $project] = jiraTeam();
+    [, , $otherProject] = jiraTeam();
+    [$dev, $devOrganisation, $devProject] = jiraTeam(OrganisationRole::Developer);
+    fakeAtlassian();
+
+    $this->actingAs($owner)->put(route('settings.jira.projects'), ['links' => [$otherProject->id => [['key' => 'WEB']]]]);
+    $this->actingAs($dev)->get(route('settings.jira'))->assertOk()->assertDontSee('Jira projects for each Pilot project');
+    $this->actingAs($dev)->put(route('settings.jira.projects'), ['links' => [$devProject->id => [['key' => 'SHOP']]]]);
+    $this->actingAs($owner)->put(route('settings.jira.projects'), ['links' => [$project->id => [['key' => 'SHOP" OR 1=1']]]])->assertSessionHasErrors();
+
+    expect(JiraProjectLink::count())->toBe(0);
+});
+
+test('labelled tickets in a linked Jira project become tasks once, planned overnight when asked', function () {
+    Bus::fake([SubmitOvernightReply::class]);
+    [$owner, , $project] = jiraTeam();
+    linkJira($project, 'SHOP', ['pickup_by' => $owner->id, 'pickup_overnight' => true]);
+    fakeAtlassian();
+
+    $this->artisan('pilot:pickup-jira')->expectsOutput('1 Jira tickets picked up.')->assertSuccessful();
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && $r['jql'] === 'statusCategory != Done AND project = "SHOP" AND labels = "lifna-pilot" ORDER BY updated DESC');
+
+    $task = Task::sole();
+    expect($task->external_id)->toBe('SHOP-12')
+        ->and($task->created_by)->toBe($owner->id)
+        ->and(AuditEvent::where('action', 'jira.ticket_picked_up')->sole()->metadata)->toBe(['key' => 'SHOP-12', 'jira_project' => 'SHOP']);
+    Bus::assertDispatched(SubmitOvernightReply::class);
+
+    $this->artisan('pilot:pickup-jira')->expectsOutput('0 Jira tickets picked up.');
+    expect(Task::count())->toBe(1);
+});
+
+test('links without pickup are never searched', function () {
+    [, , $project] = jiraTeam();
+    linkJira($project, 'SHOP');
+    fakeAtlassian();
+
+    expect(app(JiraPickup::class)->run())->toBe(0);
+    Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql'));
+});
+
+test('pickup does not bring back a task someone deleted', function () {
+    [$owner, , $project] = jiraTeam();
+    linkJira($project, 'SHOP', ['pickup_by' => $owner->id]);
+    fakeAtlassian();
+
+    app(JiraPickup::class)->run();
+    Task::sole()->delete();
+    app(JiraPickup::class)->run();
+
+    expect(Task::count())->toBe(0)->and(Task::withTrashed()->count())->toBe(1);
+});
+
+test('pickup pauses when the person who turned it on leaves the team', function () {
+    [$owner, $organisation, $project] = jiraTeam();
+    $link = linkJira($project, 'SHOP', ['pickup_by' => $owner->id]);
+    $organisation->members()->detach($owner->id);
+    fakeAtlassian();
+
+    expect(app(JiraPickup::class)->run())->toBe(0)
+        ->and(app(JiraPickup::class)->blocker($link->fresh()))->toContain('can no longer start tasks');
+    Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql'));
+});
+
+test('pickup starts only a few tickets per run', function () {
+    config(['pilot.jira.pickup_per_run' => 1]);
+    [$owner, , $project] = jiraTeam();
+    linkJira($project, 'SHOP', ['pickup_by' => $owner->id]);
+    Http::fake(['api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-13*' => Http::response(jiraIssue('SHOP-13'))]);
+    fakeAtlassian(search: [jiraIssue('SHOP-13'), jiraIssue('SHOP-12')]);
+
+    expect(app(JiraPickup::class)->run())->toBe(1)
+        ->and(Task::sole()->external_id)->toBe('SHOP-13');
+});
+
+test('deleting a project removes its Jira links', function () {
+    [, , $project] = jiraTeam();
+    linkJira($project, 'SHOP');
+
+    $project->forceDelete();
+
+    expect(JiraProjectLink::count())->toBe(0);
 });

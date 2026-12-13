@@ -32,16 +32,47 @@
                     </div>
                 @endif
                 <div>
+                    <x-lifna::label for="jira-project">Jira project</x-lifna::label>
+                    @if ($jiraProjects !== [])
+                        {{-- Submits straight away so the Status list below shows this project's own workflow. --}}
+                        <select id="jira-project" name="jira_project" onchange="this.form.submit()" class="max-w-56 rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                            <option value="" @selected($filters['jira_project'] === '')>All projects</option>
+                            @php($linked = collect($jiraProjects)->filter(fn ($option) => in_array($option['key'], $linkedKeys, true)))
+                            @if ($linked->isNotEmpty())
+                                <optgroup label="Linked to {{ $project->name }}">
+                                    @foreach ($linked as $option)
+                                        <option value="{{ $option['key'] }}" @selected($filters['jira_project'] === $option['key'])>{{ $option['name'] }} ({{ $option['key'] }})</option>
+                                    @endforeach
+                                </optgroup>
+                            @endif
+                            <optgroup label="{{ $linked->isNotEmpty() ? 'Other Jira projects' : 'Jira projects' }}">
+                                @foreach (collect($jiraProjects)->reject(fn ($option) => in_array($option['key'], $linkedKeys, true)) as $option)
+                                    <option value="{{ $option['key'] }}" @selected($filters['jira_project'] === $option['key'])>{{ $option['name'] }} ({{ $option['key'] }})</option>
+                                @endforeach
+                            </optgroup>
+                        </select>
+                    @else
+                        <x-lifna::input id="jira-project" name="jira_project" :value="$filters['jira_project']" placeholder="SHOP" maxlength="50" class="w-28 font-mono uppercase" />
+                    @endif
+                </div>
+                <div>
                     <x-lifna::label for="status">Status</x-lifna::label>
-                    <select id="status" name="status" class="rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                    <select id="status" name="status" class="max-w-48 rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                        @if ($statuses !== [])
+                            <optgroup label="General">
+                        @endif
                         @foreach (\App\Services\Tasks\JiraIssueImporter::STATUSES as $value => $label)
                             <option value="{{ $value }}" @selected($filters['status'] === $value)>{{ $label }}</option>
                         @endforeach
+                        @if ($statuses !== [])
+                            </optgroup>
+                            <optgroup label="{{ $filters['jira_project'] }} workflow">
+                                @foreach ($statuses as $status)
+                                    <option value="status:{{ $status['id'] }}" @selected($filters['status'] === 'status:'.$status['id'])>{{ $status['name'] }}</option>
+                                @endforeach
+                            </optgroup>
+                        @endif
                     </select>
-                </div>
-                <div class="w-28">
-                    <x-lifna::label for="jira-project">Jira project</x-lifna::label>
-                    <x-lifna::input id="jira-project" name="jira_project" :value="$filters['jira_project']" placeholder="SHOP" maxlength="50" class="font-mono uppercase" />
                 </div>
                 <div class="min-w-40 flex-1">
                     <x-lifna::label for="text">Search</x-lifna::label>
@@ -102,7 +133,7 @@
 
             @if ($next)
                 <div class="flex justify-end">
-                    <x-lifna::button size="sm" variant="ghost" :href="route('projects.jira.index', [$project, ...array_filter($filters), 'repository' => $repository->id, 'page' => $next])">More <iconify-icon icon="lucide:chevron-right"></iconify-icon></x-lifna::button>
+                    <x-lifna::button size="sm" variant="ghost" :href="route('projects.jira.index', [$project, ...array_filter($filters), 'jira_project' => $filters['jira_project'], 'repository' => $repository->id, 'page' => $next])">More <iconify-icon icon="lucide:chevron-right"></iconify-icon></x-lifna::button>
                 </div>
             @endif
         @endif

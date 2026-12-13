@@ -33,8 +33,9 @@ class JiraIssueController extends Controller
         $canSeeAll = $request->user()->can('manageMembers', $organisation);
         $filters = [
             'scope' => $canSeeAll && $request->query('scope') === 'all' ? 'all' : 'mine',
-            'status' => array_key_exists((string) $request->query('status'), JiraIssueImporter::STATUSES) ? $request->query('status') : 'open',
-            'jira_project' => Str::upper(Str::limit(trim((string) $request->query('jira_project')), 50, '')),
+            'status' => $this->status($request->query('status')),
+            // No jira_project in the query means "use this project's default"; an empty one means all projects.
+            'jira_project' => Str::upper(Str::limit(trim((string) ($request->query->has('jira_project') ? $request->query('jira_project') : $project->jiraLinks()->value('jira_project_key'))), 50, '')),
             'sprint' => $request->boolean('sprint'),
             'text' => Str::limit((string) $request->query('text'), 100, ''),
         ];
@@ -43,10 +44,20 @@ class JiraIssueController extends Controller
         $connection = $organisation->hasJiraSite() ? $this->connections->connectionFor($organisation, $request->user()) : null;
         $page = is_string($request->query('page')) && strlen($request->query('page')) <= 2000 ? $request->query('page') : null;
         $result = ['issues' => [], 'next' => null];
+        $jiraProjects = [];
+        $statuses = [];
         $error = null;
 
         if ($connection && $repository) {
             try {
+                $jiraProjects = $this->importer->jiraProjects($organisation, $connection);
+                $statuses = $filters['jira_project'] !== '' ? $this->importer->jiraStatuses($project, $connection, $filters['jira_project']) : [];
+
+                // A status from another Jira project's workflow means nothing here, so fall back to "Not done".
+                if (str_starts_with($filters['status'], 'status:') && ! in_array(substr($filters['status'], 7), array_column($statuses, 'id'), true)) {
+                    $filters['status'] = 'open';
+                }
+
                 $result = $this->importer->list($project, $connection, $filters, $page);
             } catch (InvalidArgumentException $e) {
                 $error = $e->getMessage();
@@ -71,7 +82,10 @@ class JiraIssueController extends Controller
             'repositories' => $repositories,
             'repository' => $repository,
             'filters' => $filters,
+            'jiraProjects' => $jiraProjects,
+            'statuses' => $statuses,
             'canSeeAll' => $canSeeAll,
+            'linkedKeys' => $project->jiraLinks()->pluck('jira_project_key')->all(),
             'issues' => $result['issues'],
             'next' => $result['next'],
             'error' => $error,
@@ -112,5 +126,12 @@ class JiraIssueController extends Controller
         }
 
         return redirect()->route('projects.tasks.show', [$project, $task]);
+    }
+
+    private function status(mixed $value): string
+    {
+        $value = (string) $value;
+
+        return array_key_exists($value, JiraIssueImporter::STATUSES) || preg_match(JiraIssueImporter::STATUS_ID_PATTERN, $value) ? $value : 'open';
     }
 }

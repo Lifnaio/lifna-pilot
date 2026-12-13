@@ -81,6 +81,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/settings/jira', [JiraConnectionController::class, 'show'])->name('settings.jira');
     Route::post('/settings/jira/site', [JiraConnectionController::class, 'chooseSite'])->name('settings.jira.site');
     Route::delete('/settings/jira/site', [JiraConnectionController::class, 'disconnectSite'])->name('settings.jira.site.destroy');
+    Route::put('/settings/jira/projects', [JiraConnectionController::class, 'linkProjects'])->name('settings.jira.projects');
     Route::delete('/settings/jira/link', [JiraConnectionController::class, 'unlink'])->name('settings.jira.unlink');
     Route::post('/integrations/jira/connect', [JiraConnectionController::class, 'connect'])->name('jira.connect');
     Route::get('/integrations/jira/callback', [JiraConnectionController::class, 'callback'])->name('jira.callback');

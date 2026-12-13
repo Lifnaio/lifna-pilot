@@ -7,6 +7,7 @@ use App\Services\AI\AiCredentialService;
 use App\Services\CurrentOrganisation;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class AiSettingsController extends Controller
@@ -39,6 +40,20 @@ class AiSettingsController extends Controller
         $this->credentials->saveAnthropicKey($organisation, $request->user(), trim($data['api_key']));
 
         return redirect()->route('settings.ai')->with('status', 'Claude API key saved and verified.');
+    }
+
+    public function updateModel(Request $request): RedirectResponse
+    {
+        $organisation = $this->organisation($request);
+        $credential = $organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->firstOrFail();
+
+        $data = $request->validate([
+            'chat_model' => ['required', 'string', Rule::in(array_keys(config('pilot.ai.chat_models')))],
+        ]);
+
+        $this->credentials->setChatModel($credential, $request->user(), $data['chat_model']);
+
+        return redirect()->route('settings.ai')->with('status', 'Chat model updated.');
     }
 
     public function destroy(Request $request): RedirectResponse

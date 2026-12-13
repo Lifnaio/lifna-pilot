@@ -47,6 +47,14 @@ class AiCredentialService
         return $credential;
     }
 
+    public function setChatModel(AiCredential $credential, User $actor, string $model): void
+    {
+        $from = $credential->chatModel();
+        $credential->update(['chat_model' => $model]);
+
+        $this->audit->record($credential->organisation, $actor, 'ai.chat_model.changed', $credential, ['from' => $from, 'to' => $model]);
+    }
+
     public function remove(AiCredential $credential, User $actor): void
     {
         $credential->delete();

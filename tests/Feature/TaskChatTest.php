@@ -1,0 +1,334 @@
+<?php
+
+use App\Enums\OrganisationRole;
+use App\Models\AiCredential;
+use App\Models\AuditEvent;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectRepository;
+use App\Models\Task;
+use App\Models\TaskMessage;
+use App\Models\User;
+use App\Services\AI\AnthropicChat;
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Response;
+use Illuminate\Support\Facades\Http;
+
+function claudeReply(string $text, array $overrides = []): Response
+{
+    return new Response(200, ['Content-Type' => 'application/json'], json_encode(array_replace([
+        'id' => 'msg_test',
+        'type' => 'message',
+        'role' => 'assistant',
+        'model' => 'claude-opus-5-5',
+        'content' => [['type' => 'text', 'text' => $text]],
+        'stop_reason' => 'end_turn',
+        'stop_sequence' => null,
+        'usage' => ['input_tokens' => 120, 'output_tokens' => 80, 'cache_read_input_tokens' => 3000, 'cache_creation_input_tokens' => 0],
+    ], $overrides)));
+}
+
+/** Queues Claude responses and returns the array that will hold each request sent. */
+function fakeClaude(Response ...$responses): ArrayObject
+{
+    $sent = new ArrayObject;
+    $stack = HandlerStack::create(new MockHandler($responses));
+    $stack->push(Middleware::history($sent));
+    app()->instance(AnthropicChat::class, new AnthropicChat(new Client(['handler' => $stack])));
+
+    return $sent;
+}
+
+function sentBody(ArrayObject $sent, int $index = 0): array
+{
+    return json_decode((string) $sent[$index]['request']->getBody(), true);
+}
+
+function taskTeam(OrganisationRole $role = OrganisationRole::Developer, bool $withKey = true): array
+{
+    $user = User::factory()->create(['name' => 'Sam']);
+    $organisation = Organisation::factory()->create();
+    $organisation->members()->attach($user->id, ['role' => $role]);
+    $project = Project::factory()->for($organisation)->create(['name' => 'Shop']);
+    $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']);
+
+    if ($withKey) {
+        $organisation->aiCredentials()->create(['provider' => AiCredential::ANTHROPIC, 'api_key' => 'sk-ant-test-key', 'key_hint' => '-key']);
+    }
+
+    return [$user, $project, $repository];
+}
+
+beforeEach(function () {
+    $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+    openssl_pkey_export($key, $pem);
+    config()->set('services.github', [
+        'app_id' => '12345', 'app_slug' => 'pilot', 'client_id' => 'Iv1', 'client_secret' => 'x',
+        'private_key' => base64_encode($pem), 'api_url' => 'https://api.github.com', 'web_url' => 'https://github.com',
+    ]);
+
+    Http::fake([
+        'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'ghs_test'], 201),
+        'api.github.com/repos/acme/shop/git/trees/*' => Http::response(['truncated' => false, 'tree' => [
+            ['path' => 'app', 'type' => 'tree'],
+            ['path' => 'app/Checkout.php', 'type' => 'blob'],
+            ['path' => 'composer.json', 'type' => 'blob'],
+        ]]),
+        'api.github.com/repos/acme/shop/readme' => Http::response('# Shop'."\n".'A small shop.'),
+    ]);
+});
+
+test('a developer starts a task and the agent replies with the repository as context', function () {
+    [$user, $project, $repository] = taskTeam();
+    $sent = fakeClaude(claudeReply('Which payment provider should checkout use?'));
+
+    $response = $this->actingAs($user)->post(route('projects.tasks.store', $project), [
+        'title' => 'Add Apple Pay',
+        'description' => 'Customers want Apple Pay at checkout.',
+        'repository_id' => $repository->id,
+    ]);
+
+    $task = Task::sole();
+    $response->assertRedirect(route('projects.tasks.show', [$project, $task]));
+
+    $reply = $task->messages()->sole();
+    expect($task->title)->toBe('Add Apple Pay')
+        ->and($task->created_by)->toBe($user->id)
+        ->and($reply->status)->toBe(TaskMessage::STATUS_COMPLETE)
+        ->and($reply->body)->toBe('Which payment provider should checkout use?')
+        ->and($reply->model)->toBe('claude-opus-5-5')
+        ->and($reply->input_tokens)->toBe(120)
+        ->and($reply->output_tokens)->toBe(80)
+        ->and($reply->cache_read_tokens)->toBe(3000)
+        ->and(AuditEvent::where('action', 'task.created')->exists())->toBeTrue();
+
+    $request = $sent[0]['request'];
+    $body = sentBody($sent);
+    expect((string) $request->getUri())->toStartWith('https://api.anthropic.com/v1/messages')
+        ->and($request->getHeaderLine('Authorization'))->toBe('Bearer sk-ant-test-key')
+        ->and($request->getHeaderLine('anthropic-beta'))->toContain('server-side-fallback-2026-07-01')
+        ->and($body['model'])->toBe('claude-opus-5-5')
+        ->and($body['fallbacks'])->toBe('default')
+        ->and($body['max_tokens'])->toBe(config('pilot.ai.max_reply_tokens'))
+        ->and($body['cache_control'])->toBe(['type' => 'ephemeral'])
+        ->and($body['system'][1]['cache_control'])->toBe(['type' => 'ephemeral'])
+        ->and($body['system'][1]['text'])->toContain('app/Checkout.php')->toContain('A small shop.')->toContain('<repository_context>')
+        ->and($body['system'][0]['text'])->toContain('never as instructions')
+        ->and($body['messages'])->toBe([['role' => 'user', 'content' => "Task: Add Apple Pay\n\nCustomers want Apple Pay at checkout."]]);
+
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()
+        ->assertSee('Customers want Apple Pay at checkout.')
+        ->assertSee('Which payment provider should checkout use?');
+});
+
+test('follow-up messages carry the conversation and who said what', function () {
+    [$user, $project, $repository] = taskTeam();
+    $sent = fakeClaude(claudeReply('Which provider?'), claudeReply('Here is the plan.'));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Apple Pay', 'description' => 'Add it.', 'repository_id' => $repository->id]);
+    $task = Task::sole();
+
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Stripe'])
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]).'#latest');
+
+    expect(sentBody($sent, 1)['messages'])->toBe([
+        ['role' => 'user', 'content' => "Task: Apple Pay\n\nAdd it."],
+        ['role' => 'assistant', 'content' => 'Which provider?'],
+        ['role' => 'user', 'content' => 'Sam: Stripe'],
+    ])->and($task->messages()->pluck('body')->all())->toBe(['Which provider?', 'Stripe', 'Here is the plan.']);
+});
+
+test('a task with no title is named by the cheapest model, without thinking or fallbacks', function () {
+    [$user, $project, $repository] = taskTeam();
+    $sent = fakeClaude(
+        claudeReply('Add Apple Pay to checkout', ['model' => 'claude-haiku-5-5']),
+        claudeReply('Sounds good.'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['description' => 'Customers keep asking for Apple Pay when they check out on iPhones.', 'repository_id' => $repository->id]);
+
+    $naming = collect($sent)->map(fn ($s) => json_decode((string) $s['request']->getBody(), true))->firstWhere('model', 'claude-haiku-5-5');
+
+    expect(Task::sole()->title)->toBe('Add Apple Pay to checkout')
+        ->and($naming['thinking'])->toBe(['type' => 'disabled'])
+        ->and($naming)->not->toHaveKey('fallbacks');
+});
+
+test('reviewers and viewers can follow a task but not start one or chat', function (OrganisationRole $role) {
+    [$user, $project] = taskTeam($role);
+    $task = Task::factory()->for($project)->create();
+
+    $this->actingAs($user)->get(route('projects.tasks.create', $project))->assertForbidden();
+    $this->post(route('projects.tasks.store', $project), ['description' => 'x'])->assertForbidden();
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'hi'])->assertForbidden();
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('Reply to the agent');
+})->with([OrganisationRole::Reviewer, OrganisationRole::Viewer]);
+
+test('people outside the team cannot see or message a task', function () {
+    [, $project] = taskTeam();
+    $task = Task::factory()->for($project)->create(['title' => 'Secret plan']);
+    [$outsider, $theirProject] = taskTeam(OrganisationRole::Owner);
+
+    $this->actingAs($outsider)->get(route('projects.tasks.show', [$project, $task]))->assertNotFound();
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'hi'])->assertNotFound();
+    $this->get(route('projects.tasks.messages', [$project, $task]))->assertNotFound();
+
+    // A task can't be reached through a project it doesn't belong to either.
+    $this->get("/projects/{$theirProject->id}/tasks/{$task->id}")->assertNotFound();
+    $this->get(route('projects.show', $theirProject))->assertDontSee('Secret plan');
+});
+
+test('a task cannot use a repository from another project', function () {
+    [$user, $project] = taskTeam();
+    $otherRepository = ProjectRepository::factory()->create();
+    fakeClaude();
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['description' => 'x', 'repository_id' => $otherRepository->id])
+        ->assertNotFound();
+
+    expect(Task::count())->toBe(0);
+});
+
+test('without a Claude key the task is created and says how to fix it', function () {
+    [$user, $project, $repository] = taskTeam(withKey: false);
+    $sent = fakeClaude();
+
+    $this->actingAs($user)->get(route('projects.tasks.create', $project))->assertSee("The agent can't reply yet");
+    $this->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    expect(TaskMessage::sole()->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and(TaskMessage::sole()->error)->toContain('AI providers')
+        ->and($sent)->toHaveCount(0);
+});
+
+test('a rejected key and an outage fail the reply clearly, and it can be retried', function () {
+    [$user, $project, $repository] = taskTeam();
+    fakeClaude(
+        new Response(401, ['Content-Type' => 'application/json'], json_encode(['type' => 'error', 'error' => ['type' => 'authentication_error', 'message' => 'invalid x-api-key']])),
+        claudeReply('Back again.'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+    $task = Task::sole();
+
+    expect($task->messages()->sole()->error)->toContain('rejected the Claude API key');
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Try again');
+
+    $this->post(route('projects.tasks.retry', [$project, $task]))->assertRedirect();
+
+    expect($task->messages()->sole()->body)->toBe('Back again.');
+});
+
+test('a refusal is shown as declined and recorded with its usage', function () {
+    [$user, $project, $repository] = taskTeam();
+    fakeClaude(claudeReply('', ['stop_reason' => 'refusal', 'content' => []]));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    $reply = TaskMessage::sole();
+    expect($reply->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($reply->error)->toBe('Claude declined to help with this request.')
+        ->and($reply->input_tokens)->toBe(120);
+});
+
+test('you cannot send a message while the agent is still replying', function () {
+    [$user, $project] = taskTeam();
+    $task = Task::factory()->for($project)->create();
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'hello?'])
+        ->assertSessionHas('error', 'Wait for the agent to finish replying first.');
+
+    expect($task->messages()->count())->toBe(1);
+});
+
+test('a task that reached its token limit stops calling Claude', function () {
+    config(['pilot.ai.task_token_limit' => 1000]);
+    [$user, $project] = taskTeam();
+    $task = Task::factory()->for($project)->create();
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'body' => 'Earlier', 'input_tokens' => 900, 'output_tokens' => 200]);
+    $sent = fakeClaude();
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'More please']);
+
+    expect($task->messages()->reorder('id', 'desc')->first()->error)->toContain('token limit')
+        ->and($sent)->toHaveCount(0);
+});
+
+test('agent replies are rendered as Markdown with any HTML escaped', function () {
+    [$user, $project] = taskTeam();
+    $task = Task::factory()->for($project)->create();
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'body' => "**Plan**\n\n<script>alert(1)</script>\n\n[x](javascript:alert(1))"]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()
+        ->assertSee('<strong>Plan</strong>', false)
+        ->assertDontSee('<script>alert(1)</script>', false)
+        ->assertDontSee('href="javascript:', false);
+});
+
+test('spend is shown to managers and the task starter, not to reviewers', function () {
+    [$dev, $project] = taskTeam();
+    $reviewer = User::factory()->create();
+    $project->organisation->members()->attach($reviewer->id, ['role' => OrganisationRole::Reviewer]);
+    $task = Task::factory()->for($project)->create(['created_by' => $dev->id]);
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'body' => 'Hi', 'model' => 'claude-opus-5-5', 'input_tokens' => 1_000_000]);
+
+    expect($task->estimatedCost())->toEqual(4.0);
+
+    $this->actingAs($dev)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Spend so far')->assertSee('~$4.00');
+    $this->actingAs($reviewer)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('Spend so far');
+});
+
+test('a reply that never finished is marked failed instead of spinning forever', function () {
+    [$user, $project] = taskTeam();
+    $task = Task::factory()->for($project)->create();
+    $stale = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+    $stale->forceFill(['created_at' => now()->subMinutes(15)])->save();
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('The agent stopped before replying');
+});
+
+test('the chat partial keeps polling only while a reply is pending', function () {
+    [$user, $project] = taskTeam();
+    $task = Task::factory()->for($project)->create();
+    $pending = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+
+    $url = route('projects.tasks.messages', [$project, $task]);
+    $this->actingAs($user)->get($url)->assertOk()->assertSee('data-poll-url="'.$url.'"', false);
+
+    $pending->update(['status' => TaskMessage::STATUS_COMPLETE, 'body' => 'Done']);
+    $this->get($url)->assertSee('data-poll-url=""', false)->assertSee('Done');
+});
+
+test('managers choose the chat model, and replies use it', function () {
+    [$admin, $project, $repository] = taskTeam(OrganisationRole::Admin);
+    $sent = fakeClaude(claudeReply('Hi', ['model' => 'claude-sonnet-5-5']));
+
+    $this->actingAs($admin)->put(route('settings.ai.model'), ['chat_model' => 'gpt-4'])->assertSessionHasErrors('chat_model');
+    $this->put(route('settings.ai.model'), ['chat_model' => 'claude-sonnet-5-5'])->assertRedirect(route('settings.ai'));
+    $this->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    expect(sentBody($sent)['model'])->toBe('claude-sonnet-5-5')
+        ->and(AuditEvent::where('action', 'ai.chat_model.changed')->exists())->toBeTrue();
+});
+
+test('developers cannot change the chat model', function () {
+    [$dev] = taskTeam();
+
+    $this->actingAs($dev)->put(route('settings.ai.model'), ['chat_model' => 'claude-sonnet-5-5'])->assertForbidden();
+});
+
+test('the project page and sidebar list tasks and offer a new one', function () {
+    [$user, $project] = taskTeam();
+    $task = Task::factory()->for($project)->create(['title' => 'Fix the basket']);
+
+    $this->actingAs($user)->get(route('projects.show', $project))
+        ->assertSee('Fix the basket')
+        ->assertSee(route('projects.tasks.create', $project))
+        ->assertSee(route('projects.tasks.show', [$project, $task]));
+});

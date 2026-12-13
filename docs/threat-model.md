@@ -41,6 +41,7 @@ Outside attacker; malicious or compromised tenant user; malicious repository con
 | T17 | Model generated changes that weaken security | Review stage checks for weakened auth, new dependencies, unrelated files; human code review stage mandatory by default | Not built |
 | T18 | Claiming someone else's GitHub installation by forging the `installation_id` in the setup redirect | The id is accepted only if GitHub lists it in `/user/installations` for the user who just authorised via OAuth (state + PKCE) and that user is the personal account or an active admin of the organisation it is installed on; repository ids are re-checked against the installation's live repository list on every add | Tested |
 | T19 | Team takeover or unwanted access through members and invitations | Only owners can create, demote or remove owners; a team always keeps one owner; invitation tokens are random, stored only as SHA-256, expire after 7 days, are single-use, replaced when re-sent, and accepted only by an account with the invited email; every change is audited | Tested |
+| T20 | Prompt injection through task text, repository files or chat messages | The agent chat can only produce text: it has no tools, cannot run code, change the repository or approve anything. Repository context is read-only (file list and README), fetched with a short-lived installation token, framed as data in the prompt, and replies are rendered as escaped Markdown with unsafe links removed | Tested |
 
 ## Provider data flows
 

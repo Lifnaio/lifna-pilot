@@ -1,0 +1,56 @@
+<?php
+
+namespace App\Models;
+
+use Database\Factories\TaskFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+#[Fillable(['project_id', 'project_repository_id', 'created_by', 'title', 'description', 'source', 'status'])]
+class Task extends Model
+{
+    /** @use HasFactory<TaskFactory> */
+    use HasFactory, SoftDeletes;
+
+    public const SOURCE_MANUAL = 'manual';
+
+    /** @return BelongsTo<Project, $this> */
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
+    }
+
+    /** @return BelongsTo<ProjectRepository, $this> */
+    public function repository(): BelongsTo
+    {
+        return $this->belongsTo(ProjectRepository::class, 'project_repository_id');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** @return HasMany<TaskMessage, $this> */
+    public function messages(): HasMany
+    {
+        return $this->hasMany(TaskMessage::class)->orderBy('id');
+    }
+
+    public function tokensUsed(): int
+    {
+        return (int) $this->messages()->toBase()
+            ->selectRaw('coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens), 0) as total')
+            ->value('total');
+    }
+
+    public function estimatedCost(): float
+    {
+        return $this->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->get()->sum(fn (TaskMessage $m) => $m->estimatedCost());
+    }
+}

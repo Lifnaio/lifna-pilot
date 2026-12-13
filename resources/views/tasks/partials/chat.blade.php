@@ -1,0 +1,52 @@
+<div id="task-chat" data-poll-url="{{ $pending ? route('projects.tasks.messages', [$project, $task]) : '' }}" class="space-y-5">
+    <div class="flex gap-3">
+        <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-purple-100 text-xs font-semibold text-purple-800">{{ mb_strtoupper(mb_substr($task->creator?->name ?? '?', 0, 1)) }}</span>
+        <div class="min-w-0 flex-1">
+            <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">{{ $task->creator?->name ?? 'A former member' }}</span> · {{ $task->created_at->diffForHumans() }}</p>
+            <div class="mt-1 whitespace-pre-line rounded-2xl rounded-tl-sm bg-white px-4 py-3 text-sm text-slate-800 shadow-sm ring-1 ring-slate-200">{{ $task->description }}</div>
+        </div>
+    </div>
+
+    @foreach ($messages as $message)
+        @if ($message->role === \App\Models\TaskMessage::ROLE_USER)
+            <div class="flex gap-3">
+                <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-purple-100 text-xs font-semibold text-purple-800">{{ mb_strtoupper(mb_substr($message->user?->name ?? '?', 0, 1)) }}</span>
+                <div class="min-w-0 flex-1">
+                    <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">{{ $message->user?->name ?? 'A former member' }}</span> · {{ $message->created_at->diffForHumans() }}</p>
+                    <div class="mt-1 whitespace-pre-line rounded-2xl rounded-tl-sm bg-white px-4 py-3 text-sm text-slate-800 shadow-sm ring-1 ring-slate-200">{{ $message->body }}</div>
+                </div>
+            </div>
+        @else
+            <div class="flex gap-3" @if ($loop->last) id="latest" @endif>
+                <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-purple-600 to-fuchsia-500 text-white"><iconify-icon icon="lucide:sparkles" class="text-sm"></iconify-icon></span>
+                <div class="min-w-0 flex-1">
+                    <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">Pilot agent</span> · {{ $message->created_at->diffForHumans() }}</p>
+                    @if ($message->isPending())
+                        <div class="mt-1 inline-flex items-center gap-2 rounded-2xl rounded-tl-sm bg-purple-50 px-4 py-3 text-sm text-purple-800 ring-1 ring-purple-100">
+                            <iconify-icon icon="lucide:loader-circle" class="animate-spin"></iconify-icon> Thinking…
+                        </div>
+                    @elseif ($message->status === \App\Models\TaskMessage::STATUS_FAILED)
+                        <div class="mt-1 rounded-2xl rounded-tl-sm bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-100">
+                            {{ $message->error }}
+                            @if ($canChat && $loop->last)
+                                <form method="POST" action="{{ route('projects.tasks.retry', [$project, $task]) }}" class="mt-2">
+                                    @csrf
+                                    <x-lifna::button size="sm" variant="secondary" icon="lucide:rotate-ccw">Try again</x-lifna::button>
+                                </form>
+                            @endif
+                        </div>
+                    @else
+                        <div class="mt-1 rounded-2xl rounded-tl-sm bg-white px-4 py-3 text-sm leading-relaxed text-slate-800 shadow-sm ring-1 ring-slate-200
+                            [&_a]:text-purple-700 [&_a]:underline [&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-1 [&_code]:text-[0.85em] [&_h1]:mt-3 [&_h1]:font-semibold [&_h2]:mt-3 [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:font-semibold
+                            [&_li]:my-0.5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-slate-900 [&_pre]:p-3 [&_pre]:text-slate-100 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+                            {!! \Illuminate\Support\Str::markdown((string) $message->body, ['html_input' => 'escape', 'allow_unsafe_links' => false]) !!}
+                        </div>
+                        @if ($canSeeSpend && $message->model)
+                            <p class="mt-1 text-[11px] text-slate-400">{{ $message->model }} · {{ number_format($message->input_tokens + $message->cache_read_tokens + $message->cache_write_tokens) }} in ({{ number_format($message->cache_read_tokens) }} cached) · {{ number_format($message->output_tokens) }} out · ~${{ number_format($message->estimatedCost(), 4) }}</p>
+                        @endif
+                    @endif
+                </div>
+            </div>
+        @endif
+    @endforeach
+</div>

@@ -47,6 +47,11 @@
                     <a href="{{ route('projects.issues.index', $project) }}" class="ml-auto inline-flex items-center gap-1.5 text-sm font-medium text-purple-700 hover:underline">
                         <iconify-icon icon="lucide:github"></iconify-icon> Import a GitHub issue instead
                     </a>
+                    @if ($project->organisation->hasJiraSite())
+                        <a href="{{ route('projects.jira.index', $project) }}" class="inline-flex items-center gap-1.5 text-sm font-medium text-purple-700 hover:underline">
+                            <iconify-icon icon="lucide:ticket"></iconify-icon> Import from Jira
+                        </a>
+                    @endif
                 @endif
             </div>
         </form>

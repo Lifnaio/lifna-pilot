@@ -32,6 +32,12 @@ class OrganisationPolicy
         return (bool) $organisation->roleOf($user)?->canManageProjects();
     }
 
+    // Spend and staff activity are for the people who run the team.
+    public function viewReports(User $user, Organisation $organisation): bool
+    {
+        return (bool) $organisation->roleOf($user)?->canManageMembers();
+    }
+
     public function delete(User $user, Organisation $organisation): bool
     {
         return $organisation->roleOf($user) === OrganisationRole::Owner;

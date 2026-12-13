@@ -119,6 +119,9 @@
                 @if ($currentOrganisation)
                     <x-sidebar.section :label="$currentOrganisation->personal ? 'Workspace' : 'Team'">
                         <x-sidebar.link :href="route('members.index')" icon="lucide:users" :active="request()->routeIs('members.*')">Members</x-sidebar.link>
+                        @can('viewReports', $currentOrganisation)
+                            <x-sidebar.link :href="route('reports.spend')" icon="lucide:chart-column" :active="request()->routeIs('reports.spend*')">Usage and spend</x-sidebar.link>
+                        @endcan
                         @can('manageIntegrations', $currentOrganisation)
                             <x-sidebar.link :href="route('settings.ai')" icon="lucide:bot" :active="request()->routeIs('settings.ai*')">AI providers</x-sidebar.link>
                         @endcan

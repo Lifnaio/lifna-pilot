@@ -12,6 +12,7 @@ use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Reports\BudgetGuard;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -19,7 +20,10 @@ use InvalidArgumentException;
 
 class TaskService
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly BudgetGuard $budget,
+    ) {}
 
     public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository): Task
     {
@@ -160,6 +164,12 @@ class TaskService
 
     private function askAgent(Task $task): void
     {
+        if ($reason = $this->budget->blockReason($task->project->organisation)) {
+            $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_FAILED, 'error' => $reason]);
+
+            return;
+        }
+
         $limit = (int) config('pilot.ai.task_token_limit');
 
         if ($limit > 0 && $task->tokensUsed() >= $limit) {

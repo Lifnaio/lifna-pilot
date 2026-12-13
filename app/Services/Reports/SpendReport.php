@@ -1,0 +1,110 @@
+<?php
+
+namespace App\Services\Reports;
+
+use App\Models\Organisation;
+use App\Models\TaskMessage;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * AI usage and estimated spend for a team, from the token counts Anthropic returns on every
+ * reply. Costs use the operator's price table, so they are estimates; the provider's console is
+ * the bill.
+ */
+class SpendReport
+{
+    private const TOKENS = 'sum(m.input_tokens) as input_tokens, sum(m.output_tokens) as output_tokens, sum(m.cache_read_tokens) as cache_read_tokens, sum(m.cache_write_tokens) as cache_write_tokens, count(*) as replies';
+
+    /** @return array{total: array<string, mixed>, daily: list<array{date: string, cost: float}>, models: Collection, projects: Collection, members: Collection, tasks: Collection} */
+    public function for(Organisation $organisation, Carbon $from, Carbon $to, ?int $projectId = null): array
+    {
+        $base = fn () => $this->base($organisation, $from, $to, $projectId);
+
+        $byModel = $base()->selectRaw('m.model, '.self::TOKENS)->groupBy('m.model')->get();
+
+        $daily = $base()->selectRaw('date(m.created_at) as day, m.model, '.self::TOKENS)->groupBy(DB::raw('date(m.created_at)'), 'm.model')->get()
+            ->groupBy(fn ($row) => substr((string) $row->day, 0, 10))
+            ->map(fn ($rows) => $this->summarise($rows)['cost']);
+
+        $days = [];
+        for ($day = $from->copy()->startOfDay(); $day <= $to; $day->addDay()) {
+            $days[] = ['date' => $day->toDateString(), 'cost' => round($daily[$day->toDateString()] ?? 0, 4)];
+        }
+
+        return [
+            'total' => $this->summarise($byModel),
+            'daily' => $days,
+            'models' => $byModel->groupBy('model')->map(fn ($rows, $model) => ['label' => $model, ...$this->summarise($rows)])->sortByDesc('cost')->values(),
+            'projects' => $this->grouped($base(), 'p.id', 'p.name'),
+            'members' => $this->grouped($base()->leftJoin('users as u', 'u.id', '=', 't.created_by'), 't.created_by', 'u.name'),
+            'tasks' => $this->grouped($base(), 't.id', 't.title', 't.project_id')->take(10)->values(),
+        ];
+    }
+
+    public function monthToDate(Organisation $organisation): float
+    {
+        $rows = $this->base($organisation, now()->startOfMonth(), now(), null)
+            ->selectRaw('m.model, '.self::TOKENS)->groupBy('m.model')->get();
+
+        return $this->summarise($rows)['cost'];
+    }
+
+    private function base(Organisation $organisation, Carbon $from, Carbon $to, ?int $projectId): Builder
+    {
+        return DB::table('task_messages as m')
+            ->join('tasks as t', 't.id', '=', 'm.task_id')
+            ->join('projects as p', 'p.id', '=', 't.project_id')
+            ->where('p.organisation_id', $organisation->id)
+            ->where('m.role', TaskMessage::ROLE_ASSISTANT)
+            ->whereNotNull('m.model')
+            ->whereBetween('m.created_at', [$from, $to])
+            ->when($projectId, fn ($q) => $q->where('p.id', $projectId));
+    }
+
+    private function grouped(Builder $query, string $key, string $label, ?string $extra = null): Collection
+    {
+        $select = "{$key} as id, {$label} as label, m.model, ".($extra ? "{$extra} as extra, " : '').self::TOKENS;
+        $groups = array_filter([$key, $label, 'm.model', $extra]);
+
+        return $query->selectRaw($select)->groupBy(...$groups)->get()
+            ->groupBy('id')
+            ->map(fn ($rows) => [
+                'id' => $rows->first()->id,
+                'label' => $rows->first()->label,
+                'extra' => $rows->first()->extra ?? null,
+                ...$this->summarise($rows),
+            ])
+            ->sortByDesc('cost')
+            ->values();
+    }
+
+    /** @return array{cost: float, tokens: int, replies: int, cache_rate: float} */
+    private function summarise(Collection $rows): array
+    {
+        $cost = 0.0;
+        $input = $output = $read = $write = 0;
+
+        foreach ($rows as $row) {
+            $price = config('pilot.ai.prices.'.$row->model) ?? ['input' => 0, 'output' => 0, 'cache_read' => 0, 'cache_write' => 0];
+            $cost += ($row->input_tokens * $price['input'] + $row->output_tokens * $price['output']
+                + $row->cache_read_tokens * $price['cache_read'] + $row->cache_write_tokens * $price['cache_write']) / 1_000_000;
+            $input += (int) $row->input_tokens;
+            $output += (int) $row->output_tokens;
+            $read += (int) $row->cache_read_tokens;
+            $write += (int) $row->cache_write_tokens;
+        }
+
+        $prompt = $input + $read + $write;
+
+        return [
+            'cost' => round($cost, 4),
+            'tokens' => $input + $output + $read + $write,
+            'replies' => (int) $rows->sum('replies'),
+            // Share of prompt tokens served from Anthropic's cache, which bills at a tenth of the input price.
+            'cache_rate' => $prompt > 0 ? round($read / $prompt, 3) : 0.0,
+        ];
+    }
+}

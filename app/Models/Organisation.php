@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['name', 'slug', 'personal', 'approver_role'])]
+#[Fillable(['name', 'slug', 'personal', 'approver_role', 'monthly_ai_budget', 'pause_at_budget'])]
 class Organisation extends Model
 {
     /** @use HasFactory<OrganisationFactory> */
@@ -19,7 +19,7 @@ class Organisation extends Model
 
     protected function casts(): array
     {
-        return ['personal' => 'boolean'];
+        return ['personal' => 'boolean', 'monthly_ai_budget' => 'decimal:2', 'pause_at_budget' => 'boolean'];
     }
 
     /** @return BelongsToMany<User, $this, Membership, 'membership'> */

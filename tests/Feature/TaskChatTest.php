@@ -709,3 +709,20 @@ test('an existing branch gets a numbered name instead of failing', function () {
     expect($task->fresh()->branch)->toBe("pilot/task-{$task->id}-docs-2")
         ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
 });
+
+test('a team paused at its monthly budget gets no agent replies or builds', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $project->organisation->update(['monthly_ai_budget' => 1, 'pause_at_budget' => true]);
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'big', 'model' => 'claude-opus-5-5', 'input_tokens' => 1_000_000, 'output_tokens' => 0]);
+    $sent = fakeClaude();
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'one more thing']);
+    expect($task->messages()->reorder('id', 'desc')->first()->error)->toContain('monthly AI budget');
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+    expect($task->messages()->reorder('id', 'desc')->first())
+        ->status->toBe(TaskMessage::STATUS_FAILED)
+        ->error->toContain('monthly AI budget')
+        ->and($task->fresh()->pull_request_number)->toBeNull()
+        ->and($sent)->toHaveCount(0);
+});

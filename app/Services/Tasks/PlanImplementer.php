@@ -11,6 +11,7 @@ use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Services\AI\AnthropicChat;
 use App\Services\GitHub\GitHubApp;
+use App\Services\Reports\BudgetGuard;
 use App\Services\Repositories\BranchNamer;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Log;
@@ -46,6 +47,7 @@ class PlanImplementer
         private readonly GitHubApp $github,
         private readonly RepositoryContext $context,
         private readonly BranchNamer $branches,
+        private readonly BudgetGuard $budget,
     ) {}
 
     public function run(TaskPlan $plan, TaskMessage $progress): void
@@ -74,6 +76,10 @@ class PlanImplementer
         $repository = $task->repository ?? throw new PlanImplementationFailed('This task has no repository, so there is nowhere to open a pull request.');
         $credential = $task->project->organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->first()
             ?? throw new PlanImplementationFailed('Add a Claude API key under AI providers first.');
+
+        if ($reason = $this->budget->blockReason($task->project->organisation)) {
+            throw new PlanImplementationFailed($reason);
+        }
 
         $installationId = (int) $repository->installation->installation_id;
         $system = [

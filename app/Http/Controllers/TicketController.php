@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Services\Tasks\TicketBacklog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -24,6 +25,7 @@ class TicketController extends Controller
             // Matches the Jira picker: only owners and admins can browse tickets assigned to other people.
             'scope' => $canSeeAll && $request->query('scope') === 'all' ? 'all' : 'mine',
             'status' => (string) $request->query('status'),
+            'label' => Str::limit(trim((string) $request->query('label')), 100, ''),
             'hide_imported' => $request->boolean('hide_imported'),
         ];
         $repositories = $project->repositories()->orderBy('full_name')->get();

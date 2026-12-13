@@ -36,6 +36,7 @@ class JiraIssueController extends Controller
             'status' => $this->status($request->query('status')),
             // No jira_project in the query means "use this project's default"; an empty one means all projects.
             'jira_project' => Str::upper(Str::limit(trim((string) ($request->query->has('jira_project') ? $request->query('jira_project') : $project->jiraLinks()->value('jira_project_key'))), 50, '')),
+            'label' => Str::limit(trim((string) $request->query('label')), 100, ''),
             'sprint' => $request->boolean('sprint'),
             'text' => Str::limit((string) $request->query('text'), 100, ''),
         ];

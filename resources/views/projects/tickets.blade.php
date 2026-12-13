@@ -46,6 +46,10 @@
                         @endforeach
                     </select>
                 </div>
+                <div>
+                    <x-lifna::label for="label">Label</x-lifna::label>
+                    <x-lifna::input id="label" name="label" type="search" :value="$filters['label']" placeholder="For example AUC" maxlength="100" class="w-40" />
+                </div>
                 @if ($repositories->count() > 1)
                     <div>
                         <x-lifna::label for="repository">Repository for Jira tickets</x-lifna::label>

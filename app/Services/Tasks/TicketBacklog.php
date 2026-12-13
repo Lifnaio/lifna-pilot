@@ -68,13 +68,20 @@ class TicketBacklog
     }
 
     /**
-     * @param  array{source: string, scope: string, status: string, hide_imported: bool}  $filters
+     * @param  array{source: string, scope: string, status: string, label: string, hide_imported: bool}  $filters
      * @return array{tickets: list<array<string, mixed>>, errors: array<string, string>, more: array<string, bool>, jira: ?string, github: ?string}
      */
     public function list(Project $project, User $user, array $filters): array
     {
         $result = ['tickets' => [], 'errors' => [], 'more' => [], 'jira' => null, 'github' => null];
         $tickets = collect();
+
+        // Checked here rather than per source, so a bad label never reaches Jira's search or GitHub's.
+        if ($filters['label'] !== '' && ! preg_match(JiraIssueImporter::LABEL_PATTERN, $filters['label'])) {
+            $result['errors']['label'] = 'A label is letters, numbers, dots, dashes and underscores.';
+
+            return $result;
+        }
 
         if ($filters['source'] !== 'github') {
             $tickets = $tickets->merge($this->jiraTickets($project, $user, $filters, $result));
@@ -122,6 +129,7 @@ class TicketBacklog
             $search = $this->jira->search($connection, $organisation->jira_cloud_id, JiraIssueImporter::jql([
                 'scope' => $filters['scope'],
                 'status' => $filters['status'],
+                'label' => $filters['label'],
                 'jira_projects' => $project->jiraLinks()->pluck('jira_project_key')->all(),
             ]));
         } catch (JiraNeedsReconnect $e) {
@@ -176,9 +184,11 @@ class TicketBacklog
 
         $repositories = $project->repositories()->with('installation')->orderBy('full_name')->limit(self::MAX_REPOSITORIES)->get();
 
-        return $repositories->flatMap(function (ProjectRepository $repository) use ($assignee, &$result) {
+        $label = $filters['label'] !== '' ? $filters['label'] : null;
+
+        return $repositories->flatMap(function (ProjectRepository $repository) use ($assignee, $label, &$result) {
             try {
-                $page = $this->github->openIssues((int) $repository->installation->installation_id, $repository->full_name, 1, $assignee);
+                $page = $this->github->openIssues((int) $repository->installation->installation_id, $repository->full_name, 1, $assignee, $label);
             } catch (RequestException $e) {
                 $result['errors']['github'] = in_array($e->response->status(), [403, 404], true)
                     ? "GitHub refused to list issues for {$repository->full_name}. The Pilot GitHub App needs read access to Issues."

@@ -78,6 +78,10 @@
                     <x-lifna::label for="text">Search</x-lifna::label>
                     <x-lifna::input id="text" name="text" type="search" :value="$filters['text']" placeholder="Words in the ticket" maxlength="100" />
                 </div>
+                <div>
+                    <x-lifna::label for="label">Label</x-lifna::label>
+                    <x-lifna::input id="label" name="label" type="search" :value="$filters['label']" placeholder="For example AUC" maxlength="100" class="w-40" />
+                </div>
                 <label class="mb-2 inline-flex items-center gap-2 text-sm text-slate-700">
                     <input type="checkbox" name="sprint" value="1" @checked($filters['sprint']) class="rounded border-slate-300 text-purple-700 focus:ring-purple-700"> Current sprint
                 </label>

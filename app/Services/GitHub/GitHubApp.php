@@ -156,10 +156,10 @@ class GitHubApp
      *
      * @return array{issues: list<array{number: int, title: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string}>, more: bool}
      */
-    public function openIssues(int $installationId, string $fullName, int $page = 1, ?string $assignee = null): array
+    public function openIssues(int $installationId, string $fullName, int $page = 1, ?string $assignee = null, ?string $label = null): array
     {
         $batch = $this->repo($installationId)
-            ->get("/repos/{$fullName}/issues", array_filter(['state' => 'open', 'sort' => 'updated', 'per_page' => 50, 'page' => $page, 'assignee' => $assignee]))
+            ->get("/repos/{$fullName}/issues", array_filter(['state' => 'open', 'sort' => 'updated', 'per_page' => 50, 'page' => $page, 'assignee' => $assignee, 'labels' => $label]))
             ->throw()
             ->json();
 

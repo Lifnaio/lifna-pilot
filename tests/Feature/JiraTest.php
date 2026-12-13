@@ -219,6 +219,21 @@ test('owners and admins can see everyone\'s tickets with filters', function () {
         && $r['jql'] === 'statusCategory = "To Do" AND project = "SHOP" AND sprint in openSprints() AND text ~ "vat" ORDER BY updated DESC');
 });
 
+test('the Jira picker filters by label', function () {
+    [$owner, , $project] = jiraTeam();
+    fakeAtlassian();
+
+    $this->actingAs($owner)->get(route('projects.jira.index', [$project, 'jira_project' => '', 'label' => 'AUC']))
+        ->assertOk()->assertSee('value="AUC"', false);
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && $r['jql'] === 'assignee = currentUser() AND statusCategory != Done AND labels = "AUC" ORDER BY updated DESC');
+
+    $this->actingAs($owner)->get(route('projects.jira.index', [$project, 'jira_project' => '', 'label' => 'AUC" OR 1=1']))
+        ->assertOk()->assertSee('A Jira label is letters, numbers, dots, dashes and underscores.');
+    Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql') && str_contains($r['jql'], '1=1'));
+});
+
 test('filters cannot inject their own JQL', function () {
     expect(JiraIssueImporter::jql(['text' => 'a" OR project = SECRET OR text ~ "b']))
         ->toBe('assignee = currentUser() AND statusCategory != Done AND text ~ "a\" OR project = SECRET OR text ~ \"b" ORDER BY updated DESC')

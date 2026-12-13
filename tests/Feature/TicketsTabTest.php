@@ -178,3 +178,27 @@ test('without Jira the tab still lists GitHub issues', function () {
         ->assertOk()->assertSee('Gift wrap option')->assertDontSee('Link your Atlassian account');
     Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'atlassian'));
 });
+
+test('the label filter narrows Jira and GitHub tickets to one label', function () {
+    [$user, $project] = ticketsTeam();
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'label' => ' AUC ']))
+        ->assertOk()
+        ->assertSee('value="AUC"', false);
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && $r['jql'] === 'assignee = currentUser() AND statusCategory != Done AND project in ("SHOP", "HELP") AND labels = "AUC" ORDER BY updated DESC');
+    Http::assertSent(fn (Request $r) => str_contains($r->url(), 'api.github.com/repos/acme/shop/issues') && $r['labels'] === 'AUC');
+});
+
+test('a label that could change the search reaches neither Jira nor GitHub', function () {
+    [$user, $project] = ticketsTeam();
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'label' => 'AUC" OR project = SECRET']))
+        ->assertOk()
+        ->assertSee('A label is letters, numbers, dots, dashes and underscores.')
+        ->assertDontSee('Fix VAT rounding');
+
+    Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql'));
+    Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'api.github.com/repos/acme/shop/issues'));
+});

@@ -23,7 +23,7 @@
                     <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">Pilot agent</span> · {{ $message->created_at->diffForHumans() }}</p>
                     @if ($message->isPending())
                         <div class="mt-1 inline-flex items-center gap-2 rounded-2xl rounded-tl-sm bg-purple-50 px-4 py-3 text-sm text-purple-800 ring-1 ring-purple-100">
-                            <iconify-icon icon="lucide:loader-circle" class="animate-spin"></iconify-icon> Thinking…
+                            <iconify-icon icon="lucide:loader-circle" class="animate-spin"></iconify-icon> {{ $task->status === \App\Models\Task::STATUS_IMPLEMENTING ? 'Writing the change and opening a pull request…' : 'Thinking…' }}
                         </div>
                     @elseif ($message->status === \App\Models\TaskMessage::STATUS_FAILED)
                         <div class="mt-1 rounded-2xl rounded-tl-sm bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-100">

@@ -3,11 +3,13 @@
 namespace App\Services\Tasks;
 
 use App\Jobs\GenerateAgentReply;
+use App\Jobs\ImplementApprovedPlan;
 use App\Jobs\NameTask;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
+use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Support\Facades\DB;
@@ -76,6 +78,17 @@ class TaskService
         }
 
         $last->delete();
+        $plan = $task->latestPlan();
+
+        // A failed pull request attempt is retried as that, not as a new chat reply.
+        if ($task->status === Task::STATUS_APPROVED && $plan?->status === TaskPlan::STATUS_APPROVED) {
+            $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+            $progress = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+            ImplementApprovedPlan::dispatchAfterResponse($plan, $progress);
+
+            return;
+        }
+
         $this->askAgent($task);
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Services\Tasks;
 
+use App\Jobs\ImplementApprovedPlan;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
@@ -44,14 +45,20 @@ class PlanService
 
     public function approve(TaskPlan $plan, User $actor): void
     {
-        DB::transaction(function () use ($plan, $actor): void {
+        [$plan, $progress] = DB::transaction(function () use ($plan, $actor): array {
             $plan = $this->lockedLatest($plan);
             $task = $plan->task;
 
             $plan->update(['status' => TaskPlan::STATUS_APPROVED, 'decided_by' => $actor->id, 'decided_at' => now()]);
-            $task->update(['status' => Task::STATUS_APPROVED]);
+            $task->update(['status' => Task::STATUS_IMPLEMENTING]);
             $this->audit->record($task->project->organisation, $actor, 'task.plan_approved', $plan, ['task_id' => $task->id, 'version' => $plan->version]);
+
+            $progress = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+
+            return [$plan, $progress];
         });
+
+        ImplementApprovedPlan::dispatchAfterResponse($plan, $progress);
     }
 
     public function requestChanges(TaskPlan $plan, User $actor, string $note): void

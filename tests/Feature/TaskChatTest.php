@@ -10,6 +10,7 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\User;
 use App\Services\AI\AnthropicChat;
+use App\Services\GitHub\GitHubApp;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -370,7 +371,6 @@ test('approving a plan records who approved which version', function () {
 
     expect($plan->fresh()->status)->toBe('approved')
         ->and($plan->fresh()->decided_by)->toBe($user->id)
-        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED)
         ->and(AuditEvent::where('action', 'task.plan_approved')->value('metadata'))->toEqualCanonicalizing(['task_id' => $task->id, 'version' => 1]);
 
     $this->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertSessionHas('error');
@@ -480,4 +480,127 @@ test('repository context leaves out third-party code such as Drupal core', funct
         ->not->toContain('token.module')
         ->not->toContain('vendor/autoload.php')
         ->toContain('3 third-party or generated files not listed');
+});
+
+function fakeGitHubWrites(int $prStatus = 201, ?string $prBody = null): void
+{
+    Http::fake([
+        'api.github.com/repos/acme/shop/git/ref/heads/main' => Http::response(['object' => ['sha' => 'base123']]),
+        'api.github.com/repos/acme/shop/contents/CLAUDE.md*' => Http::response('', 404),
+        'api.github.com/repos/acme/shop/contents/composer.json*' => Http::response('{"name":"acme/shop"}'),
+        'api.github.com/repos/acme/shop/git/commits/base123' => Http::response(['tree' => ['sha' => 'tree000']]),
+        'api.github.com/repos/acme/shop/git/trees' => Http::response(['sha' => 'tree111'], 201),
+        'api.github.com/repos/acme/shop/git/commits' => Http::response(['sha' => 'commit222'], 201),
+        'api.github.com/repos/acme/shop/git/refs' => Http::response(['ref' => 'refs/heads/x'], 201),
+        'api.github.com/repos/acme/shop/pulls' => Http::response($prBody ? json_decode($prBody, true) : ['number' => 7, 'html_url' => 'https://github.com/acme/shop/pull/7'], $prStatus),
+    ]);
+}
+
+function implementationReplies(array $files = [['path' => 'CLAUDE.md', 'content' => "# Shop\n"]], array $write = ['CLAUDE.md']): array
+{
+    return [
+        claudeReply(json_encode(['read' => ['composer.json'], 'write' => $write])),
+        claudeReply(json_encode([
+            'files' => $files,
+            'commit_message' => 'Add CLAUDE.md',
+            'pull_request_title' => 'Add CLAUDE.md',
+            'pull_request_body' => 'Adds agent instructions.',
+        ])),
+    ];
+}
+
+test('approving a plan writes the files and opens a draft pull request', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    $sent = fakeClaude(...implementationReplies());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]))->assertRedirect();
+
+    $task->refresh();
+    expect($task->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->pull_request_number)->toBe(7)
+        ->and($task->pull_request_url)->toBe('https://github.com/acme/shop/pull/7')
+        ->and($task->branch)->toBe("pilot/task-{$task->id}-docs");
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe('complete')
+        ->and($last->body)->toContain('pull request #7')->toContain('`CLAUDE.md`')
+        ->and($last->input_tokens)->toBe(240)
+        ->and($last->output_tokens)->toBe(160);
+
+    // Both calls ask for structured JSON, and the second only allows the planned files.
+    expect(sentBody($sent, 0)['output_config']['format']['type'])->toBe('json_schema')
+        ->and(collect(sentBody($sent, 1)['messages'])->last()['content'])->toContain('You may write only these files: CLAUDE.md')
+        ->toContain('<file path="composer.json">');
+
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && $r['tree'][0]['path'] === 'CLAUDE.md' && $r['tree'][0]['content'] === "# Shop\n" && $r['base_tree'] === 'tree000');
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/refs') && $r['ref'] === "refs/heads/pilot/task-{$task->id}-docs" && $r['sha'] === 'commit222');
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/pulls') && $r['draft'] === true && $r['base'] === 'main'
+        && str_contains($r['body'], 'without running any code or tests'));
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), '/merge'));
+
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Pull request open')->assertSee('#7');
+});
+
+test('the agent cannot write files outside its own list, secrets or workflows', function (array $write, string $path) {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    fakeClaude(...implementationReplies([['path' => $path, 'content' => 'x']], $write));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe('failed')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED)
+        ->and($task->fresh()->pull_request_number)->toBeNull();
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/git/refs'));
+})->with([
+    'unplanned file' => [['CLAUDE.md'], 'app/Evil.php'],
+    'env file' => [['.env'], '.env'],
+    'workflow' => [['.github/workflows/x.yml'], '.github/workflows/x.yml'],
+    'path traversal' => [['../x'], '../x'],
+]);
+
+test('secret files are never read into the prompt', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    $sent = fakeClaude(
+        claudeReply(json_encode(['read' => ['.env', 'config/auth.json', 'composer.json'], 'write' => ['CLAUDE.md']])),
+        implementationReplies()[1],
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), '/contents/.env') || str_contains($r->url(), 'auth.json'));
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
+});
+
+test('a GitHub permission error says which permissions the app needs, and can be retried', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites(403, json_encode(['message' => 'Resource not accessible by integration']));
+    fakeClaude(...implementationReplies());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->error)->toContain('Contents and Pull requests')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
+
+    $sent = fakeClaude(...implementationReplies());
+    $this->post(route('projects.tasks.retry', [$project, $task]))->assertRedirect();
+
+    expect(sentBody($sent, 0)['output_config']['format']['type'])->toBe('json_schema');
+});
+
+test('a draft pull request falls back to a normal one when drafts are not allowed', function () {
+    Http::fake([
+        'api.github.com/repos/acme/nodraft/pulls' => Http::sequence()
+            ->push(['message' => 'Validation Failed', 'errors' => [['message' => 'Draft pull requests are not supported in this repository.']]], 422)
+            ->push(['number' => 8, 'html_url' => 'https://github.com/acme/nodraft/pull/8'], 201),
+    ]);
+
+    $pr = app(GitHubApp::class)->openPullRequest(1, 'acme/nodraft', 'pilot/x', 'main', 'T', 'B');
+
+    expect($pr)->toBe(['number' => 8, 'url' => 'https://github.com/acme/nodraft/pull/8']);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/acme/nodraft/pulls') && $r['draft'] === false);
 });

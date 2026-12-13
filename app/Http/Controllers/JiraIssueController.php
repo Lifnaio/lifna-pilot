@@ -137,7 +137,7 @@ class JiraIssueController extends Controller
         return redirect()->route('projects.tasks.show', [$project, $task]);
     }
 
-    /** Checks the task's Jira ticket again for files and links added since it was picked up. */
+    /** Checks the task's Jira ticket again for files added since it was picked up. */
     public function refreshFiles(Request $request, Project $project, Task $task): RedirectResponse
     {
         $this->authorize('view', $project);
@@ -162,7 +162,7 @@ class JiraIssueController extends Controller
         }
 
         return back()->with(...($found
-            ? ['status', 'Checked Jira for files and links.']
+            ? ['status', 'Checked Jira for files.']
             : ['error', "{$task->external_id} wasn't found, or your Jira account can't see it."]));
     }
 

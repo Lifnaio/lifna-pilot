@@ -307,7 +307,7 @@ class JiraIssueImporter
     }
 
     /**
-     * Checks the ticket again for files and links added since it was picked up. Runs as the person asking,
+     * Checks the ticket again for files added since it was picked up. Runs as the person asking,
      * so Jira's permissions decide; returns false when they can no longer see the ticket.
      */
     public function refreshFiles(Task $task, JiraConnection $connection): bool
@@ -325,11 +325,11 @@ class JiraIssueImporter
 
     /**
      * @param  array<string, mixed>  $issue
-     * @return array{attachments: list<array<string, mixed>>, links: list<array{url: string, text: string}>}
+     * @return array{attachments: list<array<string, mixed>>}
      */
     private static function files(array $issue): array
     {
-        return ['attachments' => $issue['attachments'] ?? [], 'links' => $issue['links'] ?? []];
+        return ['attachments' => $issue['attachments'] ?? []];
     }
 
     /**

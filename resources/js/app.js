@@ -2,6 +2,7 @@ import { addCollection } from 'iconify-icon';
 import lucide from '@iconify-json/lucide/icons.json';
 import { initSidebar } from './sidebar';
 import { initTaskChat } from './task-chat';
+import { initTicketPreview } from './ticket-preview';
 
 // Icons are bundled so browsers never call the public Iconify API: self-hosted
 // installs must not make outbound requests the operator didn't configure.
@@ -9,3 +10,4 @@ addCollection(lucide);
 
 initSidebar();
 initTaskChat();
+initTicketPreview();

@@ -1,6 +1,6 @@
 # Connecting Upsun
 
-Pilot reads a team's Upsun projects so each task shows the preview environment for its pull request or branch, with its address, whether it's live and whether the last deploy worked. Pilot only reads: it never deploys, redeploys, changes or deletes anything on Upsun.
+Pilot reads a team's Upsun projects so each task shows the preview environment for its pull request or branch, with its address, whether it's live and whether the last deploy worked, and people can read its recent deploy logs. Pilot only reads: it never deploys, redeploys, changes or deletes anything on Upsun.
 
 ## 1. Create a read-only machine user
 
@@ -25,6 +25,12 @@ In a project, open a repository's **Settings** and enter its Upsun project ID un
 Upsun's GitHub integration names a pull request's environment `pr-<number>`, and a branch's environment takes the branch name. Pilot looks for the pull request's environment first, then the branch's. For pull request environments to exist, the Upsun project's GitHub integration must have **Build pull requests** turned on.
 
 Pilot asks Upsun when someone opens a task page, and remembers the answer for a minute.
+
+## Deploy activity and logs
+
+Owners, admins and developers can open **Deploy activity and logs** from a task's preview card. Pilot asks Upsun for that environment's last five deploys, with their result and the end of each build and deploy log (up to 300 lines). Each time someone opens the page, it's recorded on the team's audit trail. Viewers can't open it.
+
+Upsun's REST API doesn't offer application or PHP logs: those need SSH, so they're not shown.
 
 ## What Pilot sends where
 

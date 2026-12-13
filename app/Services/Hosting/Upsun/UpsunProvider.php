@@ -4,10 +4,12 @@ namespace App\Services\Hosting\Upsun;
 
 use App\Models\HostingConnection;
 use App\Services\Hosting\CredentialRejected;
+use App\Services\Hosting\HostingDeployment;
 use App\Services\Hosting\HostingEnvironment;
 use App\Services\Hosting\HostingProvider;
 use App\Services\Hosting\HostingSite;
 use App\Services\Hosting\HostingUnavailable;
+use App\Services\Hosting\ProvidesDeployments;
 use App\Services\Hosting\ProvidesPreviews;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
@@ -19,7 +21,7 @@ use Illuminate\Support\Facades\Http;
  * sends GET requests with it. Upsun tokens carry their user's roles, so docs/upsun.md asks teams to
  * create the token as a machine user with the Viewer role only.
  */
-class UpsunProvider implements HostingProvider, ProvidesPreviews
+class UpsunProvider implements HostingProvider, ProvidesDeployments, ProvidesPreviews
 {
     // Pinned, not configurable, so a changed setting can't send a team's token to another host.
     public const AUTH_URL = 'https://auth.upsun.com/oauth2/token';
@@ -76,6 +78,49 @@ class UpsunProvider implements HostingProvider, ProvidesPreviews
         return $match ? $this->environment($match) : null;
     }
 
+    // Activity types that build or deploy code, so backups, variable changes and the like are left out.
+    private const DEPLOY_TYPES = [
+        'environment.push', 'environment.redeploy', 'environment.branch', 'environment.activate', 'environment.merge',
+        'environment.synchronize', 'environment.maintenance.redeploy', 'environment.deploy',
+    ];
+
+    public function deployments(HostingConnection $connection, string $siteId, HostingEnvironment $environment, int $limit = 5): array
+    {
+        if (! $this->isValidSiteId($siteId)) {
+            return [];
+        }
+
+        // Environment ids are branch names, which can contain slashes, so they are encoded as one path segment.
+        $activities = $this->get($connection, '/projects/'.$siteId.'/environments/'.rawurlencode($environment->id).'/activities') ?? [];
+
+        return collect($activities)
+            ->filter(fn ($activity) => is_array($activity) && in_array($activity['type'] ?? null, self::DEPLOY_TYPES, true))
+            ->sortByDesc(fn (array $activity) => (string) ($activity['created_at'] ?? ''))
+            ->take($limit)
+            ->map(function (array $activity) {
+                [$log, $cut] = HostingDeployment::tail(is_string($activity['log'] ?? null) ? $activity['log'] : null);
+
+                return new HostingDeployment(
+                    id: (string) ($activity['id'] ?? ''),
+                    // text is Upsun's plain-text summary; description holds the same with markup.
+                    summary: mb_substr(trim((string) ($activity['text'] ?? strip_tags((string) ($activity['description'] ?? '')))), 0, 300) ?: (string) $activity['type'],
+                    state: match (true) {
+                        ($activity['state'] ?? null) === 'cancelled' => HostingDeployment::STATE_CANCELLED,
+                        ($activity['state'] ?? null) === 'in_progress' => HostingDeployment::STATE_RUNNING,
+                        ($activity['state'] ?? null) !== 'complete' => HostingDeployment::STATE_PENDING,
+                        ($activity['result'] ?? null) === 'success' => HostingDeployment::STATE_SUCCEEDED,
+                        default => HostingDeployment::STATE_FAILED,
+                    },
+                    startedAt: ! empty($activity['started_at'] ?? $activity['created_at'] ?? null) ? CarbonImmutable::parse($activity['started_at'] ?? $activity['created_at']) : null,
+                    completedAt: ! empty($activity['completed_at']) ? CarbonImmutable::parse($activity['completed_at']) : null,
+                    log: $log,
+                    logTruncated: $cut,
+                );
+            })
+            ->values()
+            ->all();
+    }
+
     /** @param  array<string, mixed>  $environment */
     private function environment(array $environment): HostingEnvironment
     {
@@ -83,6 +128,7 @@ class UpsunProvider implements HostingProvider, ProvidesPreviews
         $access = is_array($environment['http_access'] ?? null) ? $environment['http_access'] : [];
 
         return new HostingEnvironment(
+            id: (string) ($environment['id'] ?? $environment['name']),
             name: (string) $environment['name'],
             status: match ($environment['status'] ?? null) {
                 'active' => HostingEnvironment::STATUS_ACTIVE,

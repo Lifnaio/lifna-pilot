@@ -25,6 +25,7 @@ use App\Http\Controllers\RepositoryHostingController;
 use App\Http\Controllers\RepositorySettingsController;
 use App\Http\Controllers\SpendReportController;
 use App\Http\Controllers\TaskController;
+use App\Http\Controllers\TaskDeployController;
 use App\Http\Controllers\TaskMessageController;
 use App\Http\Controllers\TaskPlanController;
 use App\Http\Controllers\TeamController;
@@ -84,6 +85,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/approve', [TaskPlanController::class, 'approve'])->scopeBindings()->name('projects.tasks.plans.approve');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/changes', [TaskPlanController::class, 'requestChanges'])->scopeBindings()->name('projects.tasks.plans.changes');
     Route::post('/projects/{project}/tasks/{task}/jira-comments/{jiraComment}', [JiraCommentController::class, 'post'])->scopeBindings()->name('projects.tasks.jira-comments.post');
+    Route::get('/projects/{project}/tasks/{task}/deploys', [TaskDeployController::class, 'show'])->scopeBindings()->name('projects.tasks.deploys');
     Route::post('/projects/{project}/tasks/{task}/reply-now', [TaskMessageController::class, 'replyNow'])->scopeBindings()->name('projects.tasks.reply-now');
     Route::post('/projects/{project}/tasks/{task}/ticket-files', [JiraIssueController::class, 'refreshFiles'])->scopeBindings()->name('projects.tasks.ticket-files');
     Route::post('/projects/{project}/tasks/{task}/resolve-conflicts', [PullRequestConflictController::class, 'store'])->scopeBindings()->name('projects.tasks.resolve-conflicts');

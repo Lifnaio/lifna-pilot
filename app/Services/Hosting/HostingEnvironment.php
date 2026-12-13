@@ -19,6 +19,7 @@ final readonly class HostingEnvironment
     public const STATUS_INACTIVE = 'inactive';
 
     public function __construct(
+        public string $id,
         public string $name,
         public string $status,
         public ?string $url,
@@ -31,6 +32,7 @@ final readonly class HostingEnvironment
     public function toArray(): array
     {
         return [
+            'id' => $this->id,
             'name' => $this->name,
             'status' => $this->status,
             'url' => $this->url,
@@ -44,6 +46,7 @@ final readonly class HostingEnvironment
     public static function fromArray(array $data): self
     {
         return new self(
+            id: $data['id'],
             name: $data['name'],
             status: $data['status'],
             url: $data['url'],

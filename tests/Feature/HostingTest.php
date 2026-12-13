@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\User;
+use App\Services\Hosting\HostingDeployment;
 use App\Services\Hosting\PreviewFinder;
 use App\Services\Hosting\Upsun\UpsunProvider;
 use Illuminate\Http\Client\ConnectionException;
@@ -42,13 +43,14 @@ function linkUpsun(ProjectRepository $repository): void
 }
 
 /** @param  list<array<string, mixed>>  $environments */
-function fakeUpsun(array $environments = [], int $authStatus = 200): void
+function fakeUpsun(array $environments = [], int $authStatus = 200, array $activities = []): void
 {
     Http::preventStrayRequests();
     Http::fake([
         UpsunProvider::AUTH_URL => Http::response($authStatus === 200 ? ['access_token' => 'short-lived', 'expires_in' => 900] : ['error' => 'invalid_grant'], $authStatus),
         UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT => Http::response(['id' => UPSUN_PROJECT, 'title' => 'Auctioneer']),
         UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT.'/environments' => Http::response($environments),
+        UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT.'/environments/*/activities' => Http::response($activities),
         UpsunProvider::API_URL.'/projects/*' => Http::response(['message' => 'Not found'], 404),
     ]);
 }
@@ -270,4 +272,75 @@ test('a team never uses another team\'s Upsun token, even with the same project 
     $this->delete(route('settings.hosting.destroy', 'upsun'))->assertNotFound();
     $this->put(route('projects.repositories.hosting', [$projectA, $repositoryA]), ['provider' => 'upsun', 'site_id' => ''])->assertNotFound();
     expect(HostingConnection::where('organisation_id', $teamA->id)->count())->toBe(1);
+});
+
+function upsunActivity(array $overrides = []): array
+{
+    return [
+        'id' => 'act1', 'type' => 'environment.push', 'state' => 'complete', 'result' => 'success',
+        'created_at' => now()->subMinutes(10)->toIso8601String(), 'started_at' => now()->subMinutes(10)->toIso8601String(),
+        'completed_at' => now()->subMinutes(8)->toIso8601String(),
+        'text' => 'Pilot pushed to pr-42', 'description' => '<user>Pilot</user> pushed', 'log' => "Building application\nDone",
+        ...$overrides,
+    ];
+}
+
+test('a developer requests a preview environment\'s deploy activity and logs, and it is audited', function () {
+    [$user, $organisation, $project, $repository] = upsunTeam(OrganisationRole::Developer);
+    connectUpsun($organisation);
+    linkUpsun($repository);
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'pull_request_number' => 42]);
+    fakeUpsun([upsunEnvironment()], activities: [
+        upsunActivity(),
+        upsunActivity(['id' => 'act2', 'state' => 'complete', 'result' => 'failure', 'created_at' => now()->subMinute()->toIso8601String(),
+            'text' => 'Pilot redeployed pr-42', 'type' => 'environment.redeploy', 'log' => "composer install\n<script>alert(1)</script>\nE: build hook failed"]),
+        upsunActivity(['id' => 'act3', 'type' => 'environment.backup', 'text' => 'Backup taken']),
+    ]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Deploy activity and logs');
+
+    $this->get(route('projects.tasks.deploys', [$project, $task]))
+        ->assertOk()
+        ->assertSeeInOrder(['Failed', 'Pilot redeployed pr-42', 'E: build hook failed', 'Succeeded', 'Pilot pushed to pr-42'])
+        ->assertDontSee('Backup taken')
+        ->assertDontSee('<script>alert(1)</script>', false);
+
+    expect(AuditEvent::where('action', 'hosting.deploy_logs_viewed')->value('metadata'))->toBe(['provider' => 'upsun', 'environment' => 'pr-42']);
+    Http::assertNotSent(fn (Request $request) => str_starts_with($request->url(), UpsunProvider::API_URL) && $request->method() !== 'GET');
+    Http::assertSent(fn (Request $request) => $request->url() === UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT.'/environments/pr-42/activities');
+});
+
+test('branch environment ids with slashes are sent as one encoded path segment', function () {
+    [$user, $organisation, $project, $repository] = upsunTeam();
+    connectUpsun($organisation);
+    linkUpsun($repository);
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'feature/AUC-7']);
+    fakeUpsun([upsunEnvironment(['id' => 'feature/AUC-7', 'name' => 'feature/AUC-7', 'is_pr' => false])]);
+
+    $this->actingAs($user)->get(route('projects.tasks.deploys', [$project, $task]))->assertOk()->assertSee('no deploys');
+    Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/environments/feature%2FAUC-7/activities'));
+});
+
+test('long deploy logs are cut to their last lines', function () {
+    $log = implode("\n", array_map(fn ($i) => 'line '.$i, range(1, 1000)));
+    [$tail, $cut] = HostingDeployment::tail($log);
+
+    expect($cut)->toBeTrue()
+        ->and(substr_count($tail, "\n") + 1)->toBe(HostingDeployment::MAX_LOG_LINES)
+        ->and($tail)->toEndWith('line 1000')->not->toContain("line 1\n");
+});
+
+test('viewers and other teams cannot read deploy logs', function () {
+    [$viewer, $organisation, $project, $repository] = upsunTeam(OrganisationRole::Viewer);
+    [$outsider] = upsunTeam();
+    connectUpsun($organisation);
+    linkUpsun($repository);
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'pull_request_number' => 42]);
+    fakeUpsun([upsunEnvironment()], activities: [upsunActivity()]);
+
+    $this->actingAs($viewer)->get(route('projects.tasks.deploys', [$project, $task]))->assertForbidden();
+    $this->actingAs($outsider)->get(route('projects.tasks.deploys', [$project, $task]))->assertNotFound();
+
+    Http::assertNothingSent();
+    expect(AuditEvent::where('action', 'hosting.deploy_logs_viewed')->count())->toBe(0);
 });

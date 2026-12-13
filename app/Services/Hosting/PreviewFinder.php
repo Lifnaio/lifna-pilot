@@ -25,13 +25,19 @@ class PreviewFinder
 
     public function __construct(private readonly HostingProviders $providers) {}
 
+    /** The provider of the site the task's repository is linked to, if any. */
+    public function provider(Task $task): ?HostingProvider
+    {
+        return $task->repository?->hosting_site_id ? $this->providers->find($task->repository->hosting_provider) : null;
+    }
+
     /** @return array{state: string, provider: ?string, site: ?string, environment: ?HostingEnvironment} */
     public function for(Task $task): array
     {
         $repository = $task->repository;
-        $provider = $this->providers->find($repository?->hosting_provider);
+        $provider = $this->provider($task);
 
-        if (! $repository?->hosting_site_id || ! $provider instanceof ProvidesPreviews) {
+        if (! $provider instanceof ProvidesPreviews) {
             return $this->result(self::NOT_LINKED);
         }
 

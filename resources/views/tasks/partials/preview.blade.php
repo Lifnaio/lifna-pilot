@@ -27,6 +27,11 @@
                 @if ($environment->passwordProtected)
                     <p class="text-xs text-slate-500">Password protected: the sign-in details are in {{ $preview['provider'] }}.</p>
                 @endif
+                @if ($canChat)
+                    <a href="{{ route('projects.tasks.deploys', [$project, $task]) }}" class="inline-flex items-center gap-1 text-xs font-medium text-purple-700 hover:underline">
+                        <iconify-icon icon="lucide:scroll-text"></iconify-icon> Deploy activity and logs
+                    </a>
+                @endif
             </div>
         @elseif ($preview['state'] === PreviewFinder::WAITING)
             <p class="text-sm text-slate-600">The preview appears here once Pilot opens a pull request and {{ $preview['provider'] }} builds it.</p>

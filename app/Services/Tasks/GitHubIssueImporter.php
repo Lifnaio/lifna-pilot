@@ -44,7 +44,7 @@ class GitHubIssueImporter
     }
 
     /** Returns null when the issue doesn't exist or is a pull request. */
-    public function import(Project $project, User $actor, ProjectRepository $repository, int $number): ?Task
+    public function import(Project $project, User $actor, ProjectRepository $repository, int $number, bool $overnight = false): ?Task
     {
         $reference = self::reference($repository, $number);
         $existing = $project->tasks()->where('source', Task::SOURCE_GITHUB_ISSUE)->where('external_id', $reference)->first();
@@ -68,6 +68,7 @@ class GitHubIssueImporter
             $issue['url'],
             $issue['title'],
             $this->describe($reference, $issue),
+            $overnight,
         );
     }
 

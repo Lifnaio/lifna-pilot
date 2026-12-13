@@ -25,6 +25,17 @@
                         <div class="mt-1 inline-flex items-center gap-2 rounded-2xl rounded-tl-sm bg-purple-50 px-4 py-3 text-sm text-purple-800 ring-1 ring-purple-100">
                             <iconify-icon icon="lucide:loader-circle" class="animate-spin"></iconify-icon> {{ $task->status === \App\Models\Task::STATUS_IMPLEMENTING ? 'Writing the change and opening a pull request…' : 'Thinking…' }}
                         </div>
+                    @elseif ($message->isQueued())
+                        <div class="mt-1 rounded-2xl rounded-tl-sm bg-indigo-50 px-4 py-3 text-sm text-indigo-900 ring-1 ring-indigo-100">
+                            <p class="flex items-center gap-2 font-medium"><iconify-icon icon="lucide:moon"></iconify-icon> Planning overnight</p>
+                            <p class="mt-1 text-indigo-800">This reply is queued at half price and is usually ready within a few hours. Check back later, or get it now at the normal price.</p>
+                            @if ($canChat)
+                                <form method="POST" action="{{ route('projects.tasks.reply-now', [$project, $task]) }}" class="mt-2">
+                                    @csrf
+                                    <x-lifna::button size="sm" variant="secondary" icon="lucide:zap">Reply now</x-lifna::button>
+                                </form>
+                            @endif
+                        </div>
                     @elseif ($message->status === \App\Models\TaskMessage::STATUS_FAILED)
                         <div class="mt-1 rounded-2xl rounded-tl-sm bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-100">
                             {{ $message->error }}

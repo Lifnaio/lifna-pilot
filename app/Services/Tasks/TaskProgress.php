@@ -31,9 +31,11 @@ class TaskProgress
         $approved = $latest?->status === TaskPlan::STATUS_APPROVED ? $latest : null;
         $revising = $task->status === Task::STATUS_PLANNING && $latest?->status === TaskPlan::STATUS_CHANGES_REQUESTED;
 
+        $overnight = $task->messages()->where('status', TaskMessage::STATUS_QUEUED)->exists();
         $steps = [];
 
         $steps[] = match (true) {
+            $overnight => $this->step('planning', $latest ? 'Revising overnight' : 'Planning overnight', self::CURRENT, 'Queued at half price, usually ready within a few hours', $task->updated_at),
             $revising => $this->step('planning', 'Revising the plan', self::CURRENT, "Changes requested on v{$latest->version}", $latest->decided_at),
             $latest !== null => $this->step('planning', 'Planning', self::DONE, $plans->count() > 1 ? $plans->count().' versions' : null, $task->created_at),
             default => $this->step('planning', 'Planning', self::CURRENT, 'The agent is clarifying the request', $task->created_at),

@@ -40,6 +40,13 @@
                     <x-lifna::field-error :messages="$errors->get('repository_id')" />
                 </div>
             </div>
+            <label class="flex items-start gap-3 rounded-lg border border-slate-200 px-4 py-3 text-sm has-[:checked]:border-purple-300 has-[:checked]:bg-purple-50">
+                <input type="checkbox" name="overnight" value="1" @checked(old('overnight')) class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
+                <span>
+                    <span class="flex items-center gap-1.5 font-medium text-slate-900"><iconify-icon icon="lucide:moon"></iconify-icon> Plan overnight at half price</span>
+                    <span class="block text-slate-500">The agent's first reply goes through Anthropic's batch service. It costs half as much and is usually ready within a few hours, always within a day. You can switch to an instant reply at any time.</span>
+                </span>
+            </label>
             <div class="flex items-center gap-2">
                 <x-lifna::button icon="lucide:sparkles">Start task</x-lifna::button>
                 <x-lifna::button variant="ghost" :href="route('projects.show', $project)">Cancel</x-lifna::button>

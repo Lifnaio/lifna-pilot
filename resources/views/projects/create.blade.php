@@ -1,0 +1,29 @@
+<x-layouts.app title="New project">
+    <x-lifna::page-header title="New project" :subtitle="$organisation->name"
+        :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => 'New project']]" />
+
+    <x-lifna::card class="max-w-2xl">
+        <form method="POST" action="{{ route('projects.store') }}" class="space-y-5">
+            @csrf
+            <div>
+                <x-lifna::label for="name">Name</x-lifna::label>
+                <x-lifna::input id="name" name="name" :value="old('name')" required autofocus maxlength="100" :invalid="$errors->has('name')" />
+                <x-lifna::field-error :messages="$errors->get('name')" />
+            </div>
+            <div>
+                <x-lifna::label for="description">Description <span class="font-normal text-slate-400">(optional)</span></x-lifna::label>
+                <textarea id="description" name="description" rows="3" maxlength="2000"
+                    @class([
+                        'block w-full rounded-lg text-sm shadow-sm',
+                        'border-slate-300 focus:border-purple-700 focus:ring-purple-700' => ! $errors->has('description'),
+                        'border-red-300 focus:border-red-600 focus:ring-red-600' => $errors->has('description'),
+                    ])>{{ old('description') }}</textarea>
+                <x-lifna::field-error :messages="$errors->get('description')" />
+            </div>
+            <div class="flex items-center gap-2">
+                <x-lifna::button icon="lucide:plus">Create project</x-lifna::button>
+                <x-lifna::button variant="ghost" :href="route('projects.index')">Cancel</x-lifna::button>
+            </div>
+        </form>
+    </x-lifna::card>
+</x-layouts.app>

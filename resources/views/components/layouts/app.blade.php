@@ -139,6 +139,7 @@
                         <x-sidebar.link :href="route('settings.jira')" icon="lucide:ticket" :active="request()->routeIs('settings.jira*')">Jira</x-sidebar.link>
                         @can('manageIntegrations', $currentOrganisation)
                             <x-sidebar.link :href="route('settings.ai')" icon="lucide:bot" :active="request()->routeIs('settings.ai*')">AI providers</x-sidebar.link>
+                            <x-sidebar.link :href="route('settings.hosting')" icon="lucide:server" :active="request()->routeIs('settings.hosting*')">Hosting</x-sidebar.link>
                         @endcan
                     </x-sidebar.section>
                 @endif

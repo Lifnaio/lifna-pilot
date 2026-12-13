@@ -27,6 +27,7 @@
             @if ($task->source === \App\Models\Task::SOURCE_JIRA)
                 @include('tasks.partials.ticket-files')
             @endif
+            @include('tasks.partials.preview')
             <x-lifna::card title="Details">
                 <dl class="space-y-3 text-sm">
                     @if ($task->pull_request_url)

@@ -17,7 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Keeps provider keys out of the session when a form fails validation.
-        $exceptions->dontFlash(['api_key']);
+        $exceptions->dontFlash(['api_key', 'credential']);
 
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),

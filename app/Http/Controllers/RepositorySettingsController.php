@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Services\AuditLogger;
+use App\Services\Hosting\HostingProviders;
 use App\Services\Repositories\BranchNamer;
 use Closure;
 use Illuminate\Http\RedirectResponse;
@@ -13,12 +14,17 @@ use Illuminate\View\View;
 
 class RepositorySettingsController extends Controller
 {
-    public function edit(Project $project, ProjectRepository $repository): View
+    public function edit(Project $project, ProjectRepository $repository, HostingProviders $providers): View
     {
         $this->authorize('view', $project);
         $this->authorize('update', $project);
 
-        return view('projects.repositories.settings', ['project' => $project, 'repository' => $repository]);
+        return view('projects.repositories.settings', [
+            'project' => $project,
+            'repository' => $repository,
+            'hostingProviders' => $providers->all(),
+            'hostingConnections' => $project->organisation->hostingConnections()->get()->keyBy('provider'),
+        ]);
     }
 
     public function update(Request $request, Project $project, ProjectRepository $repository, AuditLogger $audit): RedirectResponse

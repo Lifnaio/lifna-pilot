@@ -14,6 +14,7 @@ use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\ProjectRepositoryController;
 use App\Http\Controllers\RepositoryHealthController;
 use App\Http\Controllers\RepositorySettingsController;
+use App\Http\Controllers\SpendReportController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TaskMessageController;
 use App\Http\Controllers\TaskPlanController;
@@ -64,6 +65,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/projects/{project}/repositories/{repository}/settings', [RepositorySettingsController::class, 'edit'])->scopeBindings()->name('projects.repositories.settings');
     Route::put('/projects/{project}/repositories/{repository}/settings', [RepositorySettingsController::class, 'update'])->scopeBindings()->name('projects.repositories.settings.update');
     Route::resource('projects.repositories', ProjectRepositoryController::class)->only(['create', 'store', 'destroy'])->scoped();
+
+    Route::get('/reports/spend', [SpendReportController::class, 'show'])->name('reports.spend');
+    Route::put('/reports/spend/budget', [SpendReportController::class, 'updateBudget'])->name('reports.spend.budget');
 
     Route::get('/settings/ai', [AiSettingsController::class, 'show'])->name('settings.ai');
     Route::put('/settings/ai', [AiSettingsController::class, 'update'])->name('settings.ai.update');

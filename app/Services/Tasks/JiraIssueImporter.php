@@ -263,7 +263,34 @@ class JiraIssueImporter
             $this->describe($issue),
             $overnight,
             $this->isSupport($project, $issue['project']) ? Task::MODE_TRIAGE : Task::MODE_CHANGE,
+            ['ticket_files' => self::files($issue), 'ticket_files_checked_at' => now()],
         );
+    }
+
+    /**
+     * Checks the ticket again for files and links added since it was picked up. Runs as the person asking,
+     * so Jira's permissions decide; returns false when they can no longer see the ticket.
+     */
+    public function refreshFiles(Task $task, JiraConnection $connection): bool
+    {
+        $issue = $this->jira->issue($connection, $task->project->organisation->jira_cloud_id, $task->external_id);
+
+        if (! $issue) {
+            return false;
+        }
+
+        $task->update(['ticket_files' => self::files($issue), 'ticket_files_checked_at' => now()]);
+
+        return true;
+    }
+
+    /**
+     * @param  array<string, mixed>  $issue
+     * @return array{attachments: list<array<string, mixed>>, links: list<array{url: string, text: string}>}
+     */
+    private static function files(array $issue): array
+    {
+        return ['attachments' => $issue['attachments'] ?? [], 'links' => $issue['links'] ?? []];
     }
 
     /**
@@ -284,7 +311,7 @@ class JiraIssueImporter
     private function describe(array $issue): string
     {
         $about = array_filter([$issue['type'], $issue['status'] !== '' ? 'status '.$issue['status'] : null, $issue['priority'] ? 'priority '.$issue['priority'] : null]);
-        $lines = ["Imported from Jira {$issue['key']}".($about ? ' ('.implode(', ', $about).')' : '').($issue['reporter'] ? ", reported by {$issue['reporter']}." : '.')];
+        $lines = ["Picked up from Jira {$issue['key']}".($about ? ' ('.implode(', ', $about).')' : '').($issue['reporter'] ? ", reported by {$issue['reporter']}." : '.')];
 
         if ($issue['labels'] !== []) {
             $lines[] = 'Labels: '.implode(', ', $issue['labels']);

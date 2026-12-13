@@ -24,6 +24,9 @@
 
         <aside class="space-y-4">
             @include('tasks.partials.progress')
+            @if ($task->source === \App\Models\Task::SOURCE_JIRA)
+                @include('tasks.partials.ticket-files')
+            @endif
             <x-lifna::card title="Details">
                 <dl class="space-y-3 text-sm">
                     @if ($task->pull_request_url)

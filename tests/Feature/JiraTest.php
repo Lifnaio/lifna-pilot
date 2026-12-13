@@ -258,7 +258,7 @@ test('importing a ticket starts a task with its key, link and description, once'
         ->and($task->external_id)->toBe('SHOP-12')
         ->and($task->external_url)->toBe('https://acme.atlassian.net/browse/SHOP-12')
         ->and($task->title)->toBe('Fix VAT rounding at checkout')
-        ->and($task->description)->toContain('Imported from Jira SHOP-12 (Bug, status In Progress, priority High), reported by Robin.')
+        ->and($task->description)->toContain('Picked up from Jira SHOP-12 (Bug, status In Progress, priority High), reported by Robin.')
         ->toContain('Totals are off by a penny.')->toContain('- Basket with 3 items')
         ->and($task->sourceLabel())->toBe('Jira SHOP-12');
 
@@ -531,7 +531,7 @@ function triageTask(Project $project, User $creator): Task
         'project_repository_id' => $project->repositories()->first()->id,
         'created_by' => $creator->id,
         'title' => 'Checkout fails for some cards',
-        'description' => 'Imported from Jira HELP-7',
+        'description' => 'Picked up from Jira HELP-7',
         'source' => Task::SOURCE_JIRA,
         'external_id' => 'HELP-7',
         'external_url' => 'https://acme.atlassian.net/browse/HELP-7',

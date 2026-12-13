@@ -75,7 +75,7 @@ class GitHubIssueImporter
     /** @param  array{title: string, body: string, author: string, labels: list<string>}  $issue */
     private function describe(string $reference, array $issue): string
     {
-        $lines = ["Imported from GitHub issue {$reference}, opened by @{$issue['author']}."];
+        $lines = ["Picked up from GitHub issue {$reference}, opened by @{$issue['author']}."];
 
         if ($issue['labels'] !== []) {
             $lines[] = 'Labels: '.implode(', ', $issue['labels']);

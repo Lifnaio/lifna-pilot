@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Project;
+use App\Models\Task;
 use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraNeedsReconnect;
@@ -134,6 +135,35 @@ class JiraIssueController extends Controller
         }
 
         return redirect()->route('projects.tasks.show', [$project, $task]);
+    }
+
+    /** Checks the task's Jira ticket again for files and links added since it was picked up. */
+    public function refreshFiles(Request $request, Project $project, Task $task): RedirectResponse
+    {
+        $this->authorize('view', $project);
+        $this->authorize('createTask', $project);
+        abort_unless($task->source === Task::SOURCE_JIRA, 404);
+
+        $organisation = $project->organisation;
+        $connection = $organisation->hasJiraSite() ? $this->connections->connectionFor($organisation, $request->user()) : null;
+
+        if (! $connection) {
+            return back()->with('error', 'Link your Atlassian account under Jira settings to check the ticket for files.');
+        }
+
+        try {
+            $found = $this->importer->refreshFiles($task, $connection);
+        } catch (JiraNeedsReconnect $e) {
+            $this->connections->unlink($organisation, $request->user());
+
+            return back()->with('error', $e->getMessage());
+        } catch (RequestException|ConnectionException) {
+            return back()->with('error', 'Jira could not be reached. Please try again.');
+        }
+
+        return back()->with(...($found
+            ? ['status', 'Checked Jira for files and links.']
+            : ['error', "{$task->external_id} wasn't found, or your Jira account can't see it."]));
     }
 
     private function status(mixed $value): string

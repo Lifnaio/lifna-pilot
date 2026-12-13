@@ -699,7 +699,7 @@ test('the progress panel follows a task from planning to an open pull request', 
     $task = Task::sole();
 
     $this->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSeeInOrder(['Progress', 'Planning', 'The agent is clarifying the request', 'Plan review', 'Building', 'Pull request', 'UAT sign-off', 'Merged']);
+        ->assertSeeInOrder(['Progress', 'Waiting on you', 'The agent has questions. Reply to carry on.', 'Plan review', 'Building', 'Pull request', 'UAT sign-off', 'Merged']);
 });
 
 test('the progress panel shows a plan waiting for review, then the revision', function () {

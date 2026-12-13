@@ -19,6 +19,19 @@
                         [&_li]:my-0.5 [&_p]:my-2 [&_pre]:my-2 [&_pre]:max-h-64 [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-slate-900 [&_pre]:p-3 [&_pre]:text-xs [&_pre]:text-slate-100 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
                         {!! \Illuminate\Support\Str::markdown((string) $message->body, ['html_input' => 'escape', 'allow_unsafe_links' => false]) !!}
                     </div>
+                    @if ($message->id === ($conflictMessageId ?? null))
+                        <div class="mt-2 rounded-xl bg-white px-4 py-3 text-sm ring-1 ring-slate-200" data-resolve-conflicts>
+                            @if ($canApprove)
+                                <p class="text-slate-600">Pilot merges the latest changes into the pull request's branch and writes the resolved files as one commit. Nothing is merged into the base branch.</p>
+                                <form method="POST" action="{{ route('projects.tasks.resolve-conflicts', [$project, $task]) }}" class="mt-2">
+                                    @csrf
+                                    <x-lifna::button size="sm" icon="lucide:git-merge">Resolve conflicts</x-lifna::button>
+                                </form>
+                            @else
+                                <p class="text-xs text-slate-500">{{ $project->organisation->approverRole()->approverChoiceLabel() }} can ask Pilot to resolve these conflicts.</p>
+                            @endif
+                        </div>
+                    @endif
                 </div>
             </div>
         @elseif ($message->role === \App\Models\TaskMessage::ROLE_USER)
@@ -36,7 +49,12 @@
                     <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">Pilot agent</span> · {{ $message->created_at->diffForHumans() }}</p>
                     @if ($message->isPending())
                         <div class="mt-1 inline-flex items-center gap-2 rounded-2xl rounded-tl-sm bg-purple-50 px-4 py-3 text-sm text-purple-800 ring-1 ring-purple-100">
-                            <iconify-icon icon="lucide:loader-circle" class="animate-spin"></iconify-icon> {{ $task->status === \App\Models\Task::STATUS_IMPLEMENTING ? ($task->hasOpenPullRequest() ? 'Writing the follow-up and adding it to the pull request…' : 'Writing the change and opening a pull request…') : 'Thinking…' }}
+                            <iconify-icon icon="lucide:loader-circle" class="animate-spin"></iconify-icon> {{ match (true) {
+                                str_starts_with((string) $message->external_id, \App\Services\Tasks\ConflictResolver::PROGRESS_MARKER) => 'Resolving the merge conflicts…',
+                                $task->status !== \App\Models\Task::STATUS_IMPLEMENTING => 'Thinking…',
+                                $task->hasOpenPullRequest() => 'Writing the follow-up and adding it to the pull request…',
+                                default => 'Writing the change and opening a pull request…',
+                            } }}
                         </div>
                     @elseif ($message->isQueued())
                         <div class="mt-1 rounded-2xl rounded-tl-sm bg-indigo-50 px-4 py-3 text-sm text-indigo-900 ring-1 ring-indigo-100">

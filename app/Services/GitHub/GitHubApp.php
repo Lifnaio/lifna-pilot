@@ -304,7 +304,7 @@ class GitHubApp
         return (string) $commit;
     }
 
-    /** @return array{state: string, merged: bool, merged_at: ?string, merged_by: ?string, head_sha: ?string, head_ref: ?string}|null */
+    /** @return array{state: string, merged: bool, merged_at: ?string, merged_by: ?string, head_sha: ?string, head_ref: ?string, base_ref: ?string, mergeable: ?bool}|null */
     public function pullRequest(int $installationId, string $fullName, int $number): ?array
     {
         $response = $this->repo($installationId)->get("/repos/{$fullName}/pulls/{$number}");
@@ -322,7 +322,71 @@ class GitHubApp
             'merged_by' => $pr['merged_by']['login'] ?? null,
             'head_sha' => $pr['head']['sha'] ?? null,
             'head_ref' => $pr['head']['ref'] ?? null,
+            'base_ref' => $pr['base']['ref'] ?? null,
+            // Null while GitHub is still working it out after a push.
+            'mergeable' => $pr['mergeable'] ?? null,
         ];
+    }
+
+    /**
+     * What changed on $head since it split from $base (a three-dot comparison).
+     *
+     * @return array{merge_base: string, status: string, files: list<array{path: string, status: string, previous: ?string, sha: ?string}>, complete: bool}
+     */
+    public function compare(int $installationId, string $fullName, string $base, string $head): array
+    {
+        $response = $this->repo($installationId)->get("/repos/{$fullName}/compare/{$base}...{$head}", ['per_page' => 100])->throw();
+        $files = $response->json('files', []);
+
+        return [
+            'merge_base' => (string) $response->json('merge_base_commit.sha'),
+            'status' => (string) $response->json('status'),
+            'files' => collect($files)->map(fn (array $f) => [
+                'path' => (string) $f['filename'],
+                'status' => (string) $f['status'],
+                'previous' => $f['previous_filename'] ?? null,
+                'sha' => $f['sha'] ?? null,
+            ])->values()->all(),
+            // GitHub lists at most 300 files; beyond that Pilot can't see the whole change.
+            'complete' => count($files) < 300,
+        ];
+    }
+
+    /** @return array<string, string> path => file mode, for every file in a commit */
+    public function fileModes(int $installationId, string $fullName, string $sha): array
+    {
+        return collect($this->repo($installationId)->get("/repos/{$fullName}/git/trees/{$sha}", ['recursive' => 1])->throw()->json('tree', []))
+            ->where('type', 'blob')
+            ->mapWithKeys(fn (array $entry) => [(string) $entry['path'] => (string) $entry['mode']])
+            ->all();
+    }
+
+    /**
+     * Brings the base branch into a pull request's branch as a merge commit (parents: the branch,
+     * then the base). $tree lists what differs from the branch's own tree. Like commitToBranch, the
+     * ref only moves forward.
+     *
+     * @param  list<array<string, mixed>>  $tree
+     */
+    public function mergeCommit(int $installationId, string $fullName, string $branch, string $headSha, string $baseSha, array $tree, string $message): string
+    {
+        $api = $this->repo($installationId);
+        $headTree = $api->get("/repos/{$fullName}/git/commits/{$headSha}")->throw()->json('tree.sha');
+        $newTree = $api->post("/repos/{$fullName}/git/trees", ['base_tree' => $headTree, 'tree' => $tree])->throw()->json('sha');
+
+        $commit = $api->post("/repos/{$fullName}/git/commits", [
+            'message' => $message, 'tree' => $newTree, 'parents' => [$headSha, $baseSha],
+        ])->throw()->json('sha');
+
+        $api->patch("/repos/{$fullName}/git/refs/heads/".rawurlencode($branch), ['sha' => $commit, 'force' => false])->throw();
+
+        return (string) $commit;
+    }
+
+    /** GitHub's own "Update branch", for a branch that is behind but has no conflicts. */
+    public function updatePullRequestBranch(int $installationId, string $fullName, int $number, string $expectedHeadSha): void
+    {
+        $this->repo($installationId)->put("/repos/{$fullName}/pulls/{$number}/update-branch", ['expected_head_sha' => $expectedHeadSha])->throw();
     }
 
     /**

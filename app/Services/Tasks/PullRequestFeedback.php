@@ -165,6 +165,18 @@ class PullRequestFeedback
     }
 
     /**
+     * The pull request can't merge cleanly any more. The agent isn't asked: resolving conflicts
+     * takes a merge commit, which a person starts from the task (ConflictResolver).
+     */
+    public function conflicts(Task $task, string $headSha, string $base): ?TaskMessage
+    {
+        $task->loadMissing('project.organisation');
+
+        return $this->record($task, 'conflicts:'.$headSha, "**Pull request #{$task->pull_request_number} has merge conflicts** with `{$base}`. "
+            .'Pilot can bring the latest changes into the branch and resolve them, or you can resolve them on GitHub.', ask: false);
+    }
+
+    /**
      * Feedback that arrived while the agent was busy wasn't in what it read. Once it has finished,
      * ask it again so nothing from GitHub is left unanswered.
      */
@@ -177,7 +189,7 @@ class PullRequestFeedback
             return;
         }
 
-        if ($this->ciLimitReached($task, $last)) {
+        if (str_starts_with((string) $last->external_id, 'conflicts:') || $this->ciLimitReached($task, $last)) {
             return;
         }
 

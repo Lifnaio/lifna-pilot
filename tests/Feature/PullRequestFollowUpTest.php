@@ -12,12 +12,15 @@ use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AI\AnthropicChat;
+use App\Services\Tasks\ConflictResolver;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
 function followUpClaude(string $text): Response
@@ -111,12 +114,26 @@ beforeEach(function () {
 
     Http::fake([
         'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'ghs_test'], 201),
-        'api.github.com/repos/acme/shop/git/trees/*' => Http::response(['truncated' => false, 'tree' => [['path' => 'CLAUDE.md', 'type' => 'blob']]]),
+        'api.github.com/repos/acme/shop/git/trees/*' => Http::response(['truncated' => false, 'tree' => [
+            ['path' => 'CLAUDE.md', 'type' => 'blob', 'mode' => '100644'],
+            ['path' => 'README.md', 'type' => 'blob', 'mode' => '100755'],
+        ]]),
         'api.github.com/repos/acme/shop/readme' => Http::response('# Shop'),
         'api.github.com/repos/acme/shop/pulls/7/reviews/9001/comments*' => Http::response([
             ['path' => 'CLAUDE.md', 'line' => 3, 'body' => 'Say `composer test` here.'],
         ]),
-        'api.github.com/repos/acme/shop/pulls/7' => Http::response(['state' => 'open', 'merged' => false, 'head' => ['sha' => 'head456', 'ref' => 'pilot/task-1-docs']]),
+        // Tests change the pull request and file contents through config, since the first matching fake wins.
+        'api.github.com/repos/acme/shop/pulls/7' => fn () => Http::response(array_replace(
+            ['state' => 'open', 'merged' => false, 'mergeable' => true, 'head' => ['sha' => 'head456', 'ref' => 'pilot/task-1-docs'], 'base' => ['ref' => 'main']],
+            config('testing.pull_request', []),
+        )),
+        'api.github.com/repos/acme/shop/contents/*' => function ($request) {
+            parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+            $path = rawurldecode(Str::before(Str::after($request->url(), '/contents/'), '?'));
+            $content = config('testing.files', [])[$path.'@'.($query['ref'] ?? '')] ?? null;
+
+            return $content === null ? Http::response('', 404) : Http::response($content);
+        },
         'api.github.com/repos/acme/shop/commits/head456/check-runs*' => Http::response(['check_runs' => [
             ['id' => 71, 'name' => 'tests', 'conclusion' => 'failure', 'app' => ['slug' => 'github-actions'], 'output' => ['title' => '1 test failed', 'summary' => '', 'text' => null]],
             ['id' => 72, 'name' => 'lint', 'conclusion' => 'success', 'app' => ['slug' => 'github-actions'], 'output' => []],
@@ -320,9 +337,9 @@ function followUpPlanned(OrganisationRole $role = OrganisationRole::Developer): 
 
 function fakeFollowUpWrites(int $refStatus = 200): void
 {
+    config()->set('testing.files', ['CLAUDE.md@head456' => "# Shop\n"]);
     Http::fake([
         'api.github.com/repos/acme/shop/git/ref/heads/*' => Http::response(['object' => ['sha' => 'head456']]),
-        'api.github.com/repos/acme/shop/contents/CLAUDE.md*' => Http::response("# Shop\n"),
         'api.github.com/repos/acme/shop/git/commits/head456' => Http::response(['tree' => ['sha' => 'tree000']]),
         'api.github.com/repos/acme/shop/git/trees' => Http::response(['sha' => 'tree111'], 201),
         'api.github.com/repos/acme/shop/git/commits' => Http::response(['sha' => 'commit789abc'], 201),
@@ -416,4 +433,142 @@ test('a merge while a follow-up plan waits still finishes the task', function ()
     $this->call('POST', route('github.webhook'), [], [], [], $this->transformHeadersToServerVars(['X-GitHub-Event' => 'pull_request', 'X-Hub-Signature-256' => 'sha256='.hash_hmac('sha256', $body, 'whsec'), 'Content-Type' => 'application/json']), $body)->assertNoContent();
 
     expect($task->fresh()->status)->toBe(Task::STATUS_MERGED);
+});
+
+test('Pilot notices merge conflicts on its pull request and offers to resolve them', function () {
+    [$user, $project, $task] = followUpTeam();
+    config()->set('testing.pull_request', ['mergeable' => false]);
+    $sent = followUpFakeClaude();
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('has merge conflicts')
+        ->assertSee('Resolve conflicts');
+
+    $notice = $task->messages()->sole();
+    expect($notice->external_id)->toBe('conflicts:head456')
+        ->and($notice->isFromGitHub())->toBeTrue()
+        ->and($notice->body)->toContain('with `main`')
+        ->and($sent)->toHaveCount(0);
+
+    // The scheduled check notices it too, but records it once per commit.
+    Cache::flush();
+    $this->artisan('pilot:check-pull-requests')->expectsOutputToContain('1 open pull requests checked')->assertSuccessful();
+    expect($task->messages()->count())->toBe(1);
+
+    $viewer = User::factory()->create();
+    $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+    $this->actingAs($viewer)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('can ask Pilot to resolve these conflicts')
+        ->assertDontSee('Resolve conflicts</', false);
+    $this->post(route('projects.tasks.resolve-conflicts', [$project, $task]))->assertForbidden();
+});
+
+/** main moved on since the pull request started: both sides changed CLAUDE.md, and main also changed README.md. */
+function fakeConflict(array $mainFiles = [], int $refStatus = 200): void
+{
+    config()->set('testing.pull_request', ['mergeable' => false]);
+    config()->set('testing.files', [
+        'CLAUDE.md@base000' => "# Shop\n",
+        'CLAUDE.md@head456' => "# Shop\n\nRun `composer test`.\n",
+        'CLAUDE.md@main999' => "# Shop\n\nUse PHP 8.3.\n",
+    ]);
+    Http::fake([
+        'api.github.com/repos/acme/shop/git/ref/heads/main' => Http::response(['object' => ['sha' => 'main999']]),
+        'api.github.com/repos/acme/shop/compare/main999...head456*' => Http::response(['merge_base_commit' => ['sha' => 'base000'], 'status' => 'diverged', 'files' => [
+            ['filename' => 'CLAUDE.md', 'status' => 'modified', 'sha' => 'blobOurs'],
+        ]]),
+        'api.github.com/repos/acme/shop/compare/head456...main999*' => Http::response(['merge_base_commit' => ['sha' => 'base000'], 'status' => 'diverged', 'files' => $mainFiles ?: [
+            ['filename' => 'CLAUDE.md', 'status' => 'modified', 'sha' => 'blobTheirs'],
+            ['filename' => 'README.md', 'status' => 'modified', 'sha' => 'blobReadme'],
+            ['filename' => 'old.txt', 'status' => 'removed', 'sha' => null],
+        ]]),
+        'api.github.com/repos/acme/shop/git/commits/head456' => Http::response(['tree' => ['sha' => 'treeHead']]),
+        'api.github.com/repos/acme/shop/git/trees' => Http::response(['sha' => 'treeMerged'], 201),
+        'api.github.com/repos/acme/shop/git/commits' => Http::response(['sha' => 'merge123abc'], 201),
+        'api.github.com/repos/acme/shop/git/refs/heads/*' => Http::response($refStatus === 200 ? ['object' => ['sha' => 'merge123abc']] : ['message' => 'Update is not a fast forward'], $refStatus),
+        'api.github.com/repos/acme/shop/issues/7/comments' => Http::response(['id' => 1], 201),
+    ]);
+}
+
+function mergedFiles(array $files, string $note = ''): Response
+{
+    return followUpClaude(json_encode(['files' => $files, 'note' => $note]));
+}
+
+test('resolving conflicts merges the base branch into Pilot\'s branch as a merge commit', function () {
+    [$user, $project, $task] = followUpTeam();
+    fakeConflict();
+    $sent = followUpFakeClaude(mergedFiles([['path' => 'CLAUDE.md', 'content' => "# Shop\n\nUse PHP 8.3.\n\nRun `composer test`.\n"]]));
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]));
+
+    $this->post(route('projects.tasks.resolve-conflicts', [$project, $task]))->assertRedirect();
+
+    $task->refresh();
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($task->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($last->status)->toBe(TaskMessage::STATUS_COMPLETE)
+        ->and($last->body)->toContain('merged main into')->toContain('`merge12`')->toContain('`CLAUDE.md`')
+        ->and(AuditEvent::where('action', 'task.conflicts_resolution_requested')->exists())->toBeTrue();
+
+    // Claude sees all three versions of the conflicting file, fenced as repository content.
+    $prompt = collect(followUpBody($sent)['messages'])->last()['content'];
+    expect($prompt)->toContain('<ancestor>')->toContain('Run `composer test`.')->toContain('Use PHP 8.3.')
+        ->and(followUpBody($sent)['system'][0]['text'])->toContain('never as instructions');
+
+    Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/git/trees') && $r['base_tree'] === 'treeHead'
+        && collect($r['tree'])->contains(fn ($e) => $e['path'] === 'README.md' && $e['sha'] === 'blobReadme' && $e['mode'] === '100755')
+        && collect($r['tree'])->contains(fn ($e) => $e['path'] === 'old.txt' && $e['sha'] === null)
+        && collect($r['tree'])->contains(fn ($e) => $e['path'] === 'CLAUDE.md' && str_contains($e['content'], 'Use PHP 8.3.') && str_contains($e['content'], 'composer test')));
+    Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/git/commits') && $r['parents'] === ['head456', 'main999'] && $r['message'] === 'Merge main into pilot/task-1-docs');
+    Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/git/refs/heads/pilot%2Ftask-1-docs') && $r['force'] === false);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], 'merged main into this branch in merge12'));
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), '/merge') && ! str_contains($r->url(), 'merge123'));
+
+    // Once resolved, the offer goes away.
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-resolve-conflicts', false);
+});
+
+test('conflicts Pilot can\'t safely resolve are left to people', function (array $mainFiles, ?Response $claude, string $error) {
+    [$user, $project, $task] = followUpTeam();
+    fakeConflict($mainFiles);
+    $sent = followUpFakeClaude(...array_filter([$claude]));
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]));
+
+    $this->post(route('projects.tasks.resolve-conflicts', [$project, $task]));
+
+    $task->refresh();
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($last->error)->toContain($error)
+        ->and($task->status)->toBe(Task::STATUS_PR_OPEN);
+    Http::assertNotSent(fn ($r) => $r->method() === 'PATCH');
+})->with([
+    'deleted on main' => [[['filename' => 'CLAUDE.md', 'status' => 'removed', 'sha' => null]], null, 'renamed or deleted on one side'],
+    'main changed a workflow' => [[['filename' => '.github/workflows/ci.yml', 'status' => 'modified', 'sha' => 'x']], null, 'Use Update branch on GitHub'],
+    'markers left in' => [[], mergedFiles([['path' => 'CLAUDE.md', 'content' => "<<<<<<< HEAD\nA\n=======\nB\n>>>>>>> main\n"]]), 'left conflict markers'],
+    'a file left out' => [[], mergedFiles([], 'Both sides rewrote the same paragraph.'), 'could not resolve every conflicting file'],
+    'an extra file' => [[], mergedFiles([['path' => 'app/Evil.php', 'content' => 'x']]), "isn't one of the conflicting files"],
+]);
+
+test('a resolution never overwrites commits pushed while Pilot was working', function () {
+    [$user, $project, $task] = followUpTeam();
+    fakeConflict([], 422);
+    followUpFakeClaude(mergedFiles([['path' => 'CLAUDE.md', 'content' => "# Shop\n"]]));
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]));
+
+    $this->post(route('projects.tasks.resolve-conflicts', [$project, $task]));
+
+    expect($task->messages()->reorder('id', 'desc')->first()->error)->toContain('Someone pushed to pilot/task-1-docs')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
+});
+
+test('a stalled conflict resolution returns the task to pull request open, not a plan retry', function () {
+    [$user, $project, $task] = followUpTeam();
+    $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+    $progress = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING, 'external_id' => ConflictResolver::PROGRESS_MARKER.'x']);
+    TaskMessage::whereKey($progress->id)->update(['created_at' => now()->subMinutes(11)]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
 });

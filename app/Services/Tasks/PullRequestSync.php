@@ -24,6 +24,7 @@ class PullRequestSync
         private readonly GitHubApp $github,
         private readonly AuditLogger $audit,
         private readonly JiraFollowThrough $followThrough,
+        private readonly PullRequestFeedback $feedback,
     ) {}
 
     /** Called for a pull_request "closed" webhook. Returns the number of tasks updated. */
@@ -67,7 +68,20 @@ class PullRequestSync
 
         if ($pr && $pr['state'] === 'closed') {
             $this->finish($task, $pr['merged'], $pr['merged_at'] ? Carbon::parse($pr['merged_at']) : now(), $pr['merged_by']);
+        } elseif ($pr && $pr['mergeable'] === false && $pr['head_sha']) {
+            // GitHub sends no pull request event when the base branch moves, so conflicts are noticed here.
+            $this->feedback->conflicts($task, $pr['head_sha'], $pr['base_ref'] ?? $repository->pullRequestBase());
         }
+    }
+
+    /** Checks every open pull request Pilot opened, for merges and conflicts nobody has looked at. Returns how many were checked. */
+    public function refreshOpen(): int
+    {
+        $tasks = Task::query()->whereNotNull('pull_request_number')->whereNotNull('branch')->whereNotIn('status', Task::FINISHED)->get();
+
+        $tasks->each(fn (Task $task) => $this->refresh($task));
+
+        return $tasks->count();
     }
 
     private function finish(Task $task, bool $merged, Carbon $at, ?string $by): void

@@ -1,0 +1,198 @@
+<?php
+
+namespace App\Services\GitHub;
+
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
+
+/**
+ * Talks to GitHub as this Pilot installation's GitHub App. Installation tokens are
+ * short-lived and fetched per call; they are never stored or logged.
+ */
+class GitHubApp
+{
+    public function isConfigured(): bool
+    {
+        return filled(config('services.github.app_id'))
+            && filled(config('services.github.app_slug'))
+            && filled(config('services.github.client_id'))
+            && filled(config('services.github.client_secret'))
+            && filled(config('services.github.private_key'));
+    }
+
+    public function installUrl(string $state): string
+    {
+        return $this->webUrl('/apps/'.rawurlencode(config('services.github.app_slug')).'/installations/new?'.http_build_query(['state' => $state]));
+    }
+
+    public function authorizeUrl(string $redirectUri, string $state, string $codeChallenge): string
+    {
+        return $this->webUrl('/login/oauth/authorize?'.http_build_query([
+            'client_id' => config('services.github.client_id'),
+            'redirect_uri' => $redirectUri,
+            'state' => $state,
+            'code_challenge' => $codeChallenge,
+            'code_challenge_method' => 'S256',
+        ]));
+    }
+
+    public function exchangeCode(string $code, string $redirectUri, string $codeVerifier): string
+    {
+        $response = Http::acceptJson()->asForm()->post($this->webUrl('/login/oauth/access_token'), [
+            'client_id' => config('services.github.client_id'),
+            'client_secret' => config('services.github.client_secret'),
+            'code' => $code,
+            'redirect_uri' => $redirectUri,
+            'code_verifier' => $codeVerifier,
+        ])->throw();
+
+        $token = $response->json('access_token');
+
+        if (! is_string($token) || $token === '') {
+            throw new RuntimeException('GitHub did not return a user access token.');
+        }
+
+        return $token;
+    }
+
+    /**
+     * Installations of this App that the signed-in GitHub user can administer.
+     *
+     * @return list<array{id: int, account_id: int, account_login: string, account_type: string}>
+     */
+    public function userInstallations(string $userToken): array
+    {
+        $installations = $this->paginate(
+            $this->api()->withToken($userToken),
+            '/user/installations',
+            'installations',
+        );
+
+        return array_map(fn (array $i) => [
+            'id' => (int) $i['id'],
+            'account_id' => (int) $i['account']['id'],
+            'account_login' => (string) $i['account']['login'],
+            'account_type' => (string) $i['account']['type'],
+        ], $installations);
+    }
+
+    /**
+     * Whether the signed-in GitHub user administers the account an installation belongs to:
+     * the account itself for a personal installation, an active org admin otherwise.
+     *
+     * @param  array{account_id: int, account_login: string, account_type: string}  $installation
+     */
+    public function userAdministers(string $userToken, array $installation): bool
+    {
+        $api = $this->api()->withToken($userToken);
+
+        if ($installation['account_type'] === 'User') {
+            return (int) $api->get('/user')->throw()->json('id') === $installation['account_id'];
+        }
+
+        $membership = $api->get('/user/memberships/orgs/'.rawurlencode($installation['account_login']));
+
+        if ($membership->notFound()) {
+            return false;
+        }
+
+        $membership->throw();
+
+        return $membership->json('state') === 'active' && $membership->json('role') === 'admin';
+    }
+
+    /** @return list<array{id: int, full_name: string, default_branch: string, private: bool}> */
+    public function installationRepositories(int $installationId): array
+    {
+        $repositories = $this->paginate(
+            $this->api()->withToken($this->installationToken($installationId)),
+            '/installation/repositories',
+            'repositories',
+        );
+
+        return array_map(fn (array $r) => [
+            'id' => (int) $r['id'],
+            'full_name' => (string) $r['full_name'],
+            'default_branch' => (string) ($r['default_branch'] ?? 'main'),
+            'private' => (bool) $r['private'],
+        ], $repositories);
+    }
+
+    public function installationToken(int $installationId): string
+    {
+        return (string) $this->api()
+            ->withToken($this->jwt())
+            ->post("/app/installations/{$installationId}/access_tokens")
+            ->throw()
+            ->json('token');
+    }
+
+    public function jwt(): string
+    {
+        $key = openssl_pkey_get_private($this->privateKey());
+
+        if ($key === false) {
+            throw new RuntimeException('GITHUB_APP_PRIVATE_KEY is not a valid private key.');
+        }
+
+        // Backdated a minute to allow for clock drift, and under GitHub's ten-minute cap.
+        $now = time();
+        $segments = [
+            $this->base64Url(json_encode(['alg' => 'RS256', 'typ' => 'JWT'])),
+            $this->base64Url(json_encode(['iat' => $now - 60, 'exp' => $now + 540, 'iss' => (string) config('services.github.app_id')])),
+        ];
+
+        openssl_sign(implode('.', $segments), $signature, $key, OPENSSL_ALGO_SHA256);
+        $segments[] = $this->base64Url($signature);
+
+        return implode('.', $segments);
+    }
+
+    private function privateKey(): string
+    {
+        $key = trim((string) config('services.github.private_key'));
+
+        if (! str_starts_with($key, '-----BEGIN')) {
+            $key = (string) base64_decode($key, true);
+        }
+
+        return str_replace('\n', "\n", $key);
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function paginate(PendingRequest $request, string $path, string $key): array
+    {
+        $items = [];
+
+        // Capped so a huge account can't hold a web request open; 1,000 is plenty for a picker.
+        for ($page = 1; $page <= 10; $page++) {
+            $batch = $request->get($path, ['per_page' => 100, 'page' => $page])->throw()->json($key, []);
+            array_push($items, ...$batch);
+
+            if (count($batch) < 100) {
+                break;
+            }
+        }
+
+        return $items;
+    }
+
+    private function api(): PendingRequest
+    {
+        return Http::baseUrl(config('services.github.api_url'))
+            ->acceptJson()
+            ->withHeaders(['X-GitHub-Api-Version' => '2022-11-28'])
+            ->timeout(15);
+    }
+
+    private function webUrl(string $path): string
+    {
+        return rtrim(config('services.github.web_url'), '/').$path;
+    }
+
+    private function base64Url(string $data): string
+    {
+        return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+    }
+}

@@ -6,8 +6,8 @@ Each line is meant to be one small, reviewable pull request. Order follows the f
 
 1. ✅ Laravel 13 app, DDEV, CI (Pint, `composer audit`, Pest on SQLite and MySQL), organisations, roles, projects, tenant isolation tests, append-only audit log, AGENTS.md, architecture docs.
 2. ✅ Authentication with Fortify: registration (can be turned off), login with rate limiting, password reset, personal organisation on sign-up, `__Host-` session cookie. (D6.) Sanctum API tokens move to the first API endpoint.
-3. Lifna UI shell: ✅ `lifnaio/lifna-ui` installed with bundled icons and font; still to do: sidebar navigation, projects list and create.
-4. GitHub connection: GitHub App installation, repositories per project, encrypted installation IDs. (D5.)
+3. ✅ Lifna UI shell: `lifnaio/lifna-ui` with bundled icons and font, sidebar navigation, organisation switcher, projects list, create and view.
+4. GitHub connection: GitHub App installation with an OAuth ownership check, repositories per project. (D5.) Installation IDs are public identifiers, so they are stored in plain text; installation tokens are never stored. Webhooks (installation removed, repositories changed) follow in their own PR.
 
 ## Phase 2: working AI lifecycle
 

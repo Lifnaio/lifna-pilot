@@ -1,0 +1,33 @@
+<?php
+
+namespace App\Models;
+
+use Database\Factories\ProjectRepositoryFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+#[Fillable(['project_id', 'github_installation_id', 'github_repository_id', 'full_name', 'default_branch', 'private'])]
+class ProjectRepository extends Model
+{
+    /** @use HasFactory<ProjectRepositoryFactory> */
+    use HasFactory;
+
+    protected function casts(): array
+    {
+        return ['github_repository_id' => 'integer', 'private' => 'boolean'];
+    }
+
+    /** @return BelongsTo<Project, $this> */
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
+    }
+
+    /** @return BelongsTo<GitHubInstallation, $this> */
+    public function installation(): BelongsTo
+    {
+        return $this->belongsTo(GitHubInstallation::class, 'github_installation_id');
+    }
+}

@@ -27,6 +27,11 @@ class OrganisationPolicy
         return (bool) $organisation->roleOf($user)?->canManageProjects();
     }
 
+    public function manageIntegrations(User $user, Organisation $organisation): bool
+    {
+        return (bool) $organisation->roleOf($user)?->canManageProjects();
+    }
+
     public function delete(User $user, Organisation $organisation): bool
     {
         return $organisation->roleOf($user) === OrganisationRole::Owner;

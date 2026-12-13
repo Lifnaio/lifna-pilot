@@ -45,6 +45,8 @@ php artisan migrate --force
 | `MAIL_USERNAME` | `resend` | |
 | `MAIL_PASSWORD` | a Resend API key with send-only access | Store as a secret |
 | `MAIL_FROM_ADDRESS` | `pilot@lifna.io` | `lifna.io` must be a verified domain in Resend |
+| `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID` | From the GitHub App's settings page | See `docs/github-app.md` |
+| `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | From the GitHub App; the key base64-encoded on one line | Store both as secrets |
 
 ## Domain
 

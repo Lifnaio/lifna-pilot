@@ -49,10 +49,14 @@ class ProjectController extends Controller
         return redirect()->route('projects.show', $project)->with('status', 'Project created.');
     }
 
-    public function show(Project $project): View
+    public function show(Request $request, Project $project): View
     {
         $this->authorize('view', $project);
 
-        return view('projects.show', ['project' => $project]);
+        return view('projects.show', [
+            'project' => $project,
+            'repositories' => $project->repositories()->orderBy('full_name')->get(),
+            'canUpdate' => $request->user()->can('update', $project),
+        ]);
     }
 }

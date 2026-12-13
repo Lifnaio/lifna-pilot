@@ -19,6 +19,11 @@ export function initTaskChat() {
             if (response.ok) {
                 chat.outerHTML = await response.text();
                 const fresh = document.getElementById('task-chat');
+                const progress = fresh?.querySelector('template[data-progress]');
+                if (progress) {
+                    document.getElementById('task-progress')?.replaceWith(progress.content.cloneNode(true));
+                    progress.remove();
+                }
                 if (!fresh?.dataset.pollUrl) {
                     document.getElementById('latest')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     return;

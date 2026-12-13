@@ -52,4 +52,8 @@
             </div>
         @endif
     @endforeach
+    @if (request()->ajax())
+        {{-- The poller swaps this into the sidebar so the progress steps keep up with the chat. --}}
+        <template data-progress>@include('tasks.partials.progress')</template>
+    @endif
 </div>

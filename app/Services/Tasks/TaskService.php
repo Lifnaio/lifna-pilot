@@ -141,6 +141,23 @@ class TaskService
         $this->askAgent($task);
     }
 
+    /**
+     * Agent work runs after the response in the web process. If the host stops that process early
+     * (a request time limit, a deploy), nothing is left to finish it, so fail it visibly and let
+     * the person try again instead of showing it as running forever.
+     */
+    public function recoverStalled(Task $task): void
+    {
+        $task->messages()->where('status', TaskMessage::STATUS_PENDING)->where('created_at', '<', now()->subMinutes(10))
+            ->update(['status' => TaskMessage::STATUS_FAILED, 'error' => $task->status === Task::STATUS_IMPLEMENTING
+                ? 'Pilot stopped before the change was finished. Try again.'
+                : 'The agent stopped before replying. Try again.']);
+
+        if ($task->status === Task::STATUS_IMPLEMENTING && ! $task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists()) {
+            $task->update(['status' => Task::STATUS_APPROVED]);
+        }
+    }
+
     private function askAgent(Task $task): void
     {
         $limit = (int) config('pilot.ai.task_token_limit');

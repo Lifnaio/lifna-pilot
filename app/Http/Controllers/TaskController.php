@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreTaskRequest;
 use App\Models\Project;
 use App\Models\Task;
-use App\Models\TaskMessage;
+use App\Services\Tasks\TaskProgress;
 use App\Services\Tasks\TaskService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -13,7 +13,10 @@ use Illuminate\View\View;
 
 class TaskController extends Controller
 {
-    public function __construct(private readonly TaskService $tasks) {}
+    public function __construct(
+        private readonly TaskService $tasks,
+        private readonly TaskProgress $progress,
+    ) {}
 
     public function create(Project $project): View
     {
@@ -59,9 +62,7 @@ class TaskController extends Controller
     /** @return array<string, mixed> */
     private function viewData(Request $request, Project $project, Task $task): array
     {
-        // A reply runs after the response in the web process; if that process died, don't spin forever.
-        $task->messages()->where('status', TaskMessage::STATUS_PENDING)->where('created_at', '<', now()->subMinutes(10))
-            ->update(['status' => TaskMessage::STATUS_FAILED, 'error' => 'The agent stopped before replying. Try again.']);
+        $this->tasks->recoverStalled($task);
 
         $messages = $task->messages()->with('user:id,name')->get();
 
@@ -74,6 +75,7 @@ class TaskController extends Controller
             'canApprove' => $request->user()->can('approvePlan', $project),
             'plans' => $task->plans()->with('decider:id,name')->get()->keyBy('task_message_id'),
             'latestPlanId' => $task->latestPlan()?->id,
+            'steps' => $this->progress->steps($task),
             'canSeeSpend' => $request->user()->can('update', $project) || $task->created_by === $request->user()->id,
         ];
     }

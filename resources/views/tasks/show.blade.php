@@ -23,9 +23,9 @@
         </div>
 
         <aside class="space-y-4">
+            @include('tasks.partials.progress')
             <x-lifna::card title="Details">
                 <dl class="space-y-3 text-sm">
-                    <div><dt class="text-xs text-slate-500">Status</dt><dd><x-lifna::badge :tone="in_array($task->status, ['approved', 'pr_open'], true) ? 'success' : ($task->status === 'plan_ready' ? 'warning' : 'purple')">{{ $task->statusLabel() }}</x-lifna::badge></dd></div>
                     @if ($task->pull_request_url)
                         <div><dt class="text-xs text-slate-500">Pull request</dt><dd><a href="{{ $task->pull_request_url }}" class="inline-flex items-center gap-1 font-medium text-purple-700 hover:underline" target="_blank" rel="noopener"><iconify-icon icon="lucide:git-pull-request"></iconify-icon> #{{ $task->pull_request_number }}</a></dd></div>
                     @endif

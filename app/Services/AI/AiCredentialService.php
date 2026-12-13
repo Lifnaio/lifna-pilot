@@ -1,0 +1,59 @@
+<?php
+
+namespace App\Services\AI;
+
+use Anthropic\Core\Exceptions\APIException;
+use App\Models\AiCredential;
+use App\Models\Organisation;
+use App\Models\User;
+use App\Services\AuditLogger;
+use Illuminate\Validation\ValidationException;
+
+class AiCredentialService
+{
+    public function __construct(
+        private readonly AnthropicKeyVerifier $verifier,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    public function saveAnthropicKey(Organisation $organisation, User $actor, #[\SensitiveParameter] string $apiKey): AiCredential
+    {
+        try {
+            $valid = $this->verifier->isValid($apiKey);
+        } catch (APIException) {
+            throw ValidationException::withMessages(['api_key' => 'Anthropic could not be reached to check the key. Please try again.']);
+        }
+
+        if (! $valid) {
+            throw ValidationException::withMessages(['api_key' => 'Anthropic rejected that key. Check it was copied in full and is active.']);
+        }
+
+        $credential = $organisation->aiCredentials()->updateOrCreate(
+            ['provider' => AiCredential::ANTHROPIC],
+            [
+                'api_key' => $apiKey,
+                'key_hint' => substr($apiKey, -4),
+                'verified_at' => now(),
+                'created_by' => $actor->id,
+            ],
+        );
+
+        // Only the last four characters are recorded, so the audit trail can tell keys apart without holding one.
+        $this->audit->record($organisation, $actor, 'ai.credential.saved', $credential, [
+            'provider' => AiCredential::ANTHROPIC,
+            'key_hint' => $credential->key_hint,
+        ]);
+
+        return $credential;
+    }
+
+    public function remove(AiCredential $credential, User $actor): void
+    {
+        $credential->delete();
+
+        $this->audit->record($credential->organisation, $actor, 'ai.credential.removed', $credential, [
+            'provider' => $credential->provider,
+            'key_hint' => $credential->key_hint,
+        ]);
+    }
+}

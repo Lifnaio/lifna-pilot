@@ -12,7 +12,7 @@ Each line is meant to be one small, reviewable pull request. Order follows the f
 ## Phase 2: working AI lifecycle
 
 5. Task model, revisions, lifecycle enum, event log, manual task creation (UI + API).
-6. AI provider registry: OpenAI-compatible adapter (OpenAI, Ollama) and Anthropic adapter; capability checks; organisation routing policy with `local_only` enforcement tests.
+6. ✅ (part) Organisation Claude API key: verified against Anthropic, encrypted at rest, owner/admin only. Still to do: AI provider registry: OpenAI-compatible adapter (OpenAI, Ollama) and Anthropic adapter; capability checks; organisation routing policy with `local_only` enforcement tests.
 7. Worker protocol: registration, leases, heartbeats, cancellation, revocation; a reference worker in the same repo.
 8. Sandbox: run a checkout and a test command in the chosen isolation mechanism. (D3.)
 9. Planning step: context retrieval with secret redaction, plan generation, plan approval bound to a revision.

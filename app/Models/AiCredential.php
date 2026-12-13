@@ -1,0 +1,29 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+#[Fillable(['organisation_id', 'provider', 'api_key', 'key_hint', 'verified_at', 'created_by'])]
+#[Hidden(['api_key'])]
+class AiCredential extends Model
+{
+    public const ANTHROPIC = 'anthropic';
+
+    protected function casts(): array
+    {
+        return [
+            'api_key' => 'encrypted',
+            'verified_at' => 'datetime',
+        ];
+    }
+
+    /** @return BelongsTo<Organisation, $this> */
+    public function organisation(): BelongsTo
+    {
+        return $this->belongsTo(Organisation::class);
+    }
+}

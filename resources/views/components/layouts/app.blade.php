@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $title ?? 'Dashboard' }} · Lifna Pilot</title>
+    <x-favicon />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="min-h-screen bg-canvas font-sans text-slate-900 antialiased">
@@ -94,6 +95,12 @@
                         <p class="px-3 text-xs text-slate-400 group-data-[collapsed=true]/sidebar:hidden">No projects yet</p>
                     @endforelse
                 </x-sidebar.section>
+
+                @if ($currentOrganisation && auth()->user()->can('manageIntegrations', $currentOrganisation))
+                    <x-sidebar.section label="Workspace">
+                        <x-sidebar.link :href="route('settings.ai')" icon="lucide:bot" :active="request()->routeIs('settings.ai*')">AI providers</x-sidebar.link>
+                    </x-sidebar.section>
+                @endif
             </nav>
 
             {{-- Account --}}

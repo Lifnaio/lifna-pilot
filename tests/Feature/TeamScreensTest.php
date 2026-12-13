@@ -176,3 +176,28 @@ test('a personal workspace explains it is just you and offers a team', function 
         ->assertSee('This is your personal workspace')
         ->assertDontSee('Leave team');
 });
+
+test('with another owner, an owner can step down, leave, or be removed by the other owner', function () {
+    [$team, $first, $second] = teamWith(OrganisationRole::Owner, OrganisationRole::Owner);
+
+    $this->actingAs($first)->get('/settings/members')
+        ->assertSee('id="role-'.$first->id.'"', false)
+        ->assertSee('Change your own role?')
+        ->assertSee('Leave this team? You will lose access');
+
+    $this->actingAs($first)->patch(route('members.update', $first), ['role' => 'admin'])->assertSessionHas('status');
+    expect($team->roleOf($first))->toBe(OrganisationRole::Admin);
+
+    $team->members()->updateExistingPivot($first->id, ['role' => OrganisationRole::Owner]);
+    $this->actingAs($second)->delete(route('members.destroy', $first))->assertSessionHas('status');
+    expect($team->roleOf($first))->toBeNull()
+        ->and($team->roleOf($second))->toBe(OrganisationRole::Owner);
+});
+
+test('the last owner sees why they cannot step down, with no controls on their own row', function () {
+    [, $owner] = teamWith(OrganisationRole::Owner, OrganisationRole::Developer);
+
+    $this->actingAs($owner)->get('/settings/members')
+        ->assertDontSee('id="role-'.$owner->id.'"', false)
+        ->assertSee('Make someone else an owner before you step down.');
+});

@@ -57,6 +57,22 @@ class GitHubApp
     }
 
     /**
+     * The GitHub account a user access token belongs to.
+     *
+     * @return array{id: int, login: string}
+     */
+    public function authenticatedUser(string $userToken): array
+    {
+        $user = $this->api()->withToken($userToken)->get('/user')->throw()->json();
+
+        if (! is_array($user) || ! is_int($user['id'] ?? null) || ! is_string($user['login'] ?? null)) {
+            throw new RuntimeException('GitHub did not say which account signed in.');
+        }
+
+        return ['id' => $user['id'], 'login' => $user['login']];
+    }
+
+    /**
      * Installations of this App that the signed-in GitHub user can administer.
      *
      * @return list<array{id: int, account_id: int, account_login: string, account_type: string}>

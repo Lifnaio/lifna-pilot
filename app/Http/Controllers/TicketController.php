@@ -52,6 +52,11 @@ class TicketController extends Controller
     {
         $this->authorize('view', $project);
 
+        // A linked account's username came from GitHub; typing a different one would undo that proof.
+        if ($request->user()->hasLinkedGitHub()) {
+            return redirect()->route('projects.tickets', $project)->with('error', 'Your GitHub account is linked. Change it from Your account.');
+        }
+
         $data = $request->validate([
             'github_username' => ['nullable', 'string', 'max:39', Rule::regex(TicketBacklog::GITHUB_USERNAME_PATTERN)],
         ], ['github_username.regex' => 'A GitHub username is letters, numbers and single dashes.']);

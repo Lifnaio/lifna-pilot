@@ -35,4 +35,8 @@ The project owner accepted the recommendations below. The D numbers are kept so 
 
 ## Open
 
-None at the moment. New open questions go here before anything they affect is built.
+New open questions go here before anything they affect is built.
+
+| # | Question | Options | Recommendation |
+| --- | --- | --- | --- |
+| O1 | Should people be able to sign in with GitHub, or only link a GitHub account to their Pilot account? Raised 13 Dec 2026 with the account settings page, which ships link-only | (a) Link only: GitHub proves who someone is on GitHub, but they still sign in with email and password (D6). (b) Also sign in with GitHub: a linked account becomes a second way in, so a compromised GitHub account opens Pilot too, Pilot's own password rules and any future 2FA are bypassed, sign-up through GitHub has to respect `PILOT_REGISTRATION` and invitations, and matching by email could hand an existing Pilot account to whoever controls a GitHub account with that address | (a) for now. Revisit alongside OIDC/SAML in phase 3, where sign-in through an outside identity provider is designed once for every provider |

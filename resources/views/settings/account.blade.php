@@ -1,0 +1,83 @@
+<x-layouts.app title="Your account">
+    <x-lifna::page-header title="Your account" subtitle="These settings are yours and apply in every team you belong to." icon="lucide:circle-user-round" />
+
+    <div class="max-w-2xl space-y-6">
+        <x-lifna::card title="Profile" subtitle="Your name is shown to your teammates on tasks, approvals and invitations.">
+            @php($profileErrors = $errors->getBag('updateProfileInformation'))
+            <form method="POST" action="{{ route('user-profile-information.update') }}" class="space-y-4" data-profile-form>
+                @csrf
+                @method('PUT')
+                <div>
+                    <x-lifna::label for="name">Name</x-lifna::label>
+                    <x-lifna::input id="name" name="name" :value="old('name', $user->name)" required maxlength="255" autocomplete="name" :invalid="$profileErrors->has('name')" />
+                    <x-lifna::field-error :messages="$profileErrors->get('name')" />
+                </div>
+                <div>
+                    <x-lifna::label for="email">Email address</x-lifna::label>
+                    <x-lifna::input id="email" name="email" type="email" :value="old('email', $user->email)" required maxlength="255" autocomplete="email" :invalid="$profileErrors->has('email')" />
+                    <x-lifna::field-error :messages="$profileErrors->get('email')" />
+                    <p class="mt-1 text-xs text-slate-500">You sign in with this address, and password reset links are sent to it.</p>
+                </div>
+                <div>
+                    <x-lifna::label for="profile_current_password">Current password</x-lifna::label>
+                    <x-lifna::input id="profile_current_password" name="current_password" type="password" autocomplete="current-password" :invalid="$profileErrors->has('current_password')" />
+                    <x-lifna::field-error :messages="$profileErrors->get('current_password')" />
+                    <p class="mt-1 text-xs text-slate-500">Only needed when you change your email address.</p>
+                </div>
+                <x-lifna::button icon="lucide:check">Save profile</x-lifna::button>
+            </form>
+        </x-lifna::card>
+
+        <x-lifna::card title="Password" subtitle="Changing your password signs you out of Pilot in every other browser.">
+            @php($passwordErrors = $errors->getBag('updatePassword'))
+            <form method="POST" action="{{ route('user-password.update') }}" class="space-y-4" data-password-form>
+                @csrf
+                @method('PUT')
+                <div>
+                    <x-lifna::label for="current_password">Current password</x-lifna::label>
+                    <x-lifna::input id="current_password" name="current_password" type="password" required autocomplete="current-password" :invalid="$passwordErrors->has('current_password')" />
+                    <x-lifna::field-error :messages="$passwordErrors->get('current_password')" />
+                </div>
+                <div>
+                    <x-lifna::label for="password">New password</x-lifna::label>
+                    <x-lifna::input id="password" name="password" type="password" required autocomplete="new-password" :invalid="$passwordErrors->has('password')" />
+                    <x-lifna::field-error :messages="$passwordErrors->get('password')" />
+                </div>
+                <div>
+                    <x-lifna::label for="password_confirmation">Confirm new password</x-lifna::label>
+                    <x-lifna::input id="password_confirmation" name="password_confirmation" type="password" required autocomplete="new-password" />
+                </div>
+                <x-lifna::button variant="secondary" icon="lucide:key-round">Change password</x-lifna::button>
+            </form>
+        </x-lifna::card>
+
+        <x-lifna::card title="GitHub account" subtitle="Link your own GitHub account so Pilot knows which issues and pull requests are yours." data-github-account>
+            @if ($user->hasLinkedGitHub())
+                <div class="flex items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3">
+                    <x-lifna::status-dot tone="success" />
+                    <div class="min-w-0 flex-1 text-sm">
+                        <p class="font-medium text-emerald-900">Linked as {{ $user->github_username }}</p>
+                        <p class="text-emerald-800">Confirmed with GitHub {{ $user->github_linked_at?->diffForHumans() }}</p>
+                    </div>
+                    <form method="POST" action="{{ route('settings.account.github.destroy') }}">
+                        @csrf
+                        @method('DELETE')
+                        <x-lifna::button variant="ghost" size="sm" icon="lucide:unlink">Unlink</x-lifna::button>
+                    </form>
+                </div>
+            @elseif ($githubAvailable)
+                @if ($user->github_username)
+                    <p class="mb-4 text-sm text-slate-600">You told Pilot your GitHub username is <span class="font-medium text-slate-900">{{ $user->github_username }}</span>. Link your account to confirm it with GitHub.</p>
+                @else
+                    <p class="mb-4 text-sm text-slate-600">GitHub will ask you to authorise Pilot. Pilot keeps only your GitHub username and account number. Linking doesn't give Pilot access to any repositories, and you still sign in with your email and password.</p>
+                @endif
+                <form method="POST" action="{{ route('settings.account.github') }}">
+                    @csrf
+                    <x-lifna::button icon="lucide:link">Link GitHub account</x-lifna::button>
+                </form>
+            @else
+                <p class="text-sm text-slate-600">GitHub isn't set up on this Pilot yet. Whoever runs it needs to register a GitHub App; the steps are in <code>docs/github-app.md</code>.</p>
+            @endif
+        </x-lifna::card>
+    </div>
+</x-layouts.app>

@@ -515,15 +515,30 @@ function fakeGitHubWrites(int $prStatus = 201, ?string $prBody = null): void
     ]);
 }
 
-function implementationReplies(array $files = [['path' => 'CLAUDE.md', 'content' => "# Shop\n"]], array $write = ['CLAUDE.md']): array
+/** The implementer naming its files through the choose_files tool. */
+function claudeChooseFiles(array $write, array $read = [], string $note = '', array $before = []): Response
+{
+    $content = [['type' => 'text', 'text' => 'Choosing the files.']];
+
+    foreach ($before as $i => [$name, $input]) {
+        $content[] = ['type' => 'tool_use', 'id' => 'toolu_b'.$i, 'name' => $name, 'input' => $input];
+    }
+
+    $content[] = ['type' => 'tool_use', 'id' => 'toolu_choose', 'name' => 'choose_files', 'input' => ['read' => $read, 'write' => $write, 'note' => $note]];
+
+    return claudeReply('', ['content' => $content, 'stop_reason' => 'tool_use']);
+}
+
+function implementationReplies(array $files = [['path' => 'CLAUDE.md', 'content' => "# Shop\n"]], array $write = ['CLAUDE.md'], string $note = ''): array
 {
     return [
-        claudeReply(json_encode(['read' => ['composer.json'], 'write' => $write])),
+        claudeChooseFiles($write, ['composer.json']),
         claudeReply(json_encode([
             'files' => $files,
             'commit_message' => 'Add CLAUDE.md',
             'pull_request_title' => 'Add CLAUDE.md',
             'pull_request_body' => 'Adds agent instructions.',
+            'note' => $note,
         ])),
     ];
 }
@@ -547,9 +562,14 @@ test('approving a plan writes the files and opens a draft pull request', functio
         ->and($last->input_tokens)->toBe(240)
         ->and($last->output_tokens)->toBe(160);
 
-    // Both calls ask for structured JSON, and the second only allows the planned files.
-    expect(sentBody($sent, 0)['output_config']['format']['type'])->toBe('json_schema')
+    // The first call offers the repository tools and choose_files; the second asks for structured
+    // JSON and only allows the planned files.
+    expect(collect(sentBody($sent, 0)['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'choose_files'])
+        ->and(sentBody($sent, 0)['tools'][4]['strict'])->toBeTrue()
+        ->and(sentBody($sent, 1)['output_config']['format']['type'])->toBe('json_schema')
+        ->and(sentBody($sent, 1))->not->toHaveKey('tools')
         ->and(collect(sentBody($sent, 1)['messages'])->last()['content'])->toContain('You may write only these files: CLAUDE.md')
+        ->toContain("These don't exist on main yet, so writing them creates them: CLAUDE.md")
         ->toContain('<file path="composer.json">');
 
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && $r['tree'][0]['path'] === 'CLAUDE.md' && $r['tree'][0]['content'] === "# Shop\n" && $r['base_tree'] === 'tree000');
@@ -584,7 +604,7 @@ test('secret files are never read into the prompt', function () {
     [$user, $project, $task] = taskWithPlan();
     fakeGitHubWrites();
     $sent = fakeClaude(
-        claudeReply(json_encode(['read' => ['.env', 'config/auth.json', 'composer.json'], 'write' => ['CLAUDE.md']])),
+        claudeChooseFiles(['CLAUDE.md'], ['.env', 'config/auth.json', 'composer.json']),
         implementationReplies()[1],
     );
 
@@ -608,7 +628,7 @@ test('a GitHub permission error says which permissions the app needs, and can be
     $sent = fakeClaude(...implementationReplies());
     $this->post(route('projects.tasks.retry', [$project, $task]))->assertRedirect();
 
-    expect(sentBody($sent, 0)['output_config']['format']['type'])->toBe('json_schema');
+    expect(sentBody($sent, 1)['output_config']['format']['type'])->toBe('json_schema');
 });
 
 test('a draft pull request falls back to a normal one when drafts are not allowed', function () {
@@ -942,4 +962,100 @@ test('the repository context says plainly when the file list is incomplete', fun
         ->not->toContain('config/sync/item.1501.yml')
         ->toContain('This list is incomplete: 100 more files in the repository are not shown here.')
         ->toContain('only part of the file tree');
+});
+
+test('the implementer finds the plan\'s files with the repository tools before naming them', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    Http::fake([
+        'api.github.com/repos/acme/shop/contents/config/sync/user.role.finance_administrator.yml*' => Http::response("id: finance_administrator\npermissions:\n  - 'view seller invoices'\n"),
+        'api.github.com/repos/acme/shop/contents/config/sync*' => Http::response([
+            ['name' => 'user.role.finance_administrator.yml', 'type' => 'file', 'size' => 70],
+        ]),
+    ]);
+    $role = 'config/sync/user.role.finance_administrator.yml';
+    $sent = fakeClaude(
+        claudeToolUse([['list_directory', ['path' => 'config/sync']]]),
+        claudeToolUse([['read_file', ['path' => $role]]]),
+        claudeChooseFiles([$role]),
+        claudeReply(json_encode([
+            'files' => [['path' => $role, 'content' => "id: finance_administrator\npermissions:\n  - 'refresh orders'\n  - 'view seller invoices'\n"]],
+            'commit_message' => 'Let finance refresh orders',
+            'pull_request_title' => 'Let finance refresh orders',
+            'pull_request_body' => 'Adds the permission.',
+            'note' => '',
+        ])),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    // Lookups read the branch the pull request will target, and each result goes back to its call.
+    Http::assertSent(fn ($r) => str_contains($r->url(), '/contents/config/sync?ref=main'));
+    expect(toolResults($sent, 1)[0]['content'])->toContain('user.role.finance_administrator.yml (70 bytes)')
+        ->and(toolResults($sent, 2)[0]['content'])->toContain("3:   - 'view seller invoices'")
+        ->and(sentBody($sent, 0)['system'][0]['text'])->toContain('call choose_files once')
+        ->and(collect(sentBody($sent, 3)['messages'])->last()['content'])->toContain("You may write only these files: {$role}")
+        ->toContain("<file path=\"{$role}\">")
+        ->not->toContain("don't exist on");
+
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && $r['tree'][0]['path'] === $role);
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->messages()->reorder('id', 'desc')->first()->body)->toContain("Read `{$role}`");
+});
+
+test('when the agent makes no changes, the team sees its explanation and the chat agent can use it', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    fakeClaude(...implementationReplies([], ['CLAUDE.md'], 'The plan says to edit `config/sync/user.role.finance.yml`, but that role is called `finance_administrator`.'));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($last->error)->toBe('The agent made no file changes. Reply in the chat to adjust the plan, or try again.')
+        ->and($last->body)->toContain('finance_administrator')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/git/refs'));
+
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('The agent made no file changes.')
+        ->assertSee('<code>finance_administrator</code>', false)
+        ->assertSee('Try again');
+
+    // The explanation reaches the chat agent, so the person can ask it to revise the plan.
+    $sent = fakeClaude(claudeReply('I will update the plan.'));
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Please fix the plan']);
+
+    expect(collect(sentBody($sent)['messages'])->pluck('content')->implode("\n"))
+        ->toContain('(Carrying out the approved plan failed: The agent made no file changes.')
+        ->toContain('that role is called `finance_administrator`');
+});
+
+test('an agent that stops without choosing files shows what it said', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    $sent = fakeClaude(claudeReply('I could not find any role configuration in this repository.'));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($sent)->toHaveCount(1)
+        ->and($last->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($last->error)->toStartWith('The agent did not name any files to change.')
+        ->and($last->body)->toBe('I could not find any role configuration in this repository.');
+});
+
+test('the implementer must name its files once its lookups run out', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    $lookups = array_map(fn () => claudeToolUse([['find_files', ['pattern' => '**/*.yml']]]), range(1, 13));
+    $sent = fakeClaude(...$lookups);
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($sent)->toHaveCount(13)
+        ->and(toolResults($sent, 12)[0]['content'])->toContain('That was your last lookup. Call choose_files now')
+        ->and(toolResults($sent, 11)[0]['content'])->not->toContain('last lookup')
+        ->and($task->messages()->reorder('id', 'desc')->first()->error)->toStartWith('The agent did not name any files to change.')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
 });

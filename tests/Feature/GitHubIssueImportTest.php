@@ -186,12 +186,12 @@ test('the pull request for an imported issue closes it on merge, or only refers 
     $repository->update(['close_issue_on_merge' => $close]);
     $replies = [
         ['text' => "Plan below.\n\n<plan>\nHandle the empty basket.\n</plan>"],
-        ['text' => json_encode(['read' => ['composer.json'], 'write' => ['src/Checkout.php']])],
-        ['text' => json_encode(['files' => [['path' => 'src/Checkout.php', 'content' => '<?php']], 'commit_message' => 'Fix', 'pull_request_title' => 'Fix empty basket', 'pull_request_body' => 'Handles an empty basket.'])],
+        ['tool_use' => ['type' => 'tool_use', 'id' => 'toolu_1', 'name' => 'choose_files', 'input' => ['read' => ['composer.json'], 'write' => ['src/Checkout.php'], 'note' => '']]],
+        ['text' => json_encode(['files' => [['path' => 'src/Checkout.php', 'content' => '<?php']], 'commit_message' => 'Fix', 'pull_request_title' => 'Fix empty basket', 'pull_request_body' => 'Handles an empty basket.', 'note' => ''])],
     ];
     $stack = HandlerStack::create(new MockHandler(array_map(fn ($r) => new Response(200, ['Content-Type' => 'application/json'], json_encode([
         'id' => 'msg', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-opus-5-5',
-        'content' => [['type' => 'text', 'text' => $r['text']]], 'stop_reason' => 'end_turn', 'stop_sequence' => null,
+        'content' => [$r['tool_use'] ?? ['type' => 'text', 'text' => $r['text']]], 'stop_reason' => isset($r['tool_use']) ? 'tool_use' : 'end_turn', 'stop_sequence' => null,
         'usage' => ['input_tokens' => 1, 'output_tokens' => 1],
     ])), $replies)));
     app()->instance(AnthropicChat::class, new AnthropicChat(new Client(['handler' => $stack])));

@@ -22,14 +22,21 @@ class TaskController extends Controller
         private readonly OvernightPlanner $overnight,
     ) {}
 
-    public function create(Project $project): View
+    public function create(Request $request, Project $project): View|RedirectResponse
     {
         $this->authorize('view', $project);
         $this->authorize('createTask', $project);
 
+        $repositories = $project->repositories()->orderBy('full_name')->get();
+
+        // Most work arrives as a ticket, so New task starts there once a repository brings GitHub issues (and Jira, if linked).
+        if ($repositories->isNotEmpty() && ! $request->boolean('write')) {
+            return redirect()->route('projects.tickets', $project);
+        }
+
         return view('tasks.create', [
             'project' => $project,
-            'repositories' => $project->repositories()->orderBy('full_name')->get(),
+            'repositories' => $repositories,
             'hasKey' => $project->organisation->aiCredentials()->exists(),
         ]);
     }

@@ -40,6 +40,7 @@ Outside attacker; malicious or compromised tenant user; malicious repository con
 | T16 | Production impact | Pilot has no production credentials; never merges or deploys by default; production actions go through the host platform's own approval (e.g. Core) | By design |
 | T17 | Model generated changes that weaken security | Review stage checks for weakened auth, new dependencies, unrelated files; human code review stage mandatory by default | Not built |
 | T18 | Claiming someone else's GitHub installation by forging the `installation_id` in the setup redirect | The id is accepted only if GitHub lists it in `/user/installations` for the user who just authorised via OAuth (state + PKCE) and that user is the personal account or an active admin of the organisation it is installed on; repository ids are re-checked against the installation's live repository list on every add | Tested |
+| T19 | Team takeover or unwanted access through members and invitations | Only owners can create, demote or remove owners; a team always keeps one owner; invitation tokens are random, stored only as SHA-256, expire after 7 days, are single-use, replaced when re-sent, and accepted only by an account with the invited email; every change is audited | Tested |
 
 ## Provider data flows
 

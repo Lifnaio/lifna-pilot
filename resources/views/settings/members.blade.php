@@ -12,6 +12,54 @@
             </x-lifna::alert>
         @endif
 
+        @if ($canManage)
+            <x-lifna::card title="Invite people" subtitle="They'll get an email with a link that works for 7 days, whether or not they have an account yet.">
+                <form method="POST" action="{{ route('member-invitations.store') }}" class="flex flex-wrap items-start gap-2">
+                    @csrf
+                    <div class="min-w-56 flex-1">
+                        <x-lifna::label for="invite-email" class="sr-only">Email</x-lifna::label>
+                        <x-lifna::input id="invite-email" name="email" type="email" :value="old('email')" required placeholder="name@company.com" :invalid="$errors->has('email')" />
+                        <x-lifna::field-error :messages="$errors->get('email')" />
+                    </div>
+                    <label for="invite-role" class="sr-only">Role</label>
+                    <select id="invite-role" name="role" class="rounded-lg border-slate-300 py-2 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                        @foreach ($roles as $option)
+                            @continue($option === \App\Enums\OrganisationRole::Owner && $myRole !== \App\Enums\OrganisationRole::Owner)
+                            <option value="{{ $option->value }}" @selected(old('role', 'developer') === $option->value)>{{ $option->label() }}</option>
+                        @endforeach
+                    </select>
+                    <x-lifna::button icon="lucide:send">Send invite</x-lifna::button>
+                </form>
+
+                @if ($invitations->isNotEmpty())
+                    <h4 class="mt-6 text-xs font-semibold uppercase tracking-wide text-slate-500">Pending</h4>
+                    <ul class="mt-2 divide-y divide-slate-100">
+                        @foreach ($invitations as $invitation)
+                            @php($canTouch = $myRole === \App\Enums\OrganisationRole::Owner || $invitation->role !== \App\Enums\OrganisationRole::Owner)
+                            <li class="flex flex-wrap items-center gap-3 py-3">
+                                <span class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500"><iconify-icon icon="lucide:mail"></iconify-icon></span>
+                                <div class="min-w-0 flex-1">
+                                    <p class="truncate text-sm font-medium text-slate-900">{{ $invitation->email }}</p>
+                                    <p class="truncate text-xs text-slate-500">{{ $invitation->role->label() }} · invited by {{ $invitation->inviter?->name ?? 'a former member' }} · expires {{ $invitation->expires_at->diffForHumans() }}</p>
+                                </div>
+                                @if ($canTouch)
+                                    <form method="POST" action="{{ route('member-invitations.resend', $invitation) }}">
+                                        @csrf
+                                        <x-lifna::button size="sm" variant="ghost" icon="lucide:refresh-cw">Resend</x-lifna::button>
+                                    </form>
+                                    <form method="POST" action="{{ route('member-invitations.destroy', $invitation) }}">
+                                        @csrf
+                                        @method('DELETE')
+                                        <x-lifna::button size="sm" variant="ghost" icon="lucide:x">Revoke</x-lifna::button>
+                                    </form>
+                                @endif
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+            </x-lifna::card>
+        @endif
+
         <x-lifna::card :title="$members->count().' '.str('member')->plural($members->count())">
             <ul class="-my-2 divide-y divide-slate-100">
                 @foreach ($members as $member)

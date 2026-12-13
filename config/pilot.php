@@ -2,6 +2,9 @@
 
 return [
 
+    // Lets people whose Pilot account is already linked to GitHub sign in through GitHub. Needs the GitHub App (docs/github-app.md).
+    'github_sign_in' => (bool) env('PILOT_GITHUB_SIGN_IN', false),
+
     'ai' => [
         // Models a team can pick for the task chat. The first is the default.
         'chat_models' => [

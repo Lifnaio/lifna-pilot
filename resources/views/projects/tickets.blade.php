@@ -84,7 +84,7 @@
                         <div class="min-w-56 flex-1">
                             <x-lifna::label for="github_username">Your GitHub username</x-lifna::label>
                             <x-lifna::input id="github_username" name="github_username" :value="old('github_username')" placeholder="octocat" maxlength="39" />
-                            <p class="mt-1 text-xs text-slate-500">Pilot uses it only to show GitHub issues assigned to you.</p>
+                            <p class="mt-1 text-xs text-slate-500">Pilot uses it only to show GitHub issues assigned to you. Or <a href="{{ route('settings.account') }}" class="font-medium text-purple-700 hover:underline">link your GitHub account</a> to confirm it with GitHub.</p>
                             <x-lifna::field-error name="github_username" />
                         </div>
                         <x-lifna::button variant="secondary" icon="lucide:check">Save</x-lifna::button>

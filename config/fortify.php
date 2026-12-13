@@ -146,6 +146,8 @@ return [
         // Operators of a private instance turn sign-up off and create users with `php artisan pilot:create-user`.
         env('PILOT_REGISTRATION', true) ? Features::registration() : null,
         Features::resetPasswords(),
+        Features::updateProfileInformation(),
+        Features::updatePasswords(),
     ]),
 
 ];

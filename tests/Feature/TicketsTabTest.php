@@ -202,3 +202,13 @@ test('a label that could change the search reaches neither Jira nor GitHub', fun
     Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql'));
     Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'api.github.com/repos/acme/shop/issues'));
 });
+
+test('a linked GitHub account\'s username cannot be overwritten from the Tickets tab', function () {
+    [$user, $project] = ticketsTeam();
+    $user->forceFill(['github_user_id' => 42, 'github_linked_at' => now()])->save();
+
+    $this->actingAs($user)->put(route('projects.tickets.github-username', $project), ['github_username' => 'someone-else'])
+        ->assertRedirect(route('projects.tickets', $project))
+        ->assertSessionHas('error');
+    expect($user->fresh()->github_username)->toBe('sam-dev');
+});

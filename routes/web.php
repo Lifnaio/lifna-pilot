@@ -1,11 +1,14 @@
 <?php
 
 use App\Http\Controllers\AcceptInvitationController;
+use App\Http\Controllers\AccountController;
+use App\Http\Controllers\AccountGitHubController;
 use App\Http\Controllers\AiSettingsController;
 use App\Http\Controllers\ApprovalSettingsController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GitHubConnectionController;
 use App\Http\Controllers\GitHubIssueController;
+use App\Http\Controllers\GitHubSignInController;
 use App\Http\Controllers\GitHubWebhookController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\JiraCommentController;
@@ -42,11 +45,22 @@ Route::middleware('throttle:30,1')->group(function () {
     Route::post('/invitations/{token}/register', [AcceptInvitationController::class, 'register'])->middleware('guest')->name('invitations.register');
 });
 
+Route::middleware(['guest', 'throttle:10,1'])->group(function () {
+    Route::post('/login/github', [GitHubSignInController::class, 'start'])->name('login.github');
+    Route::get('/login/github/callback', [GitHubSignInController::class, 'callback'])->name('login.github.callback');
+});
+
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
     Route::post('/organisations/{organisation}/switch', OrganisationSwitchController::class)->name('organisations.switch');
     Route::get('/teams/create', [TeamController::class, 'create'])->name('teams.create');
     Route::post('/teams', [TeamController::class, 'store'])->name('teams.store');
+
+    // Name, email and password are saved by Fortify's own routes; see FortifyServiceProvider.
+    Route::get('/settings/account', [AccountController::class, 'show'])->name('settings.account');
+    Route::post('/settings/account/github', [AccountGitHubController::class, 'start'])->name('settings.account.github');
+    Route::get('/settings/account/github/callback', [AccountGitHubController::class, 'callback'])->name('settings.account.github.callback');
+    Route::delete('/settings/account/github', [AccountGitHubController::class, 'destroy'])->name('settings.account.github.destroy');
 
     Route::get('/settings/members', [MemberController::class, 'index'])->name('members.index');
     Route::patch('/settings/members/{member}', [MemberController::class, 'update'])->name('members.update');

@@ -28,7 +28,15 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'github_user_id' => 'integer',
+            'github_linked_at' => 'datetime',
         ];
+    }
+
+    /** A username typed on the Tickets tab is a preference; only a linked account was proven through GitHub. */
+    public function hasLinkedGitHub(): bool
+    {
+        return $this->github_user_id !== null;
     }
 
     /** @return BelongsToMany<Organisation, $this, Membership, 'membership'> */

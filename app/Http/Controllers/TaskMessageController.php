@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Project;
 use App\Models\Task;
+use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\TaskService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -40,5 +41,17 @@ class TaskMessageController extends Controller
         }
 
         return redirect()->route('projects.tasks.show', [$project, $task]);
+    }
+
+    public function replyNow(Request $request, Project $project, Task $task, OvernightPlanner $overnight): RedirectResponse
+    {
+        $this->authorize('view', $project);
+        $this->authorize('createTask', $project);
+
+        if (! $overnight->replyNow($task)) {
+            return back()->with('error', 'There is no overnight reply waiting.');
+        }
+
+        return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest');
     }
 }

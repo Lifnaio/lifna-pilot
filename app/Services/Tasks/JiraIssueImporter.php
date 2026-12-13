@@ -88,7 +88,7 @@ class JiraIssueImporter
     }
 
     /** Returns null when the ticket doesn't exist or this person can't see it. */
-    public function import(Project $project, User $actor, JiraConnection $connection, ProjectRepository $repository, string $key): ?Task
+    public function import(Project $project, User $actor, JiraConnection $connection, ProjectRepository $repository, string $key, bool $overnight = false): ?Task
     {
         $existing = $project->tasks()->where('source', Task::SOURCE_JIRA)->where('external_id', $key)->first();
 
@@ -113,6 +113,7 @@ class JiraIssueImporter
             $organisation->jira_site_url.'/browse/'.$issue['key'],
             $issue['summary'] ?: $issue['key'],
             $this->describe($issue),
+            $overnight,
         );
     }
 

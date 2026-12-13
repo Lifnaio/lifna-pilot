@@ -56,12 +56,13 @@ class GitHubIssueController extends Controller
         $data = $request->validate([
             'repository_id' => ['required', 'integer'],
             'number' => ['required', 'integer', 'min:1', 'max:100000000'],
+            'overnight' => ['sometimes', 'boolean'],
         ]);
 
         $repository = $project->repositories()->with('installation', 'project')->findOrFail($data['repository_id']);
 
         try {
-            $task = $this->importer->import($project, $request->user(), $repository, (int) $data['number']);
+            $task = $this->importer->import($project, $request->user(), $repository, (int) $data['number'], $request->boolean('overnight'));
         } catch (RequestException $e) {
             return back()->with('error', in_array($e->response->status(), [403, 404], true) ? self::PERMISSION_ERROR : 'GitHub could not be reached. Please try again.');
         } catch (ConnectionException) {

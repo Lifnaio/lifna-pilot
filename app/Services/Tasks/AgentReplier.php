@@ -2,6 +2,7 @@
 
 namespace App\Services\Tasks;
 
+use Anthropic\Beta\Messages\BetaMessage;
 use Anthropic\Core\Exceptions\APIException;
 use Anthropic\Core\Exceptions\AuthenticationException;
 use App\Models\AiCredential;
@@ -38,36 +39,53 @@ class AgentReplier
             return;
         }
 
+        if (! $request = $this->prepare($reply)) {
+            return;
+        }
+
+        try {
+            $response = $this->chat->send($request['api_key'], $request['model'], $request['system'], $request['messages'], $request['max_tokens']);
+        } catch (AuthenticationException) {
+            $this->fail($reply, 'Anthropic rejected the Claude API key. An owner or admin can replace it under AI providers.');
+
+            return;
+        } catch (APIException|Throwable $e) {
+            Log::warning('Agent reply failed', ['task_id' => $reply->task_id, 'error' => $e->getMessage()]);
+            $this->fail($reply, 'The agent could not reply just now. Try again in a moment.');
+
+            return;
+        }
+
+        $this->apply($reply, $response);
+    }
+
+    /**
+     * Everything needed to ask Claude for this reply, or null after failing the reply visibly.
+     *
+     * @return array{api_key: string, model: string, system: list<array{text: string, cache?: bool}>, messages: list<array{role: string, content: string}>, max_tokens: int}|null
+     */
+    public function prepare(TaskMessage $reply): ?array
+    {
         $task = $reply->task()->with('project.organisation', 'repository.installation')->first();
         $credential = $task->project->organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->first();
 
         if (! $credential) {
             $this->fail($reply, 'Add a Claude API key under AI providers so the agent can reply.');
 
-            return;
+            return null;
         }
 
-        $model = $credential->chatModel();
+        return [
+            'api_key' => $credential->api_key,
+            'model' => $credential->chatModel(),
+            'system' => $this->system($task),
+            'messages' => $this->history($task, $reply),
+            'max_tokens' => (int) config('pilot.ai.max_reply_tokens'),
+        ];
+    }
 
-        try {
-            $response = $this->chat->send(
-                $credential->api_key,
-                $model,
-                $this->system($task),
-                $this->history($task, $reply),
-                (int) config('pilot.ai.max_reply_tokens'),
-            );
-        } catch (AuthenticationException) {
-            $this->fail($reply, 'Anthropic rejected the Claude API key. An owner or admin can replace it under AI providers.');
-
-            return;
-        } catch (APIException|Throwable $e) {
-            Log::warning('Agent reply failed', ['task_id' => $task->id, 'error' => $e->getMessage()]);
-            $this->fail($reply, 'The agent could not reply just now. Try again in a moment.');
-
-            return;
-        }
-
+    public function apply(TaskMessage $reply, BetaMessage $response): void
+    {
         $text = collect($response->content)
             ->filter(fn ($block) => ($block->type ?? null) === 'text')
             ->map(fn ($block) => $block->text)
@@ -93,8 +111,14 @@ class AgentReplier
         }
 
         $reply->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => trim($text)])->save();
+        $task = $reply->task;
         $this->plans->recordFromReply($task, $reply);
         $task->touch();
+    }
+
+    public function fail(TaskMessage $reply, string $error): void
+    {
+        $reply->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => $error])->save();
     }
 
     /** @return list<array{text: string, cache?: bool}> */
@@ -143,10 +167,5 @@ class AgentReplier
         }
 
         return $turns;
-    }
-
-    private function fail(TaskMessage $reply, string $error): void
-    {
-        $reply->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => $error])->save();
     }
 }

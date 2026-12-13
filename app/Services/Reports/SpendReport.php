@@ -16,6 +16,9 @@ use Illuminate\Support\Facades\DB;
  */
 class SpendReport
 {
+    // Overnight replies went through the Message Batches API, which bills at half price.
+    private const BATCHED = 'case when m.batch_id is null then 0 else 1 end';
+
     private const TOKENS = 'sum(m.input_tokens) as input_tokens, sum(m.output_tokens) as output_tokens, sum(m.cache_read_tokens) as cache_read_tokens, sum(m.cache_write_tokens) as cache_write_tokens, count(*) as replies';
 
     /** @return array{total: array<string, mixed>, daily: list<array{date: string, cost: float}>, models: Collection, projects: Collection, members: Collection, tasks: Collection} */
@@ -23,9 +26,9 @@ class SpendReport
     {
         $base = fn () => $this->base($organisation, $from, $to, $projectId);
 
-        $byModel = $base()->selectRaw('m.model, '.self::TOKENS)->groupBy('m.model')->get();
+        $byModel = $base()->selectRaw('m.model, '.self::BATCHED.' as batched, '.self::TOKENS)->groupBy('m.model', DB::raw(self::BATCHED))->get();
 
-        $daily = $base()->selectRaw('date(m.created_at) as day, m.model, '.self::TOKENS)->groupBy(DB::raw('date(m.created_at)'), 'm.model')->get()
+        $daily = $base()->selectRaw('date(m.created_at) as day, m.model, '.self::BATCHED.' as batched, '.self::TOKENS)->groupBy(DB::raw('date(m.created_at)'), 'm.model', DB::raw(self::BATCHED))->get()
             ->groupBy(fn ($row) => substr((string) $row->day, 0, 10))
             ->map(fn ($rows) => $this->summarise($rows)['cost']);
 
@@ -47,7 +50,7 @@ class SpendReport
     public function monthToDate(Organisation $organisation): float
     {
         $rows = $this->base($organisation, now()->startOfMonth(), now(), null)
-            ->selectRaw('m.model, '.self::TOKENS)->groupBy('m.model')->get();
+            ->selectRaw('m.model, '.self::BATCHED.' as batched, '.self::TOKENS)->groupBy('m.model', DB::raw(self::BATCHED))->get();
 
         return $this->summarise($rows)['cost'];
     }
@@ -66,8 +69,8 @@ class SpendReport
 
     private function grouped(Builder $query, string $key, string $label, ?string $extra = null): Collection
     {
-        $select = "{$key} as id, {$label} as label, m.model, ".($extra ? "{$extra} as extra, " : '').self::TOKENS;
-        $groups = array_filter([$key, $label, 'm.model', $extra]);
+        $select = "{$key} as id, {$label} as label, m.model, ".self::BATCHED.' as batched, '.($extra ? "{$extra} as extra, " : '').self::TOKENS;
+        $groups = [...array_filter([$key, $label, 'm.model', $extra]), DB::raw(self::BATCHED)];
 
         return $query->selectRaw($select)->groupBy(...$groups)->get()
             ->groupBy('id')
@@ -89,8 +92,9 @@ class SpendReport
 
         foreach ($rows as $row) {
             $price = config('pilot.ai.prices.'.$row->model) ?? ['input' => 0, 'output' => 0, 'cache_read' => 0, 'cache_write' => 0];
-            $cost += ($row->input_tokens * $price['input'] + $row->output_tokens * $price['output']
+            $rowCost = ($row->input_tokens * $price['input'] + $row->output_tokens * $price['output']
                 + $row->cache_read_tokens * $price['cache_read'] + $row->cache_write_tokens * $price['cache_write']) / 1_000_000;
+            $cost += ($row->batched ?? 0) ? $rowCost * TaskMessage::BATCH_DISCOUNT : $rowCost;
             $input += (int) $row->input_tokens;
             $output += (int) $row->output_tokens;
             $read += (int) $row->cache_read_tokens;

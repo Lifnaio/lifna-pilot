@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreTaskRequest;
 use App\Models\Project;
 use App\Models\Task;
+use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PullRequestSync;
 use App\Services\Tasks\TaskProgress;
 use App\Services\Tasks\TaskService;
@@ -18,6 +19,7 @@ class TaskController extends Controller
         private readonly TaskService $tasks,
         private readonly TaskProgress $progress,
         private readonly PullRequestSync $pullRequests,
+        private readonly OvernightPlanner $overnight,
     ) {}
 
     public function create(Project $project): View
@@ -42,7 +44,7 @@ class TaskController extends Controller
             ? $project->repositories()->findOrFail($data['repository_id'])
             : null;
 
-        $task = $this->tasks->create($project, $request->user(), $data['title'] ?? null, $data['description'], $repository);
+        $task = $this->tasks->create($project, $request->user(), $data['title'] ?? null, $data['description'], $repository, $request->boolean('overnight'));
 
         return redirect()->route('projects.tasks.show', [$project, $task]);
     }
@@ -66,6 +68,7 @@ class TaskController extends Controller
     {
         $this->tasks->recoverStalled($task);
         $this->pullRequests->refresh($task);
+        $this->overnight->pollTask($task);
 
         $messages = $task->messages()->with('user:id,name')->get();
 

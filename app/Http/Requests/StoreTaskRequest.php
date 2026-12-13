@@ -13,6 +13,7 @@ class StoreTaskRequest extends FormRequest
             'title' => ['nullable', 'string', 'max:200'],
             'description' => ['required', 'string', 'max:20000'],
             'repository_id' => ['nullable', 'integer'],
+            'overnight' => ['sometimes', 'boolean'],
         ];
     }
 }

@@ -42,11 +42,12 @@
                         @if ($issue['task_id'])
                             <x-lifna::button size="sm" variant="secondary" icon="lucide:message-square-text" :href="route('projects.tasks.show', [$project, $issue['task_id']])">Open task</x-lifna::button>
                         @else
-                            <form method="POST" action="{{ route('projects.issues.store', $project) }}">
+                            <form method="POST" action="{{ route('projects.issues.store', $project) }}" class="flex items-center gap-1">
                                 @csrf
                                 <input type="hidden" name="repository_id" value="{{ $repository->id }}">
                                 <input type="hidden" name="number" value="{{ $issue['number'] }}">
                                 <x-lifna::button size="sm" icon="lucide:download">Import</x-lifna::button>
+                                <x-lifna::button size="sm" variant="ghost" icon="lucide:moon" name="overnight" value="1" title="Import and plan overnight at half price" aria-label="Import and plan overnight at half price"></x-lifna::button>
                             </form>
                         @endif
                     </div>

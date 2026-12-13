@@ -2,6 +2,7 @@
 
 namespace App\Services\AI;
 
+use Anthropic\Beta\Messages\Batches\MessageBatchIndividualResponse;
 use Anthropic\Beta\Messages\BetaMessage;
 use Anthropic\Client;
 use GuzzleHttp\Client as GuzzleClient;
@@ -9,6 +10,8 @@ use Psr\Http\Client\ClientInterface;
 
 class AnthropicChat
 {
+    private const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
+
     public function __construct(private readonly ?ClientInterface $http = null) {}
 
     /**
@@ -17,28 +20,70 @@ class AnthropicChat
      */
     public function send(#[\SensitiveParameter] string $apiKey, string $model, array $system, array $messages, int $maxTokens, bool $fallback = true, ?array $thinking = null, ?array $outputConfig = null): BetaMessage
     {
-        // Pinned so an ANTHROPIC_BASE_URL in the server environment can't redirect customer keys elsewhere.
-        $client = new Client(apiKey: $apiKey, baseUrl: 'https://api.anthropic.com', requestOptions: [
-            'transporter' => $this->http ?? new GuzzleClient(['timeout' => 180.0]),
-            'maxRetries' => 2,
-        ]);
+        return $this->client($apiKey)->beta->messages->create(
+            ...$this->params($model, $system, $messages, $maxTokens, $fallback, $thinking, $outputConfig),
+            betas: $fallback ? [self::FALLBACK_BETA] : null,
+        );
+    }
 
-        return $client->beta->messages->create(
-            maxTokens: $maxTokens,
-            messages: $messages,
-            model: $model,
+    /**
+     * Queues one request on the Message Batches API, which bills at half price and answers within 24 hours.
+     *
+     * @param  list<array{text: string, cache?: bool}>  $system
+     * @param  list<array{role: string, content: string}>  $messages
+     */
+    public function createBatch(#[\SensitiveParameter] string $apiKey, string $customId, string $model, array $system, array $messages, int $maxTokens): string
+    {
+        return $this->client($apiKey)->beta->messages->batches->create(
+            requests: [['customID' => $customId, 'params' => $this->params($model, $system, $messages, $maxTokens, true)]],
+            betas: [self::FALLBACK_BETA],
+        )->id;
+    }
+
+    /** One of in_progress, canceling or ended. */
+    public function batchStatus(#[\SensitiveParameter] string $apiKey, string $batchId): string
+    {
+        return $this->client($apiKey)->beta->messages->batches->retrieve($batchId)->processingStatus;
+    }
+
+    /** @return iterable<MessageBatchIndividualResponse> */
+    public function batchResults(#[\SensitiveParameter] string $apiKey, string $batchId): iterable
+    {
+        return $this->client($apiKey)->beta->messages->batches->resultsStream($batchId);
+    }
+
+    public function cancelBatch(#[\SensitiveParameter] string $apiKey, string $batchId): void
+    {
+        $this->client($apiKey)->beta->messages->batches->cancel($batchId);
+    }
+
+    /** @return array<string, mixed> */
+    private function params(string $model, array $system, array $messages, int $maxTokens, bool $fallback, ?array $thinking = null, ?array $outputConfig = null): array
+    {
+        return array_filter([
+            'maxTokens' => $maxTokens,
+            'messages' => $messages,
+            'model' => $model,
             // Caches the conversation so far; each new reply only pays full price for the newest turn.
-            cacheControl: ['type' => 'ephemeral'],
-            system: array_map(fn (array $block) => array_filter([
+            'cacheControl' => ['type' => 'ephemeral'],
+            'system' => array_map(fn (array $block) => array_filter([
                 'type' => 'text',
                 'text' => $block['text'],
                 'cacheControl' => ($block['cache'] ?? false) ? ['type' => 'ephemeral'] : null,
             ]), $system),
-            thinking: $thinking,
-            outputConfig: $outputConfig,
+            'thinking' => $thinking,
+            'outputConfig' => $outputConfig,
             // If Claude declines on policy grounds, Anthropic retries on its default fallback model.
-            fallbacks: $fallback ? 'default' : null,
-            betas: $fallback ? ['server-side-fallback-2026-07-01'] : null,
-        );
+            'fallbacks' => $fallback ? 'default' : null,
+        ], fn ($value) => $value !== null);
+    }
+
+    private function client(#[\SensitiveParameter] string $apiKey): Client
+    {
+        // Pinned so an ANTHROPIC_BASE_URL in the server environment can't redirect customer keys elsewhere.
+        return new Client(apiKey: $apiKey, baseUrl: 'https://api.anthropic.com', requestOptions: [
+            'transporter' => $this->http ?? new GuzzleClient(['timeout' => 180.0]),
+            'maxRetries' => 2,
+        ]);
     }
 }

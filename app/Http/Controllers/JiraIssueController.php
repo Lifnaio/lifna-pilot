@@ -86,6 +86,7 @@ class JiraIssueController extends Controller
         $data = $request->validate([
             'repository_id' => ['required', 'integer'],
             'key' => ['required', 'string', 'max:61', Rule::regex(JiraIssueImporter::KEY_PATTERN)],
+            'overnight' => ['sometimes', 'boolean'],
         ]);
 
         $organisation = $project->organisation;
@@ -97,7 +98,7 @@ class JiraIssueController extends Controller
         }
 
         try {
-            $task = $this->importer->import($project, $request->user(), $connection, $repository, $data['key']);
+            $task = $this->importer->import($project, $request->user(), $connection, $repository, $data['key'], $request->boolean('overnight'));
         } catch (JiraNeedsReconnect $e) {
             $this->connections->unlink($organisation, $request->user());
 

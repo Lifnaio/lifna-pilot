@@ -5,6 +5,7 @@ namespace App\Services\Tasks;
 use App\Jobs\GenerateAgentReply;
 use App\Jobs\ImplementApprovedPlan;
 use App\Jobs\NameTask;
+use App\Jobs\SubmitOvernightReply;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
@@ -25,7 +26,7 @@ class TaskService
         private readonly BudgetGuard $budget,
     ) {}
 
-    public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository): Task
+    public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false): Task
     {
         if ($repository && $repository->project_id !== $project->id) {
             throw new InvalidArgumentException('That repository is not part of this project.');
@@ -38,14 +39,14 @@ class TaskService
             'title' => $needsName ? Str::limit(Str::squish($description), 80) : trim($title),
             'description' => $description,
             'source' => Task::SOURCE_MANUAL,
-        ], $needsName);
+        ], $needsName, $overnight);
     }
 
     /**
      * Starts a task from an issue or ticket elsewhere. Importing the same item again returns the
      * task that already exists, so the conversation and approvals stay in one place.
      */
-    public function import(Project $project, User $actor, ProjectRepository $repository, string $source, string $externalId, string $externalUrl, string $title, string $description): Task
+    public function import(Project $project, User $actor, ProjectRepository $repository, string $source, string $externalId, string $externalUrl, string $title, string $description, bool $overnight = false): Task
     {
         if ($repository->project_id !== $project->id) {
             throw new InvalidArgumentException('That repository is not part of this project.');
@@ -74,7 +75,7 @@ class TaskService
                 'source' => $source,
                 'external_id' => $externalId,
                 'external_url' => $externalUrl,
-            ]);
+            ], overnight: $overnight);
         } catch (UniqueConstraintViolationException) {
             // Two people imported the same issue at once; both end up on the one task.
             return $existing();
@@ -82,7 +83,7 @@ class TaskService
     }
 
     /** @param  array<string, mixed>  $attributes */
-    private function start(Project $project, User $actor, array $attributes, bool $needsName = false): Task
+    private function start(Project $project, User $actor, array $attributes, bool $needsName = false, bool $overnight = false): Task
     {
         $task = DB::transaction(function () use ($project, $actor, $attributes): Task {
             $task = $project->tasks()->create([...$attributes, 'created_by' => $actor->id]);
@@ -99,7 +100,7 @@ class TaskService
             NameTask::dispatchAfterResponse($task);
         }
 
-        $this->askAgent($task);
+        $this->askAgent($task, $overnight);
 
         return $task;
     }
@@ -108,6 +109,10 @@ class TaskService
     {
         if ($task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists()) {
             throw new InvalidArgumentException('Wait for the agent to finish replying first.');
+        }
+
+        if ($task->messages()->where('status', TaskMessage::STATUS_QUEUED)->exists()) {
+            throw new InvalidArgumentException('The agent is planning this overnight. Choose Reply now if you don\'t want to wait.');
         }
 
         $message = $task->messages()->create([
@@ -162,7 +167,7 @@ class TaskService
         }
     }
 
-    private function askAgent(Task $task): void
+    private function askAgent(Task $task, bool $overnight = false): void
     {
         if ($reason = $this->budget->blockReason($task->project->organisation)) {
             $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_FAILED, 'error' => $reason]);
@@ -184,10 +189,10 @@ class TaskService
 
         $reply = $task->messages()->create([
             'role' => TaskMessage::ROLE_ASSISTANT,
-            'status' => TaskMessage::STATUS_PENDING,
+            'status' => $overnight ? TaskMessage::STATUS_QUEUED : TaskMessage::STATUS_PENDING,
         ]);
 
         // Runs after the page is sent, so no queue worker is needed and the browser isn't kept waiting.
-        GenerateAgentReply::dispatchAfterResponse($reply);
+        $overnight ? SubmitOvernightReply::dispatchAfterResponse($reply) : GenerateAgentReply::dispatchAfterResponse($reply);
     }
 }

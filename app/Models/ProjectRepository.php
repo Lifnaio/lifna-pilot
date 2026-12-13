@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['project_id', 'github_installation_id', 'github_repository_id', 'full_name', 'default_branch', 'private'])]
+#[Fillable(['project_id', 'github_installation_id', 'github_repository_id', 'full_name', 'default_branch', 'private', 'health_report', 'scanned_at'])]
 class ProjectRepository extends Model
 {
     /** @use HasFactory<ProjectRepositoryFactory> */
@@ -16,7 +16,12 @@ class ProjectRepository extends Model
 
     protected function casts(): array
     {
-        return ['github_repository_id' => 'integer', 'private' => 'boolean'];
+        return [
+            'github_repository_id' => 'integer',
+            'private' => 'boolean',
+            'health_report' => 'array',
+            'scanned_at' => 'datetime',
+        ];
     }
 
     /** @return BelongsTo<Project, $this> */

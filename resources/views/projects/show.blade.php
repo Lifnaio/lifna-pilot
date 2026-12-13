@@ -75,4 +75,51 @@
             @endforelse
         </x-lifna::card>
     </div>
+
+    @foreach ($repositories as $repository)
+        @php($checks = collect($repository->health_report['checks'] ?? []))
+        @php($gaps = $checks->where('status', '!=', \App\Services\Repositories\RepositoryHealthScanner::STATUS_PASS))
+        <x-lifna::card class="mt-6" :title="'Repository health · '.$repository->full_name"
+            :subtitle="$repository->scanned_at
+                ? $checks->where('status', 'pass')->count().' of '.$checks->count().' checks pass · scanned '.$repository->scanned_at->diffForHumans()
+                : 'Not scanned yet. Pilot checks the file list for good practice, at no Claude cost.'">
+            @if ($canCreateTask)
+                <x-slot:actions>
+                    <form method="POST" action="{{ route('projects.repositories.scan', [$project, $repository]) }}">
+                        @csrf
+                        <x-lifna::button variant="secondary" size="sm" icon="lucide:scan-search">{{ $repository->scanned_at ? 'Rescan' : 'Scan now' }}</x-lifna::button>
+                    </form>
+                </x-slot:actions>
+            @endif
+
+            @if ($repository->scanned_at)
+                @if ($gaps->isEmpty())
+                    <p class="text-sm text-emerald-700">Everything Pilot checks for is in place.</p>
+                @else
+                    <ul class="-my-2 divide-y divide-slate-100">
+                        @foreach ($gaps as $check)
+                            @php($suggestion = \App\Services\Repositories\RepositoryHealthScanner::suggestion($check['key']))
+                            @continue(! $suggestion)
+                            <li class="flex flex-wrap items-start gap-3 py-3">
+                                <iconify-icon icon="{{ $check['status'] === 'risk' ? 'lucide:shield-alert' : 'lucide:circle-dashed' }}" @class(['mt-0.5 text-lg', 'text-red-600' => $check['status'] === 'risk', 'text-amber-500' => $check['status'] !== 'risk'])></iconify-icon>
+                                <div class="min-w-0 flex-1">
+                                    <p class="text-sm font-medium text-slate-900">{{ $check['status'] === 'risk' ? 'A .env file is committed' : 'Missing: '.$suggestion['label'] }}</p>
+                                    <p class="text-sm text-slate-500">{{ $suggestion['why'] }}</p>
+                                </div>
+                                @if ($canCreateTask)
+                                    <form method="POST" action="{{ route('projects.repositories.suggestions.task', [$project, $repository, $check['key']]) }}">
+                                        @csrf
+                                        <x-lifna::button size="sm" variant="ghost" icon="lucide:sparkles">Create task</x-lifna::button>
+                                    </form>
+                                @endif
+                            </li>
+                        @endforeach
+                    </ul>
+                    @if ($checks->where('status', 'pass')->isNotEmpty())
+                        <p class="mt-4 text-xs text-slate-500">In place: {{ $checks->where('status', 'pass')->pluck('label')->implode(', ') }}.</p>
+                    @endif
+                @endif
+            @endif
+        </x-lifna::card>
+    @endforeach
 </x-layouts.app>

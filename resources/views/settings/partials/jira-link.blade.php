@@ -45,7 +45,8 @@
         <legend class="mb-1.5 text-xs font-medium text-slate-500">Saved filters <span class="font-normal">(applied whenever anyone in the team lists these tickets)</span></legend>
         <div class="flex flex-wrap items-center gap-2 text-sm text-slate-700">
             <label for="{{ $field }}-label">Only tickets labelled</label>
-            <x-lifna::input id="{{ $field }}-label" name="{{ $field }}[filter_label]" :value="$link?->filter_label" placeholder="Any label" maxlength="100" class="w-40" />
+            {{-- The input fills its box, so the box sets the width. --}}
+            <div class="w-40"><x-lifna::input id="{{ $field }}-label" name="{{ $field }}[filter_label]" :value="$link?->filter_label" placeholder="Any label" maxlength="100" /></div>
         </div>
         @php($statuses = $link ? ($linkStatuses[$link->jira_project_key] ?? null) : null)
         @php($hidden = $link?->hiddenStatusIds() ?? [])

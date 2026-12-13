@@ -3,11 +3,13 @@
 namespace App\Services\Tasks;
 
 use App\Models\JiraConnection;
+use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\Jira\JiraClient;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -21,6 +23,11 @@ class JiraIssueImporter
 
     public const PROJECT_PATTERN = '/^[A-Z][A-Z0-9_]{0,49}$/';
 
+    /** A single Jira status, chosen from the project's own workflow, is passed as "status:<id>". */
+    public const STATUS_ID_PATTERN = '/^status:([1-9][0-9]{0,17})$/';
+
+    public const LABEL_PATTERN = '/^[A-Za-z0-9_.-]{1,100}$/';
+
     private const MAX_BODY = 20000;
 
     public function __construct(
@@ -31,7 +38,7 @@ class JiraIssueImporter
     /**
      * Builds the JQL from fixed choices and validated values only, so a filter can never inject its own query.
      *
-     * @param  array{scope?: string, status?: string, jira_project?: ?string, sprint?: bool, text?: ?string}  $filters
+     * @param  array{scope?: string, status?: string, jira_project?: ?string, label?: ?string, sprint?: bool, text?: ?string}  $filters
      */
     public static function jql(array $filters): string
     {
@@ -41,7 +48,8 @@ class JiraIssueImporter
             $clauses[] = 'assignee = currentUser()';
         }
 
-        $clauses[] = match ($filters['status'] ?? 'open') {
+        $status = (string) ($filters['status'] ?? 'open');
+        $clauses[] = preg_match(self::STATUS_ID_PATTERN, $status, $match) ? "status = {$match[1]}" : match ($status) {
             'todo' => 'statusCategory = "To Do"',
             'in_progress' => 'statusCategory = "In Progress"',
             'any' => null,
@@ -57,6 +65,15 @@ class JiraIssueImporter
             $clauses[] = "project = \"{$project}\"";
         }
 
+        $label = (string) ($filters['label'] ?? '');
+
+        if ($label !== '') {
+            if (! preg_match(self::LABEL_PATTERN, $label)) {
+                throw new InvalidArgumentException('A Jira label is letters, numbers, dots, dashes and underscores.');
+            }
+            $clauses[] = "labels = \"{$label}\"";
+        }
+
         if (! empty($filters['sprint'])) {
             $clauses[] = 'sprint in openSprints()';
         }
@@ -68,6 +85,26 @@ class JiraIssueImporter
         }
 
         return implode(' AND ', array_filter($clauses)).' ORDER BY updated DESC';
+    }
+
+    /** @return list<array{key: string, name: string}> */
+    public function jiraProjects(Organisation $organisation, JiraConnection $connection): array
+    {
+        $cloudId = $organisation->jira_cloud_id;
+
+        // Cached per person, because Jira shows each account a different set of projects.
+        return Cache::remember("pilot:jira-projects:{$connection->id}:{$cloudId}", 600, fn () => $this->jira->projects($connection, $cloudId));
+    }
+
+    /** @return list<array{id: string, name: string, category: string}> */
+    public function jiraStatuses(Project $project, JiraConnection $connection, string $jiraProject): array
+    {
+        if (! preg_match(self::PROJECT_PATTERN, $jiraProject)) {
+            return [];
+        }
+        $cloudId = $project->organisation->jira_cloud_id;
+
+        return Cache::remember("pilot:jira-statuses:{$connection->id}:{$cloudId}:{$jiraProject}", 600, fn () => $this->jira->statuses($connection, $cloudId, $jiraProject));
     }
 
     /**

@@ -23,6 +23,16 @@ class Project extends Model
         return $this->belongsTo(Organisation::class);
     }
 
+    /**
+     * Work links first, so the first link is where imports start.
+     *
+     * @return HasMany<JiraProjectLink, $this>
+     */
+    public function jiraLinks(): HasMany
+    {
+        return $this->hasMany(JiraProjectLink::class)->orderByRaw("case when purpose = 'work' then 0 else 1 end")->orderBy('id');
+    }
+
     /** @return HasMany<Task, $this> */
     public function tasks(): HasMany
     {

@@ -1,0 +1,119 @@
+<?php
+
+namespace App\Services\Tasks;
+
+use App\Models\JiraConnection;
+use App\Models\JiraProjectLink;
+use App\Models\ProjectRepository;
+use App\Models\Task;
+use App\Models\User;
+use App\Services\AuditLogger;
+use App\Services\Jira\JiraClient;
+use App\Services\Jira\JiraConnectionService;
+use App\Services\Jira\JiraNeedsReconnect;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
+
+/**
+ * Turns Jira tickets labelled for Pilot into tasks without anyone importing them. Each linked Jira project opts in,
+ * and the search runs as the manager who turned pickup on, so it only finds tickets that person can see.
+ */
+class JiraPickup
+{
+    public function __construct(
+        private readonly JiraClient $jira,
+        private readonly JiraConnectionService $connections,
+        private readonly JiraIssueImporter $importer,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    /** Why pickup isn't running for this link right now, or null when it is (or when it is off). */
+    public function blocker(JiraProjectLink $link): ?string
+    {
+        if (! $link->picksUp()) {
+            return null;
+        }
+
+        $project = $link->project;
+        $user = $link->pickupUser;
+
+        return match (true) {
+            ! $project->organisation->hasJiraSite() => 'No Jira site is connected.',
+            ! $user || ! $user->can('createTask', $project) => 'The person who turned it on can no longer start tasks here. Turn it off and on again.',
+            ! $this->connections->connectionFor($project->organisation, $user) => "{$user->name} needs to link their Atlassian account again.",
+            ! $project->repositories()->exists() => 'Add a repository to this project first.',
+            default => null,
+        };
+    }
+
+    /** @return int tickets picked up across all projects */
+    public function run(): int
+    {
+        $picked = 0;
+
+        JiraProjectLink::query()
+            ->whereNotNull('pickup_by')
+            ->whereHas('project.organisation', fn ($query) => $query->whereNotNull('jira_cloud_id'))
+            ->with(['project.organisation', 'pickupUser'])
+            ->each(function (JiraProjectLink $link) use (&$picked) {
+                $picked += $this->pickUp($link);
+            });
+
+        return $picked;
+    }
+
+    public function pickUp(JiraProjectLink $link): int
+    {
+        if (! $link->picksUp() || $this->blocker($link) !== null) {
+            return 0;
+        }
+
+        $project = $link->project;
+        $user = $link->pickupUser;
+        $connection = $this->connections->connectionFor($project->organisation, $user);
+        $repository = $project->repositories()->orderBy('id')->first();
+
+        try {
+            return $this->pickFrom($link, $user, $connection, $repository);
+        } catch (JiraNeedsReconnect|RequestException|ConnectionException|InvalidArgumentException $e) {
+            Log::warning('Jira pickup skipped a project.', ['jira_project_link_id' => $link->id, 'reason' => $e::class]);
+
+            return 0;
+        }
+    }
+
+    private function pickFrom(JiraProjectLink $link, User $user, JiraConnection $connection, ProjectRepository $repository): int
+    {
+        $project = $link->project;
+        $jql = JiraIssueImporter::jql([
+            'scope' => 'all',
+            'status' => 'open',
+            'jira_project' => $link->jira_project_key,
+            'label' => (string) config('pilot.jira.pickup_label'),
+        ]);
+        $issues = $this->jira->search($connection, $project->organisation->jira_cloud_id, $jql)['issues'];
+        $picked = 0;
+
+        foreach ($issues as $issue) {
+            if ($picked >= (int) config('pilot.jira.pickup_per_run')) {
+                break;
+            }
+
+            // A task someone deleted stays deleted; importing would bring it back on every run.
+            if ($project->tasks()->withTrashed()->where('source', Task::SOURCE_JIRA)->where('external_id', $issue['key'])->exists()) {
+                continue;
+            }
+
+            $task = $this->importer->import($project, $user, $connection, $repository, $issue['key'], $link->pickup_overnight);
+
+            if ($task) {
+                $this->audit->record($project->organisation, $user, 'jira.ticket_picked_up', $task, ['key' => $task->external_id, 'jira_project' => $link->jira_project_key]);
+                $picked++;
+            }
+        }
+
+        return $picked;
+    }
+}

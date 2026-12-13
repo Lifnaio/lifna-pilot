@@ -2,16 +2,21 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\JiraProjectLink;
 use App\Models\Organisation;
 use App\Services\CurrentOrganisation;
 use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraNeedsReconnect;
+use App\Services\Jira\JiraProjectLinks;
+use App\Services\Tasks\JiraIssueImporter;
+use App\Services\Tasks\JiraPickup;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use InvalidArgumentException;
 
@@ -25,6 +30,9 @@ class JiraConnectionController extends Controller
         private readonly CurrentOrganisation $current,
         private readonly JiraClient $jira,
         private readonly JiraConnectionService $connections,
+        private readonly JiraIssueImporter $importer,
+        private readonly JiraProjectLinks $links,
+        private readonly JiraPickup $pickup,
     ) {}
 
     public function show(Request $request): View
@@ -46,11 +54,26 @@ class JiraConnectionController extends Controller
             }
         }
 
+        $projects = $organisation->hasJiraSite() ? $organisation->projects()->with('jiraLinks.pickupUser')->orderBy('name')->get()->filter(fn ($project) => $request->user()->can('update', $project))->values() : collect();
+        $jiraProjects = [];
+
+        if ($connection && $projects->isNotEmpty()) {
+            try {
+                $jiraProjects = $this->importer->jiraProjects($organisation, $connection);
+            } catch (JiraNeedsReconnect|RequestException|ConnectionException) {
+                // The mapping falls back to typing project keys.
+            }
+        }
+
         return view('settings.jira', [
             'organisation' => $organisation,
             'configured' => $this->jira->isConfigured(),
             'connection' => $connection,
             'sites' => $sites,
+            'projects' => $projects,
+            'jiraProjects' => $jiraProjects,
+            'pickupBlockers' => $projects->flatMap->jiraLinks->mapWithKeys(fn ($link) => [$link->id => $this->pickup->blocker($link)]),
+            'pickupLabel' => config('pilot.jira.pickup_label'),
             'linkedCount' => $organisation->jiraConnections()->count(),
             'error' => $error,
         ]);
@@ -133,6 +156,34 @@ class JiraConnectionController extends Controller
         $this->connections->unlink($organisation, $request->user());
 
         return back()->with('status', 'Your Atlassian account is unlinked from this team.');
+    }
+
+    public function linkProjects(Request $request): RedirectResponse
+    {
+        $organisation = $this->organisation($request);
+        abort_unless($organisation->hasJiraSite(), 404);
+
+        $data = $request->validate([
+            'links' => ['required', 'array', 'max:500'],
+            'links.*' => ['array', 'max:'.(JiraProjectLinks::MAX_LINKS + 1)],
+            'links.*.*.key' => ['nullable', 'string', 'max:50', 'regex:/^[A-Za-z][A-Za-z0-9_]{0,49}$/'],
+            'links.*.*.purpose' => ['nullable', Rule::in(array_keys(JiraProjectLink::PURPOSES))],
+            'links.*.*.pickup' => ['sometimes', 'boolean'],
+            'links.*.*.overnight' => ['sometimes', 'boolean'],
+        ], ['links.*.*.key.regex' => 'A Jira project key is letters and numbers, like SHOP.']);
+
+        foreach ($organisation->projects()->whereIn('id', array_keys($data['links']))->get() as $project) {
+            if ($request->user()->can('update', $project)) {
+                $this->links->sync($project, $request->user(), array_map(fn (array $link) => [
+                    'key' => (string) ($link['key'] ?? ''),
+                    'purpose' => $link['purpose'] ?? null,
+                    'pickup' => (bool) ($link['pickup'] ?? false),
+                    'overnight' => (bool) ($link['overnight'] ?? false),
+                ], array_values($data['links'][$project->id])));
+            }
+        }
+
+        return redirect()->route('settings.jira')->with('status', 'Jira projects saved.');
     }
 
     private function organisation(Request $request): Organisation

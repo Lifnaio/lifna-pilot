@@ -10,3 +10,6 @@ Artisan::command('inspire', function () {
 
 // "Plan overnight" replies come back from the Message Batches API; opening a task also checks.
 Schedule::command('pilot:poll-overnight')->everyFiveMinutes()->withoutOverlapping();
+
+// Jira tickets labelled for Pilot become tasks in projects that opt in.
+Schedule::command('pilot:pickup-jira')->everyFiveMinutes()->withoutOverlapping();

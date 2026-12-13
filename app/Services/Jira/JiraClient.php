@@ -95,6 +95,68 @@ class JiraClient
         return [...$this->summary($issue), 'description' => $this->adfToText($issue['fields']['description'] ?? null)];
     }
 
+    /** @return list<array{key: string, name: string}> */
+    public function projects(JiraConnection $connection, string $cloudId): array
+    {
+        $projects = [];
+        $startAt = 0;
+
+        // Five pages of 100 covers any realistic team without letting a huge site stall the page.
+        for ($i = 0; $i < 5; $i++) {
+            $body = $this->site($connection, $cloudId)
+                ->get('/rest/api/3/project/search', ['startAt' => $startAt, 'maxResults' => 100, 'orderBy' => 'name'])
+                ->throw()
+                ->json();
+
+            foreach ($body['values'] ?? [] as $project) {
+                if (isset($project['key'], $project['name'])) {
+                    $projects[] = ['key' => (string) $project['key'], 'name' => (string) $project['name']];
+                }
+            }
+
+            if ($body['isLast'] ?? true) {
+                break;
+            }
+            $startAt += 100;
+        }
+
+        return $projects;
+    }
+
+    /**
+     * Every status used by any issue type in the project, once each, grouped by category: to do, in progress, done.
+     *
+     * @return list<array{id: string, name: string, category: string}>
+     */
+    public function statuses(JiraConnection $connection, string $cloudId, string $projectKey): array
+    {
+        $response = $this->site($connection, $cloudId)->get('/rest/api/3/project/'.rawurlencode($projectKey).'/statuses');
+
+        if ($response->status() === 404) {
+            return [];
+        }
+
+        $statuses = [];
+
+        foreach ($response->throw()->json() ?? [] as $issueType) {
+            foreach ($issueType['statuses'] ?? [] as $status) {
+                if (isset($status['id'], $status['name'])) {
+                    $statuses[(string) $status['id']] = [
+                        'id' => (string) $status['id'],
+                        'name' => (string) $status['name'],
+                        'category' => (string) ($status['statusCategory']['key'] ?? ''),
+                    ];
+                }
+            }
+        }
+
+        $order = ['new' => 0, 'indeterminate' => 1, 'done' => 2];
+        // Stable sort: within a category, statuses keep the order Jira lists them in, which follows the workflow.
+        usort($statuses, fn (array $a, array $b) => ($order[$a['category']] ?? 3) <=> ($order[$b['category']] ?? 3));
+
+        return $statuses;
+    }
+
     /** Atlassian Document Format to plain text, keeping paragraphs, lists and code readable. */
     public function adfToText(mixed $node): string
     {

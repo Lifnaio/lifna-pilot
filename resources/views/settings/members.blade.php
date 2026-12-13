@@ -65,7 +65,11 @@
                 @foreach ($members as $member)
                     @php($role = $member->membership->role)
                     @php($isMe = $member->is(auth()->user()))
-                    @php($canEdit = $canManage && ! $isMe && ($myRole === \App\Enums\OrganisationRole::Owner || $role !== \App\Enums\OrganisationRole::Owner))
+                    @php($ownerCount ??= $members->filter(fn ($m) => $m->membership->role === \App\Enums\OrganisationRole::Owner)->count())
+                    {{-- An owner may step down or leave from their own row, but never the last owner. --}}
+                    @php($canEdit = $canManage && ($isMe
+                        ? $myRole === \App\Enums\OrganisationRole::Owner && $ownerCount > 1
+                        : ($myRole === \App\Enums\OrganisationRole::Owner || $role !== \App\Enums\OrganisationRole::Owner)))
                     <li class="flex flex-wrap items-center gap-3 py-3">
                         <span class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-purple-100 text-sm font-semibold text-purple-800">{{ mb_strtoupper(mb_substr($member->name, 0, 1)) }}</span>
                         <div class="min-w-0 flex-1">
@@ -78,7 +82,8 @@
                                 @csrf
                                 @method('PATCH')
                                 <label for="role-{{ $member->id }}" class="sr-only">Role for {{ $member->name }}</label>
-                                <select id="role-{{ $member->id }}" name="role" onchange="this.form.requestSubmit()"
+                                <select id="role-{{ $member->id }}" name="role"
+                                    @if ($isMe) onchange="if (confirm('Change your own role? You will no longer be an owner of this team.')) { this.form.requestSubmit() } else { this.form.reset() }" @else onchange="this.form.requestSubmit()" @endif
                                     class="rounded-lg border-slate-300 py-1.5 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
                                     @foreach ($roles as $option)
                                         @continue($option === \App\Enums\OrganisationRole::Owner && $myRole !== \App\Enums\OrganisationRole::Owner)
@@ -87,13 +92,20 @@
                                 </select>
                                 <noscript><x-lifna::button size="sm" variant="secondary">Save</x-lifna::button></noscript>
                             </form>
-                            <form method="POST" action="{{ route('members.destroy', $member) }}" onsubmit="return confirm('Remove this member from the team?')">
+                            <form method="POST" action="{{ route('members.destroy', $member) }}" onsubmit="return confirm('{{ $isMe ? 'Leave this team? You will lose access to its projects and tasks.' : 'Remove this member from the team?' }}')">
                                 @csrf
                                 @method('DELETE')
-                                <x-lifna::button size="sm" variant="ghost" icon="lucide:user-minus" aria-label="Remove {{ $member->name }}">Remove</x-lifna::button>
+                                @if ($isMe)
+                                    <x-lifna::button size="sm" variant="ghost" icon="lucide:log-out">Leave</x-lifna::button>
+                                @else
+                                    <x-lifna::button size="sm" variant="ghost" icon="lucide:user-minus" aria-label="Remove {{ $member->name }}">Remove</x-lifna::button>
+                                @endif
                             </form>
                         @else
                             <x-lifna::badge :tone="$role === \App\Enums\OrganisationRole::Owner ? 'purple' : 'neutral'">{{ $role->label() }}</x-lifna::badge>
+                            @if ($isMe && $role === \App\Enums\OrganisationRole::Owner && $ownerCount === 1 && ! $organisation->personal)
+                                <span class="w-full text-right text-xs text-slate-500 sm:w-auto">Make someone else an owner before you step down.</span>
+                            @endif
                         @endif
                     </li>
                 @endforeach

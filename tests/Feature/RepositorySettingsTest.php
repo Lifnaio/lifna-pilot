@@ -30,6 +30,7 @@ test('admins save branch and pull request settings, and it is audited', function
         'base_branch' => 'develop',
         'open_as_draft' => '0',
         'pr_title_format' => '[Pilot] {title}',
+        'close_issue_on_merge' => '1',
     ])->assertRedirect(route('projects.repositories.settings', [$project, $repository]));
 
     $repository->refresh();

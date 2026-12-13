@@ -181,8 +181,9 @@ test('an issue cannot be imported through another team\'s repository', function 
     expect(Task::count())->toBe(0);
 });
 
-test('the pull request for an imported issue refers back to it without closing it', function () {
+test('the pull request for an imported issue closes it on merge, or only refers to it when turned off', function (bool $close, string $keyword) {
     [$user, $project, $repository] = issueTeam();
+    $repository->update(['close_issue_on_merge' => $close]);
     $replies = [
         ['text' => "Plan below.\n\n<plan>\nHandle the empty basket.\n</plan>"],
         ['text' => json_encode(['read' => ['composer.json'], 'write' => ['src/Checkout.php']])],
@@ -211,5 +212,5 @@ test('the pull request for an imported issue refers back to it without closing i
     $this->actingAs($reviewer)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
 
     expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
-    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/pulls') && str_contains($r['body'], 'Refs #12') && ! str_contains(strtolower($r['body']), 'closes'));
-});
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/pulls') && str_contains($r['body'], "{$keyword} #12"));
+})->with(['closes by default' => [true, 'Closes'], 'refers when off' => [false, 'Refs']]);

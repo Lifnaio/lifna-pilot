@@ -26,6 +26,7 @@ return [
         'client_secret' => env('GITHUB_APP_CLIENT_SECRET'),
         // PEM, or the PEM base64-encoded for hosts that can't store multi-line values.
         'private_key' => env('GITHUB_APP_PRIVATE_KEY'),
+        'webhook_secret' => env('GITHUB_APP_WEBHOOK_SECRET'),
         'api_url' => env('GITHUB_API_URL', 'https://api.github.com'),
         'web_url' => env('GITHUB_WEB_URL', 'https://github.com'),
     ],

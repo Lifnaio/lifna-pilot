@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreTaskRequest;
 use App\Models\Project;
 use App\Models\Task;
+use App\Services\Tasks\PullRequestSync;
 use App\Services\Tasks\TaskProgress;
 use App\Services\Tasks\TaskService;
 use Illuminate\Http\RedirectResponse;
@@ -16,6 +17,7 @@ class TaskController extends Controller
     public function __construct(
         private readonly TaskService $tasks,
         private readonly TaskProgress $progress,
+        private readonly PullRequestSync $pullRequests,
     ) {}
 
     public function create(Project $project): View
@@ -63,6 +65,7 @@ class TaskController extends Controller
     private function viewData(Request $request, Project $project, Task $task): array
     {
         $this->tasks->recoverStalled($task);
+        $this->pullRequests->refresh($task);
 
         $messages = $task->messages()->with('user:id,name')->get();
 

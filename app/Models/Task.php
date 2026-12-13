@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'created_by', 'title', 'description', 'source', 'external_id', 'external_url', 'status', 'branch', 'pull_request_number', 'pull_request_url'])]
+#[Fillable(['project_id', 'project_repository_id', 'created_by', 'title', 'description', 'source', 'external_id', 'external_url', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'merged_at'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -30,6 +30,13 @@ class Task extends Model
 
     public const STATUS_PR_OPEN = 'pr_open';
 
+    public const STATUS_MERGED = 'merged';
+
+    public const STATUS_PR_CLOSED = 'pr_closed';
+
+    /** Finished tasks drop out of the sidebar but stay on the project page and in reports. */
+    public const FINISHED = [self::STATUS_MERGED, self::STATUS_PR_CLOSED];
+
     public function statusLabel(): string
     {
         return match ($this->status) {
@@ -38,8 +45,15 @@ class Task extends Model
             self::STATUS_APPROVED => 'Needs a retry',
             self::STATUS_IMPLEMENTING => 'Writing the change',
             self::STATUS_PR_OPEN => 'Pull request open',
+            self::STATUS_MERGED => 'Merged',
+            self::STATUS_PR_CLOSED => 'Closed without merging',
             default => 'Planning',
         };
+    }
+
+    protected function casts(): array
+    {
+        return ['merged_at' => 'datetime'];
     }
 
     public function sourceLabel(): string
@@ -59,6 +73,8 @@ class Task extends Model
     {
         return match ($this->status) {
             self::STATUS_PR_OPEN => 'success',
+            self::STATUS_MERGED => 'neutral',
+            self::STATUS_PR_CLOSED => 'neutral',
             self::STATUS_PLAN_READY => 'warning',
             self::STATUS_APPROVED => 'danger',
             default => 'purple',

@@ -6,6 +6,7 @@ use App\Http\Controllers\ApprovalSettingsController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GitHubConnectionController;
 use App\Http\Controllers\GitHubIssueController;
+use App\Http\Controllers\GitHubWebhookController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\OrganisationSwitchController;
@@ -17,9 +18,16 @@ use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TaskMessageController;
 use App\Http\Controllers\TaskPlanController;
 use App\Http\Controllers\TeamController;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard');
+
+// GitHub signs every delivery, so this needs neither a session nor a CSRF token.
+Route::post('/github/webhook', GitHubWebhookController::class)
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->middleware('throttle:120,1')
+    ->name('github.webhook');
 
 // Invitation links work signed in or out, so a new person can join even when public sign-up is off.
 Route::middleware('throttle:30,1')->group(function () {

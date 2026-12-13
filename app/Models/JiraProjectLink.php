@@ -13,7 +13,12 @@ class JiraProjectLink extends Model
 
     public const PURPOSE_SUPPORT = 'support';
 
-    public const PURPOSES = [self::PURPOSE_WORK => 'Work', self::PURPOSE_SUPPORT => 'Support'];
+    public const PURPOSES = [self::PURPOSE_WORK => 'Build changes', self::PURPOSE_SUPPORT => 'Triage support'];
+
+    public const PURPOSE_HINTS = [
+        self::PURPOSE_WORK => 'Plans and makes a code change for each ticket.',
+        self::PURPOSE_SUPPORT => 'Investigates each ticket and drafts a reply for the reporter.',
+    ];
 
     protected function casts(): array
     {

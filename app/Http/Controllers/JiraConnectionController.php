@@ -170,12 +170,13 @@ class JiraConnectionController extends Controller
             'links.*.*.purpose' => ['nullable', Rule::in(array_keys(JiraProjectLink::PURPOSES))],
             'links.*.*.pickup' => ['sometimes', 'boolean'],
             'links.*.*.overnight' => ['sometimes', 'boolean'],
+            'links.*.*.remove' => ['sometimes', 'boolean'],
         ], ['links.*.*.key.regex' => 'A Jira project key is letters and numbers, like SHOP.']);
 
         foreach ($organisation->projects()->whereIn('id', array_keys($data['links']))->get() as $project) {
             if ($request->user()->can('update', $project)) {
                 $this->links->sync($project, $request->user(), array_map(fn (array $link) => [
-                    'key' => (string) ($link['key'] ?? ''),
+                    'key' => empty($link['remove']) ? (string) ($link['key'] ?? '') : '',
                     'purpose' => $link['purpose'] ?? null,
                     'pickup' => (bool) ($link['pickup'] ?? false),
                     'overnight' => (bool) ($link['overnight'] ?? false),

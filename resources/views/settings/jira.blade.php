@@ -75,56 +75,29 @@
             @endif
 
             @if ($organisation->hasJiraSite() && $projects->isNotEmpty())
-                <x-lifna::card title="Jira projects for each Pilot project" subtitle="The Jira picker starts in a project's first Work link. With pickup on, any ticket labelled {{ $pickupLabel }} in that Jira project becomes a task by itself.">
-                    <form method="POST" action="{{ route('settings.jira.projects') }}" class="space-y-5">
+                <x-lifna::card title="Linked Jira projects" subtitle="Choose which Jira projects each Pilot project picks up tickets from, and what Pilot does with them.">
+                    <form method="POST" action="{{ route('settings.jira.projects') }}" class="space-y-6">
                         @csrf
                         @method('PUT')
                         @foreach ($projects as $project)
-                            <fieldset class="space-y-2 border-t border-slate-100 pt-4 first-of-type:border-t-0 first-of-type:pt-0">
-                                <legend class="sr-only">{{ $project->name }}</legend>
-                                <p class="text-sm font-semibold text-slate-900" aria-hidden="true">{{ $project->name }}</p>
-                                @foreach ([...$project->jiraLinks, null] as $i => $link)
-                                    @php($field = "links[{$project->id}][{$i}]")
-                                    <div @class(['rounded-lg border px-3 py-2.5', 'border-slate-200' => $link, 'border-dashed border-slate-200' => ! $link])>
-                                        <div class="flex flex-wrap items-center gap-2">
-                                            @if ($jiraProjects !== [])
-                                                <select name="{{ $field }}[key]" aria-label="Jira project" class="min-w-0 flex-1 rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
-                                                    <option value="">{{ $link ? 'Remove this link' : 'Add a Jira project…' }}</option>
-                                                    @foreach ($jiraProjects as $option)
-                                                        <option value="{{ $option['key'] }}" @selected($link?->jira_project_key === $option['key'])>{{ $option['name'] }} ({{ $option['key'] }})</option>
-                                                    @endforeach
-                                                    @if ($link && ! in_array($link->jira_project_key, array_column($jiraProjects, 'key'), true))
-                                                        <option value="{{ $link->jira_project_key }}" selected>{{ $link->jira_project_key }}</option>
-                                                    @endif
-                                                </select>
-                                            @else
-                                                <x-lifna::input name="{{ $field }}[key]" :value="$link?->jira_project_key" placeholder="{{ $link ? '' : 'Add a project key, like SHOP' }}" aria-label="Jira project key" maxlength="50" class="min-w-0 flex-1 font-mono uppercase" />
-                                            @endif
-                                            <select name="{{ $field }}[purpose]" aria-label="Purpose" class="rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
-                                                @foreach (\App\Models\JiraProjectLink::PURPOSES as $value => $label)
-                                                    <option value="{{ $value }}" @selected(($link?->purpose ?? 'work') === $value)>{{ $label }}</option>
-                                                @endforeach
-                                            </select>
-                                        </div>
-                                        <div class="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-slate-700">
-                                            <label class="inline-flex items-center gap-2">
-                                                <input type="checkbox" name="{{ $field }}[pickup]" value="1" @checked($link?->pickup_by) class="rounded border-slate-300 text-purple-700 focus:ring-purple-700">
-                                                Pick up tickets labelled <span class="font-mono text-xs">{{ $pickupLabel }}</span>
-                                            </label>
-                                            <label class="inline-flex items-center gap-2">
-                                                <input type="checkbox" name="{{ $field }}[overnight]" value="1" @checked($link?->pickup_overnight) class="rounded border-slate-300 text-purple-700 focus:ring-purple-700">
-                                                Plan them overnight at half price
-                                            </label>
-                                        </div>
-                                        @if ($link && ($blocker = $pickupBlockers[$link->id] ?? null))
-                                            <p class="mt-1.5 flex items-center gap-1.5 text-xs text-amber-700"><iconify-icon icon="lucide:pause-circle"></iconify-icon> Pickup is paused. {{ $blocker }}</p>
-                                        @elseif ($link?->picksUp())
-                                            <p class="mt-1.5 flex items-center gap-1.5 text-xs text-slate-500"><iconify-icon icon="lucide:radar"></iconify-icon> Checks every 5 minutes as {{ $link->pickupUser->name }}, up to {{ config('pilot.jira.pickup_per_run') }} tickets at a time.</p>
-                                        @endif
+                            <section class="space-y-3 border-t border-slate-100 pt-5 first-of-type:border-t-0 first-of-type:pt-0" aria-labelledby="jira-project-{{ $project->id }}">
+                                <h3 id="jira-project-{{ $project->id }}" class="text-sm font-semibold text-slate-900">{{ $project->name }}</h3>
+                                @forelse ($project->jiraLinks as $i => $link)
+                                    @include('settings.partials.jira-link', ['index' => $i])
+                                @empty
+                                    <p class="text-sm text-slate-500">No Jira projects linked yet.</p>
+                                @endforelse
+                                <details class="rounded-lg border border-dashed border-slate-300 open:border-solid open:border-slate-200">
+                                    <summary class="flex cursor-pointer list-none items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-purple-700 hover:text-purple-900 [&::-webkit-details-marker]:hidden">
+                                        <iconify-icon icon="lucide:plus"></iconify-icon> Add a Jira project
+                                    </summary>
+                                    <div class="border-t border-slate-100">
+                                        @include('settings.partials.jira-link', ['index' => $project->jiraLinks->count(), 'link' => null])
                                     </div>
-                                @endforeach
-                            </fieldset>
+                                </details>
+                            </section>
                         @endforeach
+                        <p class="text-xs text-slate-500">When you pick up a ticket by hand, the list opens on the first Jira project set to build changes.</p>
                         <x-lifna::field-error :messages="collect($errors->get('links.*'))->flatten()->unique()->all()" />
                         <x-lifna::button icon="lucide:check">Save</x-lifna::button>
                     </form>

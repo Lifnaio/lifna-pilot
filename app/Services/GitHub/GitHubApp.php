@@ -304,7 +304,7 @@ class GitHubApp
         return (string) $commit;
     }
 
-    /** @return array{state: string, merged: bool, merged_at: ?string, merged_by: ?string}|null */
+    /** @return array{state: string, merged: bool, merged_at: ?string, merged_by: ?string, head_sha: ?string, head_ref: ?string}|null */
     public function pullRequest(int $installationId, string $fullName, int $number): ?array
     {
         $response = $this->repo($installationId)->get("/repos/{$fullName}/pulls/{$number}");
@@ -320,7 +320,114 @@ class GitHubApp
             'merged' => (bool) ($pr['merged'] ?? false),
             'merged_at' => $pr['merged_at'] ?? null,
             'merged_by' => $pr['merged_by']['login'] ?? null,
+            'head_sha' => $pr['head']['sha'] ?? null,
+            'head_ref' => $pr['head']['ref'] ?? null,
         ];
+    }
+
+    /**
+     * The inline comments left as part of one review.
+     *
+     * @return list<array{path: string, line: ?int, body: string}>
+     */
+    public function reviewComments(int $installationId, string $fullName, int $number, int $reviewId): array
+    {
+        return collect($this->repo($installationId)
+            ->get("/repos/{$fullName}/pulls/{$number}/reviews/{$reviewId}/comments", ['per_page' => 50])
+            ->throw()
+            ->json())
+            ->map(fn (array $comment) => [
+                'path' => (string) ($comment['path'] ?? ''),
+                'line' => isset($comment['line']) ? (int) $comment['line'] : (isset($comment['original_line']) ? (int) $comment['original_line'] : null),
+                'body' => (string) ($comment['body'] ?? ''),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Check runs that failed on a commit, with what each one reported.
+     *
+     * @return list<array{id: int, name: string, app: string, title: string, summary: string, text: string}>
+     */
+    public function failedCheckRuns(int $installationId, string $fullName, string $sha): array
+    {
+        return collect($this->repo($installationId)
+            ->get("/repos/{$fullName}/commits/{$sha}/check-runs", ['filter' => 'latest', 'per_page' => 100])
+            ->throw()
+            ->json('check_runs', []))
+            ->filter(fn (array $run) => in_array($run['conclusion'] ?? null, ['failure', 'timed_out'], true))
+            ->map(fn (array $run) => [
+                'id' => (int) $run['id'],
+                'name' => (string) ($run['name'] ?? 'Check'),
+                'app' => (string) ($run['app']['slug'] ?? ''),
+                'title' => (string) ($run['output']['title'] ?? ''),
+                'summary' => (string) ($run['output']['summary'] ?? ''),
+                'text' => (string) ($run['output']['text'] ?? ''),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /** @return list<array{path: string, line: ?int, level: string, message: string}> */
+    public function checkRunAnnotations(int $installationId, string $fullName, int $checkRunId): array
+    {
+        return collect($this->repo($installationId)
+            ->get("/repos/{$fullName}/check-runs/{$checkRunId}/annotations", ['per_page' => 30])
+            ->throw()
+            ->json())
+            ->map(fn (array $a) => [
+                'path' => (string) ($a['path'] ?? ''),
+                'line' => isset($a['start_line']) ? (int) $a['start_line'] : null,
+                'level' => (string) ($a['annotation_level'] ?? ''),
+                'message' => (string) ($a['message'] ?? ''),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * A GitHub Actions job's log (a check run's id is its job's id). GitHub answers with a redirect
+     * to short-lived storage, which the HTTP client follows without the token. Null when the log
+     * has expired or the App can't read Actions.
+     */
+    public function actionsJobLog(int $installationId, string $fullName, int $jobId): ?string
+    {
+        $response = $this->repo($installationId)->get("/repos/{$fullName}/actions/jobs/{$jobId}/logs");
+
+        return $response->successful() ? $response->body() : null;
+    }
+
+    /**
+     * Adds one commit on top of $parentSha to an existing branch. The ref only moves forward, so if
+     * anyone pushed in the meantime GitHub refuses (422) rather than losing their work.
+     *
+     * @param  array<string, string>  $files  path => full new contents
+     */
+    public function commitToBranch(int $installationId, string $fullName, string $branch, string $parentSha, array $files, string $message): string
+    {
+        $api = $this->repo($installationId);
+        $parentTree = $api->get("/repos/{$fullName}/git/commits/{$parentSha}")->throw()->json('tree.sha');
+
+        $tree = $api->post("/repos/{$fullName}/git/trees", [
+            'base_tree' => $parentTree,
+            'tree' => collect($files)->map(fn (string $content, string $path) => [
+                'path' => $path, 'mode' => '100644', 'type' => 'blob', 'content' => $content,
+            ])->values()->all(),
+        ])->throw()->json('sha');
+
+        $commit = $api->post("/repos/{$fullName}/git/commits", [
+            'message' => $message, 'tree' => $tree, 'parents' => [$parentSha],
+        ])->throw()->json('sha');
+
+        $api->patch("/repos/{$fullName}/git/refs/heads/".rawurlencode($branch), ['sha' => $commit, 'force' => false])->throw();
+
+        return (string) $commit;
+    }
+
+    public function commentOnPullRequest(int $installationId, string $fullName, int $number, string $body): void
+    {
+        $this->repo($installationId)->post("/repos/{$fullName}/issues/{$number}/comments", ['body' => $body])->throw();
     }
 
     /** @return array{number: int, url: string} */

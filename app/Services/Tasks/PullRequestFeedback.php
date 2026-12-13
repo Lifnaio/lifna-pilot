@@ -1,0 +1,316 @@
+<?php
+
+namespace App\Services\Tasks;
+
+use App\Models\Task;
+use App\Models\TaskMessage;
+use App\Services\AuditLogger;
+use App\Services\GitHub\GitHubApp;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Throwable;
+
+/**
+ * Brings activity on Pilot's own pull requests into the task: reviews, comments and failed checks.
+ * Each one becomes a chat message the agent answers, usually with a follow-up plan that a person
+ * must approve before anything is pushed (decision A15). The text is written on GitHub, outside
+ * Pilot's approval rules, so it is kept marked as untrusted all the way to the model.
+ */
+class PullRequestFeedback
+{
+    /** People who can push to the repository. Anyone else's comments are ignored, so drive-by comments on public repositories can't spend the team's budget. */
+    private const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+
+    /** Failed CI runs Pilot will answer on its own per pull request before leaving it to people. */
+    public const MAX_CI_ATTEMPTS = 3;
+
+    private const MAX_COMMENT_CHARS = 4000;
+
+    private const MAX_LOG_CHARS = 6000;
+
+    private const MAX_FAILED_CHECKS = 5;
+
+    public function __construct(
+        private readonly GitHubApp $github,
+        private readonly TaskService $tasks,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    /** @param array<string, mixed> $payload a pull_request_review webhook */
+    public function review(array $payload): ?TaskMessage
+    {
+        $review = (array) ($payload['review'] ?? []);
+
+        if (($payload['action'] ?? null) !== 'submitted' || ! $this->trusted($review)) {
+            return null;
+        }
+
+        $task = $this->openTask((int) data_get($payload, 'repository.id'), (int) data_get($payload, 'pull_request.number'), data_get($payload, 'pull_request.head.ref'));
+
+        if (! $task) {
+            return null;
+        }
+
+        $comments = [];
+        try {
+            $comments = $this->github->reviewComments((int) $task->repository->installation->installation_id, $task->repository->full_name, $task->pull_request_number, (int) $review['id']);
+        } catch (Throwable $e) {
+            Log::info('Could not read review comments', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+        }
+
+        $body = trim((string) ($review['body'] ?? ''));
+        $state = strtolower((string) ($review['state'] ?? ''));
+
+        // An approval or empty review with nothing to act on doesn't need the agent.
+        if ($body === '' && $comments === []) {
+            return null;
+        }
+
+        $who = '@'.data_get($review, 'user.login', 'someone');
+        $heading = match ($state) {
+            'changes_requested' => "{$who} requested changes",
+            'approved' => "{$who} approved, with comments",
+            default => "{$who} reviewed",
+        };
+
+        $text = "**{$heading}** on [pull request #{$task->pull_request_number}]({$task->pull_request_url}).";
+
+        if ($body !== '') {
+            $text .= "\n\n".$this->quote($body);
+        }
+
+        foreach (array_slice($comments, 0, 30) as $comment) {
+            $where = $comment['path'] !== '' ? '`'.$comment['path'].'`'.($comment['line'] ? " line {$comment['line']}" : '') : 'General';
+            $text .= "\n\n**{$where}:**\n".$this->quote($comment['body']);
+        }
+
+        return $this->record($task, 'review:'.$review['id'], $text);
+    }
+
+    /** @param array<string, mixed> $payload an issue_comment webhook */
+    public function comment(array $payload): ?TaskMessage
+    {
+        $comment = (array) ($payload['comment'] ?? []);
+
+        // Issue comments arrive for issues too; only those on a pull request matter here.
+        if (($payload['action'] ?? null) !== 'created' || ! data_get($payload, 'issue.pull_request') || ! $this->trusted($comment)) {
+            return null;
+        }
+
+        $task = $this->openTask((int) data_get($payload, 'repository.id'), (int) data_get($payload, 'issue.number'));
+        $body = trim((string) ($comment['body'] ?? ''));
+
+        if (! $task || $body === '') {
+            return null;
+        }
+
+        $who = '@'.data_get($comment, 'user.login', 'someone');
+
+        return $this->record($task, 'comment:'.$comment['id'], "**{$who} commented** on [pull request #{$task->pull_request_number}]({$task->pull_request_url}).\n\n".$this->quote($body));
+    }
+
+    /** @param array<string, mixed> $payload a check_suite webhook */
+    public function checkSuite(array $payload): ?TaskMessage
+    {
+        $suite = (array) ($payload['check_suite'] ?? []);
+
+        if (($payload['action'] ?? null) !== 'completed' || ! in_array($suite['conclusion'] ?? null, ['failure', 'timed_out'], true)) {
+            return null;
+        }
+
+        $number = (int) data_get($suite, 'pull_requests.0.number');
+        $task = $number ? $this->openTask((int) data_get($payload, 'repository.id'), $number, $suite['head_branch'] ?? null) : null;
+
+        if (! $task) {
+            return null;
+        }
+
+        $repository = $task->repository;
+        $installationId = (int) $repository->installation->installation_id;
+        $sha = (string) ($suite['head_sha'] ?? '');
+
+        try {
+            // Results for an older commit are already out of date; only the latest one is worth fixing.
+            $pr = $this->github->pullRequest($installationId, $repository->full_name, $task->pull_request_number);
+            if (! $pr || $pr['head_sha'] !== $sha) {
+                return null;
+            }
+
+            $runs = array_slice($this->github->failedCheckRuns($installationId, $repository->full_name, $sha), 0, self::MAX_FAILED_CHECKS);
+        } catch (Throwable $e) {
+            Log::info('Could not read failed checks', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+
+            return null;
+        }
+
+        if ($runs === []) {
+            return null;
+        }
+
+        $text = '**Checks failed** on the latest commit (`'.substr($sha, 0, 7)."`) of [pull request #{$task->pull_request_number}]({$task->pull_request_url}).";
+
+        foreach ($runs as $run) {
+            $text .= "\n\n".$this->describeRun($installationId, $repository->full_name, $run);
+        }
+
+        $attempts = $task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->where('external_id', 'like', 'checks:%')->count();
+        $giveUp = $attempts >= self::MAX_CI_ATTEMPTS;
+
+        if ($giveUp) {
+            $text .= "\n\n_Pilot has answered failed checks ".self::MAX_CI_ATTEMPTS.' times on this pull request, so it won\'t draft another fix on its own. Ask in the chat if you want it to try again._';
+        }
+
+        return $this->record($task, 'checks:'.$suite['id'], $text, ask: ! $giveUp);
+    }
+
+    /**
+     * Feedback that arrived while the agent was busy wasn't in what it read. Once it has finished,
+     * ask it again so nothing from GitHub is left unanswered.
+     */
+    public function answerWaiting(Task $task): void
+    {
+        $task->refresh();
+        $last = $task->messages()->reorder('id', 'desc')->first();
+
+        if (! $task->hasOpenPullRequest() || ! $last?->isFromGitHub() || $this->busy($task)) {
+            return;
+        }
+
+        if ($this->ciLimitReached($task, $last)) {
+            return;
+        }
+
+        $this->tasks->askAgent($task);
+    }
+
+    private function record(Task $task, string $externalId, string $body, bool $ask = true): ?TaskMessage
+    {
+        try {
+            $message = $task->messages()->create([
+                'role' => TaskMessage::ROLE_USER,
+                'source' => TaskMessage::SOURCE_GITHUB,
+                'external_id' => $externalId,
+                'body' => $body,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            // GitHub redelivered a webhook Pilot has already recorded.
+            return null;
+        }
+
+        $this->audit->record($task->project->organisation, null, 'task.pull_request_feedback', $task, [
+            'pull_request' => $task->pull_request_number,
+            'kind' => Str::before($externalId, ':'),
+        ]);
+
+        $task->touch();
+
+        // A reply already under way will be followed by another once it finishes (answerWaiting).
+        if ($ask && ! $this->busy($task)) {
+            $this->tasks->askAgent($task);
+        }
+
+        return $message;
+    }
+
+    private function busy(Task $task): bool
+    {
+        return $task->status === Task::STATUS_IMPLEMENTING
+            || $task->messages()->whereIn('status', [TaskMessage::STATUS_PENDING, TaskMessage::STATUS_QUEUED])->exists();
+    }
+
+    private function ciLimitReached(Task $task, TaskMessage $last): bool
+    {
+        if (! str_starts_with((string) $last->external_id, 'checks:')) {
+            return false;
+        }
+
+        return $task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->where('external_id', 'like', 'checks:%')->count() > self::MAX_CI_ATTEMPTS;
+    }
+
+    /**
+     * Pilot only follows up on pull requests it opened itself: those are the ones recorded on a
+     * task. The head branch, when GitHub sends it, must still be the task's own.
+     */
+    private function openTask(int $githubRepositoryId, int $number, ?string $headRef = null): ?Task
+    {
+        $task = Task::query()
+            ->where('pull_request_number', $number)
+            ->whereNotNull('branch')
+            ->whereNotIn('status', Task::FINISHED)
+            ->whereHas('repository', fn ($q) => $q->where('github_repository_id', $githubRepositoryId))
+            ->with('repository.installation', 'project.organisation')
+            ->first();
+
+        if (! $task || ! $task->repository?->installation || ($headRef !== null && $headRef !== $task->branch)) {
+            return null;
+        }
+
+        return $task;
+    }
+
+    /** @param array<string, mixed> $author a review or comment */
+    private function trusted(array $author): bool
+    {
+        return data_get($author, 'user.type') !== 'Bot'
+            && in_array($author['author_association'] ?? null, self::TRUSTED_ASSOCIATIONS, true);
+    }
+
+    /** @param array{id: int, name: string, app: string, title: string, summary: string, text: string} $run */
+    private function describeRun(int $installationId, string $fullName, array $run): string
+    {
+        $text = "### {$run['name']}";
+
+        foreach (['title', 'summary'] as $field) {
+            if (trim($run[$field]) !== '') {
+                $text .= "\n".Str::limit(trim($run[$field]), 1500);
+            }
+        }
+
+        try {
+            $annotations = array_filter($this->github->checkRunAnnotations($installationId, $fullName, $run['id']), fn ($a) => $a['level'] !== 'notice');
+        } catch (Throwable) {
+            $annotations = [];
+        }
+
+        foreach (array_slice($annotations, 0, 20) as $a) {
+            $where = $a['path'] !== '' && $a['path'] !== '.github' ? '`'.$a['path'].($a['line'] ? ":{$a['line']}" : '').'` ' : '';
+            $text .= "\n- {$where}".Str::limit(preg_replace('/\s+/', ' ', $a['message']), 500);
+        }
+
+        $log = $run['app'] === 'github-actions' ? $this->logTail($installationId, $fullName, $run['id']) : null;
+
+        if ($log !== null) {
+            $text .= "\n\nEnd of the log:\n```\n{$log}\n```";
+        } elseif (trim($run['text']) !== '') {
+            $text .= "\n\n```\n".Str::limit(trim($run['text']), self::MAX_LOG_CHARS)."\n```";
+        }
+
+        return $text;
+    }
+
+    /** The end of a job's log, where the failure usually is, without timestamps or colour codes. */
+    private function logTail(int $installationId, string $fullName, int $jobId): ?string
+    {
+        try {
+            $log = $this->github->actionsJobLog($installationId, $fullName, $jobId);
+        } catch (Throwable) {
+            return null;
+        }
+
+        if ($log === null || trim($log) === '') {
+            return null;
+        }
+
+        $log = preg_replace('/\e\[[0-9;]*m/', '', $log);
+        $log = preg_replace('/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/m', '', $log);
+        $tail = mb_substr(trim($log), -self::MAX_LOG_CHARS);
+
+        return str_replace('```', "'''", $tail);
+    }
+
+    private function quote(string $text): string
+    {
+        return collect(explode("\n", Str::limit(trim($text), self::MAX_COMMENT_CHARS)))->map(fn ($line) => '> '.$line)->implode("\n");
+    }
+}

@@ -169,7 +169,7 @@ class TaskService
         }
     }
 
-    private function askAgent(Task $task, bool $overnight = false): void
+    public function askAgent(Task $task, bool $overnight = false): void
     {
         if ($reason = $this->budget->blockReason($task->project->organisation)) {
             $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_FAILED, 'error' => $reason]);

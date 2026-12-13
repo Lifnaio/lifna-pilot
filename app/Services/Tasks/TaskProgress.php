@@ -58,10 +58,17 @@ class TaskProgress
 
         $steps[] = $this->buildStep($task, $approved);
 
-        $steps[] = match ($task->status) {
-            Task::STATUS_PR_OPEN => $this->step('pull_request', 'Pull request open', self::CURRENT, "#{$task->pull_request_number}, waiting for review in GitHub", null),
-            Task::STATUS_MERGED => $this->step('pull_request', 'Pull request reviewed', self::DONE, "#{$task->pull_request_number}", null),
-            Task::STATUS_PR_CLOSED => $this->step('pull_request', 'Pull request closed', self::FAILED, "#{$task->pull_request_number} was closed without merging", null),
+        $steps[] = match (true) {
+            // A follow-up plan moves the task's status on, but the pull request is still open.
+            $task->hasOpenPullRequest() => $this->step('pull_request', 'Pull request open', self::CURRENT, "#{$task->pull_request_number}, ".match ($task->status) {
+                Task::STATUS_PLANNING => 'the agent is looking at the latest activity',
+                Task::STATUS_PLAN_READY => 'a follow-up plan is waiting for approval',
+                Task::STATUS_IMPLEMENTING => 'Pilot is adding a commit',
+                Task::STATUS_APPROVED => 'the follow-up commit needs a retry',
+                default => 'waiting for review in GitHub',
+            }, null),
+            $task->status === Task::STATUS_MERGED => $this->step('pull_request', 'Pull request reviewed', self::DONE, "#{$task->pull_request_number}", null),
+            $task->status === Task::STATUS_PR_CLOSED => $this->step('pull_request', 'Pull request closed', self::FAILED, "#{$task->pull_request_number} was closed without merging", null),
             default => $this->step('pull_request', 'Pull request', self::UPCOMING, null, null),
         };
 
@@ -120,12 +127,14 @@ class TaskProgress
     /** @return array{key: string, label: string, state: string, detail: ?string, at: ?Carbon} */
     private function buildStep(Task $task, ?TaskPlan $approved): array
     {
-        if (in_array($task->status, [Task::STATUS_PR_OPEN, ...Task::FINISHED], true)) {
+        $followUp = $task->hasOpenPullRequest();
+
+        if (in_array($task->status, [Task::STATUS_PR_OPEN, ...Task::FINISHED], true) || ($followUp && in_array($task->status, [Task::STATUS_PLANNING, Task::STATUS_PLAN_READY], true))) {
             return $this->step('build', 'Change written', self::DONE, $task->branch, null);
         }
 
         if ($task->status === Task::STATUS_IMPLEMENTING) {
-            return $this->step('build', 'Building', self::CURRENT, 'Writing the change and opening a pull request', $approved?->decided_at);
+            return $this->step('build', 'Building', self::CURRENT, $followUp ? 'Adding a commit to the pull request' : 'Writing the change and opening a pull request', $approved?->decided_at);
         }
 
         // Approved but not building means the last attempt failed and can be retried.

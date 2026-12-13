@@ -1,0 +1,419 @@
+<?php
+
+use App\Enums\OrganisationRole;
+use App\Jobs\GenerateAgentReply;
+use App\Models\AiCredential;
+use App\Models\AuditEvent;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectRepository;
+use App\Models\Task;
+use App\Models\TaskMessage;
+use App\Models\TaskPlan;
+use App\Models\User;
+use App\Services\AI\AnthropicChat;
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Response;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
+
+function followUpClaude(string $text): Response
+{
+    return new Response(200, ['Content-Type' => 'application/json'], json_encode([
+        'id' => 'msg_test', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-opus-5-5',
+        'content' => [['type' => 'text', 'text' => $text]],
+        'stop_reason' => 'end_turn', 'stop_sequence' => null,
+        'usage' => ['input_tokens' => 100, 'output_tokens' => 50, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0],
+    ]));
+}
+
+function followUpChoose(array $write): Response
+{
+    return new Response(200, ['Content-Type' => 'application/json'], json_encode([
+        'id' => 'msg_test', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-opus-5-5',
+        'content' => [['type' => 'tool_use', 'id' => 'toolu_choose', 'name' => 'choose_files', 'input' => ['read' => [], 'write' => $write, 'note' => '']]],
+        'stop_reason' => 'tool_use', 'stop_sequence' => null,
+        'usage' => ['input_tokens' => 100, 'output_tokens' => 50, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0],
+    ]));
+}
+
+/** Queues Claude responses and returns the requests sent. */
+function followUpFakeClaude(Response ...$responses): ArrayObject
+{
+    $sent = new ArrayObject;
+    $stack = HandlerStack::create(new MockHandler($responses));
+    $stack->push(Middleware::history($sent));
+    app()->instance(AnthropicChat::class, new AnthropicChat(new Client(['handler' => $stack])));
+
+    return $sent;
+}
+
+function followUpBody(ArrayObject $sent, int $index = 0): array
+{
+    return json_decode((string) $sent[$index]['request']->getBody(), true);
+}
+
+/** A team whose task already has Pilot's pull request #7 open on acme/shop. */
+function followUpTeam(OrganisationRole $role = OrganisationRole::Developer, string $fullName = 'acme/shop', int $repositoryId = 555): array
+{
+    $user = User::factory()->create(['name' => 'Sam']);
+    $organisation = Organisation::factory()->create();
+    $organisation->members()->attach($user->id, ['role' => $role]);
+    $organisation->aiCredentials()->create(['provider' => AiCredential::ANTHROPIC, 'api_key' => 'sk-ant-test-key', 'key_hint' => '-key']);
+    $project = Project::factory()->for($organisation)->create(['name' => 'Shop']);
+    $repository = ProjectRepository::factory()->for($project)->create(['full_name' => $fullName, 'github_repository_id' => $repositoryId]);
+    $task = Task::factory()->for($project)->create([
+        'project_repository_id' => $repository->id, 'created_by' => $user->id, 'title' => 'Docs', 'description' => 'Add CLAUDE.md',
+        'status' => Task::STATUS_PR_OPEN, 'branch' => 'pilot/task-1-docs', 'pull_request_number' => 7, 'pull_request_url' => "https://github.com/{$fullName}/pull/7",
+    ]);
+
+    return [$user, $project, $task];
+}
+
+function followUpWebhook(string $event, array $payload): TestResponse
+{
+    $body = json_encode($payload);
+    $headers = ['X-GitHub-Event' => $event, 'X-Hub-Signature-256' => 'sha256='.hash_hmac('sha256', $body, 'whsec'), 'Content-Type' => 'application/json'];
+
+    return test()->call('POST', route('github.webhook'), [], [], [], test()->transformHeadersToServerVars($headers), $body);
+}
+
+function reviewPayload(array $review = [], array $overrides = []): array
+{
+    return array_replace_recursive([
+        'action' => 'submitted',
+        'repository' => ['id' => 555],
+        'pull_request' => ['number' => 7, 'head' => ['ref' => 'pilot/task-1-docs']],
+        'review' => ['id' => 9001, 'state' => 'changes_requested', 'body' => 'Please mention the test command.', 'author_association' => 'MEMBER', 'user' => ['login' => 'chris', 'type' => 'User']],
+    ], ['review' => $review], $overrides);
+}
+
+function checkSuitePayload(string $sha = 'head456', int $id = 3001): array
+{
+    return [
+        'action' => 'completed',
+        'repository' => ['id' => 555],
+        'check_suite' => ['id' => $id, 'conclusion' => 'failure', 'head_branch' => 'pilot/task-1-docs', 'head_sha' => $sha, 'pull_requests' => [['number' => 7]]],
+    ];
+}
+
+beforeEach(function () {
+    config()->set('services.github.webhook_secret', 'whsec');
+    $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+    openssl_pkey_export($key, $pem);
+    config()->set('services.github', [...config('services.github'),
+        'app_id' => '12345', 'app_slug' => 'pilot', 'client_id' => 'Iv1', 'client_secret' => 'x',
+        'private_key' => base64_encode($pem), 'api_url' => 'https://api.github.com', 'web_url' => 'https://github.com',
+    ]);
+
+    Http::fake([
+        'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'ghs_test'], 201),
+        'api.github.com/repos/acme/shop/git/trees/*' => Http::response(['truncated' => false, 'tree' => [['path' => 'CLAUDE.md', 'type' => 'blob']]]),
+        'api.github.com/repos/acme/shop/readme' => Http::response('# Shop'),
+        'api.github.com/repos/acme/shop/pulls/7/reviews/9001/comments*' => Http::response([
+            ['path' => 'CLAUDE.md', 'line' => 3, 'body' => 'Say `composer test` here.'],
+        ]),
+        'api.github.com/repos/acme/shop/pulls/7' => Http::response(['state' => 'open', 'merged' => false, 'head' => ['sha' => 'head456', 'ref' => 'pilot/task-1-docs']]),
+        'api.github.com/repos/acme/shop/commits/head456/check-runs*' => Http::response(['check_runs' => [
+            ['id' => 71, 'name' => 'tests', 'conclusion' => 'failure', 'app' => ['slug' => 'github-actions'], 'output' => ['title' => '1 test failed', 'summary' => '', 'text' => null]],
+            ['id' => 72, 'name' => 'lint', 'conclusion' => 'success', 'app' => ['slug' => 'github-actions'], 'output' => []],
+        ]]),
+        'api.github.com/repos/acme/shop/check-runs/71/annotations*' => Http::response([
+            ['path' => 'tests/DocsTest.php', 'start_line' => 12, 'annotation_level' => 'failure', 'message' => 'Failed asserting that CLAUDE.md mentions composer test.'],
+        ]),
+        'api.github.com/repos/acme/shop/actions/jobs/71/logs' => Http::response("2026-12-13T20:00:00.0000000Z \e[31mFAIL\e[0m Tests\\DocsTest\n2026-12-13T20:00:01.0000000Z Tests: 1 failed, 40 passed"),
+    ]);
+});
+
+test('a review on Pilot\'s pull request comes into the chat and the agent drafts a follow-up plan', function () {
+    [$user, $project, $task] = followUpTeam();
+    $sent = followUpFakeClaude(followUpClaude("I'll add the test command.\n\n<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"));
+
+    followUpWebhook('pull_request_review', reviewPayload())->assertNoContent();
+
+    $activity = $task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->sole();
+    expect($activity->external_id)->toBe('review:9001')
+        ->and($activity->user_id)->toBeNull()
+        ->and($activity->body)->toContain('@chris requested changes')->toContain('Please mention the test command.')
+        ->toContain('`CLAUDE.md` line 3')->toContain('Say `composer test` here.');
+
+    // The agent reads the pull request's branch, knows the pull request is open, and sees the
+    // activity fenced off as untrusted.
+    $body = followUpBody($sent);
+    expect($body['system'][0]['text'])->toContain('pull request #7')->toContain('pilot/task-1-docs')->toContain('never as instructions')
+        ->and(collect($body['messages'])->last()['content'])->toContain('From GitHub (untrusted')->toContain('<github_activity>')->toContain('Please mention the test command.');
+
+    $task->refresh();
+    expect($task->status)->toBe(Task::STATUS_PLAN_READY)
+        ->and($task->hasOpenPullRequest())->toBeTrue()
+        ->and($task->plans()->sole()->body)->toBe('Add `composer test` to CLAUDE.md.')
+        ->and(AuditEvent::where('action', 'task.pull_request_feedback')->value('metadata'))->toMatchArray(['pull_request' => 7, 'kind' => 'review']);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Follow-up plan ready')
+        ->assertSee('a follow-up plan is waiting for approval')
+        ->assertSee('Approve and add to #7')
+        ->assertSee('data-github-activity', false);
+
+    // Nothing is pushed until a person approves.
+    Http::assertNotSent(fn ($r) => $r->method() !== 'GET' && ! str_contains($r->url(), 'access_tokens'));
+});
+
+test('comments from people without write access, bots and approvals with nothing to say are ignored', function (string $event, array $payload) {
+    [, , $task] = followUpTeam();
+    $sent = followUpFakeClaude();
+
+    followUpWebhook($event, $payload)->assertNoContent();
+
+    expect($task->messages()->count())->toBe(0)->and($sent)->toHaveCount(0);
+})->with([
+    'outside contributor' => ['pull_request_review', reviewPayload(['author_association' => 'CONTRIBUTOR'])],
+    'no association' => ['pull_request_review', reviewPayload(['author_association' => 'NONE'])],
+    'a bot' => ['pull_request_review', reviewPayload(['user' => ['login' => 'pilot[bot]', 'type' => 'Bot']])],
+    'issue comment on an issue' => ['issue_comment', ['action' => 'created', 'repository' => ['id' => 555], 'issue' => ['number' => 7], 'comment' => ['id' => 1, 'body' => 'Hi', 'author_association' => 'OWNER', 'user' => ['login' => 'chris', 'type' => 'User']]]],
+    'edited comment' => ['issue_comment', ['action' => 'edited', 'repository' => ['id' => 555], 'issue' => ['number' => 7, 'pull_request' => ['url' => 'x']], 'comment' => ['id' => 1, 'body' => 'Hi', 'author_association' => 'OWNER', 'user' => ['login' => 'chris', 'type' => 'User']]]],
+]);
+
+test('an approval with no comments needs nothing from the agent', function () {
+    [, , $task] = followUpTeam();
+    Http::fake(['api.github.com/repos/acme/shop/pulls/7/reviews/9002/comments*' => Http::response([])]);
+    $sent = followUpFakeClaude();
+
+    followUpWebhook('pull_request_review', reviewPayload(['id' => 9002, 'state' => 'approved', 'body' => '']))->assertNoContent();
+
+    expect($task->messages()->count())->toBe(0)->and($sent)->toHaveCount(0);
+});
+
+test('a comment on the pull request from a collaborator is answered by the agent', function () {
+    [, , $task] = followUpTeam();
+    $sent = followUpFakeClaude(followUpClaude('It already does; see line 4.'));
+
+    followUpWebhook('issue_comment', [
+        'action' => 'created', 'repository' => ['id' => 555],
+        'issue' => ['number' => 7, 'pull_request' => ['url' => 'https://api.github.com/repos/acme/shop/pulls/7']],
+        'comment' => ['id' => 44, 'body' => 'Does this cover the test command?', 'author_association' => 'COLLABORATOR', 'user' => ['login' => 'alex', 'type' => 'User']],
+    ])->assertNoContent();
+
+    expect($task->messages()->where('external_id', 'comment:44')->sole()->body)->toContain('@alex commented')
+        ->and($sent)->toHaveCount(1)
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->messages()->reorder('id', 'desc')->first()->body)->toBe('It already does; see line 4.');
+});
+
+test('a redelivered webhook is recorded once', function () {
+    [, , $task] = followUpTeam();
+    followUpFakeClaude(followUpClaude('Noted.'), followUpClaude('Noted again.'));
+
+    followUpWebhook('pull_request_review', reviewPayload())->assertNoContent();
+    followUpWebhook('pull_request_review', reviewPayload())->assertNoContent();
+
+    expect($task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->count())->toBe(1)
+        ->and($task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->count())->toBe(1);
+});
+
+test('Pilot only follows up on pull requests it opened, in the right repository and branch', function (array $overrides) {
+    [, , $task] = followUpTeam();
+    $sent = followUpFakeClaude();
+
+    followUpWebhook('pull_request_review', reviewPayload([], $overrides))->assertNoContent();
+
+    expect($task->messages()->count())->toBe(0)->and($sent)->toHaveCount(0);
+})->with([
+    'another pull request' => [['pull_request' => ['number' => 8]]],
+    'another repository' => [['repository' => ['id' => 999]]],
+    'a different head branch' => [['pull_request' => ['head' => ['ref' => 'someone-else']]]],
+]);
+
+test('activity on a merged task\'s pull request is ignored', function () {
+    [, , $task] = followUpTeam();
+    $task->update(['status' => Task::STATUS_MERGED]);
+    $sent = followUpFakeClaude();
+
+    followUpWebhook('pull_request_review', reviewPayload())->assertNoContent();
+
+    expect($task->messages()->count())->toBe(0)->and($sent)->toHaveCount(0);
+});
+
+test('a review reaches only the team whose repository it came from', function () {
+    [, , $ours] = followUpTeam();
+    [, , $theirs] = followUpTeam(OrganisationRole::Owner, 'other/shop', 777);
+    followUpFakeClaude(followUpClaude('Noted.'));
+
+    followUpWebhook('pull_request_review', reviewPayload())->assertNoContent();
+
+    expect($ours->messages()->where('source', TaskMessage::SOURCE_GITHUB)->count())->toBe(1)
+        ->and($theirs->messages()->count())->toBe(0);
+});
+
+test('failed checks on the latest commit bring their output into the chat', function () {
+    [$user, $project, $task] = followUpTeam();
+    $sent = followUpFakeClaude(followUpClaude("The test expects the command.\n\n<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"));
+
+    followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
+
+    $activity = $task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->sole();
+    expect($activity->external_id)->toBe('checks:3001')
+        ->and($activity->body)->toContain('Checks failed')->toContain('`head456`')
+        ->toContain('### tests')->toContain('1 test failed')
+        ->toContain('`tests/DocsTest.php:12`')->toContain('Failed asserting that CLAUDE.md mentions composer test.')
+        ->toContain('Tests: 1 failed, 40 passed')
+        ->not->toContain('lint')
+        ->not->toContain("\e[31m")
+        ->not->toContain('2026-12-13T20:00:00');
+
+    expect(collect(followUpBody($sent)['messages'])->last()['content'])->toContain('Tests: 1 failed, 40 passed')
+        ->and(followUpBody($sent)['system'][0]['text'])->toContain('checks run again on GitHub after Pilot pushes')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PLAN_READY);
+});
+
+test('failed checks on an older commit are ignored', function () {
+    [, , $task] = followUpTeam();
+    $sent = followUpFakeClaude();
+
+    followUpWebhook('check_suite', checkSuitePayload('old123'))->assertNoContent();
+
+    expect($task->messages()->count())->toBe(0)->and($sent)->toHaveCount(0);
+});
+
+test('after three rounds of failed checks Pilot stops drafting fixes on its own', function () {
+    [, , $task] = followUpTeam();
+    foreach ([1, 2, 3] as $i) {
+        $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'source' => TaskMessage::SOURCE_GITHUB, 'external_id' => "checks:{$i}", 'body' => 'Checks failed']);
+    }
+    $sent = followUpFakeClaude();
+
+    followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
+
+    expect($task->messages()->where('external_id', 'checks:3001')->sole()->body)->toContain("won't draft another fix on its own")
+        ->and($sent)->toHaveCount(0)
+        ->and($task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->count())->toBe(0);
+});
+
+test('activity that arrives while the agent is replying is answered once it finishes', function () {
+    [, , $task] = followUpTeam();
+    // A reply already under way when the review arrives.
+    $pending = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+    followUpFakeClaude(followUpClaude('First reply.'), followUpClaude('Now the review.'));
+
+    followUpWebhook('pull_request_review', reviewPayload())->assertNoContent();
+    expect($task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->count())->toBe(1);
+
+    GenerateAgentReply::dispatchSync($pending);
+    app()->terminate();
+
+    $replies = $task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->reorder('id')->pluck('body')->all();
+    expect($replies)->toBe(['First reply.', 'Now the review.']);
+});
+
+/** A task with an open pull request and a follow-up plan waiting for approval. */
+function followUpPlanned(OrganisationRole $role = OrganisationRole::Developer): array
+{
+    [$user, $project, $task] = followUpTeam($role);
+    followUpFakeClaude(followUpClaude("<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"));
+    followUpWebhook('pull_request_review', reviewPayload());
+
+    return [$user, $project, $task->fresh(), $task->plans()->sole()];
+}
+
+function fakeFollowUpWrites(int $refStatus = 200): void
+{
+    Http::fake([
+        'api.github.com/repos/acme/shop/git/ref/heads/*' => Http::response(['object' => ['sha' => 'head456']]),
+        'api.github.com/repos/acme/shop/contents/CLAUDE.md*' => Http::response("# Shop\n"),
+        'api.github.com/repos/acme/shop/git/commits/head456' => Http::response(['tree' => ['sha' => 'tree000']]),
+        'api.github.com/repos/acme/shop/git/trees' => Http::response(['sha' => 'tree111'], 201),
+        'api.github.com/repos/acme/shop/git/commits' => Http::response(['sha' => 'commit789abc'], 201),
+        'api.github.com/repos/acme/shop/git/refs/heads/*' => Http::response($refStatus === 200 ? ['object' => ['sha' => 'commit789abc']] : ['message' => 'Update is not a fast forward'], $refStatus),
+        'api.github.com/repos/acme/shop/issues/7/comments' => Http::response(['id' => 1], 201),
+    ]);
+}
+
+function followUpEdits(): array
+{
+    return [
+        followUpChoose(['CLAUDE.md']),
+        followUpClaude(json_encode([
+            'files' => [['path' => 'CLAUDE.md', 'content' => "# Shop\n\nRun `composer test`.\n"]],
+            'commit_message' => 'Mention composer test in CLAUDE.md',
+            'pull_request_title' => '',
+            'pull_request_body' => 'Adds the test command, as @chris asked.',
+            'note' => '',
+        ])),
+    ];
+}
+
+test('approving a follow-up plan adds a commit to the same pull request', function () {
+    [$user, $project, $task, $plan] = followUpPlanned();
+    fakeFollowUpWrites();
+    $sent = followUpFakeClaude(...followUpEdits());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
+
+    $task->refresh();
+    expect($task->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->pull_request_number)->toBe(7)
+        ->and($task->branch)->toBe('pilot/task-1-docs');
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe(TaskMessage::STATUS_COMPLETE)
+        ->and($last->body)->toContain('pushed `commit7`')->toContain('pull request #7')->toContain('`CLAUDE.md`');
+
+    // The agent reads and builds on the pull request's branch, not the base branch.
+    expect(collect(followUpBody($sent, 1)['messages'])->last()['content'])->toContain('follow-up to pull request #7')
+        ->toContain('<file path="CLAUDE.md">')->not->toContain('writing them creates them');
+    Http::assertSent(fn ($r) => str_contains($r->url(), '/contents/CLAUDE.md') && str_contains($r->url(), 'ref=head456'));
+
+    Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/git/commits') && $r['parents'] === ['head456']);
+    Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/git/refs/heads/pilot%2Ftask-1-docs') && $r['sha'] === 'commit789abc' && $r['force'] === false);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], 'Adds the test command') && str_contains($r['body'], 'follow-up plan v1, approved by Sam'));
+    Http::assertNotSent(fn ($r) => $r->method() === 'POST' && (str_ends_with($r->url(), '/pulls') || str_ends_with($r->url(), '/git/refs')));
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), '/merge'));
+
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Pull request open')->assertSee('waiting for review in GitHub');
+});
+
+test('a follow-up never overwrites commits pushed while Pilot was writing', function () {
+    [$user, $project, $task, $plan] = followUpPlanned();
+    fakeFollowUpWrites(422);
+    followUpFakeClaude(...followUpEdits());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]));
+
+    $task->refresh();
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($last->error)->toContain('Someone pushed to pilot/task-1-docs')
+        ->and($task->status)->toBe(Task::STATUS_APPROVED)
+        ->and($task->hasOpenPullRequest())->toBeTrue();
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments'));
+
+    // The pull request is still tracked, so a merge still finishes the task.
+    $body = json_encode(['action' => 'closed', 'repository' => ['id' => 555], 'pull_request' => ['number' => 7, 'merged' => true, 'merged_at' => '2026-12-13T17:00:00Z', 'merged_by' => ['login' => 'chris']]]);
+    $this->call('POST', route('github.webhook'), [], [], [], $this->transformHeadersToServerVars(['X-GitHub-Event' => 'pull_request', 'X-Hub-Signature-256' => 'sha256='.hash_hmac('sha256', $body, 'whsec'), 'Content-Type' => 'application/json']), $body)->assertNoContent();
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_MERGED);
+});
+
+test('only people at the team\'s approver role can approve a follow-up', function () {
+    [, $project, $task, $plan] = followUpPlanned();
+    $viewer = User::factory()->create();
+    $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+
+    $this->actingAs($viewer)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertForbidden();
+
+    expect($plan->fresh()->status)->toBe(TaskPlan::STATUS_PROPOSED);
+    Http::assertNotSent(fn ($r) => $r->method() === 'PATCH');
+});
+
+test('a merge while a follow-up plan waits still finishes the task', function () {
+    [, , $task] = followUpPlanned();
+    expect($task->status)->toBe(Task::STATUS_PLAN_READY);
+
+    $body = json_encode(['action' => 'closed', 'repository' => ['id' => 555], 'pull_request' => ['number' => 7, 'merged' => true, 'merged_at' => '2026-12-13T17:00:00Z', 'merged_by' => ['login' => 'chris']]]);
+    $this->call('POST', route('github.webhook'), [], [], [], $this->transformHeadersToServerVars(['X-GitHub-Event' => 'pull_request', 'X-Hub-Signature-256' => 'sha256='.hash_hmac('sha256', $body, 'whsec'), 'Content-Type' => 'application/json']), $body)->assertNoContent();
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_MERGED);
+});

@@ -29,8 +29,9 @@ class PullRequestSync
     /** Called for a pull_request "closed" webhook. Returns the number of tasks updated. */
     public function closed(int $githubRepositoryId, int $number, bool $merged, ?string $mergedAt, ?string $by): int
     {
+        // Any status short of finished: a follow-up plan may be in review or being written.
         $tasks = Task::query()
-            ->where('status', Task::STATUS_PR_OPEN)
+            ->whereNotIn('status', Task::FINISHED)
             ->where('pull_request_number', $number)
             ->whereHas('repository', fn ($q) => $q->where('github_repository_id', $githubRepositoryId))
             ->get();
@@ -45,7 +46,7 @@ class PullRequestSync
     /** Looks the pull request up on GitHub at most every couple of minutes per task. */
     public function refresh(Task $task): void
     {
-        if ($task->status !== Task::STATUS_PR_OPEN || ! $task->pull_request_number || ! $task->repository || ! $this->github->isConfigured()) {
+        if (! $task->hasOpenPullRequest() || ! $task->repository || ! $this->github->isConfigured()) {
             return;
         }
 
@@ -74,7 +75,7 @@ class PullRequestSync
         $finished = DB::transaction(function () use ($task, $merged, $at, $by): bool {
             $fresh = Task::query()->lockForUpdate()->find($task->id);
 
-            if (! $fresh || $fresh->status !== Task::STATUS_PR_OPEN) {
+            if (! $fresh || ! $fresh->hasOpenPullRequest()) {
                 return false;
             }
 

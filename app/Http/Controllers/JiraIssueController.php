@@ -39,7 +39,10 @@ class JiraIssueController extends Controller
             'label' => Str::limit(trim((string) $request->query('label')), 100, ''),
             'sprint' => $request->boolean('sprint'),
             'text' => Str::limit((string) $request->query('text'), 100, ''),
+            // Saved filters apply unless someone turns them off for this search.
+            'use_saved' => ! $request->query->has('use_saved') || $request->boolean('use_saved'),
         ];
+        $savedLinks = $project->jiraLinks()->get()->filter->hasSavedFilters()->values();
         $repositories = $project->repositories()->orderBy('full_name')->get();
         $repository = $repositories->firstWhere('id', (int) $request->query('repository')) ?? $repositories->first();
         $connection = $organisation->hasJiraSite() ? $this->connections->connectionFor($organisation, $request->user()) : null;
@@ -59,7 +62,10 @@ class JiraIssueController extends Controller
                     $filters['status'] = 'open';
                 }
 
-                $result = $this->importer->list($project, $connection, $filters, $page);
+                $result = $this->importer->list($project, $connection, [
+                    ...$filters,
+                    'saved' => $filters['use_saved'] ? $savedLinks->mapWithKeys(fn ($link) => [$link->jira_project_key => $link->savedFilters()])->all() : [],
+                ], $page);
             } catch (InvalidArgumentException $e) {
                 $error = $e->getMessage();
             } catch (JiraNeedsReconnect $e) {
@@ -87,6 +93,7 @@ class JiraIssueController extends Controller
             'statuses' => $statuses,
             'canSeeAll' => $canSeeAll,
             'linkedKeys' => $project->jiraLinks()->pluck('jira_project_key')->all(),
+            'savedLinks' => $savedLinks,
             'issues' => $result['issues'],
             'next' => $result['next'],
             'error' => $error,

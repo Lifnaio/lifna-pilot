@@ -41,10 +41,44 @@
         </div>
     </fieldset>
 
+    <fieldset class="space-y-2" data-saved-filters>
+        <legend class="mb-1.5 text-xs font-medium text-slate-500">Saved filters <span class="font-normal">(applied whenever anyone in the team lists these tickets)</span></legend>
+        <div class="flex flex-wrap items-center gap-2 text-sm text-slate-700">
+            <label for="{{ $field }}-label">Only tickets labelled</label>
+            <x-lifna::input id="{{ $field }}-label" name="{{ $field }}[filter_label]" :value="$link?->filter_label" placeholder="Any label" maxlength="100" class="w-40" />
+        </div>
+        @php($statuses = $link ? ($linkStatuses[$link->jira_project_key] ?? null) : null)
+        @php($hidden = $link?->hiddenStatusIds() ?? [])
+        @if ($statuses)
+            <div>
+                <p class="mb-1.5 text-sm text-slate-700">Hide tickets in these statuses</p>
+                <div class="flex flex-wrap gap-1.5">
+                    @foreach ($statuses as $status)
+                        <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 px-2.5 py-1 text-xs text-slate-700 has-[:checked]:border-rose-200 has-[:checked]:bg-rose-50 has-[:checked]:text-rose-800 has-[:checked]:line-through">
+                            <input type="checkbox" name="{{ $field }}[hidden_statuses][]" value="{{ $status['id'] }}" @checked(in_array($status['id'], $hidden, true)) class="sr-only">
+                            {{ $status['name'] }}
+                        </label>
+                    @endforeach
+                </div>
+            </div>
+        @elseif ($link)
+            {{-- Without the workflow to show, keep what was saved rather than clearing it on save. --}}
+            @foreach ($hidden as $id)
+                <input type="hidden" name="{{ $field }}[hidden_statuses][]" value="{{ $id }}">
+            @endforeach
+            <p class="text-xs text-slate-500">
+                {{ $hidden === [] ? 'No statuses hidden.' : count($hidden).' '.\Illuminate\Support\Str::plural('status', count($hidden)).' hidden.' }}
+                {{ $connection ? 'Pilot couldn\'t load this project\'s statuses from Jira just now.' : 'Link your Atlassian account to choose statuses to hide.' }}
+            </p>
+        @else
+            <p class="text-xs text-slate-500">Save first, then choose statuses to hide.</p>
+        @endif
+    </fieldset>
+
     <div class="group space-y-1.5 text-sm text-slate-700">
         <label class="flex items-start gap-2">
             <input type="checkbox" name="{{ $field }}[pickup]" value="1" @checked($link?->pickup_by) data-pickup class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
-            <span>Pick up tickets labelled <span class="font-mono text-xs">{{ $pickupLabel }}</span> automatically</span>
+            <span>Pick up tickets labelled <span class="font-mono text-xs">{{ $pickupLabel }}</span> automatically <span class="text-slate-500">(skipping hidden statuses)</span></span>
         </label>
         {{-- Overnight planning only means something once pickup is on, so it stays out of the way until then. --}}
         <label class="ml-6 hidden items-start gap-2 group-has-[[data-pickup]:checked]:flex">

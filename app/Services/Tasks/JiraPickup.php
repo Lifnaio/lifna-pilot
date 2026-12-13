@@ -92,6 +92,8 @@ class JiraPickup
             'status' => 'open',
             'jira_project' => $link->jira_project_key,
             'label' => (string) config('pilot.jira.pickup_label'),
+            // Hidden statuses keep tickets out of pickup too. The saved label doesn't apply: the pickup label already opts each ticket in.
+            'saved' => [$link->jira_project_key => ['hidden_status_ids' => $link->hiddenStatusIds()]],
         ]);
         $issues = $this->jira->search($connection, $project->organisation->jira_cloud_id, $jql)['issues'];
         $picked = 0;

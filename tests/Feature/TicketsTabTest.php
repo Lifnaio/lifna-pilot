@@ -247,3 +247,15 @@ test('New task from another team still reaches nothing', function () {
     $this->actingAs($outsider)->get(route('projects.tasks.create', $project))->assertNotFound();
     $this->get(route('projects.tasks.create', [$project, 'write' => 1]))->assertNotFound();
 });
+
+test('the tickets tab narrows each Jira project by its own saved filters only', function () {
+    [$user, $project] = ticketsTeam();
+    $project->jiraLinks()->where('jira_project_key', 'SHOP')->update(['filter_label' => 'AUC', 'hidden_status_ids' => json_encode(['10010'])]);
+
+    $this->actingAs($user)->get(route('projects.tickets', $project))
+        ->assertOk()
+        ->assertSee('SHOP: labelled AUC, hiding Ready to Release');
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && str_contains($r['jql'], 'project in ("SHOP", "HELP") AND (project != "SHOP" OR (labels = "AUC" AND status not in (10010)))'));
+});

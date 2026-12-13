@@ -85,6 +85,7 @@
                 <label class="mb-2 inline-flex items-center gap-2 text-sm text-slate-700">
                     <input type="checkbox" name="sprint" value="1" @checked($filters['sprint']) class="rounded border-slate-300 text-purple-700 focus:ring-purple-700"> Current sprint
                 </label>
+                @include('jira.partials.saved-filters', ['statusNames' => collect($statuses)->pluck('name', 'id')->all(), 'on' => $filters['use_saved']])
                 @if ($repositories->count() > 1)
                     <div>
                         <x-lifna::label for="repository">Repository for new tasks</x-lifna::label>
@@ -137,7 +138,7 @@
 
             @if ($next)
                 <div class="flex justify-end">
-                    <x-lifna::button size="sm" variant="ghost" :href="route('projects.jira.index', [$project, ...array_filter($filters), 'jira_project' => $filters['jira_project'], 'repository' => $repository->id, 'page' => $next])">More <iconify-icon icon="lucide:chevron-right"></iconify-icon></x-lifna::button>
+                    <x-lifna::button size="sm" variant="ghost" :href="route('projects.jira.index', [$project, ...array_filter($filters), 'jira_project' => $filters['jira_project'], 'use_saved' => (int) $filters['use_saved'], 'repository' => $repository->id, 'page' => $next])">More <iconify-icon icon="lucide:chevron-right"></iconify-icon></x-lifna::button>
                 </div>
             @endif
         @endif

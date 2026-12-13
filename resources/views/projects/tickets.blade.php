@@ -64,6 +64,7 @@
                         </select>
                     </div>
                 @endif
+                @include('jira.partials.saved-filters', ['statusNames' => collect($jiraStatuses)->flatten(1)->pluck('name', 'id')->all(), 'on' => $filters['use_saved']])
                 <label class="mb-2 inline-flex items-center gap-2 text-sm text-slate-700">
                     <input type="checkbox" name="hide_imported" value="1" @checked($filters['hide_imported']) class="rounded border-slate-300 text-purple-700 focus:ring-purple-700"> Hide tickets already picked up
                 </label>

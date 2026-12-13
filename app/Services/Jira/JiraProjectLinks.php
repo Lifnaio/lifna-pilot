@@ -17,7 +17,7 @@ class JiraProjectLinks
     /**
      * Replaces a project's Jira links with the given list. Pickup keeps running as whoever first turned it on for a link.
      *
-     * @param  list<array{key: string, purpose?: string, pickup?: bool, overnight?: bool}>  $links
+     * @param  list<array{key: string, purpose?: string, pickup?: bool, overnight?: bool, filter_label?: string, hidden_statuses?: list<string>}>  $links
      */
     public function sync(Project $project, User $actor, array $links): void
     {
@@ -40,6 +40,9 @@ class JiraProjectLinks
                     'purpose' => $purpose,
                     'pickup_by' => ! empty($link['pickup']) ? ($current?->pickup_by ?? $actor->id) : null,
                     'pickup_overnight' => ! empty($link['overnight']),
+                    'filter_label' => trim((string) ($link['filter_label'] ?? '')) ?: null,
+                    // Sorted so the same choice always reads the same in the audit trail.
+                    'hidden_status_ids' => $this->statusIds($link['hidden_statuses'] ?? []) ?: null,
                 ]);
             }
 
@@ -53,13 +56,27 @@ class JiraProjectLinks
     }
 
     /**
+     * @param  list<mixed>  $ids
+     * @return list<string>
+     */
+    private function statusIds(array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('strval', $ids), fn ($id) => preg_match('/^[1-9][0-9]{0,17}$/', $id) === 1)));
+        sort($ids, SORT_NUMERIC);
+
+        return array_slice($ids, 0, JiraProjectLink::MAX_HIDDEN_STATUSES);
+    }
+
+    /**
      * @param  list<JiraProjectLink>  $links
      * @return list<string>
      */
     private function describe(array $links): array
     {
         $described = array_map(fn (JiraProjectLink $link) => $link->jira_project_key.' '.$link->purpose
-            .($link->pickup_by ? ' pickup' : '').($link->pickup_overnight ? ' overnight' : ''), $links);
+            .($link->pickup_by ? ' pickup' : '').($link->pickup_overnight ? ' overnight' : '')
+            .($link->filter_label ? ' label:'.$link->filter_label : '')
+            .($link->hiddenStatusIds() !== [] ? ' hiding:'.implode(',', $link->hiddenStatusIds()) : ''), $links);
         sort($described);
 
         return $described;

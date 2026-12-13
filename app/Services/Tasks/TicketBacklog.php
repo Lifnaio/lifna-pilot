@@ -68,7 +68,7 @@ class TicketBacklog
     }
 
     /**
-     * @param  array{source: string, scope: string, status: string, label: string, hide_imported: bool}  $filters
+     * @param  array{source: string, scope: string, status: string, label: string, hide_imported: bool, use_saved?: bool}  $filters
      * @return array{tickets: list<array<string, mixed>>, errors: array<string, string>, more: array<string, bool>, jira: ?string, github: ?string}
      */
     public function list(Project $project, User $user, array $filters): array
@@ -131,6 +131,7 @@ class TicketBacklog
                 'status' => $filters['status'],
                 'label' => $filters['label'],
                 'jira_projects' => $project->jiraLinks()->pluck('jira_project_key')->all(),
+                'saved' => ($filters['use_saved'] ?? true) ? JiraIssueImporter::savedFilters($project) : [],
             ]));
         } catch (JiraNeedsReconnect $e) {
             $this->connections->unlink($organisation, $user);

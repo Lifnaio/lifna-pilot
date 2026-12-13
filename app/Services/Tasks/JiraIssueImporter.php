@@ -39,7 +39,9 @@ class JiraIssueImporter
     /**
      * Builds the JQL from fixed choices and validated values only, so a filter can never inject its own query.
      *
-     * @param  array{scope?: string, status?: string, jira_project?: ?string, jira_projects?: list<string>, label?: ?string, sprint?: bool, text?: ?string}  $filters
+     * "saved" holds each linked Jira project's saved filters by key. They only narrow tickets from that Jira project.
+     *
+     * @param  array{scope?: string, status?: string, jira_project?: ?string, jira_projects?: list<string>, label?: ?string, sprint?: bool, text?: ?string, saved?: array<string, array{label?: ?string, hidden_status_ids?: list<string>}>}  $filters
      */
     public static function jql(array $filters): string
     {
@@ -86,6 +88,10 @@ class JiraIssueImporter
             $clauses[] = "labels = \"{$label}\"";
         }
 
+        foreach ($filters['saved'] ?? [] as $key => $saved) {
+            $clauses[] = self::savedClause((string) $key, $saved);
+        }
+
         if (! empty($filters['sprint'])) {
             $clauses[] = 'sprint in openSprints()';
         }
@@ -97,6 +103,54 @@ class JiraIssueImporter
         }
 
         return implode(' AND ', array_filter($clauses)).' ORDER BY updated DESC';
+    }
+
+    /** @param  array{label?: ?string, hidden_status_ids?: list<string>}  $saved */
+    private static function savedClause(string $key, array $saved): ?string
+    {
+        $key = strtoupper(trim($key));
+
+        if (! preg_match(self::PROJECT_PATTERN, $key)) {
+            throw new InvalidArgumentException('A Jira project key is letters and numbers, like SHOP.');
+        }
+
+        $conditions = [];
+        $label = (string) ($saved['label'] ?? '');
+
+        if ($label !== '') {
+            if (! preg_match(self::LABEL_PATTERN, $label)) {
+                throw new InvalidArgumentException('A Jira label is letters, numbers, dots, dashes and underscores.');
+            }
+            $conditions[] = "labels = \"{$label}\"";
+        }
+
+        $ids = array_values(array_unique(array_map('strval', $saved['hidden_status_ids'] ?? [])));
+
+        foreach ($ids as $id) {
+            if (! preg_match('/^[1-9][0-9]{0,17}$/', $id)) {
+                throw new InvalidArgumentException('A Jira status id is a number.');
+            }
+        }
+
+        if ($ids !== []) {
+            $conditions[] = 'status not in ('.implode(', ', $ids).')';
+        }
+
+        // Tickets from other Jira projects pass straight through, so one project's filters never hide another's tickets.
+        return $conditions === [] ? null : "(project != \"{$key}\" OR (".implode(' AND ', $conditions).'))';
+    }
+
+    /**
+     * The saved filters of a Pilot project's linked Jira projects, ready for jql().
+     *
+     * @return array<string, array{label: string, hidden_status_ids: list<string>}>
+     */
+    public static function savedFilters(Project $project): array
+    {
+        return $project->jiraLinks()->get()
+            ->filter->hasSavedFilters()
+            ->mapWithKeys(fn (JiraProjectLink $link) => [$link->jira_project_key => $link->savedFilters()])
+            ->all();
     }
 
     /** @return list<array{key: string, name: string}> */

@@ -42,7 +42,7 @@ class PlanImplementer
     private const CHOOSE_TOOL = 'choose_files';
 
     private const LOOKUP_INSTRUCTIONS = <<<'TXT'
-        First find the files the plan touches. The file list in the repository context can be incomplete, so use list_directory, find_files, search_code and read_file to find the real paths and read what you need, rather than guessing.
+        First find the files the plan touches. The repository context shows only folders and file counts, so use list_directory, find_files, search_code and read_file to find the real paths and read what you need, rather than guessing.
         When you know which files to change, call choose_files once. List the existing files you need to read and every file you will create or change. If you can't carry out the plan, call choose_files with no files to write and explain why in note, so the team can adjust the plan.
         TXT;
 
@@ -66,7 +66,7 @@ class PlanImplementer
     public function run(TaskPlan $plan, TaskMessage $progress): void
     {
         $task = $plan->task()->with('project.organisation', 'repository.installation')->first();
-        $usage = ['model' => null, 'input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0];
+        $usage = ['stage' => TaskMessage::STAGE_BUILD, 'model' => null, 'input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'cache_write_1h_tokens' => 0];
 
         try {
             $summary = $this->implement($task, $plan, $usage);
@@ -97,7 +97,7 @@ class PlanImplementer
         $installationId = (int) $repository->installation->installation_id;
         $system = [
             ['text' => self::INSTRUCTIONS],
-            ['text' => "<repository_context>\n".($this->context->for($repository) ?? 'Not available.')."\n</repository_context>", 'cache' => true],
+            ['text' => "<repository_context>\n".($this->context->overview($repository) ?? 'Not available.')."\n</repository_context>", 'cache' => true],
         ];
         $followUp = $task->hasOpenPullRequest();
         $planText = "Task: {$task->title}\n\n{$task->description}\n\nApproved plan (v{$plan->version}):\n{$plan->body}";
@@ -294,7 +294,8 @@ class PlanImplementer
 
         for ($round = 1; $round <= self::MAX_LOOKUP_ROUNDS + 1; $round++) {
             try {
-                $response = $this->chat->send($credential->api_key, $credential->chatModel(), $system, $messages, 4000, tools: $definitions);
+                $response = $this->chat->send($credential->api_key, $credential->chatModel(), $system, $messages, 4000,
+                    outputConfig: ['effort' => config('pilot.ai.agent_effort')], tools: $definitions);
             } catch (AuthenticationException) {
                 throw new PlanImplementationFailed('Anthropic rejected the Claude API key. An owner or admin can replace it under AI providers.');
             }
@@ -384,7 +385,7 @@ class PlanImplementer
     {
         try {
             $response = $this->chat->send($credential->api_key, $credential->chatModel(), $system, [['role' => 'user', 'content' => $prompt]], $maxTokens,
-                outputConfig: ['format' => ['type' => 'json_schema', 'schema' => $schema]]);
+                outputConfig: ['effort' => config('pilot.ai.agent_effort'), 'format' => ['type' => 'json_schema', 'schema' => $schema]]);
         } catch (AuthenticationException) {
             throw new PlanImplementationFailed('Anthropic rejected the Claude API key. An owner or admin can replace it under AI providers.');
         }
@@ -417,6 +418,7 @@ class PlanImplementer
         $usage['output_tokens'] += $response->usage->outputTokens;
         $usage['cache_read_tokens'] += $response->usage->cacheReadInputTokens ?? 0;
         $usage['cache_write_tokens'] += $response->usage->cacheCreationInputTokens ?? 0;
+        $usage['cache_write_1h_tokens'] += $response->usage->cacheCreation?->ephemeral1hInputTokens ?? 0;
     }
 
     private function cleanPath(string $path): ?string

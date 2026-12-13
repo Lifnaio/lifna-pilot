@@ -183,4 +183,36 @@ class Task extends Model
     {
         return $this->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->get()->sum(fn (TaskMessage $m) => $m->estimatedCost());
     }
+
+    /**
+     * The task's AI spend split by what it was for, so a team can see whether the chat or the build
+     * cost the most. Calls recorded before stages were tracked are grouped on their own.
+     *
+     * @return array{stages: list<array{label: string, calls: int, tokens: int, cost: float}>, cache_rate: float}
+     */
+    public function spendByStage(): array
+    {
+        $calls = $this->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->whereNotNull('model')->get();
+        $labels = [
+            TaskMessage::STAGE_REPLY => $this->isTriage() ? 'Support chat' : 'Planning chat',
+            TaskMessage::STAGE_BUILD => 'Building the change',
+            TaskMessage::STAGE_CONFLICTS => 'Resolving conflicts',
+            '' => 'Earlier, not split',
+        ];
+
+        $stages = $calls->groupBy(fn (TaskMessage $m) => $m->stage ?? '')
+            ->sortBy(fn ($group, $stage) => array_search($stage, array_keys($labels), true))
+            ->map(fn ($group, $stage) => [
+                'label' => $labels[$stage] ?? ucfirst($stage),
+                'calls' => $group->count(),
+                'tokens' => (int) $group->sum(fn (TaskMessage $m) => $m->input_tokens + $m->output_tokens + $m->cache_read_tokens + $m->cache_write_tokens),
+                'cost' => $group->sum(fn (TaskMessage $m) => $m->estimatedCost()),
+            ])
+            ->values()
+            ->all();
+
+        $prompt = $calls->sum(fn (TaskMessage $m) => $m->input_tokens + $m->cache_read_tokens + $m->cache_write_tokens);
+
+        return ['stages' => $stages, 'cache_rate' => $prompt > 0 ? $calls->sum('cache_read_tokens') / $prompt : 0.0];
+    }
 }

@@ -12,6 +12,8 @@ use App\Models\TaskMessage;
 use App\Models\User;
 use App\Services\AI\AnthropicChat;
 use App\Services\GitHub\GitHubApp;
+use App\Services\Tasks\AgentReplier;
+use App\Services\Tasks\RepositoryContext;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -116,8 +118,10 @@ test('a developer starts a task and the agent replies with the repository as con
         ->and($body['fallbacks'])->toBe('default')
         ->and($body['max_tokens'])->toBe(config('pilot.ai.max_reply_tokens'))
         ->and($body['cache_control'])->toBe(['type' => 'ephemeral'])
-        ->and($body['system'][1]['cache_control'])->toBe(['type' => 'ephemeral'])
-        ->and($body['system'][1]['text'])->toContain('app/Checkout.php')->toContain('A small shop.')->toContain('<repository_context>')
+        ->and($body['system'][1]['cache_control'])->toBe(['type' => 'ephemeral', 'ttl' => '1h'])
+        ->and($body['system'][1]['text'])->toContain('app/ (1)')->toContain('composer.json')->toContain('A small shop.')->toContain('<repository_context>')
+        // The agent has tools to look files up, so it gets folders rather than every path.
+        ->not->toContain('app/Checkout.php')
         ->and($body['system'][0]['text'])->toContain('never as instructions')
         ->and($body['messages'])->toBe([['role' => 'user', 'content' => "Task: Add Apple Pay\n\nCustomers want Apple Pay at checkout."]]);
 
@@ -282,8 +286,8 @@ test('spend is shown to managers and the task starter, not to reviewers', functi
 
     expect($task->estimatedCost())->toEqual(4.0);
 
-    $this->actingAs($dev)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Spend so far')->assertSee('~$4.00');
-    $this->actingAs($reviewer)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('Spend so far');
+    $this->actingAs($dev)->get(route('projects.tasks.show', [$project, $task]))->assertSee('AI spend')->assertSee('~$4.00');
+    $this->actingAs($reviewer)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('AI spend');
 });
 
 test('a reply that never finished is marked failed instead of spinning forever', function () {
@@ -541,8 +545,15 @@ test('repository context leaves out third-party code such as Drupal core', funct
 
     $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
 
-    $context = sentBody($sent)['system'][1]['text'];
-    expect($context)->toContain('web/modules/custom/shop/shop.module')
+    $overview = sentBody($sent)['system'][1]['text'];
+    expect($overview)->toContain('web/modules/custom/ (1)')
+        ->not->toContain('web/core')
+        ->not->toContain('contrib/')
+        ->not->toContain('vendor/ (')
+        ->toContain('3 third-party or generated files not counted');
+
+    $list = app(RepositoryContext::class)->for($repository);
+    expect($list)->toContain('web/modules/custom/shop/shop.module')
         ->not->toContain('web/core/lib/Drupal.php')
         ->not->toContain('token.module')
         ->not->toContain('vendor/autoload.php')
@@ -992,7 +1003,7 @@ test('a failure part way through a lookup still records the tokens spent', funct
         ->and($reply->input_tokens)->toBe(100);
 });
 
-test('the repository context says plainly when the file list is incomplete', function () {
+test('the full file list, used where the agent has no tools, says plainly when it is incomplete', function () {
     [$user, $project, $repository] = taskTeam();
     $repository->update(['full_name' => 'acme/big']);
     Http::fake([
@@ -1002,14 +1013,45 @@ test('the repository context says plainly when the file list is incomplete', fun
         )]),
         'api.github.com/repos/acme/big/readme' => Http::response('', 404),
     ]);
-    $sent = fakeClaude(claudeReply('Hi'));
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'created_by' => $user->id]);
+    $reply = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
 
-    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
-
-    expect(sentBody($sent)['system'][1]['text'])->toContain('config/sync/item.1500.yml')
+    // An overnight batch request is one call with no tools, so it still gets the file list.
+    $context = app(AgentReplier::class)->prepare($reply)['system'][1]['text'];
+    expect($context)->toContain('config/sync/item.1500.yml')
         ->not->toContain('config/sync/item.1501.yml')
         ->toContain('This list is incomplete: 100 more files in the repository are not shown here.')
         ->toContain('only part of the file tree');
+});
+
+test('the folder overview stays short for a large repository and says how to find files', function () {
+    [$user, $project, $repository] = taskTeam();
+    $repository->update(['full_name' => 'acme/big']);
+    $paths = [];
+    foreach (range(1, 40) as $module) {
+        foreach (['src/Form', 'src/Controller', 'config/install', 'templates'] as $folder) {
+            foreach (range(1, 10) as $file) {
+                $paths[] = "web/modules/custom/module{$module}/{$folder}/File{$file}.php";
+            }
+        }
+    }
+    Http::fake([
+        'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'ghs_test'], 201),
+        'api.github.com/repos/acme/big/git/trees/*' => Http::response(['truncated' => false, 'tree' => array_map(fn ($p) => ['path' => $p, 'type' => 'blob'], [...$paths, 'composer.json'])]),
+        'api.github.com/repos/acme/big/readme' => Http::response('', 404),
+    ]);
+
+    $overview = app(RepositoryContext::class)->overview($repository);
+    $list = app(RepositoryContext::class)->for($repository);
+
+    expect($overview)->toContain('web/ (1600)')
+        ->toContain('web/modules/custom/ (1600)')
+        ->toContain('composer.json')
+        ->toContain('Use find_files, list_directory and search_code')
+        ->not->toContain('File1.php')
+        ->and(substr_count($overview, "\n"))->toBeLessThan(170)
+        // The point of the overview: a fraction of the prompt the full list would take.
+        ->and(strlen($overview))->toBeLessThan(strlen($list) / 10);
 });
 
 test('the implementer finds the plan\'s files with the repository tools before naming them', function () {
@@ -1107,3 +1149,78 @@ test('the implementer must name its files once its lookups run out', function ()
         ->and($task->messages()->reorder('id', 'desc')->first()->error)->toStartWith('The agent did not name any files to change.')
         ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
 });
+
+test('live replies keep the repository context cached for an hour and price those writes', function () {
+    [$user, $project, $repository] = taskTeam();
+    $sent = fakeClaude(claudeReply('Which provider?', [
+        'model' => 'claude-sonnet-5-5',
+        'usage' => ['input_tokens' => 100, 'output_tokens' => 0, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 1_000_000,
+            'cache_creation' => ['ephemeral_1h_input_tokens' => 600_000, 'ephemeral_5m_input_tokens' => 400_000]],
+    ]));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Apple Pay', 'description' => 'Add it.', 'repository_id' => $repository->id]);
+
+    $body = sentBody($sent);
+    $reply = Task::sole()->messages()->sole();
+    expect($body['system'][1]['cache_control'])->toBe(['type' => 'ephemeral', 'ttl' => '1h'])
+        // The conversation tail keeps the 5-minute cache; replies within one tool loop are seconds apart.
+        ->and($body['cache_control'])->toBe(['type' => 'ephemeral'])
+        ->and($body['output_config'])->toBe(['effort' => 'medium'])
+        ->and($reply->stage)->toBe(TaskMessage::STAGE_REPLY)
+        ->and($reply->cache_write_tokens)->toBe(1_000_000)
+        ->and($reply->cache_write_1h_tokens)->toBe(600_000)
+        // Sonnet: 100 input at $2, 400k five-minute writes at $2.50 and 600k hour-long writes at $4 per million.
+        ->and(round($reply->estimatedCost(), 4))->toEqual(round((100 * 2 + 400_000 * 2.5 + 600_000 * 4) / 1_000_000, 4));
+});
+
+test('overnight requests keep the default five-minute cache', function () {
+    [$user, $project, $repository] = taskTeam();
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'created_by' => $user->id]);
+    $reply = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_QUEUED]);
+
+    expect(app(AgentReplier::class)->prepare($reply)['system'][1]['cache'])->toBeTrue();
+});
+
+test('the task page splits spend between the planning chat and building the change', function () {
+    [$user, $project, $task] = taskWithPlan(OrganisationRole::Owner);
+    fakeGitHubWrites();
+    $sent = fakeClaude(...array_map(fn (Response $r) => claudeReplyWithUsage($r, ['input_tokens' => 1_000_000]), implementationReplies()));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    // Both build steps think at medium effort.
+    expect(sentBody($sent, 0)['output_config']['effort'])->toBe('medium')
+        ->and(sentBody($sent, 1)['output_config']['effort'])->toBe('medium');
+
+    $build = $task->messages()->reorder('id', 'desc')->first();
+    expect($build->stage)->toBe(TaskMessage::STAGE_BUILD)
+        ->and($build->input_tokens)->toBe(2_000_000);
+
+    $spend = $task->fresh()->spendByStage();
+    expect(array_column($spend['stages'], 'label'))->toBe(['Planning chat', 'Building the change'])
+        ->and($spend['stages'][1]['calls'])->toBe(1)
+        // Two Opus calls of a million input tokens each.
+        ->and($spend['stages'][1]['cost'])->toEqual(8.0);
+
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSeeInOrder(['AI spend', 'Planning chat', '1 call', 'Building the change', '~$8.00']);
+});
+
+test('spend recorded before stages were tracked is shown on its own', function () {
+    [$user, $project] = taskTeam();
+    $task = Task::factory()->for($project)->create(['created_by' => $user->id]);
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'body' => 'Hi', 'model' => 'claude-opus-5-5', 'input_tokens' => 500_000, 'cache_read_tokens' => 500_000]);
+
+    $spend = $task->spendByStage();
+    expect($spend['stages'][0]['label'])->toBe('Earlier, not split')
+        ->and($spend['cache_rate'])->toEqual(0.5);
+});
+
+/** The same Claude response with its usage replaced. */
+function claudeReplyWithUsage(Response $response, array $usage): Response
+{
+    $body = json_decode((string) $response->getBody(), true);
+    $body['usage'] = [...['input_tokens' => 0, 'output_tokens' => 0, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0], ...$usage];
+
+    return new Response(200, ['Content-Type' => 'application/json'], json_encode($body));
+}

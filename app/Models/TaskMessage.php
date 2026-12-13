@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['task_id', 'user_id', 'role', 'source', 'external_id', 'body', 'status', 'batch_id', 'error', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens'])]
+#[Fillable(['task_id', 'user_id', 'role', 'source', 'external_id', 'body', 'status', 'batch_id', 'error', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cache_write_1h_tokens', 'stage'])]
 class TaskMessage extends Model
 {
     public const ROLE_USER = 'user';
@@ -26,6 +26,15 @@ class TaskMessage extends Model
     public const STATUS_QUEUED = 'queued';
 
     public const BATCH_DISCOUNT = 0.5;
+
+    /** A reply in the task chat, live or overnight. */
+    public const STAGE_REPLY = 'reply';
+
+    /** Carrying out an approved plan: finding the files and writing the change. */
+    public const STAGE_BUILD = 'build';
+
+    /** Merging the base branch into an open pull request whose files conflict. */
+    public const STAGE_CONFLICTS = 'conflicts';
 
     /** @return BelongsTo<Task, $this> */
     public function task(): BelongsTo
@@ -61,17 +70,32 @@ class TaskMessage extends Model
 
     public function estimatedCost(): float
     {
-        $price = config("pilot.ai.prices.{$this->model}");
+        return self::costOf($this->model, $this->getAttributes(), $this->wasBatched());
+    }
+
+    /**
+     * Estimated US dollars for a set of token counts, from the prices in config/pilot.php.
+     *
+     * @param  array<string, mixed>|object  $tokens  input_tokens, output_tokens, cache_read_tokens, cache_write_tokens and cache_write_1h_tokens
+     */
+    public static function costOf(?string $model, array|object $tokens, bool $batched = false): float
+    {
+        $price = config("pilot.ai.prices.{$model}");
 
         if (! $price) {
             return 0.0;
         }
 
-        $cost = ($this->input_tokens * $price['input']
-            + $this->output_tokens * $price['output']
-            + $this->cache_read_tokens * $price['cache_read']
-            + $this->cache_write_tokens * $price['cache_write']) / 1_000_000;
+        $tokens = (array) $tokens;
+        $hour = (int) ($tokens['cache_write_1h_tokens'] ?? 0);
 
-        return $this->wasBatched() ? $cost * self::BATCH_DISCOUNT : $cost;
+        $cost = ((int) ($tokens['input_tokens'] ?? 0) * $price['input']
+            + (int) ($tokens['output_tokens'] ?? 0) * $price['output']
+            + (int) ($tokens['cache_read_tokens'] ?? 0) * $price['cache_read']
+            // cache_write_tokens includes the hour-long writes, which cost more.
+            + ((int) ($tokens['cache_write_tokens'] ?? 0) - $hour) * $price['cache_write']
+            + $hour * ($price['cache_write_1h'] ?? $price['cache_write'] * 1.6)) / 1_000_000;
+
+        return $batched ? $cost * self::BATCH_DISCOUNT : $cost;
     }
 }

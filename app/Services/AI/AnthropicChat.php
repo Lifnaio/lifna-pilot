@@ -15,7 +15,7 @@ class AnthropicChat
     public function __construct(private readonly ?ClientInterface $http = null) {}
 
     /**
-     * @param  list<array{text: string, cache?: bool}>  $system
+     * @param  list<array{text: string, cache?: bool|string}>  $system  cache is true for the 5-minute cache, or '1h' to keep the block for an hour
      * @param  list<array{role: string, content: string|list<array<string, mixed>>}>  $messages
      * @param  list<array<string, mixed>>|null  $tools
      */
@@ -70,7 +70,11 @@ class AnthropicChat
             'system' => array_map(fn (array $block) => array_filter([
                 'type' => 'text',
                 'text' => $block['text'],
-                'cacheControl' => ($block['cache'] ?? false) ? ['type' => 'ephemeral'] : null,
+                'cacheControl' => match ($block['cache'] ?? false) {
+                    false => null,
+                    '1h' => ['type' => 'ephemeral', 'ttl' => '1h'],
+                    default => ['type' => 'ephemeral'],
+                },
             ]), $system),
             'thinking' => $thinking,
             'outputConfig' => $outputConfig,

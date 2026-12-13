@@ -100,7 +100,7 @@ class ConflictResolver
     public function run(Task $task, TaskMessage $progress): void
     {
         $task = $task->fresh(['project.organisation', 'repository.installation']);
-        $usage = ['model' => null, 'input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0];
+        $usage = ['stage' => TaskMessage::STAGE_CONFLICTS, 'model' => null, 'input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'cache_write_1h_tokens' => 0];
 
         try {
             $summary = $this->resolve($task, $usage);
@@ -314,6 +314,7 @@ class ConflictResolver
         $usage['output_tokens'] += $response->usage->outputTokens;
         $usage['cache_read_tokens'] += $response->usage->cacheReadInputTokens ?? 0;
         $usage['cache_write_tokens'] += $response->usage->cacheCreationInputTokens ?? 0;
+        $usage['cache_write_1h_tokens'] += $response->usage->cacheCreation?->ephemeral1hInputTokens ?? 0;
 
         if ($response->stopReason === 'refusal') {
             throw new PlanImplementationFailed('Claude declined to resolve these conflicts.');

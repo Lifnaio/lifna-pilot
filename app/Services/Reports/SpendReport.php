@@ -19,7 +19,7 @@ class SpendReport
     // Overnight replies went through the Message Batches API, which bills at half price.
     private const BATCHED = 'case when m.batch_id is null then 0 else 1 end';
 
-    private const TOKENS = 'sum(m.input_tokens) as input_tokens, sum(m.output_tokens) as output_tokens, sum(m.cache_read_tokens) as cache_read_tokens, sum(m.cache_write_tokens) as cache_write_tokens, count(*) as replies';
+    private const TOKENS = 'sum(m.input_tokens) as input_tokens, sum(m.output_tokens) as output_tokens, sum(m.cache_read_tokens) as cache_read_tokens, sum(m.cache_write_tokens) as cache_write_tokens, sum(m.cache_write_1h_tokens) as cache_write_1h_tokens, count(*) as replies';
 
     /** @return array{total: array<string, mixed>, daily: list<array{date: string, cost: float}>, models: Collection, projects: Collection, members: Collection, tasks: Collection} */
     public function for(Organisation $organisation, Carbon $from, Carbon $to, ?int $projectId = null): array
@@ -91,10 +91,7 @@ class SpendReport
         $input = $output = $read = $write = 0;
 
         foreach ($rows as $row) {
-            $price = config('pilot.ai.prices.'.$row->model) ?? ['input' => 0, 'output' => 0, 'cache_read' => 0, 'cache_write' => 0];
-            $rowCost = ($row->input_tokens * $price['input'] + $row->output_tokens * $price['output']
-                + $row->cache_read_tokens * $price['cache_read'] + $row->cache_write_tokens * $price['cache_write']) / 1_000_000;
-            $cost += ($row->batched ?? 0) ? $rowCost * TaskMessage::BATCH_DISCOUNT : $rowCost;
+            $cost += TaskMessage::costOf($row->model, $row, (bool) ($row->batched ?? 0));
             $input += (int) $row->input_tokens;
             $output += (int) $row->output_tokens;
             $read += (int) $row->cache_read_tokens;

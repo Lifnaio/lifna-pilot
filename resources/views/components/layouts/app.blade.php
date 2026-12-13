@@ -154,9 +154,12 @@
                         </button>
                     </form>
                 </div>
-                @if (filled(config('app.version')))
-                    <p class="mt-1 px-2 text-[11px] font-medium text-slate-400 group-data-[collapsed=true]/sidebar:hidden">Pilot {{ config('app.version') }}</p>
-                @endif
+                <p class="mt-1 px-2 text-[11px] font-medium text-slate-400 group-data-[collapsed=true]/sidebar:hidden">
+                    @if (filled(config('app.version')))
+                        Pilot {{ config('app.version') }} <span aria-hidden="true">·</span>
+                    @endif
+                    <a href="{{ route('privacy') }}" class="hover:text-purple-700">Privacy</a>
+                </p>
             </div>
         </aside>
         {{-- Runs before first paint so a collapsed sidebar doesn't flash open on every page load. --}}

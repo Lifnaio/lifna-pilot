@@ -25,6 +25,7 @@ use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard');
+Route::view('/privacy', 'privacy')->name('privacy');
 
 // GitHub signs every delivery, so this needs neither a session nor a CSRF token.
 Route::post('/github/webhook', GitHubWebhookController::class)

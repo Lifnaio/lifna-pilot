@@ -267,14 +267,18 @@ class AgentReplier
 
         $messages = $task->messages()
             ->where('id', '<', $reply->id)
-            ->where('status', TaskMessage::STATUS_COMPLETE)
+            ->where(fn ($q) => $q->where('status', TaskMessage::STATUS_COMPLETE)
+                // A failed build that explained itself, so the agent can revise the plan from it.
+                ->orWhere(fn ($q) => $q->where('status', TaskMessage::STATUS_FAILED)->whereNotNull('body')))
             ->with('user:id,name')
             ->get();
 
         foreach ($messages as $message) {
-            $content = $message->role === TaskMessage::ROLE_USER
-                ? ($message->user?->name ?? 'A team member').": {$message->body}"
-                : (string) $message->body;
+            $content = match (true) {
+                $message->role === TaskMessage::ROLE_USER => ($message->user?->name ?? 'A team member').": {$message->body}",
+                $message->status === TaskMessage::STATUS_FAILED => "(Carrying out the approved plan failed: {$message->error})\n\n{$message->body}",
+                default => (string) $message->body,
+            };
 
             $last = array_key_last($turns);
 

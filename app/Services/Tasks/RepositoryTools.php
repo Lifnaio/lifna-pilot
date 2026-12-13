@@ -11,9 +11,9 @@ use Throwable;
 
 /**
  * Read-only tools the task agent uses to look around the task's repository before it asks the
- * team anything. They only read, through the project's own installation token, from the
- * repository's default branch; nothing runs and nothing is written. Results are untrusted
- * repository content and are framed as such for the model.
+ * team anything, and the implementer uses to find the files a plan touches. They only read,
+ * through the project's own installation token; nothing runs and nothing is written. Results
+ * are untrusted repository content and are framed as such for the model.
  */
 class RepositoryTools
 {
@@ -40,12 +40,18 @@ class RepositoryTools
 
     private int $searches = 0;
 
+    private ?string $ref = null;
+
     public function __construct(private readonly GitHubApp $github) {}
 
-    /** Starts a fresh reply against one repository. */
-    public function start(ProjectRepository $repository): static
+    /**
+     * Starts a fresh reply against one repository, reading its default branch unless another is
+     * given (the implementer reads the branch its pull request will target).
+     */
+    public function start(ProjectRepository $repository, ?string $ref = null): static
     {
         $this->repository = $repository;
+        $this->ref = $ref;
         $this->tree = null;
         $this->bytesRead = 0;
         $this->read = [];
@@ -327,7 +333,7 @@ class RepositoryTools
 
     private function ref(): string
     {
-        return $this->repository->default_branch;
+        return $this->ref ?? $this->repository->default_branch;
     }
 
     /** @return array{content: string, error: bool} */

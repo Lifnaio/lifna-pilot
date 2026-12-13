@@ -33,6 +33,16 @@ class PlanImplementer
 
     private const MAX_WRITE_BYTES = 300_000;
 
+    // Rounds of repository lookups before the agent must name its files.
+    private const MAX_LOOKUP_ROUNDS = 12;
+
+    private const CHOOSE_TOOL = 'choose_files';
+
+    private const LOOKUP_INSTRUCTIONS = <<<'TXT'
+        First find the files the plan touches. The file list in the repository context can be incomplete, so use list_directory, find_files, search_code and read_file to find the real paths and read what you need, rather than guessing.
+        When you know which files to change, call choose_files once. List the existing files you need to read and every file you will create or change. If you can't carry out the plan, call choose_files with no files to write and explain why in note, so the team can adjust the plan.
+        TXT;
+
     private const INSTRUCTIONS = <<<'TXT'
         You are Pilot's development agent. A person has approved the plan below, and you are now carrying it out.
         You cannot run code or tests. You make the change by writing complete file contents, which Pilot commits to a new branch and opens as a draft pull request for review.
@@ -46,6 +56,7 @@ class PlanImplementer
         private readonly RepositoryContext $context,
         private readonly BranchNamer $branches,
         private readonly BudgetGuard $budget,
+        private readonly RepositoryTools $tools,
     ) {}
 
     public function run(TaskPlan $plan, TaskMessage $progress): void
@@ -57,7 +68,7 @@ class PlanImplementer
             $summary = $this->implement($task, $plan, $usage);
             $progress->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => $summary, ...$usage])->save();
         } catch (PlanImplementationFailed $e) {
-            $progress->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => $e->getMessage(), ...$usage])->save();
+            $progress->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => $e->getMessage(), 'body' => $e->explanation, ...$usage])->save();
             $task->update(['status' => Task::STATUS_APPROVED]);
         } catch (Throwable $e) {
             Log::warning('Plan implementation failed', ['task_id' => $task->id, 'error' => $e->getMessage()]);
@@ -85,24 +96,6 @@ class PlanImplementer
             ['text' => "<repository_context>\n".($this->context->for($repository) ?? 'Not available.')."\n</repository_context>", 'cache' => true],
         ];
         $planText = "Task: {$task->title}\n\n{$task->description}\n\nApproved plan (v{$plan->version}):\n{$plan->body}";
-
-        // Step 1: which files to read and which to write.
-        $choice = $this->ask($credential, $system, $planText."\n\nList the existing files you need to read, and every file you will create or change.", [
-            'type' => 'object',
-            'properties' => [
-                'read' => ['type' => 'array', 'items' => ['type' => 'string']],
-                'write' => ['type' => 'array', 'items' => ['type' => 'string']],
-            ],
-            'required' => ['read', 'write'],
-            'additionalProperties' => false,
-        ], 2000, $usage);
-
-        $write = array_slice(array_values(array_unique(array_filter(array_map(fn ($p) => $this->cleanPath($p), $choice['write'] ?? [])))), 0, self::MAX_FILES);
-
-        if ($write === []) {
-            throw new PlanImplementationFailed('The agent did not name any files to change. Ask it in the chat what it needs.');
-        }
-
         $base = $repository->pullRequestBase();
 
         try {
@@ -113,21 +106,37 @@ class PlanImplementer
             }
             throw $e;
         }
-        $toRead = array_slice(array_values(array_unique(array_filter(array_map(fn ($p) => $this->cleanPath($p), [...$write, ...($choice['read'] ?? [])])))), 0, self::MAX_FILES);
+
+        // Step 1: look around the repository, then say which files to read and which to write.
+        $tools = $this->tools->start($repository, $base);
+        $choice = $this->chooseFiles($credential, $system, $planText, $tools, $usage);
+
+        $write = array_slice(array_values(array_unique(array_filter(array_map(fn ($p) => $this->cleanPath((string) $p), $choice['write'])))), 0, self::MAX_FILES);
+
+        if ($write === []) {
+            throw new PlanImplementationFailed('The agent did not name any files to change. Reply in the chat to adjust the plan, or try again.', $this->explanation($choice['note']));
+        }
+
+        $toRead = array_slice(array_values(array_unique(array_filter(array_map(fn ($p) => $this->cleanPath((string) $p), [...$write, ...$choice['read']])))), 0, self::MAX_FILES);
 
         $sources = [];
+        $missing = [];
         foreach ($toRead as $path) {
             $content = $this->github->fileContent($installationId, $repository->full_name, $path, $baseSha);
             if ($content !== null) {
                 $sources[] = "<file path=\"{$path}\">\n".mb_strcut($content, 0, self::MAX_READ_BYTES)."\n</file>";
+            } elseif (in_array($path, $write, true)) {
+                $missing[] = $path;
             }
         }
 
         // Step 2: the edits themselves.
         $result = $this->ask($credential, $system, $planText
             ."\n\nCurrent contents of the relevant files (files that don't exist yet are not listed):\n".implode("\n\n", $sources)
-            ."\n\nYou may write only these files: ".implode(', ', $write)
-            .".\nReturn the complete new contents of each file you create or change, a one-line commit message, and a pull request title and description that explain the change and how to check it.", [
+            ."\n\nYou may write only these files: ".implode(', ', $write).'.'
+            .($missing ? "\nThese don't exist on {$base} yet, so writing them creates them: ".implode(', ', $missing).'.' : '')
+            ."\nReturn the complete new contents of each file you create or change, a one-line commit message, and a pull request title and description that explain the change and how to check it."
+            ."\nIf you can't make the change, return no files and explain why in note, in a sentence or two for the team.", [
                 'type' => 'object',
                 'properties' => [
                     'files' => ['type' => 'array', 'items' => [
@@ -139,8 +148,9 @@ class PlanImplementer
                     'commit_message' => ['type' => 'string'],
                     'pull_request_title' => ['type' => 'string'],
                     'pull_request_body' => ['type' => 'string'],
+                    'note' => ['type' => 'string'],
                 ],
-                'required' => ['files', 'commit_message', 'pull_request_title', 'pull_request_body'],
+                'required' => ['files', 'commit_message', 'pull_request_title', 'pull_request_body', 'note'],
                 'additionalProperties' => false,
             ], (int) config('pilot.ai.max_edit_tokens'), $usage);
 
@@ -157,7 +167,7 @@ class PlanImplementer
         }
 
         if ($files === []) {
-            throw new PlanImplementationFailed('The agent returned no file changes.');
+            throw new PlanImplementationFailed('The agent made no file changes. Reply in the chat to adjust the plan, or try again.', $this->explanation((string) ($result['note'] ?? '')));
         }
 
         $branch = $this->branches->branch($repository, $task);
@@ -184,7 +194,119 @@ class PlanImplementer
 
         return "I've opened [pull request #{$pr['number']}]({$pr['url']}) on `{$branch}` with these changes:\n\n"
             .collect(array_keys($files))->map(fn ($p) => "- `{$p}`")->implode("\n")
-            ."\n\nNo code or tests were run. Please review it on GitHub.";
+            ."\n\nNo code or tests were run. Please review it on GitHub."
+            .(($lookedAt = $tools->summary()) ? "\n\n{$lookedAt}" : '');
+    }
+
+    /**
+     * Lets the agent find the plan's files with the read-only repository tools (the same ones the
+     * chat agent has), and ends when it calls choose_files. Without the lookups it could only guess
+     * paths from a file list that leaves folders out, and then had nothing to edit.
+     *
+     * @param  list<array{text: string, cache?: bool}>  $system
+     * @param  array<string, mixed>  $usage
+     * @return array{read: list<string>, write: list<string>, note: string}
+     */
+    private function chooseFiles(AiCredential $credential, array $system, string $planText, RepositoryTools $tools, array &$usage): array
+    {
+        $system[0]['text'] .= "\n\n".self::LOOKUP_INSTRUCTIONS;
+        $definitions = [...$tools->definitions(), [
+            'name' => self::CHOOSE_TOOL,
+            'description' => 'Name the files for this change. Call it once, when you have found them.',
+            'strict' => true,
+            'inputSchema' => [
+                'type' => 'object',
+                'properties' => [
+                    'read' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Existing files to read for context'],
+                    'write' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Every file you will create or change'],
+                    'note' => ['type' => 'string', 'description' => 'If write is empty, why you cannot carry out the plan'],
+                ],
+                'required' => ['read', 'write', 'note'],
+                'additionalProperties' => false,
+            ],
+        ]];
+        $messages = [['role' => 'user', 'content' => $planText]];
+
+        for ($round = 1; $round <= self::MAX_LOOKUP_ROUNDS + 1; $round++) {
+            try {
+                $response = $this->chat->send($credential->api_key, $credential->chatModel(), $system, $messages, 4000, tools: $definitions);
+            } catch (AuthenticationException) {
+                throw new PlanImplementationFailed('Anthropic rejected the Claude API key. An owner or admin can replace it under AI providers.');
+            }
+
+            $this->addUsage($usage, $response);
+
+            if ($response->stopReason === 'refusal') {
+                throw new PlanImplementationFailed('Claude declined to make this change.');
+            }
+
+            $calls = collect($response->content)->filter(fn ($b) => ($b->type ?? null) === 'tool_use');
+
+            if ($chosen = $calls->first(fn ($b) => $b->name === self::CHOOSE_TOOL)) {
+                $input = (array) $chosen->input;
+
+                return [
+                    'read' => array_values(array_filter((array) ($input['read'] ?? []), 'is_string')),
+                    'write' => array_values(array_filter((array) ($input['write'] ?? []), 'is_string')),
+                    'note' => trim((string) ($input['note'] ?? '')),
+                ];
+            }
+
+            if ($calls->isEmpty() || $round > self::MAX_LOOKUP_ROUNDS) {
+                break;
+            }
+
+            $last = $round === self::MAX_LOOKUP_ROUNDS;
+            $messages[] = ['role' => 'assistant', 'content' => $this->assistantBlocks($response)];
+            $messages[] = ['role' => 'user', 'content' => [
+                ...$calls->map(fn ($block) => $this->toolResult($tools, $block, $last))->values()->all(),
+            ]];
+        }
+
+        // The agent stopped without choosing; what it said is the best explanation the team can get.
+        $said = trim(collect($response->content)->filter(fn ($b) => ($b->type ?? null) === 'text')->map(fn ($b) => $b->text)->implode("\n\n"));
+
+        return ['read' => [], 'write' => [], 'note' => $said];
+    }
+
+    /** @return array<string, mixed> */
+    private function toolResult(RepositoryTools $tools, object $block, bool $last): array
+    {
+        $result = $tools->run($block->name, (array) $block->input);
+        $content = $result['content'];
+
+        if ($last) {
+            $content .= "\n\nThat was your last lookup. Call choose_files now with what you have found.";
+        }
+
+        return array_filter([
+            'type' => 'tool_result',
+            'toolUseID' => $block->id,
+            'content' => $content,
+            'isError' => $result['error'] ?: null,
+        ], fn ($value) => $value !== null);
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function assistantBlocks(BetaMessage $response): array
+    {
+        return collect($response->content)
+            ->map(fn ($block) => match ($block->type ?? null) {
+                'text' => ['type' => 'text', 'text' => $block->text],
+                // An empty input must still serialise as a JSON object.
+                'tool_use' => ['type' => 'tool_use', 'id' => $block->id, 'name' => $block->name, 'input' => $block->input ?: new \stdClass],
+                default => null,
+            })
+            ->filter()
+            ->values()
+            ->all();
+    }
+
+    private function explanation(string $note): ?string
+    {
+        $note = trim($note);
+
+        return $note === '' ? null : Str::limit($note, 4000);
     }
 
     /**

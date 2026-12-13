@@ -39,6 +39,12 @@
                     @elseif ($message->status === \App\Models\TaskMessage::STATUS_FAILED)
                         <div class="mt-1 rounded-2xl rounded-tl-sm bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-100">
                             {{ $message->error }}
+                            @if (filled($message->body))
+                                {{-- The agent's own explanation of why it stopped, so the team can adjust the plan. --}}
+                                <div class="mt-2 border-t border-red-100 pt-2 text-slate-700 [&_code]:rounded [&_code]:bg-white [&_code]:px-1 [&_code]:text-[0.85em] [&_li]:my-0.5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0" data-failure-explanation>
+                                    {!! \Illuminate\Support\Str::markdown((string) $message->body, ['html_input' => 'escape', 'allow_unsafe_links' => false]) !!}
+                                </div>
+                            @endif
                             @if ($canChat && $loop->last)
                                 <form method="POST" action="{{ route('projects.tasks.retry', [$project, $task]) }}" class="mt-2">
                                     @csrf

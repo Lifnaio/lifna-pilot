@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['project_id', 'github_installation_id', 'github_repository_id', 'full_name', 'default_branch', 'branch_pattern', 'base_branch', 'open_as_draft', 'pr_title_format', 'close_issue_on_merge', 'uat_before_merge', 'private', 'health_report', 'scanned_at'])]
+#[Fillable(['project_id', 'github_installation_id', 'github_repository_id', 'full_name', 'default_branch', 'branch_pattern', 'base_branch', 'open_as_draft', 'pr_title_format', 'close_issue_on_merge', 'uat_before_merge', 'private', 'health_report', 'scanned_at', 'jira_labels', 'jira_default'])]
 class ProjectRepository extends Model
 {
     /** @use HasFactory<ProjectRepositoryFactory> */
@@ -24,7 +24,15 @@ class ProjectRepository extends Model
             'uat_before_merge' => 'boolean',
             'health_report' => 'array',
             'scanned_at' => 'datetime',
+            'jira_labels' => 'array',
+            'jira_default' => 'boolean',
         ];
+    }
+
+    /** @return list<string> */
+    public function jiraLabels(): array
+    {
+        return array_values(array_map('strval', $this->jira_labels ?? []));
     }
 
     public function pullRequestBase(): string

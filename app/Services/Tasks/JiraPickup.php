@@ -44,6 +44,7 @@ class JiraPickup
             ! $user || ! $user->can('createTask', $project) => 'The person who turned it on can no longer start tasks here. Turn it off and on again.',
             ! $this->connections->connectionFor($project->organisation, $user) => "{$user->name} needs to link their Atlassian account again.",
             ! $project->repositories()->exists() => 'Add a repository to this project first.',
+            $link->triggersOnStatus() && $link->pickupStatusIds() === [] => 'Choose at least one status to pick up from.',
             default => null,
         };
     }
@@ -73,7 +74,8 @@ class JiraPickup
         $project = $link->project;
         $user = $link->pickupUser;
         $connection = $this->connections->connectionFor($project->organisation, $user);
-        $repository = $project->repositories()->orderBy('id')->first();
+        // A ticket's labels can still send it elsewhere; see JiraIssueImporter::import().
+        $repository = $project->repositories()->orderByDesc('jira_default')->orderBy('id')->first();
 
         try {
             return $this->pickFrom($link, $user, $connection, $repository);
@@ -87,12 +89,14 @@ class JiraPickup
     private function pickFrom(JiraProjectLink $link, User $user, JiraConnection $connection, ProjectRepository $repository): int
     {
         $project = $link->project;
+        $label = (string) config('pilot.jira.pickup_label');
         $jql = JiraIssueImporter::jql([
             'scope' => 'all',
-            'status' => 'open',
             'jira_project' => $link->jira_project_key,
-            'label' => (string) config('pilot.jira.pickup_label'),
-            // Hidden statuses keep tickets out of pickup too. The saved label doesn't apply: the pickup label already opts each ticket in.
+            ...($link->triggersOnStatus()
+                ? ['status' => 'any', 'pickup' => ['label' => $link->triggersOnLabel() ? $label : null, 'status_ids' => $link->pickupStatusIds()]]
+                : ['status' => 'open', 'label' => $label]),
+            // Hidden statuses keep tickets out of pickup too. The saved label doesn't apply: the trigger already opts each ticket in.
             'saved' => [$link->jira_project_key => ['hidden_status_ids' => $link->hiddenStatusIds()]],
         ]);
         $issues = $this->jira->search($connection, $project->organisation->jira_cloud_id, $jql)['issues'];
@@ -108,7 +112,7 @@ class JiraPickup
                 continue;
             }
 
-            $task = $this->importer->import($project, $user, $connection, $repository, $issue['key'], $link->pickup_overnight);
+            $task = $this->importer->import($project, $user, $connection, $repository, $issue['key'], (bool) $link->pickup_overnight);
 
             if ($task) {
                 $this->audit->record($project->organisation, $user, 'jira.ticket_picked_up', $task, ['key' => $task->external_id, 'jira_project' => $link->jira_project_key]);

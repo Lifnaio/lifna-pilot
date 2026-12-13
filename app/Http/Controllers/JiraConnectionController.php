@@ -54,7 +54,7 @@ class JiraConnectionController extends Controller
             }
         }
 
-        $projects = $organisation->hasJiraSite() ? $organisation->projects()->with('jiraLinks.pickupUser')->orderBy('name')->get()->filter(fn ($project) => $request->user()->can('update', $project))->values() : collect();
+        $projects = $organisation->hasJiraSite() ? $organisation->projects()->with(['jiraLinks.pickupUser', 'repositories' => fn ($query) => $query->orderBy('full_name')])->orderBy('name')->get()->filter(fn ($project) => $request->user()->can('update', $project))->values() : collect();
         $jiraProjects = [];
         $linkStatuses = [];
 
@@ -184,8 +184,17 @@ class JiraConnectionController extends Controller
             'links.*.*.remove' => ['sometimes', 'boolean'],
             'links.*.*.filter_label' => ['nullable', 'string', 'max:100', 'regex:'.JiraIssueImporter::LABEL_PATTERN],
             'links.*.*.hidden_statuses' => ['sometimes', 'array', 'max:'.JiraProjectLink::MAX_HIDDEN_STATUSES],
-            'links.*.*.hidden_statuses.*' => ['string', 'regex:/^[1-9][0-9]{0,17}$/'],
+            'links.*.*.hidden_statuses.*' => ['string', 'regex:'.JiraIssueImporter::STATUS_NUMBER_PATTERN],
+            'links.*.*.trigger' => ['nullable', Rule::in(JiraProjectLink::TRIGGERS)],
+            'links.*.*.pickup_statuses' => ['sometimes', 'array', 'max:'.JiraProjectLink::MAX_HIDDEN_STATUSES],
+            'links.*.*.pickup_statuses.*' => ['string', 'regex:'.JiraIssueImporter::STATUS_NUMBER_PATTERN],
+            'routes' => ['sometimes', 'array', 'max:500'],
+            'routes.*' => ['array', 'max:100'],
+            'routes.*.*' => ['nullable', 'string', 'max:1000', 'regex:/^[A-Za-z0-9_.,\s-]*$/'],
+            'default_repository' => ['sometimes', 'array', 'max:500'],
+            'default_repository.*' => ['nullable', 'integer'],
         ], [
+            'routes.*.*.regex' => 'Labels are letters, numbers, dots, dashes and underscores, separated by commas.',
             'links.*.*.key.regex' => 'A Jira project key is letters and numbers, like SHOP.',
             'links.*.*.filter_label.regex' => 'A Jira label is letters, numbers, dots, dashes and underscores.',
         ]);
@@ -199,7 +208,13 @@ class JiraConnectionController extends Controller
                     'overnight' => (bool) ($link['overnight'] ?? false),
                     'filter_label' => (string) ($link['filter_label'] ?? ''),
                     'hidden_statuses' => array_values($link['hidden_statuses'] ?? []),
+                    'trigger' => $link['trigger'] ?? null,
+                    'pickup_statuses' => array_values($link['pickup_statuses'] ?? []),
                 ], array_values($data['links'][$project->id])));
+
+                if (isset($data['routes'][$project->id]) || isset($data['default_repository'][$project->id])) {
+                    $this->links->syncRoutes($project, $request->user(), array_map(fn ($labels) => (string) $labels, $data['routes'][$project->id] ?? []), isset($data['default_repository'][$project->id]) ? (int) $data['default_repository'][$project->id] : null);
+                }
             }
         }
 

@@ -56,7 +56,7 @@
                 </div>
                 @if ($repositories->count() > 1)
                     <div>
-                        <x-lifna::label for="repository">Repository for Jira tickets</x-lifna::label>
+                        <x-lifna::label for="repository">{{ $repositories->contains(fn ($option) => $option->jiraLabels() !== []) ? 'Repository when no label matches' : 'Repository for Jira tickets' }}</x-lifna::label>
                         <select id="repository" name="repository" class="rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
                             @foreach ($repositories as $option)
                                 <option value="{{ $option->id }}" @selected($option->id === $repository->id)>{{ $option->full_name }}</option>

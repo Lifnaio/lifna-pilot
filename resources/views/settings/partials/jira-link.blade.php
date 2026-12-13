@@ -78,8 +78,43 @@
     <div class="group space-y-1.5 text-sm text-slate-700">
         <label class="flex items-start gap-2">
             <input type="checkbox" name="{{ $field }}[pickup]" value="1" @checked($link?->pickup_by) data-pickup class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
-            <span>Pick up tickets labelled <span class="font-mono text-xs">{{ $pickupLabel }}</span> automatically <span class="text-slate-500">(skipping hidden statuses)</span></span>
+            <span>Pick up tickets automatically <span class="text-slate-500">(skipping hidden statuses)</span></span>
         </label>
+        @php($trigger = $link?->pickupTrigger() ?? \App\Models\JiraProjectLink::TRIGGER_LABEL)
+        {{-- The trigger and its statuses only matter once pickup is on. --}}
+        <div class="group/trigger ml-6 hidden space-y-2 group-has-[[data-pickup]:checked]:block" data-pickup-trigger>
+            <div class="flex flex-wrap gap-x-4 gap-y-1">
+                @foreach ([
+                    \App\Models\JiraProjectLink::TRIGGER_LABEL => new \Illuminate\Support\HtmlString('When labelled <span class="font-mono text-xs">'.e($pickupLabel).'</span>'),
+                    \App\Models\JiraProjectLink::TRIGGER_STATUS => 'When they reach a status',
+                    \App\Models\JiraProjectLink::TRIGGER_EITHER => 'Either',
+                ] as $value => $label)
+                    <label class="inline-flex items-center gap-1.5">
+                        <input type="radio" name="{{ $field }}[trigger]" value="{{ $value }}" @checked($trigger === $value) @if ($value === \App\Models\JiraProjectLink::TRIGGER_LABEL) data-trigger-label @endif class="text-purple-700 focus:ring-purple-700">
+                        {{ $label }}
+                    </label>
+                @endforeach
+            </div>
+            @php($pickupStatuses = $link?->pickupStatusIds() ?? [])
+            <div class="group-has-[[data-trigger-label]:checked]/trigger:hidden" data-pickup-statuses>
+                @if ($statuses)
+                    <p class="mb-1.5 text-xs text-slate-500">Start a task when a ticket that isn't a task yet reaches one of these statuses</p>
+                    <div class="flex flex-wrap gap-1.5">
+                        @foreach ($statuses as $status)
+                            <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 px-2.5 py-1 text-xs text-slate-700 has-[:checked]:border-purple-300 has-[:checked]:bg-purple-50 has-[:checked]:text-purple-800">
+                                <input type="checkbox" name="{{ $field }}[pickup_statuses][]" value="{{ $status['id'] }}" @checked(in_array($status['id'], $pickupStatuses, true)) class="sr-only">
+                                {{ $status['name'] }}
+                            </label>
+                        @endforeach
+                    </div>
+                @else
+                    @foreach ($pickupStatuses as $id)
+                        <input type="hidden" name="{{ $field }}[pickup_statuses][]" value="{{ $id }}">
+                    @endforeach
+                    <p class="text-xs text-slate-500">{{ $link ? 'Pilot can\'t show this project\'s statuses right now.' : 'Save first, then choose the statuses.' }}</p>
+                @endif
+            </div>
+        </div>
         {{-- Overnight planning only means something once pickup is on, so it stays out of the way until then. --}}
         <label class="ml-6 hidden items-start gap-2 group-has-[[data-pickup]:checked]:flex">
             <input type="checkbox" name="{{ $field }}[overnight]" value="1" @checked($link?->pickup_overnight) class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
@@ -90,7 +125,7 @@
         @elseif ($link?->picksUp())
             <p class="ml-6 flex items-center gap-1.5 text-xs text-slate-500"><iconify-icon icon="lucide:radar"></iconify-icon> Checks every 5 minutes as {{ $link->pickupUser->name }}, up to {{ config('pilot.jira.pickup_per_run') }} tickets at a time.</p>
         @else
-            <p class="ml-6 text-xs text-slate-500">When this is on, Pilot checks every 5 minutes and starts a task for each new labelled ticket.</p>
+            <p class="ml-6 text-xs text-slate-500">When this is on, Pilot checks every 5 minutes and starts a task for each new ticket that matches.</p>
         @endif
     </div>
 </div>

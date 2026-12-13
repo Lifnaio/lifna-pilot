@@ -44,7 +44,7 @@ class JiraIssueController extends Controller
         ];
         $savedLinks = $project->jiraLinks()->get()->filter->hasSavedFilters()->values();
         $repositories = $project->repositories()->orderBy('full_name')->get();
-        $repository = $repositories->firstWhere('id', (int) $request->query('repository')) ?? $repositories->first();
+        $repository = $repositories->firstWhere('id', (int) $request->query('repository')) ?? $repositories->firstWhere('jira_default', true) ?? $repositories->first();
         $connection = $organisation->hasJiraSite() ? $this->connections->connectionFor($organisation, $request->user()) : null;
         $page = is_string($request->query('page')) && strlen($request->query('page')) <= 2000 ? $request->query('page') : null;
         $result = ['issues' => [], 'next' => null];

@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['project_id', 'jira_project_key', 'purpose', 'pickup_by', 'pickup_overnight', 'filter_label', 'hidden_status_ids'])]
+#[Fillable(['project_id', 'jira_project_key', 'purpose', 'pickup_by', 'pickup_overnight', 'filter_label', 'hidden_status_ids', 'pickup_trigger', 'pickup_status_ids'])]
 class JiraProjectLink extends Model
 {
     public const PURPOSE_WORK = 'work';
@@ -22,7 +22,7 @@ class JiraProjectLink extends Model
 
     protected function casts(): array
     {
-        return ['pickup_overnight' => 'boolean', 'hidden_status_ids' => 'array'];
+        return ['pickup_overnight' => 'boolean', 'hidden_status_ids' => 'array', 'pickup_status_ids' => 'array'];
     }
 
     /** @return BelongsTo<Project, $this> */
@@ -37,7 +37,36 @@ class JiraProjectLink extends Model
         return $this->belongsTo(User::class, 'pickup_by');
     }
 
+    public const TRIGGER_LABEL = 'label';
+
+    public const TRIGGER_STATUS = 'status';
+
+    public const TRIGGER_EITHER = 'either';
+
+    public const TRIGGERS = [self::TRIGGER_LABEL, self::TRIGGER_STATUS, self::TRIGGER_EITHER];
+
     public const MAX_HIDDEN_STATUSES = 50;
+
+    /** @return list<string> */
+    public function pickupStatusIds(): array
+    {
+        return array_values(array_map('strval', $this->pickup_status_ids ?? []));
+    }
+
+    public function pickupTrigger(): string
+    {
+        return in_array($this->pickup_trigger, self::TRIGGERS, true) ? $this->pickup_trigger : self::TRIGGER_LABEL;
+    }
+
+    public function triggersOnLabel(): bool
+    {
+        return $this->pickupTrigger() !== self::TRIGGER_STATUS;
+    }
+
+    public function triggersOnStatus(): bool
+    {
+        return $this->pickupTrigger() !== self::TRIGGER_LABEL;
+    }
 
     /** @return list<string> */
     public function hiddenStatusIds(): array

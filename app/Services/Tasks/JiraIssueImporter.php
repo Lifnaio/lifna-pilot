@@ -29,6 +29,8 @@ class JiraIssueImporter
 
     public const LABEL_PATTERN = '/^[A-Za-z0-9_.-]{1,100}$/';
 
+    public const STATUS_NUMBER_PATTERN = '/^[1-9][0-9]{0,17}$/';
+
     private const MAX_BODY = 20000;
 
     public function __construct(
@@ -41,7 +43,7 @@ class JiraIssueImporter
      *
      * "saved" holds each linked Jira project's saved filters by key. They only narrow tickets from that Jira project.
      *
-     * @param  array{scope?: string, status?: string, jira_project?: ?string, jira_projects?: list<string>, label?: ?string, sprint?: bool, text?: ?string, saved?: array<string, array{label?: ?string, hidden_status_ids?: list<string>}>}  $filters
+     * @param  array{scope?: string, status?: string, jira_project?: ?string, jira_projects?: list<string>, label?: ?string, sprint?: bool, text?: ?string, pickup?: array{label?: ?string, status_ids?: list<string>}, saved?: array<string, array{label?: ?string, hidden_status_ids?: list<string>}>}  $filters
      */
     public static function jql(array $filters): string
     {
@@ -88,6 +90,10 @@ class JiraIssueImporter
             $clauses[] = "labels = \"{$label}\"";
         }
 
+        if (isset($filters['pickup'])) {
+            $clauses[] = self::pickupClause($filters['pickup']);
+        }
+
         foreach ($filters['saved'] ?? [] as $key => $saved) {
             $clauses[] = self::savedClause((string) $key, $saved);
         }
@@ -124,13 +130,7 @@ class JiraIssueImporter
             $conditions[] = "labels = \"{$label}\"";
         }
 
-        $ids = array_values(array_unique(array_map('strval', $saved['hidden_status_ids'] ?? [])));
-
-        foreach ($ids as $id) {
-            if (! preg_match('/^[1-9][0-9]{0,17}$/', $id)) {
-                throw new InvalidArgumentException('A Jira status id is a number.');
-            }
-        }
+        $ids = self::statusIds($saved['hidden_status_ids'] ?? []);
 
         if ($ids !== []) {
             $conditions[] = 'status not in ('.implode(', ', $ids).')';
@@ -138,6 +138,51 @@ class JiraIssueImporter
 
         // Tickets from other Jira projects pass straight through, so one project's filters never hide another's tickets.
         return $conditions === [] ? null : "(project != \"{$key}\" OR (".implode(' AND ', $conditions).'))';
+    }
+
+    /**
+     * @param  list<mixed>  $ids
+     * @return list<string>
+     */
+    private static function statusIds(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('strval', $ids)));
+
+        foreach ($ids as $id) {
+            if (! preg_match(self::STATUS_NUMBER_PATTERN, $id)) {
+                throw new InvalidArgumentException('A Jira status id is a number.');
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * What starts a ticket under automatic pickup: the pickup label on a ticket that isn't done, or reaching a chosen status.
+     *
+     * @param  array{label?: ?string, status_ids?: list<string>}  $pickup
+     */
+    private static function pickupClause(array $pickup): string
+    {
+        $label = (string) ($pickup['label'] ?? '');
+        $ids = self::statusIds($pickup['status_ids'] ?? []);
+
+        if ($label !== '' && ! preg_match(self::LABEL_PATTERN, $label)) {
+            throw new InvalidArgumentException('A Jira label is letters, numbers, dots, dashes and underscores.');
+        }
+
+        if ($ids === [] && $label === '') {
+            throw new InvalidArgumentException('Pickup needs a label or at least one status.');
+        }
+
+        $byLabel = "labels = \"{$label}\" AND statusCategory != Done";
+        $byStatus = 'status in ('.implode(', ', $ids).')';
+
+        return match (true) {
+            $ids === [] => $byLabel,
+            $label === '' => $byStatus,
+            default => "(({$byLabel}) OR {$byStatus})",
+        };
     }
 
     /**
@@ -210,7 +255,7 @@ class JiraIssueImporter
         return $this->tasks->import(
             $project,
             $actor,
-            $repository,
+            $this->routedRepository($project, $issue['labels']) ?? $repository,
             Task::SOURCE_JIRA,
             $issue['key'],
             $organisation->jira_site_url.'/browse/'.$issue['key'],
@@ -219,6 +264,20 @@ class JiraIssueImporter
             $overnight,
             $this->isSupport($project, $issue['project']) ? Task::MODE_TRIAGE : Task::MODE_CHANGE,
         );
+    }
+
+    /**
+     * The repository a team sends tickets with these labels to. Jira labels are matched ignoring case, and when a
+     * ticket matches more than one repository, the first by name wins so the choice never depends on save order.
+     *
+     * @param  list<string>  $labels
+     */
+    public function routedRepository(Project $project, array $labels): ?ProjectRepository
+    {
+        $labels = array_map('mb_strtolower', $labels);
+
+        return $labels === [] ? null : $project->repositories()->whereNotNull('jira_labels')->orderBy('full_name')->get()
+            ->first(fn (ProjectRepository $repository) => array_intersect(array_map('mb_strtolower', $repository->jiraLabels()), $labels) !== []);
     }
 
     /** @param  array<string, mixed>  $issue */

@@ -43,7 +43,7 @@ class TicketController extends Controller
             'canSeeAll' => $canSeeAll,
             'jiraStatuses' => $jiraStatuses,
             'repositories' => $repositories,
-            'repository' => $repositories->firstWhere('id', (int) $request->query('repository')) ?? $repositories->first(),
+            'repository' => $repositories->firstWhere('id', (int) $request->query('repository')) ?? $repositories->firstWhere('jira_default', true) ?? $repositories->first(),
             'canCreateTask' => true,
             'savedLinks' => $project->jiraLinks()->get()->filter->hasSavedFilters()->values(),
             ...($repositories->isEmpty() ? ['tickets' => [], 'errors' => [], 'more' => [], 'jira' => null, 'github' => null] : $this->backlog->list($project, $request->user(), $filters)),

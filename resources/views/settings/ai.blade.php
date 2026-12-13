@@ -51,5 +51,27 @@
                 </form>
             </x-lifna::card>
         @endif
+
+        <x-lifna::card title="Plan detail" subtitle="How much the agent puts into the plans it asks your team to approve. Applies to new plans in every project in this organisation.">
+            <form method="POST" action="{{ route('settings.ai.plan-detail') }}" class="space-y-4">
+                @csrf
+                @method('PUT')
+                <fieldset class="space-y-2">
+                    <legend class="sr-only">Plan detail</legend>
+                    @foreach (\App\Enums\PlanDetail::cases() as $detail)
+                        <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 px-4 py-3 text-sm hover:border-purple-200 has-[:checked]:border-purple-300 has-[:checked]:bg-purple-50">
+                            <input type="radio" name="plan_detail" value="{{ $detail->value }}" @checked($organisation->planDetail() === $detail) class="mt-0.5 text-purple-700 focus:ring-purple-700">
+                            <span>
+                                <span class="block font-medium text-slate-800">{{ $detail->label() }}</span>
+                                <span class="block text-slate-600">{{ $detail->description() }}</span>
+                            </span>
+                        </label>
+                    @endforeach
+                </fieldset>
+                <x-lifna::field-error :messages="$errors->get('plan_detail')" />
+                <p class="text-xs text-slate-500">More detail makes plans longer, so they take a little longer to write and use more tokens. Plans already written are not changed.</p>
+                <x-lifna::button variant="secondary" icon="lucide:check">Save plan detail</x-lifna::button>
+            </form>
+        </x-lifna::card>
     </div>
 </x-layouts.app>

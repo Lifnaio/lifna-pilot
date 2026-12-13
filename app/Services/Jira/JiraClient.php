@@ -222,6 +222,43 @@ class JiraClient
             ->json('id');
     }
 
+    /** The id of the ticket's current status, or null when the ticket is gone or this person can't see it. */
+    public function statusOf(JiraConnection $connection, string $cloudId, string $key): ?string
+    {
+        $response = $this->site($connection, $cloudId)->get('/rest/api/3/issue/'.rawurlencode($key), ['fields' => 'status']);
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        $id = $response->throw()->json('fields.status.id');
+
+        return $id === null ? null : (string) $id;
+    }
+
+    /**
+     * The moves Jira's workflow allows this person from the ticket's current status.
+     *
+     * @return list<array{id: string, to: string, to_name: string}>
+     */
+    public function transitions(JiraConnection $connection, string $cloudId, string $key): array
+    {
+        $body = $this->site($connection, $cloudId)->get('/rest/api/3/issue/'.rawurlencode($key).'/transitions')->throw()->json();
+
+        return array_values(array_map(fn (array $transition) => [
+            'id' => (string) $transition['id'],
+            'to' => (string) $transition['to']['id'],
+            'to_name' => (string) ($transition['to']['name'] ?? ''),
+        ], array_filter($body['transitions'] ?? [], fn ($transition) => isset($transition['id'], $transition['to']['id']))));
+    }
+
+    public function transition(JiraConnection $connection, string $cloudId, string $key, string $transitionId): void
+    {
+        $this->site($connection, $cloudId)
+            ->post('/rest/api/3/issue/'.rawurlencode($key).'/transitions', ['transition' => ['id' => $transitionId]])
+            ->throw();
+    }
+
     /** Plain text to Atlassian Document Format: blank lines split paragraphs, single newlines become line breaks. */
     public function textToAdf(string $text): array
     {

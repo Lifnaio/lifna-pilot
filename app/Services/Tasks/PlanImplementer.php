@@ -5,12 +5,14 @@ namespace App\Services\Tasks;
 use Anthropic\Beta\Messages\BetaMessage;
 use Anthropic\Core\Exceptions\AuthenticationException;
 use App\Models\AiCredential;
+use App\Models\JiraProjectLink;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Services\AI\AnthropicChat;
 use App\Services\GitHub\GitHubApp;
+use App\Services\Jira\JiraFollowThrough;
 use App\Services\Reports\BudgetGuard;
 use App\Services\Repositories\BranchNamer;
 use App\Services\Repositories\RepositoryPaths;
@@ -57,6 +59,7 @@ class PlanImplementer
         private readonly BranchNamer $branches,
         private readonly BudgetGuard $budget,
         private readonly RepositoryTools $tools,
+        private readonly JiraFollowThrough $followThrough,
     ) {}
 
     public function run(TaskPlan $plan, TaskMessage $progress): void
@@ -191,6 +194,7 @@ class PlanImplementer
         }
 
         $task->update(['status' => Task::STATUS_PR_OPEN, 'branch' => $branch, 'pull_request_number' => $pr['number'], 'pull_request_url' => $pr['url']]);
+        $this->followThrough->reached($task, JiraProjectLink::STAGE_PR_OPENED);
 
         return "I've opened [pull request #{$pr['number']}]({$pr['url']}) on `{$branch}` with these changes:\n\n"
             .collect(array_keys($files))->map(fn ($p) => "- `{$p}`")->implode("\n")

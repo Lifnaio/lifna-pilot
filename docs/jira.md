@@ -2,12 +2,12 @@
 
 Pilot imports Jira Cloud tickets as tasks. Each Pilot installation registers its own Atlassian OAuth 2.0 (3LO) app. A team's owner or admin connects one Jira site, and then each person links their own Atlassian account, so searches such as "Assigned to me" run as them and respect their Jira permissions.
 
-Pilot only reads Jira for now. It never changes tickets.
+Pilot reads Jira, and only changes a ticket when a person approves a comment or a team turns on status updates for that Jira project (see below).
 
 ## 1. Create the Atlassian app
 
 1. Go to the [Atlassian developer console](https://developer.atlassian.com/console/myapps/) and choose **Create → OAuth 2.0 integration**.
-2. Under **Permissions**, add **Jira API** and enable the `read:jira-work` and `write:jira-work` scopes. Pilot uses write access only to post comments a person has approved.
+2. Under **Permissions**, add **Jira API** and enable the `read:jira-work` and `write:jira-work` scopes. Pilot uses write access to post comments a person has approved and, where a team turns it on, to move tickets and comment with pull request links.
 3. Under **Authorization**, set the callback URL to `https://pilot.example.com/integrations/jira/callback`, using your `APP_URL`.
 4. Under **Distribution**, make the app shareable if people from more than one Atlassian organisation will connect.
 5. Copy the client ID and secret from **Settings**.
@@ -39,6 +39,19 @@ On **Linked Jira projects**, an owner or admin can turn on **Pick up tickets lab
 - A picked-up task someone deleted is not picked up again.
 - Change the label with `PILOT_JIRA_LABEL`. The scheduler must be running (see `docs/deploy-laravel-cloud.md`).
 
+## Update Jira as tasks move on
+
+On **Linked Jira projects**, an owner or admin can choose, for each linked Jira project, a status to move tickets to as their task reaches each stage. Every stage starts as **Leave as it is**.
+
+- Build changes: **Picked up**, **Plan approved**, **Pull request opened** and **Pull request merged**. **Comment on the ticket with the pull request link when one opens** posts the link as a comment.
+- Triage support: **Picked up** and **Reply posted to Jira**.
+
+The list shows that Jira project's own statuses. Pilot moves a ticket through Jira's workflow, so Jira's own rules apply: if the workflow has no move from where the ticket is to the chosen status, nothing changes. A ticket already in the chosen status, or in a status chosen for a later stage, is left where it is, so a late or repeated event never moves it backwards.
+
+Moves and comments run as the person who picked the ticket up (for automatic pickup, the person who turned pickup on), so they show in Jira under that person's name and need their Jira permissions. If that person has left the team or unlinked Atlassian, or Jira refuses, the task carries on and its chat says what didn't happen. Every move, comment and failure is in the audit log (`jira.status_moved`, `jira.pull_request_commented`, `jira.status_move_failed`).
+
+UAT sign-off isn't a stage yet, because Pilot doesn't record UAT sign-off.
+
 ## Support triage
 
 A ticket imported or picked up from a Jira project set to **Triage support** becomes a triage task instead of a change task. The agent investigates the ticket against the repository and drafts a Jira comment: what it found, the likely cause, what else is needed from the reporter and a suggested next step. It doesn't write a code plan.
@@ -47,7 +60,7 @@ The draft appears in the task chat. Someone with approval rights can edit it and
 
 ## Security
 
-- Pilot asks for `read:jira-work`, `write:jira-work` and `offline_access`. Write access is used for one thing: posting a triage comment a person approved, as that person, marked internal on service desk tickets. Accounts linked before write access was added must unlink and link again to post comments.
+- Pilot asks for `read:jira-work`, `write:jira-work` and `offline_access`. Write access is used for posting a triage comment a person approved, as that person, marked internal on service desk tickets, and for the status updates and pull request comments an owner or admin turned on for a Jira project. Accounts linked before write access was added must unlink and link again to post comments.
 - Access and refresh tokens are stored encrypted, one pair per person per team, and are never shown or logged. Atlassian rotates refresh tokens, and Pilot saves each new one.
 - If a person revokes Pilot in their Atlassian account, Pilot unlinks them and asks them to connect again.
 - Disconnecting the site removes every person's link for that team. Imported tasks stay.

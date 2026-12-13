@@ -42,7 +42,7 @@ class PlanImplementer
     private const CHOOSE_TOOL = 'choose_files';
 
     private const LOOKUP_INSTRUCTIONS = <<<'TXT'
-        First find the files the plan touches. The file list in the repository context can be incomplete, so use list_directory, find_files, search_code and read_file to find the real paths and read what you need, rather than guessing.
+        First find the files the plan touches. The repository context shows only folders and file counts, so use list_directory, find_files, search_code and read_file to find the real paths and read what you need, rather than guessing.
         When you know which files to change, call choose_files once. List the existing files you need to read and every file you will create or change. If you can't carry out the plan, call choose_files with no files to write and explain why in note, so the team can adjust the plan.
         TXT;
 
@@ -97,7 +97,7 @@ class PlanImplementer
         $installationId = (int) $repository->installation->installation_id;
         $system = [
             ['text' => self::INSTRUCTIONS],
-            ['text' => "<repository_context>\n".($this->context->for($repository) ?? 'Not available.')."\n</repository_context>", 'cache' => true],
+            ['text' => "<repository_context>\n".($this->context->overview($repository) ?? 'Not available.')."\n</repository_context>", 'cache' => true],
         ];
         $followUp = $task->hasOpenPullRequest();
         $planText = "Task: {$task->title}\n\n{$task->description}\n\nApproved plan (v{$plan->version}):\n{$plan->body}";

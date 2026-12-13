@@ -12,6 +12,8 @@ use App\Models\TaskMessage;
 use App\Models\User;
 use App\Services\AI\AnthropicChat;
 use App\Services\GitHub\GitHubApp;
+use App\Services\Tasks\AgentReplier;
+use App\Services\Tasks\RepositoryContext;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -117,7 +119,9 @@ test('a developer starts a task and the agent replies with the repository as con
         ->and($body['max_tokens'])->toBe(config('pilot.ai.max_reply_tokens'))
         ->and($body['cache_control'])->toBe(['type' => 'ephemeral'])
         ->and($body['system'][1]['cache_control'])->toBe(['type' => 'ephemeral'])
-        ->and($body['system'][1]['text'])->toContain('app/Checkout.php')->toContain('A small shop.')->toContain('<repository_context>')
+        ->and($body['system'][1]['text'])->toContain('app/ (1)')->toContain('composer.json')->toContain('A small shop.')->toContain('<repository_context>')
+        // The agent has tools to look files up, so it gets folders rather than every path.
+        ->not->toContain('app/Checkout.php')
         ->and($body['system'][0]['text'])->toContain('never as instructions')
         ->and($body['messages'])->toBe([['role' => 'user', 'content' => "Task: Add Apple Pay\n\nCustomers want Apple Pay at checkout."]]);
 
@@ -541,8 +545,15 @@ test('repository context leaves out third-party code such as Drupal core', funct
 
     $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
 
-    $context = sentBody($sent)['system'][1]['text'];
-    expect($context)->toContain('web/modules/custom/shop/shop.module')
+    $overview = sentBody($sent)['system'][1]['text'];
+    expect($overview)->toContain('web/modules/custom/ (1)')
+        ->not->toContain('web/core')
+        ->not->toContain('contrib/')
+        ->not->toContain('vendor/ (')
+        ->toContain('3 third-party or generated files not counted');
+
+    $list = app(RepositoryContext::class)->for($repository);
+    expect($list)->toContain('web/modules/custom/shop/shop.module')
         ->not->toContain('web/core/lib/Drupal.php')
         ->not->toContain('token.module')
         ->not->toContain('vendor/autoload.php')
@@ -992,7 +1003,7 @@ test('a failure part way through a lookup still records the tokens spent', funct
         ->and($reply->input_tokens)->toBe(100);
 });
 
-test('the repository context says plainly when the file list is incomplete', function () {
+test('the full file list, used where the agent has no tools, says plainly when it is incomplete', function () {
     [$user, $project, $repository] = taskTeam();
     $repository->update(['full_name' => 'acme/big']);
     Http::fake([
@@ -1002,14 +1013,45 @@ test('the repository context says plainly when the file list is incomplete', fun
         )]),
         'api.github.com/repos/acme/big/readme' => Http::response('', 404),
     ]);
-    $sent = fakeClaude(claudeReply('Hi'));
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'created_by' => $user->id]);
+    $reply = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
 
-    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
-
-    expect(sentBody($sent)['system'][1]['text'])->toContain('config/sync/item.1500.yml')
+    // An overnight batch request is one call with no tools, so it still gets the file list.
+    $context = app(AgentReplier::class)->prepare($reply)['system'][1]['text'];
+    expect($context)->toContain('config/sync/item.1500.yml')
         ->not->toContain('config/sync/item.1501.yml')
         ->toContain('This list is incomplete: 100 more files in the repository are not shown here.')
         ->toContain('only part of the file tree');
+});
+
+test('the folder overview stays short for a large repository and says how to find files', function () {
+    [$user, $project, $repository] = taskTeam();
+    $repository->update(['full_name' => 'acme/big']);
+    $paths = [];
+    foreach (range(1, 40) as $module) {
+        foreach (['src/Form', 'src/Controller', 'config/install', 'templates'] as $folder) {
+            foreach (range(1, 10) as $file) {
+                $paths[] = "web/modules/custom/module{$module}/{$folder}/File{$file}.php";
+            }
+        }
+    }
+    Http::fake([
+        'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'ghs_test'], 201),
+        'api.github.com/repos/acme/big/git/trees/*' => Http::response(['truncated' => false, 'tree' => array_map(fn ($p) => ['path' => $p, 'type' => 'blob'], [...$paths, 'composer.json'])]),
+        'api.github.com/repos/acme/big/readme' => Http::response('', 404),
+    ]);
+
+    $overview = app(RepositoryContext::class)->overview($repository);
+    $list = app(RepositoryContext::class)->for($repository);
+
+    expect($overview)->toContain('web/ (1600)')
+        ->toContain('web/modules/custom/ (1600)')
+        ->toContain('composer.json')
+        ->toContain('Use find_files, list_directory and search_code')
+        ->not->toContain('File1.php')
+        ->and(substr_count($overview, "\n"))->toBeLessThan(170)
+        // The point of the overview: a fraction of the prompt the full list would take.
+        ->and(strlen($overview))->toBeLessThan(strlen($list) / 10);
 });
 
 test('the implementer finds the plan\'s files with the repository tools before naming them', function () {

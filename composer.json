@@ -11,7 +11,8 @@
         "laravel/fortify": "^1.45",
         "laravel/framework": "^13.17",
         "laravel/tinker": "^3.0",
-        "lifnaio/lifna-ui": "dev-main"
+        "lifnaio/lifna-ui": "dev-main",
+        "resend/resend-php": "^1.20"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",

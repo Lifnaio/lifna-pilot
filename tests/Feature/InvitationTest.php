@@ -7,7 +7,9 @@ use App\Models\OrganisationInvitation;
 use App\Models\User;
 use App\Notifications\OrganisationInvitationNotification;
 use App\Services\InvitationService;
+use Illuminate\Contracts\Notifications\Dispatcher;
 use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 
 function inviteLink(string $email): string
@@ -234,4 +236,23 @@ test('the invitation email names the team and the role', function () {
     expect($mail->subject)->toBe("Join {$team->name} on Pilot")
         ->and(implode(' ', $mail->introLines))->toContain('as reviewer')
         ->and($mail->actionUrl)->toEndWith('/invitations/token');
+});
+
+test('a mail failure keeps the invitation and shows a clear error instead of a server error', function () {
+    [$team, $owner] = teamOwnedBy();
+    $invitation = app(InvitationService::class)->invite($team, $owner, 'sam@example.com', OrganisationRole::Developer);
+    $this->mock(Dispatcher::class)->shouldReceive('send')->andThrow(new RuntimeException('Request to Resend API failed'));
+    Log::spy();
+
+    $this->actingAs($owner)->from(route('members.index'))->post(route('member-invitations.resend', $invitation))
+        ->assertRedirect(route('members.index'))
+        ->assertSessionHas('error', fn ($m) => str_contains($m, 'email could not be sent'));
+
+    $this->actingAs($owner)->from(route('members.index'))->post(route('member-invitations.store'), ['email' => 'kim@example.com', 'role' => 'developer'])
+        ->assertRedirect(route('members.index'))
+        ->assertSessionHas('error');
+
+    expect(OrganisationInvitation::where('email', 'kim@example.com')->exists())->toBeTrue();
+    Log::shouldHaveReceived('error')->withArgs(fn ($msg, $ctx) => $ctx['invitation_id'] === $invitation->id && ! array_key_exists('token', $ctx));
+    $this->actingAs($owner)->withSession(['error' => 'The email could not be sent.'])->get(route('members.index'))->assertSee('The email could not be sent.');
 });

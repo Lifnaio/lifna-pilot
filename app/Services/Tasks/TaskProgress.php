@@ -20,6 +20,9 @@ class TaskProgress
 
     public const FAILED = 'failed';
 
+    /** The agent has answered and the next move is the team's. */
+    public const WAITING = 'waiting';
+
     public const UPCOMING = 'upcoming';
 
     /**
@@ -43,6 +46,7 @@ class TaskProgress
             $overnight => $this->step('planning', $latest ? 'Revising overnight' : 'Planning overnight', self::CURRENT, 'Queued at half price, usually ready within a few hours', $task->updated_at),
             $revising => $this->step('planning', 'Revising the plan', self::CURRENT, "Changes requested on v{$latest->version}", $latest->decided_at),
             $latest !== null => $this->step('planning', 'Planning', self::DONE, $plans->count() > 1 ? $plans->count().' versions' : null, $task->created_at),
+            ($answered = $this->answeredAt($task)) !== null => $this->step('planning', 'Waiting on you', self::WAITING, 'The agent has questions. Reply to carry on.', $answered),
             default => $this->step('planning', 'Planning', self::CURRENT, 'The agent is clarifying the request', $task->created_at),
         };
 
@@ -82,6 +86,7 @@ class TaskProgress
             match (true) {
                 $overnight => $this->step('triage', 'Triaging overnight', self::CURRENT, 'Queued at half price, usually ready within a few hours', $task->updated_at),
                 $latest !== null => $this->step('triage', 'Triage', self::DONE, null, $task->created_at),
+                ($answered = $this->answeredAt($task)) !== null => $this->step('triage', 'Waiting on you', self::WAITING, 'The agent has questions. Reply to carry on.', $answered),
                 default => $this->step('triage', 'Triage', self::CURRENT, 'The agent is looking into the ticket', $task->created_at),
             },
             match ($latest?->status) {
@@ -93,6 +98,23 @@ class TaskProgress
                 ? $this->step('posted', 'Posted to Jira', self::DONE, $task->external_id, $latest->posted_at)
                 : $this->step('posted', 'Posted to Jira', self::UPCOMING, 'Only after a person approves', null),
         ];
+    }
+
+    /** @param  list<array{state: string}>  $steps */
+    public static function isWaiting(array $steps): bool
+    {
+        return in_array(self::WAITING, array_column($steps, 'state'), true);
+    }
+
+    /**
+     * When the agent's latest reply finished, if it has the last word: the agent has answered and the team
+     * owes the next message. Null while a reply is being written, after a failed reply, or when a person spoke last.
+     */
+    private function answeredAt(Task $task): ?Carbon
+    {
+        $last = $task->messages()->reorder('id', 'desc')->first();
+
+        return $last?->role === TaskMessage::ROLE_ASSISTANT && $last->status === TaskMessage::STATUS_COMPLETE ? $last->updated_at : null;
     }
 
     /** @return array{key: string, label: string, state: string, detail: ?string, at: ?Carbon} */

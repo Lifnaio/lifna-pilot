@@ -1,7 +1,11 @@
 <div id="task-progress">
     <x-lifna::card title="Progress">
         <x-slot:actions>
-            <x-lifna::badge :tone="$task->statusTone()">{{ $task->statusLabel() }}</x-lifna::badge>
+            @if (\App\Services\Tasks\TaskProgress::isWaiting($steps))
+                <x-lifna::badge tone="warning">Waiting on you</x-lifna::badge>
+            @else
+                <x-lifna::badge :tone="$task->statusTone()">{{ $task->statusLabel() }}</x-lifna::badge>
+            @endif
         </x-slot:actions>
         <ol class="-my-1">
             @foreach ($steps as $step)
@@ -14,6 +18,7 @@
                         'relative z-10 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-xs',
                         'bg-purple-700 text-white' => $state === 'done',
                         'bg-white text-purple-700 ring-2 ring-purple-700' => $state === 'current',
+                        'bg-amber-50 text-amber-600 ring-2 ring-amber-500' => $state === 'waiting',
                         'bg-red-600 text-white' => $state === 'failed',
                         'bg-white text-slate-300 ring-1 ring-slate-300' => $state === 'upcoming',
                     ])>
@@ -21,6 +26,8 @@
                             <iconify-icon icon="lucide:check"></iconify-icon>
                         @elseif ($state === 'failed')
                             <iconify-icon icon="lucide:x"></iconify-icon>
+                        @elseif ($state === 'waiting')
+                            <iconify-icon icon="lucide:message-circle-question"></iconify-icon>
                         @elseif ($state === 'current')
                             <span class="h-2 w-2 rounded-full bg-purple-700 {{ in_array($step['key'], ['build', 'planning'], true) && $pending ? 'animate-pulse' : '' }}"></span>
                         @else
@@ -28,7 +35,7 @@
                         @endif
                     </span>
                     <div class="min-w-0 flex-1 pt-0.5">
-                        <p @class(['text-sm font-medium', 'text-slate-900' => in_array($state, ['done', 'current'], true), 'text-red-700' => $state === 'failed', 'text-slate-400' => $state === 'upcoming'])>
+                        <p @class(['text-sm font-medium', 'text-slate-900' => in_array($state, ['done', 'current'], true), 'text-amber-700' => $state === 'waiting', 'text-red-700' => $state === 'failed', 'text-slate-400' => $state === 'upcoming'])>
                             @if ($step['key'] === 'pull_request' && $task->pull_request_url)
                                 <a href="{{ $task->pull_request_url }}" target="_blank" rel="noopener" class="hover:text-purple-700 hover:underline">{{ $step['label'] }}</a>
                             @else

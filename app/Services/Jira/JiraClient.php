@@ -84,15 +84,64 @@ class JiraClient
     public function issue(JiraConnection $connection, string $cloudId, string $key): ?array
     {
         $response = $this->site($connection, $cloudId)
-            ->get('/rest/api/3/issue/'.rawurlencode($key), ['fields' => implode(',', [...self::ISSUE_FIELDS, 'description'])]);
+            ->get('/rest/api/3/issue/'.rawurlencode($key), ['fields' => implode(',', [...self::ISSUE_FIELDS, 'description', 'attachment'])]);
 
         if ($response->status() === 404) {
             return null;
         }
 
         $issue = $response->throw()->json();
+        $description = $issue['fields']['description'] ?? null;
 
-        return [...$this->summary($issue), 'description' => $this->adfToText($issue['fields']['description'] ?? null)];
+        return [
+            ...$this->summary($issue),
+            'description' => $this->adfToText($description),
+            'attachments' => $this->attachments($issue['fields']['attachment'] ?? []),
+            'links' => $this->links($description),
+        ];
+    }
+
+    /**
+     * Downloads one attachment, refusing anything over $maxBytes before or while it arrives, so a huge
+     * file can't fill memory. Returns null when it is gone or this person can't see it.
+     */
+    public function attachmentContent(JiraConnection $connection, string $cloudId, string $id, int $maxBytes): ?string
+    {
+        if (! preg_match('/^[0-9]{1,18}$/', $id)) {
+            return null;
+        }
+
+        // Jira redirects to Atlassian's media service with a short-lived signed link; the bearer token isn't forwarded across hosts.
+        $response = $this->site($connection, $cloudId)->timeout(30)
+            ->withOptions(['stream' => true, 'allow_redirects' => ['max' => 3, 'protocols' => ['https']]])
+            ->accept('*/*')
+            ->get('/rest/api/3/attachment/content/'.$id);
+
+        if (in_array($response->status(), [403, 404], true)) {
+            return null;
+        }
+
+        $response->throw();
+        $declared = (int) ($response->header('Content-Length') ?: 0);
+
+        if ($declared > $maxBytes) {
+            throw new AttachmentTooLarge;
+        }
+
+        $stream = $response->toPsrResponse()->getBody();
+        $body = '';
+
+        while (! $stream->eof()) {
+            $body .= $stream->read(65536);
+
+            if (strlen($body) > $maxBytes) {
+                $stream->close();
+
+                throw new AttachmentTooLarge;
+            }
+        }
+
+        return $body;
     }
 
     /** @return list<array{key: string, name: string}> */
@@ -207,11 +256,14 @@ class JiraClient
         $children = fn (string $glue = '') => implode($glue, array_map(fn ($child) => $this->adfToText($child), $node['content'] ?? []));
 
         $text = match ($type) {
-            'text' => (string) ($node['text'] ?? ''),
             'hardBreak' => "\n",
+            'text' => $this->linkedText($node),
             'mention' => (string) ($node['attrs']['text'] ?? ''),
             'emoji' => (string) ($node['attrs']['text'] ?? $node['attrs']['shortName'] ?? ''),
-            'inlineCard', 'blockCard' => (string) ($node['attrs']['url'] ?? ''),
+            'inlineCard', 'blockCard', 'embedCard' => (string) ($node['attrs']['url'] ?? ''),
+            // Pictures and files pasted into the description; their contents are in the ticket's attachments.
+            'media', 'mediaInline' => '[Attached file'.(filled($node['attrs']['alt'] ?? null) ? ': '.$node['attrs']['alt'] : '').']',
+            'mediaSingle', 'mediaGroup' => $children(' ')."\n\n",
             'paragraph', 'heading', 'blockquote', 'panel' => $children()."\n\n",
             'codeBlock' => "```\n".$children()."\n```\n\n",
             'bulletList', 'orderedList' => $children()."\n",
@@ -223,6 +275,80 @@ class JiraClient
         };
 
         return $type === 'doc' ? trim(preg_replace("/\n{3,}/", "\n\n", $text)) : $text;
+    }
+
+    /**
+     * Text with any link mark kept as "words (address)" so it reads well as plain text, so the agent and the team can still follow it.
+     *
+     * @param  array<string, mixed>  $node
+     */
+    private function linkedText(array $node): string
+    {
+        $text = (string) ($node['text'] ?? '');
+
+        foreach ($node['marks'] ?? [] as $mark) {
+            $href = (string) ($mark['attrs']['href'] ?? '');
+
+            if (($mark['type'] ?? null) === 'link' && $href !== '') {
+                return $text === $href ? $href : "{$text} ({$href})";
+            }
+        }
+
+        return $text;
+    }
+
+    /**
+     * Every web link in a description, once each, with the words it was attached to.
+     *
+     * @return list<array{url: string, text: string}>
+     */
+    public function links(mixed $node): array
+    {
+        $links = [];
+        $walk = function (mixed $node) use (&$walk, &$links): void {
+            if (! is_array($node)) {
+                return;
+            }
+
+            $url = match ($node['type'] ?? null) {
+                'inlineCard', 'blockCard', 'embedCard' => (string) ($node['attrs']['url'] ?? ''),
+                'text' => (string) (collect($node['marks'] ?? [])->firstWhere('type', 'link')['attrs']['href'] ?? ''),
+                default => '',
+            };
+
+            // Only web links: a javascript: or data: link must never become something the page renders as clickable.
+            if (preg_match('#^https?://#i', $url) && ! isset($links[$url])) {
+                $text = ($node['type'] ?? null) === 'text' ? trim((string) ($node['text'] ?? '')) : '';
+                $links[$url] = ['url' => $url, 'text' => $text === $url ? '' : mb_substr($text, 0, 200)];
+            }
+
+            foreach ($node['content'] ?? [] as $child) {
+                $walk($child);
+            }
+        };
+        $walk($node);
+
+        return array_slice(array_values($links), 0, 50);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $attachments
+     * @return list<array{id: string, filename: string, mime_type: string, size: int, created: ?string}>
+     */
+    private function attachments(array $attachments): array
+    {
+        return collect($attachments)
+            ->filter(fn ($file) => is_array($file) && preg_match('/^[0-9]{1,18}$/', (string) ($file['id'] ?? '')))
+            ->map(fn (array $file) => [
+                'id' => (string) $file['id'],
+                'filename' => mb_substr((string) ($file['filename'] ?? 'Attachment'), 0, 255),
+                'mime_type' => mb_substr((string) ($file['mimeType'] ?? ''), 0, 100),
+                'size' => (int) ($file['size'] ?? 0),
+                'created' => isset($file['created']) ? (string) $file['created'] : null,
+            ])
+            ->take(100)
+            ->values()
+            ->all();
     }
 
     /** A current access token, refreshing it first when it is about to expire. */

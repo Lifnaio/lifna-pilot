@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'created_by', 'title', 'description', 'source', 'mode', 'external_id', 'external_url', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'merged_at'])]
+#[Fillable(['project_id', 'project_repository_id', 'created_by', 'title', 'description', 'source', 'mode', 'external_id', 'external_url', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'merged_at'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -66,7 +66,7 @@ class Task extends Model
 
     protected function casts(): array
     {
-        return ['merged_at' => 'datetime'];
+        return ['merged_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime'];
     }
 
     public function sourceLabel(): string
@@ -76,6 +76,23 @@ class Task extends Model
             self::SOURCE_JIRA => 'Jira '.$this->external_id,
             default => 'Created in Pilot',
         };
+    }
+
+    /** @return list<array{id: string, filename: string, mime_type: string, size: int, created: ?string}> */
+    public function attachments(): array
+    {
+        return array_values($this->ticket_files['attachments'] ?? []);
+    }
+
+    public function attachment(string $id): ?array
+    {
+        return collect($this->attachments())->firstWhere('id', $id);
+    }
+
+    /** @return list<array{url: string, text: string}> */
+    public function ticketLinks(): array
+    {
+        return array_values($this->ticket_files['links'] ?? []);
     }
 
     public function isTriage(): bool

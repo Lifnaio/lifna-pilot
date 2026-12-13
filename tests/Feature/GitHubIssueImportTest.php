@@ -109,7 +109,7 @@ test('importing an issue starts a task with the issue as the first message', fun
         ->and($task->external_url)->toBe('https://github.com/acme/shop/issues/12')
         ->and($task->project_repository_id)->toBe($repository->id)
         ->and($task->created_by)->toBe($user->id)
-        ->and($task->description)->toContain('Imported from GitHub issue acme/shop#12, opened by @octocat.')->toContain('Labels: bug')->toContain('Checkout breaks when the basket is empty.')
+        ->and($task->description)->toContain('Picked up from GitHub issue acme/shop#12, opened by @octocat.')->toContain('Labels: bug')->toContain('Checkout breaks when the basket is empty.')
         ->and($task->messages()->sole()->body)->toBe('Should an empty basket show a message?')
         ->and(AuditEvent::where('action', 'task.created')->value('metadata'))->toMatchArray(['source' => 'github_issue', 'external_id' => 'acme/shop#12']);
 

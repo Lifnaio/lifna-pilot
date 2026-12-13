@@ -1165,6 +1165,7 @@ test('live replies keep the repository context cached for an hour and price thos
     expect($body['system'][1]['cache_control'])->toBe(['type' => 'ephemeral', 'ttl' => '1h'])
         // The conversation tail keeps the 5-minute cache; replies within one tool loop are seconds apart.
         ->and($body['cache_control'])->toBe(['type' => 'ephemeral'])
+        ->and($body['output_config'])->toBe(['effort' => 'medium'])
         ->and($reply->stage)->toBe(TaskMessage::STAGE_REPLY)
         ->and($reply->cache_write_tokens)->toBe(1_000_000)
         ->and($reply->cache_write_1h_tokens)->toBe(600_000)
@@ -1183,9 +1184,13 @@ test('overnight requests keep the default five-minute cache', function () {
 test('the task page splits spend between the planning chat and building the change', function () {
     [$user, $project, $task] = taskWithPlan(OrganisationRole::Owner);
     fakeGitHubWrites();
-    fakeClaude(...array_map(fn (Response $r) => claudeReplyWithUsage($r, ['input_tokens' => 1_000_000]), implementationReplies()));
+    $sent = fakeClaude(...array_map(fn (Response $r) => claudeReplyWithUsage($r, ['input_tokens' => 1_000_000]), implementationReplies()));
 
     $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    // Both build steps think at medium effort.
+    expect(sentBody($sent, 0)['output_config']['effort'])->toBe('medium')
+        ->and(sentBody($sent, 1)['output_config']['effort'])->toBe('medium');
 
     $build = $task->messages()->reorder('id', 'desc')->first();
     expect($build->stage)->toBe(TaskMessage::STAGE_BUILD)

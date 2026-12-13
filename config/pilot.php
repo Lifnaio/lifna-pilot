@@ -12,6 +12,10 @@ return [
             'claude-sonnet-5-5' => 'Claude Sonnet 5.5 (about half the cost)',
         ],
 
+        // Thinking effort for the agent's repository lookups and for building the change. Sonnet 5.5
+        // defaults to high; medium spends fewer thinking tokens and lookups on multi-step tool use.
+        'agent_effort' => env('PILOT_AGENT_EFFORT', 'medium'),
+
         // Small jobs such as naming a task use the cheapest model.
         'small_model' => 'claude-haiku-5-5',
 

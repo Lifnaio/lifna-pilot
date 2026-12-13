@@ -294,7 +294,8 @@ class PlanImplementer
 
         for ($round = 1; $round <= self::MAX_LOOKUP_ROUNDS + 1; $round++) {
             try {
-                $response = $this->chat->send($credential->api_key, $credential->chatModel(), $system, $messages, 4000, tools: $definitions);
+                $response = $this->chat->send($credential->api_key, $credential->chatModel(), $system, $messages, 4000,
+                    outputConfig: ['effort' => config('pilot.ai.agent_effort')], tools: $definitions);
             } catch (AuthenticationException) {
                 throw new PlanImplementationFailed('Anthropic rejected the Claude API key. An owner or admin can replace it under AI providers.');
             }
@@ -384,7 +385,7 @@ class PlanImplementer
     {
         try {
             $response = $this->chat->send($credential->api_key, $credential->chatModel(), $system, [['role' => 'user', 'content' => $prompt]], $maxTokens,
-                outputConfig: ['format' => ['type' => 'json_schema', 'schema' => $schema]]);
+                outputConfig: ['effort' => config('pilot.ai.agent_effort'), 'format' => ['type' => 'json_schema', 'schema' => $schema]]);
         } catch (AuthenticationException) {
             throw new PlanImplementationFailed('Anthropic rejected the Claude API key. An owner or admin can replace it under AI providers.');
         }

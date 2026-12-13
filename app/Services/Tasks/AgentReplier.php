@@ -97,6 +97,7 @@ class AgentReplier
                 $last = ! $definitions || $round > self::MAX_TOOL_ROUNDS || $this->atTokenLimit($task, $usage);
 
                 $response = $this->chat->send($request['api_key'], $request['model'], $request['system'], $messages, $request['max_tokens'],
+                    outputConfig: ['effort' => config('pilot.ai.agent_effort')],
                     tools: $definitions, toolChoice: $definitions && $last ? ['type' => 'none'] : null);
                 $this->addUsage($usage, $response);
 

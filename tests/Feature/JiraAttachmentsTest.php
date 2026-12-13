@@ -60,7 +60,7 @@ function jiraTaskWithFiles(Project $project, User $picker, array $attachments = 
         'external_id' => 'VS-5385',
         'external_url' => 'https://acme.atlassian.net/browse/VS-5385',
         'description' => 'Picked up from Jira VS-5385. The Eurotax API latest document is attached.',
-        'ticket_files' => ['attachments' => $attachments ?: attachmentList(), 'links' => []],
+        'ticket_files' => ['attachments' => $attachments ?: attachmentList()],
     ]);
 }
 
@@ -109,7 +109,7 @@ function fakeJiraAttachments(): void
     ]);
 }
 
-test('links and pasted files in a Jira description are kept', function () {
+test('links and pasted files in a Jira description are kept in the ticket text', function () {
     $jira = app(JiraClient::class);
     $doc = ['type' => 'doc', 'content' => [
         ['type' => 'paragraph', 'content' => [
@@ -124,15 +124,10 @@ test('links and pasted files in a Jira description are kept', function () {
         ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'https://docs.example.com/tdcs.pdf', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'https://docs.example.com/tdcs.pdf']]]]]],
     ]];
 
-    expect($jira->adfToText($doc))->toBe("The Eurotax API latest document is here (https://docs.example.com/tdcs.pdf); see also https://auctioneer.atlassian.net/browse/VS-5000 and this (javascript:alert(1))\n\n[Attached file: TDCS spec.pdf]\n\nhttps://docs.example.com/tdcs.pdf")
-        // Only web links reach the sidebar, once each.
-        ->and($jira->links($doc))->toBe([
-            ['url' => 'https://docs.example.com/tdcs.pdf', 'text' => 'here'],
-            ['url' => 'https://auctioneer.atlassian.net/browse/VS-5000', 'text' => ''],
-        ]);
+    expect($jira->adfToText($doc))->toBe("The Eurotax API latest document is here (https://docs.example.com/tdcs.pdf); see also https://auctioneer.atlassian.net/browse/VS-5000 and this (javascript:alert(1))\n\n[Attached file: TDCS spec.pdf]\n\nhttps://docs.example.com/tdcs.pdf");
 });
 
-test('picking up a ticket keeps its files and links and lists them beside the task', function () {
+test('picking up a ticket keeps its files and lists them beside the task, without the description\'s links', function () {
     [$user, , $project] = attachmentTeam();
     ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']);
     attachmentClaude(attachmentReply('Questions first.'));
@@ -158,16 +153,14 @@ test('picking up a ticket keeps its files and links and lists them beside the ta
     expect($task->description)->toStartWith('Picked up from Jira VS-5385 (Bug, status To Do), reported by Alex.')
         ->toContain('Latest document is here (https://docs.example.com/tdcs.pdf)')
         ->and($task->attachments())->toEqual([['id' => '10001', 'filename' => 'Eurotax spec.txt', 'mime_type' => 'text/plain', 'size' => 2048, 'created' => '2026-12-13T10:00:00.000+0000']])
-        ->and($task->ticketLinks())->toEqual([['url' => 'https://docs.example.com/tdcs.pdf', 'text' => 'here']])
         ->and($task->ticket_files_checked_at)->not->toBeNull();
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
-        ->assertSee('Files and links')
+        ->assertSee('Files')
         ->assertSee('Eurotax spec.txt')
         ->assertSee('https://acme.atlassian.net/secure/attachment/10001/Eurotax%20spec.txt', false)
-        ->assertSee('href="https://docs.example.com/tdcs.pdf"', false)
-        ->assertSee('docs.example.com/tdcs.pdf')
+        ->assertDontSee('href="https://docs.example.com/tdcs.pdf"', false)
         ->assertSee('never keeps a copy');
 });
 
@@ -175,7 +168,7 @@ test('the files card only shows on Jira tasks', function () {
     [$user, , $project] = attachmentTeam();
     $task = Task::factory()->for($project)->create(['created_by' => $user->id]);
 
-    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('Files and links');
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('data-ticket-files', false)->assertDontSee('Check Jira for new files');
 });
 
 test('people can check the ticket again for new files', function () {
@@ -189,7 +182,7 @@ test('people can check the ticket again for new files', function () {
     $this->actingAs($user)->from(route('projects.tasks.show', [$project, $task]))
         ->post(route('projects.tasks.ticket-files', [$project, $task]))
         ->assertRedirect(route('projects.tasks.show', [$project, $task]))
-        ->assertSessionHas('status', 'Checked Jira for files and links.');
+        ->assertSessionHas('status', 'Checked Jira for files.');
 
     expect(array_column($task->fresh()->attachments(), 'filename'))->toBe(['New spec.pdf']);
     Http::assertSent(fn (Request $r) => str_contains($r->url(), 'fields=') && str_contains($r->url(), 'attachment') && $r->header('Authorization')[0] === 'Bearer at-sam');

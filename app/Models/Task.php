@@ -89,12 +89,6 @@ class Task extends Model
         return collect($this->attachments())->firstWhere('id', $id);
     }
 
-    /** @return list<array{url: string, text: string}> */
-    public function ticketLinks(): array
-    {
-        return array_values($this->ticket_files['links'] ?? []);
-    }
-
     public function isTriage(): bool
     {
         return $this->mode === self::MODE_TRIAGE;

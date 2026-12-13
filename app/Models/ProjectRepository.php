@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['project_id', 'github_installation_id', 'github_repository_id', 'full_name', 'default_branch', 'private', 'health_report', 'scanned_at'])]
+#[Fillable(['project_id', 'github_installation_id', 'github_repository_id', 'full_name', 'default_branch', 'branch_pattern', 'base_branch', 'open_as_draft', 'pr_title_format', 'private', 'health_report', 'scanned_at'])]
 class ProjectRepository extends Model
 {
     /** @use HasFactory<ProjectRepositoryFactory> */
@@ -19,9 +19,15 @@ class ProjectRepository extends Model
         return [
             'github_repository_id' => 'integer',
             'private' => 'boolean',
+            'open_as_draft' => 'boolean',
             'health_report' => 'array',
             'scanned_at' => 'datetime',
         ];
+    }
+
+    public function pullRequestBase(): string
+    {
+        return $this->base_branch ?: $this->default_branch;
     }
 
     /** @return BelongsTo<Project, $this> */

@@ -11,6 +11,7 @@ use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Services\AI\AnthropicChat;
 use App\Services\GitHub\GitHubApp;
+use App\Services\Repositories\BranchNamer;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -44,6 +45,7 @@ class PlanImplementer
         private readonly AnthropicChat $chat,
         private readonly GitHubApp $github,
         private readonly RepositoryContext $context,
+        private readonly BranchNamer $branches,
     ) {}
 
     public function run(TaskPlan $plan, TaskMessage $progress): void
@@ -97,7 +99,16 @@ class PlanImplementer
             throw new PlanImplementationFailed('The agent did not name any files to change. Ask it in the chat what it needs.');
         }
 
-        $baseSha = $this->github->branchHead($installationId, $repository->full_name, $repository->default_branch);
+        $base = $repository->pullRequestBase();
+
+        try {
+            $baseSha = $this->github->branchHead($installationId, $repository->full_name, $base);
+        } catch (RequestException $e) {
+            if ($e->response->status() === 404) {
+                throw new PlanImplementationFailed("The base branch {$base} doesn't exist in {$repository->full_name}. An owner or admin can change it in the repository settings.");
+            }
+            throw $e;
+        }
         $toRead = array_slice(array_values(array_unique(array_filter(array_map(fn ($p) => $this->cleanPath($p), [...$write, ...($choice['read'] ?? [])])))), 0, self::MAX_FILES);
 
         $sources = [];
@@ -145,23 +156,22 @@ class PlanImplementer
             throw new PlanImplementationFailed('The agent returned no file changes.');
         }
 
-        $branch = 'pilot/task-'.$task->id.'-'.Str::limit(Str::slug($task->title), 40, '');
-        $title = Str::limit(trim((string) $result['pull_request_title']) ?: $task->title, 200);
+        $branch = $this->branches->branch($repository, $task);
+        $title = $this->branches->title($repository, $task, Str::limit(trim((string) $result['pull_request_title']) ?: $task->title, 200));
         $approver = $plan->decider?->name ?? 'a team member';
         $body = trim((string) $result['pull_request_body'])
             .$this->issueReference($task, $repository)
             ."\n\n---\nOpened by Lifna Pilot for the task \"{$task->title}\". Plan v{$plan->version} was approved by {$approver}. "
             .'Pilot wrote these files without running any code or tests, so please review and test before merging.';
 
+        $message = Str::limit(trim((string) $result['commit_message']) ?: $title, 200);
+
         try {
-            $this->github->commitToNewBranch($installationId, $repository->full_name, $baseSha, $branch, $files, Str::limit(trim((string) $result['commit_message']) ?: $title, 200));
-            $pr = $this->github->openPullRequest($installationId, $repository->full_name, $branch, $repository->default_branch, $title, $body);
+            $branch = $this->commit($installationId, $repository, $baseSha, $branch, $files, $message);
+            $pr = $this->github->openPullRequest($installationId, $repository->full_name, $branch, $base, $title, $body, $repository->open_as_draft);
         } catch (RequestException $e) {
             if (in_array($e->response->status(), [403, 404], true)) {
                 throw new PlanImplementationFailed('GitHub refused the change. The Pilot GitHub App needs read and write access to Contents and Pull requests on this repository.');
-            }
-            if ($e->response->status() === 422 && str_contains($e->response->body(), 'Reference already exists')) {
-                throw new PlanImplementationFailed("The branch {$branch} already exists. Delete it on GitHub and try again.");
             }
             throw $e;
         }
@@ -228,6 +238,31 @@ class PlanImplementer
         }
 
         return $path;
+    }
+
+    /**
+     * Commits to the task's branch, or to a numbered variant if that name is already taken, so a
+     * retry never fails just because an earlier attempt left a branch behind.
+     *
+     * @param  array<string, string>  $files
+     */
+    private function commit(int $installationId, ProjectRepository $repository, string $baseSha, string $branch, array $files, string $message): string
+    {
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $candidate = $attempt === 1 ? $branch : "{$branch}-{$attempt}";
+
+            try {
+                $this->github->commitToNewBranch($installationId, $repository->full_name, $baseSha, $candidate, $files, $message);
+
+                return $candidate;
+            } catch (RequestException $e) {
+                if (! ($e->response->status() === 422 && str_contains($e->response->body(), 'Reference already exists'))) {
+                    throw $e;
+                }
+            }
+        }
+
+        throw new PlanImplementationFailed("Branches {$branch} to {$branch}-5 already exist. Delete old ones on GitHub and try again.");
     }
 
     /**

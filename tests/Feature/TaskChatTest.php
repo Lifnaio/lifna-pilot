@@ -682,3 +682,30 @@ test('the polled chat carries fresh progress steps for the sidebar', function ()
         ->assertSee('<template data-progress>', false)
         ->assertSee('v1 is waiting for approval');
 });
+
+test('the pull request follows the repository settings for branch, base and draft', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $task->repository->update(['branch_pattern' => 'feature/{task}-{slug}', 'base_branch' => 'develop', 'open_as_draft' => false, 'pr_title_format' => 'Pilot: {title}']);
+    Http::fake(['api.github.com/repos/acme/shop/git/ref/heads/develop' => Http::response(['object' => ['sha' => 'base123']])]);
+    fakeGitHubWrites();
+    fakeClaude(...implementationReplies());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->branch)->toBe("feature/{$task->id}-docs");
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/pulls') && $r['base'] === 'develop' && $r['draft'] === false && $r['title'] === 'Pilot: Add CLAUDE.md');
+});
+
+test('an existing branch gets a numbered name instead of failing', function () {
+    [$user, $project, $task] = taskWithPlan();
+    Http::fake(['api.github.com/repos/acme/shop/git/refs' => Http::sequence()
+        ->push(['message' => 'Reference already exists'], 422)
+        ->push(['ref' => 'x'], 201)]);
+    fakeGitHubWrites();
+    fakeClaude(...implementationReplies());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->branch)->toBe("pilot/task-{$task->id}-docs-2")
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
+});

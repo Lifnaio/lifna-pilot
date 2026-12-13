@@ -237,14 +237,14 @@ class GitHubApp
     }
 
     /** @return array{number: int, url: string} */
-    public function openPullRequest(int $installationId, string $fullName, string $head, string $base, string $title, string $body): array
+    public function openPullRequest(int $installationId, string $fullName, string $head, string $base, string $title, string $body, bool $draft = true): array
     {
         $api = $this->repo($installationId);
-        $payload = ['title' => $title, 'head' => $head, 'base' => $base, 'body' => $body, 'draft' => true];
+        $payload = ['title' => $title, 'head' => $head, 'base' => $base, 'body' => $body, 'draft' => $draft];
         $response = $api->post("/repos/{$fullName}/pulls", $payload);
 
         // Some plans don't allow draft pull requests on private repositories; open a normal one instead.
-        if ($response->status() === 422 && str_contains(strtolower($response->body()), 'draft')) {
+        if ($draft && $response->status() === 422 && str_contains(strtolower($response->body()), 'draft')) {
             $response = $api->post("/repos/{$fullName}/pulls", [...$payload, 'draft' => false]);
         }
 

@@ -42,7 +42,11 @@
                     @endif
                 </dl>
             </x-lifna::card>
-            <p class="px-1 text-xs text-slate-500">The agent can read the repository's file list and README. It can't change code until the plan is approved by {{ mb_strtolower($project->organisation->approverRole()->approverChoiceLabel()) }}.</p>
+            @if ($task->isTriage())
+                <p class="px-1 text-xs text-slate-500">Support triage: the agent reads the ticket and the repository's file list and README, and drafts a comment. Nothing is posted to Jira until someone who can approve plans reviews it and posts it.</p>
+            @else
+                <p class="px-1 text-xs text-slate-500">The agent can read the repository's file list and README. It can't change code until the plan is approved by {{ mb_strtolower($project->organisation->approverRole()->approverChoiceLabel()) }}.</p>
+            @endif
         </aside>
     </div>
 </x-layouts.app>

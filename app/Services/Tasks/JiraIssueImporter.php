@@ -3,6 +3,7 @@
 namespace App\Services\Tasks;
 
 use App\Models\JiraConnection;
+use App\Models\JiraProjectLink;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
@@ -151,6 +152,7 @@ class JiraIssueImporter
             $issue['summary'] ?: $issue['key'],
             $this->describe($issue),
             $overnight,
+            $this->isSupport($project, $issue['project']) ? Task::MODE_TRIAGE : Task::MODE_CHANGE,
         );
     }
 
@@ -169,5 +171,10 @@ class JiraIssueImporter
         $lines[] = $body === '' ? '(The ticket has no description.)' : Str::limit($body, self::MAX_BODY, "\n\n(Cut short; the full ticket is in Jira.)");
 
         return implode("\n", $lines);
+    }
+
+    private function isSupport(Project $project, string $jiraProject): bool
+    {
+        return $project->jiraLinks()->where('jira_project_key', $jiraProject)->where('purpose', JiraProjectLink::PURPOSE_SUPPORT)->exists();
     }
 }

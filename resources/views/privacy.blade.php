@@ -47,7 +47,7 @@
                     </div>
                     <div>
                         <dt class="font-medium text-slate-900">Connected Atlassian accounts</dt>
-                        <dd class="mt-1">When you link Jira, we store the Jira site your team connected (its ID, name and address) and the OAuth access and refresh tokens Atlassian issues for your account. The tokens are encrypted. Pilot asks only for permission to read Jira work items. We never see your Atlassian password.</dd>
+                        <dd class="mt-1">When you link Jira, we store the Jira site your team connected (its ID, name and address) and the OAuth access and refresh tokens Atlassian issues for your account. The tokens are encrypted. Pilot asks for permission to read Jira work items and to add comments. It only adds a comment when a person in your team reviews it and chooses to post it, and the comment is posted as that person. We never see your Atlassian password.</dd>
                     </div>
                     <div>
                         <dt class="font-medium text-slate-900">AI provider keys</dt>

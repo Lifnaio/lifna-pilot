@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'created_by', 'title', 'description', 'source', 'external_id', 'external_url', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'merged_at'])]
+#[Fillable(['project_id', 'project_repository_id', 'created_by', 'title', 'description', 'source', 'mode', 'external_id', 'external_url', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'merged_at'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -21,6 +21,11 @@ class Task extends Model
     public const SOURCE_GITHUB_ISSUE = 'github_issue';
 
     public const SOURCE_JIRA = 'jira';
+
+    public const MODE_CHANGE = 'change';
+
+    /** Support tickets: the agent investigates and drafts a Jira comment instead of planning a code change. */
+    public const MODE_TRIAGE = 'triage';
 
     public const STATUS_PLANNING = 'open';
 
@@ -36,6 +41,10 @@ class Task extends Model
 
     public const STATUS_PR_CLOSED = 'pr_closed';
 
+    public const STATUS_COMMENT_READY = 'comment_ready';
+
+    public const STATUS_COMMENT_POSTED = 'comment_posted';
+
     /** Finished tasks drop out of the sidebar but stay on the project page and in reports. */
     public const FINISHED = [self::STATUS_MERGED, self::STATUS_PR_CLOSED];
 
@@ -49,7 +58,9 @@ class Task extends Model
             self::STATUS_PR_OPEN => 'Pull request open',
             self::STATUS_MERGED => 'Merged',
             self::STATUS_PR_CLOSED => 'Closed without merging',
-            default => 'Planning',
+            self::STATUS_COMMENT_READY => 'Comment ready',
+            self::STATUS_COMMENT_POSTED => 'Comment posted',
+            default => $this->isTriage() ? 'Triaging' : 'Planning',
         };
     }
 
@@ -67,6 +78,17 @@ class Task extends Model
         };
     }
 
+    public function isTriage(): bool
+    {
+        return $this->mode === self::MODE_TRIAGE;
+    }
+
+    /** @return HasMany<JiraComment, $this> */
+    public function jiraComments(): HasMany
+    {
+        return $this->hasMany(JiraComment::class);
+    }
+
     public function isImported(): bool
     {
         return $this->source !== self::SOURCE_MANUAL;
@@ -78,7 +100,8 @@ class Task extends Model
             self::STATUS_PR_OPEN => 'success',
             self::STATUS_MERGED => 'neutral',
             self::STATUS_PR_CLOSED => 'neutral',
-            self::STATUS_PLAN_READY => 'warning',
+            self::STATUS_PLAN_READY, self::STATUS_COMMENT_READY => 'warning',
+            self::STATUS_COMMENT_POSTED => 'success',
             self::STATUS_APPROVED => 'danger',
             default => 'purple',
         };

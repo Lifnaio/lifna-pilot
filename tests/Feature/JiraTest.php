@@ -2,6 +2,7 @@
 
 use App\Enums\OrganisationRole;
 use App\Jobs\SubmitOvernightReply;
+use App\Models\AiCredential;
 use App\Models\AuditEvent;
 use App\Models\JiraConnection;
 use App\Models\JiraProjectLink;
@@ -9,9 +10,12 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
+use App\Models\TaskMessage;
 use App\Models\User;
 use App\Services\Jira\JiraClient;
+use App\Services\Jira\JiraCommentService;
 use App\Services\Repositories\BranchNamer;
+use App\Services\Tasks\AgentReplier;
 use App\Services\Tasks\JiraIssueImporter;
 use App\Services\Tasks\JiraPickup;
 use Illuminate\Http\Client\Request;
@@ -99,7 +103,7 @@ test('connecting sends the person to Atlassian with read-only scopes and a state
     $location = $response->headers->get('Location');
     parse_str(parse_url($location, PHP_URL_QUERY), $query);
     expect($location)->toStartWith('https://auth.atlassian.com/authorize?')
-        ->and($query['scope'])->toBe('read:jira-work offline_access')
+        ->and($query['scope'])->toBe('read:jira-work write:jira-work offline_access')
         ->and($query['redirect_uri'])->toBe(route('jira.callback'))
         ->and($query['state'])->toBe(session('jira_connect.state'))
         ->and(session('jira_connect.organisation_id'))->toBe($organisation->id);
@@ -480,4 +484,151 @@ test('deleting a project removes its Jira links', function () {
     $project->forceDelete();
 
     expect(JiraProjectLink::count())->toBe(0);
+});
+
+function triageTask(Project $project, User $creator): Task
+{
+    return $project->tasks()->create([
+        'project_repository_id' => $project->repositories()->first()->id,
+        'created_by' => $creator->id,
+        'title' => 'Checkout fails for some cards',
+        'description' => 'Imported from Jira HELP-7',
+        'source' => Task::SOURCE_JIRA,
+        'external_id' => 'HELP-7',
+        'external_url' => 'https://acme.atlassian.net/browse/HELP-7',
+        'mode' => Task::MODE_TRIAGE,
+    ]);
+}
+
+function draftReply(Task $task, string $body): TaskMessage
+{
+    $reply = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => $body]);
+    app(JiraCommentService::class)->recordFromReply($task, $reply);
+
+    return $reply;
+}
+
+test('tickets from a Support link become triage tasks, and Work links stay change tasks', function () {
+    [$user, , $project] = jiraTeam(OrganisationRole::Developer);
+    $repository = $project->repositories()->sole();
+    fakeAtlassian();
+
+    linkJira($project, 'SHOP', ['purpose' => 'support']);
+    $this->actingAs($user)->post(route('projects.jira.store', $project), ['repository_id' => $repository->id, 'key' => 'SHOP-12']);
+    expect(Task::sole()->isTriage())->toBeTrue()->and(Task::sole()->statusLabel())->toBe('Triaging');
+
+    Task::sole()->forceDelete();
+    $project->jiraLinks()->update(['purpose' => 'work']);
+    $this->actingAs($user)->post(route('projects.jira.store', $project), ['repository_id' => $repository->id, 'key' => 'SHOP-12']);
+    expect(Task::sole()->isTriage())->toBeFalse();
+});
+
+test('triage tasks use the support instructions', function () {
+    [$owner, $organisation, $project] = jiraTeam();
+    $organisation->aiCredentials()->create(['provider' => AiCredential::ANTHROPIC, 'api_key' => 'sk-ant-test', 'key_hint' => 'test']);
+    $task = triageTask($project, $owner);
+    $reply = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+
+    $system = app(AgentReplier::class)->prepare($reply)['system'][0]['text'];
+
+    expect($system)->toContain('Pilot\'s support agent')->toContain('<jira_comment>')->not->toContain('<plan>');
+});
+
+test('a tagged triage reply becomes a draft comment, and a newer draft replaces it', function () {
+    [$owner, , $project] = jiraTeam();
+    $task = triageTask($project, $owner);
+
+    $first = draftReply($task, "Looks like a gateway timeout.\n\n<jira_comment>First draft</jira_comment>");
+    expect($first->fresh()->body)->toBe('Looks like a gateway timeout.')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_COMMENT_READY)
+        ->and($task->jiraComments()->sole()->body)->toBe('First draft');
+
+    draftReply($task, '<jira_comment>Second draft</jira_comment> <plan>not a plan</plan>');
+    expect($task->jiraComments()->orderBy('id')->pluck('status', 'body')->all())->toBe(['First draft' => 'superseded', 'Second draft' => 'proposed'])
+        ->and($task->plans()->count())->toBe(0);
+
+    $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()->assertSee('Comment for HELP-7')->assertSee('Post to Jira')->assertSee('Comment review');
+});
+
+test('an approver posts the edited draft to Jira as themselves, as an internal note, once', function () {
+    [$owner, , $project] = jiraTeam();
+    $task = triageTask($project, $owner);
+    draftReply($task, '<jira_comment>Draft</jira_comment>');
+    $comment = $task->jiraComments()->sole();
+    Http::fake(['api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/HELP-7/comment' => Http::response(['id' => '10500'], 201)]);
+
+    $this->actingAs($owner)->post(route('projects.tasks.jira-comments.post', [$project, $task, $comment]), ['body' => "Thanks for the report.\nWe found the cause.\n\nA fix is on the way."])
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]))->assertSessionHas('status', 'Comment posted to HELP-7.');
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/issue/HELP-7/comment')
+        && $r->header('Authorization')[0] === 'Bearer at-live'
+        && $r['properties'] === [['key' => 'sd.public.comment', 'value' => ['internal' => true]]]
+        && $r['body']['content'][0]['content'] === [['type' => 'text', 'text' => 'Thanks for the report.'], ['type' => 'hardBreak'], ['type' => 'text', 'text' => 'We found the cause.']]
+        && $r['body']['content'][1]['content'] === [['type' => 'text', 'text' => 'A fix is on the way.']]);
+
+    $comment->refresh();
+    expect($comment->status)->toBe('posted')
+        ->and($comment->posted_by)->toBe($owner->id)
+        ->and($comment->jira_comment_id)->toBe('10500')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_COMMENT_POSTED)
+        ->and(AuditEvent::where('action', 'jira.comment_posted')->sole()->metadata)->toEqual(['key' => 'HELP-7', 'jira_comment_id' => '10500', 'edited' => true]);
+
+    $this->actingAs($owner)->post(route('projects.tasks.jira-comments.post', [$project, $task, $comment]), ['body' => 'Again'])
+        ->assertSessionHas('error', 'This draft has been replaced or already posted.');
+    Http::assertSentCount(1);
+});
+
+test('a replaced draft cannot be posted', function () {
+    [$owner, , $project] = jiraTeam();
+    $task = triageTask($project, $owner);
+    draftReply($task, '<jira_comment>Old</jira_comment>');
+    $old = $task->jiraComments()->sole();
+    draftReply($task, '<jira_comment>New</jira_comment>');
+    Http::fake();
+
+    $this->actingAs($owner)->post(route('projects.tasks.jira-comments.post', [$project, $task, $old]), ['body' => 'Old'])
+        ->assertSessionHas('error', 'This draft has been replaced or already posted.');
+    Http::assertNothingSent();
+});
+
+test('only approvers can post, and only on their own team\'s tasks', function () {
+    [$owner, $organisation, $project] = jiraTeam();
+    $viewer = User::factory()->create();
+    $organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+    $developer = User::factory()->create();
+    $organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer]);
+    $task = triageTask($project, $owner);
+    draftReply($task, '<jira_comment>Draft</jira_comment>');
+    $comment = $task->jiraComments()->sole();
+    Http::fake();
+
+    $this->actingAs($viewer)->post(route('projects.tasks.jira-comments.post', [$project, $task, $comment]), ['body' => 'x'])->assertForbidden();
+    $this->actingAs($viewer)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('Post to Jira')->assertSee('Waiting for');
+    $organisation->update(['approver_role' => OrganisationRole::Admin]);
+    $this->actingAs($developer)->post(route('projects.tasks.jira-comments.post', [$project, $task, $comment]), ['body' => 'x'])->assertForbidden();
+    $this->actingAs(User::factory()->create())->post(route('projects.tasks.jira-comments.post', [$project, $task, $comment]), ['body' => 'x'])->assertNotFound();
+
+    [$otherOwner, , $otherProject] = jiraTeam();
+    $otherTask = triageTask($otherProject, $otherOwner);
+    $this->actingAs($otherOwner)->post(route('projects.tasks.jira-comments.post', [$otherProject, $otherTask, $comment]), ['body' => 'x'])->assertNotFound();
+
+    Http::assertNothingSent();
+    expect($comment->fresh()->status)->toBe('proposed');
+});
+
+test('posting needs the approver\'s own Atlassian link with comment permission', function () {
+    [$owner, $organisation, $project] = jiraTeam();
+    $task = triageTask($project, $owner);
+    draftReply($task, '<jira_comment>Draft</jira_comment>');
+    $comment = $task->jiraComments()->sole();
+    Http::fake(['api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/HELP-7/comment' => Http::response(['errorMessages' => ['no']], 403)]);
+
+    $this->actingAs($owner)->post(route('projects.tasks.jira-comments.post', [$project, $task, $comment]), ['body' => 'Draft'])
+        ->assertSessionHas('error', fn ($m) => str_contains($m, 'link it again to allow commenting'));
+    expect($comment->fresh()->status)->toBe('proposed');
+
+    $organisation->jiraConnections()->delete();
+    $this->actingAs($owner)->post(route('projects.tasks.jira-comments.post', [$project, $task, $comment]), ['body' => 'Draft'])
+        ->assertSessionHas('error', 'Link your Atlassian account to post comments to Jira.');
 });

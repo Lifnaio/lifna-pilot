@@ -2,6 +2,7 @@
 
 namespace App\Services\Tasks;
 
+use App\Models\JiraComment;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
@@ -26,6 +27,10 @@ class TaskProgress
      */
     public function steps(Task $task): array
     {
+        if ($task->isTriage()) {
+            return $this->triageSteps($task);
+        }
+
         $plans = $task->plans()->with('decider:id,name')->get();
         $latest = $plans->last();
         $approved = $latest?->status === TaskPlan::STATUS_APPROVED ? $latest : null;
@@ -65,6 +70,29 @@ class TaskProgress
         array_push($steps, ...(($task->repository?->uat_before_merge ?? true) ? [$uat, $merge] : [$merge, $uat]));
 
         return $steps;
+    }
+
+    /** @return list<array{key: string, label: string, state: string, detail: ?string, at: ?Carbon}> */
+    private function triageSteps(Task $task): array
+    {
+        $latest = $task->jiraComments()->with('poster:id,name')->latest('id')->first();
+        $overnight = $task->messages()->where('status', TaskMessage::STATUS_QUEUED)->exists();
+
+        return [
+            match (true) {
+                $overnight => $this->step('triage', 'Triaging overnight', self::CURRENT, 'Queued at half price, usually ready within a few hours', $task->updated_at),
+                $latest !== null => $this->step('triage', 'Triage', self::DONE, null, $task->created_at),
+                default => $this->step('triage', 'Triage', self::CURRENT, 'The agent is looking into the ticket', $task->created_at),
+            },
+            match ($latest?->status) {
+                JiraComment::STATUS_POSTED => $this->step('comment_review', 'Comment reviewed', self::DONE, 'by '.($latest->poster?->name ?? 'a former member'), $latest->posted_at),
+                JiraComment::STATUS_PROPOSED => $this->step('comment_review', 'Comment review', self::CURRENT, 'A draft is waiting to be posted', $latest->created_at),
+                default => $this->step('comment_review', 'Comment review', self::UPCOMING, null, null),
+            },
+            $latest?->status === JiraComment::STATUS_POSTED
+                ? $this->step('posted', 'Posted to Jira', self::DONE, $task->external_id, $latest->posted_at)
+                : $this->step('posted', 'Posted to Jira', self::UPCOMING, 'Only after a person approves', null),
+        ];
     }
 
     /** @return array{key: string, label: string, state: string, detail: ?string, at: ?Carbon} */

@@ -46,7 +46,7 @@ class TaskService
      * Starts a task from an issue or ticket elsewhere. Importing the same item again returns the
      * task that already exists, so the conversation and approvals stay in one place.
      */
-    public function import(Project $project, User $actor, ProjectRepository $repository, string $source, string $externalId, string $externalUrl, string $title, string $description, bool $overnight = false): Task
+    public function import(Project $project, User $actor, ProjectRepository $repository, string $source, string $externalId, string $externalUrl, string $title, string $description, bool $overnight = false, string $mode = Task::MODE_CHANGE): Task
     {
         if ($repository->project_id !== $project->id) {
             throw new InvalidArgumentException('That repository is not part of this project.');
@@ -75,6 +75,7 @@ class TaskService
                 'source' => $source,
                 'external_id' => $externalId,
                 'external_url' => $externalUrl,
+                'mode' => $mode,
             ], overnight: $overnight);
         } catch (UniqueConstraintViolationException) {
             // Two people imported the same issue at once; both end up on the one task.

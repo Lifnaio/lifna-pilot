@@ -1,7 +1,7 @@
 {{-- One linked Jira project, or the blank row behind "Add a Jira project" when $link is null. --}}
 @php($field = "links[{$project->id}][{$index}]")
 @php($purpose = $link?->purpose ?? \App\Models\JiraProjectLink::PURPOSE_WORK)
-<div @class(['space-y-3 rounded-lg px-4 py-3', 'border border-slate-200 has-[[data-remove]:checked]:opacity-50' => $link])>
+<div @class(['group/link space-y-3 rounded-lg px-4 py-3', 'border border-slate-200 has-[[data-remove]:checked]:opacity-50' => $link])>
     <div class="flex flex-wrap items-center gap-3">
         @if ($jiraProjects !== [])
             <select name="{{ $field }}[key]" aria-label="Jira project" class="min-w-0 flex-1 rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
@@ -31,7 +31,7 @@
         <div class="grid gap-2 sm:grid-cols-2">
             @foreach (\App\Models\JiraProjectLink::PURPOSES as $value => $label)
                 <label class="flex cursor-pointer gap-2.5 rounded-lg border border-slate-200 px-3 py-2 text-sm has-[:checked]:border-purple-300 has-[:checked]:bg-purple-50">
-                    <input type="radio" name="{{ $field }}[purpose]" value="{{ $value }}" @checked($purpose === $value) class="mt-0.5 text-purple-700 focus:ring-purple-700">
+                    <input type="radio" name="{{ $field }}[purpose]" value="{{ $value }}" @checked($purpose === $value) @if ($value === \App\Models\JiraProjectLink::PURPOSE_SUPPORT) data-purpose-support @endif class="mt-0.5 text-purple-700 focus:ring-purple-700">
                     <span>
                         <span class="block font-medium text-slate-900">{{ $label }}</span>
                         <span class="block text-xs text-slate-500">{{ \App\Models\JiraProjectLink::PURPOSE_HINTS[$value] }}</span>
@@ -74,6 +74,47 @@
         @else
             <p class="text-xs text-slate-500">Save first, then choose statuses to hide.</p>
         @endif
+    </fieldset>
+
+    @php($moves = $link?->statusMoves() ?? [])
+    <fieldset class="space-y-2" data-status-moves>
+        <legend class="mb-1.5 text-xs font-medium text-slate-500">Update the Jira ticket as the task moves on <span class="font-normal">(as whoever picked the ticket up)</span></legend>
+        @if ($statuses)
+            {{-- Both sets are on the page so switching "What Pilot does" shows the right stages before saving. --}}
+            <div class="space-y-2">
+                @foreach (\App\Models\JiraProjectLink::STAGES as $stage => $stageLabel)
+                    @php($forSupport = in_array($stage, [\App\Models\JiraProjectLink::STAGE_PICKED_UP, \App\Models\JiraProjectLink::STAGE_COMMENT_POSTED], true))
+                    @php($forWork = $stage !== \App\Models\JiraProjectLink::STAGE_COMMENT_POSTED)
+                    <label @class([
+                        'flex items-center gap-3 text-sm text-slate-700',
+                        'group-has-[[data-purpose-support]:checked]/link:hidden' => ! $forSupport,
+                        'hidden group-has-[[data-purpose-support]:checked]/link:flex' => ! $forWork,
+                    ]) data-stage="{{ $stage }}">
+                        <span class="w-40 shrink-0">{{ $stageLabel }}</span>
+                        <select name="{{ $field }}[moves][{{ $stage }}]" class="min-w-0 flex-1 rounded-lg border-slate-300 py-1 text-sm sm:max-w-xs shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                            <option value="">Leave as it is</option>
+                            @foreach ($statuses as $status)
+                                <option value="{{ $status['id'] }}" @selected(($moves[$stage] ?? null) === $status['id'])>Move to {{ $status['name'] }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                @endforeach
+            </div>
+        @elseif ($link)
+            @foreach ($moves as $stage => $id)
+                <input type="hidden" name="{{ $field }}[moves][{{ $stage }}]" value="{{ $id }}">
+            @endforeach
+            <p class="text-xs text-slate-500">
+                {{ $moves === [] ? 'Tickets are left as they are.' : 'Moves tickets at '.count($moves).' '.\Illuminate\Support\Str::plural('stage', count($moves)).'.' }}
+                {{ $connection ? 'Pilot couldn\'t load this project\'s statuses from Jira just now.' : 'Link your Atlassian account to choose statuses.' }}
+            </p>
+        @else
+            <p class="text-xs text-slate-500">Save first, then choose which statuses to move tickets to.</p>
+        @endif
+        <label class="flex items-start gap-2 text-sm text-slate-700 group-has-[[data-purpose-support]:checked]/link:hidden">
+            <input type="checkbox" name="{{ $field }}[comment_on_pr]" value="1" @checked($link?->comment_on_pull_request) class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
+            <span>Comment on the ticket with the pull request link when one opens</span>
+        </label>
     </fieldset>
 
     <div class="group space-y-1.5 text-sm text-slate-700">

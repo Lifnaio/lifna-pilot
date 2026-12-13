@@ -2,10 +2,12 @@
 
 namespace App\Services\Tasks;
 
+use App\Models\JiraProjectLink;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Services\AuditLogger;
 use App\Services\GitHub\GitHubApp;
+use App\Services\Jira\JiraFollowThrough;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +23,7 @@ class PullRequestSync
     public function __construct(
         private readonly GitHubApp $github,
         private readonly AuditLogger $audit,
+        private readonly JiraFollowThrough $followThrough,
     ) {}
 
     /** Called for a pull_request "closed" webhook. Returns the number of tasks updated. */
@@ -68,11 +71,11 @@ class PullRequestSync
 
     private function finish(Task $task, bool $merged, Carbon $at, ?string $by): void
     {
-        DB::transaction(function () use ($task, $merged, $at, $by) {
+        $finished = DB::transaction(function () use ($task, $merged, $at, $by): bool {
             $fresh = Task::query()->lockForUpdate()->find($task->id);
 
             if (! $fresh || $fresh->status !== Task::STATUS_PR_OPEN) {
-                return;
+                return false;
             }
 
             $fresh->update([
@@ -96,6 +99,12 @@ class PullRequestSync
                 'pull_request' => $fresh->pull_request_number,
                 'by' => $by,
             ]));
+
+            return true;
         });
+
+        if ($finished && $merged) {
+            $this->followThrough->reached($task, JiraProjectLink::STAGE_MERGED);
+        }
     }
 }

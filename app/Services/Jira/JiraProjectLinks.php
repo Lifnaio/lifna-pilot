@@ -21,7 +21,7 @@ class JiraProjectLinks
     /**
      * Replaces a project's Jira links with the given list. Pickup keeps running as whoever first turned it on for a link.
      *
-     * @param  list<array{key: string, purpose?: string, pickup?: bool, overnight?: bool, filter_label?: string, hidden_statuses?: list<string>, trigger?: string, pickup_statuses?: list<string>}>  $links
+     * @param  list<array{key: string, purpose?: string, pickup?: bool, overnight?: bool, filter_label?: string, hidden_statuses?: list<string>, trigger?: string, pickup_statuses?: list<string>, moves?: array<string, ?string>, comment_on_pr?: bool}>  $links
      */
     public function sync(Project $project, User $actor, array $links): void
     {
@@ -49,6 +49,8 @@ class JiraProjectLinks
                     'hidden_status_ids' => $this->statusIds($link['hidden_statuses'] ?? []) ?: null,
                     'pickup_trigger' => in_array($link['trigger'] ?? '', JiraProjectLink::TRIGGERS, true) ? $link['trigger'] : JiraProjectLink::TRIGGER_LABEL,
                     'pickup_status_ids' => $this->statusIds($link['pickup_statuses'] ?? []) ?: null,
+                    'status_moves' => $this->moves($link['moves'] ?? []) ?: null,
+                    'comment_on_pull_request' => ! empty($link['comment_on_pr']),
                 ]);
             }
 
@@ -121,6 +123,27 @@ class JiraProjectLinks
     }
 
     /**
+     * Only known stages and real status ids are kept; a blank choice means "leave the ticket alone".
+     *
+     * @param  array<mixed, mixed>  $moves
+     * @return array<string, string>
+     */
+    private function moves(array $moves): array
+    {
+        $clean = [];
+
+        foreach (array_keys(JiraProjectLink::STAGES) as $stage) {
+            $id = (string) ($moves[$stage] ?? '');
+
+            if (preg_match(JiraIssueImporter::STATUS_NUMBER_PATTERN, $id) === 1) {
+                $clean[$stage] = $id;
+            }
+        }
+
+        return $clean;
+    }
+
+    /**
      * @param  list<JiraProjectLink>  $links
      * @return list<string>
      */
@@ -131,7 +154,9 @@ class JiraProjectLinks
             .($link->pickupStatusIds() !== [] ? ' statuses:'.implode(',', $link->pickupStatusIds()) : '')
             .($link->pickup_overnight ? ' overnight' : '')
             .($link->filter_label ? ' label:'.$link->filter_label : '')
-            .($link->hiddenStatusIds() !== [] ? ' hiding:'.implode(',', $link->hiddenStatusIds()) : ''), $links);
+            .($link->hiddenStatusIds() !== [] ? ' hiding:'.implode(',', $link->hiddenStatusIds()) : '')
+            .implode('', array_map(fn ($stage, $id) => " {$stage}->{$id}", array_keys($link->statusMoves()), $link->statusMoves()))
+            .($link->comment_on_pull_request ? ' comment-on-pr' : ''), $links);
         sort($described);
 
         return $described;

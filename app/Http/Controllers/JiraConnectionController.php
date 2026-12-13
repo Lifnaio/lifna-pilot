@@ -188,6 +188,9 @@ class JiraConnectionController extends Controller
             'links.*.*.trigger' => ['nullable', Rule::in(JiraProjectLink::TRIGGERS)],
             'links.*.*.pickup_statuses' => ['sometimes', 'array', 'max:'.JiraProjectLink::MAX_HIDDEN_STATUSES],
             'links.*.*.pickup_statuses.*' => ['string', 'regex:'.JiraIssueImporter::STATUS_NUMBER_PATTERN],
+            'links.*.*.moves' => ['sometimes', 'array:'.implode(',', array_keys(JiraProjectLink::STAGES))],
+            'links.*.*.moves.*' => ['nullable', 'string', 'regex:'.JiraIssueImporter::STATUS_NUMBER_PATTERN],
+            'links.*.*.comment_on_pr' => ['sometimes', 'boolean'],
             'routes' => ['sometimes', 'array', 'max:500'],
             'routes.*' => ['array', 'max:100'],
             'routes.*.*' => ['nullable', 'string', 'max:1000', 'regex:/^[A-Za-z0-9_.,\s-]*$/'],
@@ -210,6 +213,8 @@ class JiraConnectionController extends Controller
                     'hidden_statuses' => array_values($link['hidden_statuses'] ?? []),
                     'trigger' => $link['trigger'] ?? null,
                     'pickup_statuses' => array_values($link['pickup_statuses'] ?? []),
+                    'moves' => $link['moves'] ?? [],
+                    'comment_on_pr' => (bool) ($link['comment_on_pr'] ?? false),
                 ], array_values($data['links'][$project->id])));
 
                 if (isset($data['routes'][$project->id]) || isset($data['default_repository'][$project->id])) {

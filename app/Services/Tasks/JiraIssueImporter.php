@@ -10,6 +10,7 @@ use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\Jira\JiraClient;
+use App\Services\Jira\JiraFollowThrough;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -36,6 +37,7 @@ class JiraIssueImporter
     public function __construct(
         private readonly JiraClient $jira,
         private readonly TaskService $tasks,
+        private readonly JiraFollowThrough $followThrough,
     ) {}
 
     /**
@@ -252,7 +254,7 @@ class JiraIssueImporter
             return null;
         }
 
-        return $this->tasks->import(
+        $task = $this->tasks->import(
             $project,
             $actor,
             $this->routedRepository($project, $issue['labels']) ?? $repository,
@@ -265,6 +267,12 @@ class JiraIssueImporter
             $this->isSupport($project, $issue['project']) ? Task::MODE_TRIAGE : Task::MODE_CHANGE,
             ['ticket_files' => self::files($issue), 'ticket_files_checked_at' => now()],
         );
+
+        if ($task->wasRecentlyCreated) {
+            $this->followThrough->reached($task, JiraProjectLink::STAGE_PICKED_UP);
+        }
+
+        return $task;
     }
 
     /**

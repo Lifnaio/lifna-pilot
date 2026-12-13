@@ -3,6 +3,7 @@
 namespace App\Services\Jira;
 
 use App\Models\JiraComment;
+use App\Models\JiraProjectLink;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\User;
@@ -22,6 +23,7 @@ class JiraCommentService
         private readonly JiraClient $jira,
         private readonly JiraConnectionService $connections,
         private readonly AuditLogger $audit,
+        private readonly JiraFollowThrough $followThrough,
     ) {}
 
     public function recordFromReply(Task $task, TaskMessage $reply): ?JiraComment
@@ -67,7 +69,7 @@ class JiraCommentService
         $connection = $this->connections->connectionFor($organisation, $actor)
             ?? throw new InvalidArgumentException('Link your Atlassian account to post comments to Jira.');
 
-        return DB::transaction(function () use ($comment, $actor, $body, $task, $organisation, $connection): JiraComment {
+        $posted = DB::transaction(function () use ($comment, $actor, $body, $task, $organisation, $connection): JiraComment {
             $comment = JiraComment::whereKey($comment->id)->lockForUpdate()->firstOrFail();
 
             if ($comment->status !== JiraComment::STATUS_PROPOSED) {
@@ -99,5 +101,9 @@ class JiraCommentService
 
             return $comment;
         });
+
+        $this->followThrough->reached($task, JiraProjectLink::STAGE_COMMENT_POSTED);
+
+        return $posted;
     }
 }

@@ -3,11 +3,13 @@
 namespace App\Services\Tasks;
 
 use App\Jobs\ImplementApprovedPlan;
+use App\Models\JiraProjectLink;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Jira\JiraFollowThrough;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -16,6 +18,7 @@ class PlanService
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly TaskService $tasks,
+        private readonly JiraFollowThrough $followThrough,
     ) {}
 
     /** Turns a <plan>…</plan> block in an agent reply into a new plan version awaiting review. */
@@ -59,6 +62,7 @@ class PlanService
         });
 
         ImplementApprovedPlan::dispatchAfterResponse($plan, $progress);
+        $this->followThrough->reached($plan->task, JiraProjectLink::STAGE_PLAN_APPROVED);
     }
 
     public function requestChanges(TaskPlan $plan, User $actor, string $note): void

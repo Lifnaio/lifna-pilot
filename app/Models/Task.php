@@ -196,6 +196,7 @@ class Task extends Model
         $labels = [
             TaskMessage::STAGE_REPLY => $this->isTriage() ? 'Support chat' : 'Planning chat',
             TaskMessage::STAGE_BUILD => 'Building the change',
+            TaskMessage::STAGE_CONFLICTS => 'Resolving conflicts',
             '' => 'Earlier, not split',
         ];
 

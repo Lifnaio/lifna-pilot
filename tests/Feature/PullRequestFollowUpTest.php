@@ -505,6 +505,8 @@ test('Pilot resolves merge conflicts on its own as soon as it notices them', fun
         ->and($notice->body)->toContain('with `main`')
         ->and($task->status)->toBe(Task::STATUS_PR_OPEN)
         ->and($last->status)->toBe(TaskMessage::STATUS_COMPLETE)
+        ->and($last->stage)->toBe(TaskMessage::STAGE_CONFLICTS)
+        ->and(array_column($task->spendByStage()['stages'], 'label'))->toContain('Resolving conflicts')
         ->and($last->body)->toContain('merged main into')->toContain('`merge12`')->toContain('`CLAUDE.md`')
         ->and(AuditEvent::where('action', 'task.conflicts_resolution_started')->exists())->toBeTrue();
 

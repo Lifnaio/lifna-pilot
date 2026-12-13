@@ -33,6 +33,9 @@ class TaskMessage extends Model
     /** Carrying out an approved plan: finding the files and writing the change. */
     public const STAGE_BUILD = 'build';
 
+    /** Merging the base branch into an open pull request whose files conflict. */
+    public const STAGE_CONFLICTS = 'conflicts';
+
     /** @return BelongsTo<Task, $this> */
     public function task(): BelongsTo
     {

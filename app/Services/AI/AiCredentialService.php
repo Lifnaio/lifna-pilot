@@ -3,6 +3,7 @@
 namespace App\Services\AI;
 
 use Anthropic\Core\Exceptions\APIException;
+use App\Enums\PlanDetail;
 use App\Models\AiCredential;
 use App\Models\Organisation;
 use App\Models\User;
@@ -53,6 +54,14 @@ class AiCredentialService
         $credential->update(['chat_model' => $model]);
 
         $this->audit->record($credential->organisation, $actor, 'ai.chat_model.changed', $credential, ['from' => $from, 'to' => $model]);
+    }
+
+    public function setPlanDetail(Organisation $organisation, User $actor, PlanDetail $detail): void
+    {
+        $from = $organisation->planDetail();
+        $organisation->update(['plan_detail' => $detail->value]);
+
+        $this->audit->record($organisation, $actor, 'ai.plan_detail.changed', $organisation, ['from' => $from->value, 'to' => $detail->value]);
     }
 
     public function remove(AiCredential $credential, User $actor): void

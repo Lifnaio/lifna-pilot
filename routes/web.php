@@ -95,6 +95,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/settings/ai', [AiSettingsController::class, 'show'])->name('settings.ai');
     Route::put('/settings/ai', [AiSettingsController::class, 'update'])->name('settings.ai.update');
     Route::put('/settings/ai/model', [AiSettingsController::class, 'updateModel'])->name('settings.ai.model');
+    Route::put('/settings/ai/plan-detail', [AiSettingsController::class, 'updatePlanDetail'])->name('settings.ai.plan-detail');
     Route::delete('/settings/ai', [AiSettingsController::class, 'destroy'])->name('settings.ai.destroy');
 
     Route::get('/settings/jira', [JiraConnectionController::class, 'show'])->name('settings.jira');

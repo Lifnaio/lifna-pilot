@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\PlanDetail;
 use App\Models\AiCredential;
 use App\Services\AI\AiCredentialService;
 use App\Services\CurrentOrganisation;
@@ -54,6 +55,19 @@ class AiSettingsController extends Controller
         $this->credentials->setChatModel($credential, $request->user(), $data['chat_model']);
 
         return redirect()->route('settings.ai')->with('status', 'Chat model updated.');
+    }
+
+    public function updatePlanDetail(Request $request): RedirectResponse
+    {
+        $organisation = $this->organisation($request);
+
+        $data = $request->validate([
+            'plan_detail' => ['required', Rule::enum(PlanDetail::class)],
+        ]);
+
+        $this->credentials->setPlanDetail($organisation, $request->user(), PlanDetail::from($data['plan_detail']));
+
+        return redirect()->route('settings.ai')->with('status', 'Plan detail updated.');
     }
 
     public function destroy(Request $request): RedirectResponse

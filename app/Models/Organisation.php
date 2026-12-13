@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\OrganisationRole;
+use App\Enums\PlanDetail;
 use Database\Factories\OrganisationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -11,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['name', 'slug', 'personal', 'approver_role', 'monthly_ai_budget', 'pause_at_budget', 'jira_cloud_id', 'jira_site_url', 'jira_site_name'])]
+#[Fillable(['name', 'slug', 'personal', 'approver_role', 'plan_detail', 'monthly_ai_budget', 'pause_at_budget', 'jira_cloud_id', 'jira_site_url', 'jira_site_name'])]
 class Organisation extends Model
 {
     /** @use HasFactory<OrganisationFactory> */
@@ -76,6 +77,11 @@ class Organisation extends Model
     public function approverRole(): OrganisationRole
     {
         return OrganisationRole::tryFrom((string) $this->approver_role) ?? OrganisationRole::Reviewer;
+    }
+
+    public function planDetail(): PlanDetail
+    {
+        return PlanDetail::tryFrom((string) $this->plan_detail) ?? PlanDetail::Standard;
     }
 
     public function roleOf(User $user): ?OrganisationRole

@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\OrganisationRole;
+use App\Enums\PlanDetail;
 use App\Models\AiCredential;
 use App\Models\AuditEvent;
 use App\Models\Organisation;
@@ -322,6 +323,53 @@ test('developers cannot change the chat model', function () {
     [$dev] = taskTeam();
 
     $this->actingAs($dev)->put(route('settings.ai.model'), ['chat_model' => 'claude-sonnet-5-5'])->assertForbidden();
+});
+
+test('plans are standard by default, and managers can ask for brief or detailed plans', function () {
+    [$admin, $project, $repository] = taskTeam(OrganisationRole::Admin);
+    $sent = fakeClaude(claudeReply('Hi'), claudeReply('Hi'));
+
+    $this->actingAs($admin)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+    expect(sentBody($sent)['system'][0]['text'])->toContain(PlanDetail::Standard->instruction());
+
+    $this->put(route('settings.ai.plan-detail'), ['plan_detail' => 'exhaustive'])->assertSessionHasErrors('plan_detail');
+    $this->put(route('settings.ai.plan-detail'), ['plan_detail' => 'detailed'])->assertRedirect(route('settings.ai'));
+    $this->post(route('projects.tasks.store', $project), ['title' => 'T2', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    $system = sentBody($sent, 1)['system'][0]['text'];
+    expect($system)->toContain(PlanDetail::Detailed->instruction())
+        ->not->toContain(PlanDetail::Standard->instruction())
+        ->and($project->organisation->fresh()->planDetail())->toBe(PlanDetail::Detailed)
+        ->and(AuditEvent::where('action', 'ai.plan_detail.changed')->first()->metadata)->toMatchArray(['from' => 'standard', 'to' => 'detailed']);
+});
+
+test('the AI settings page offers each plan detail level with the current one chosen', function () {
+    [$admin, $project] = taskTeam(OrganisationRole::Admin);
+    $project->organisation->update(['plan_detail' => 'brief']);
+
+    $this->actingAs($admin)->get(route('settings.ai'))->assertOk()
+        ->assertSee('Plan detail')
+        ->assertSeeInOrder(['Brief', 'Standard', 'Detailed'])
+        ->assertSee('name="plan_detail" value="brief" checked', false);
+});
+
+test('developers cannot change plan detail', function () {
+    [$dev, $project] = taskTeam();
+
+    $this->actingAs($dev)->put(route('settings.ai.plan-detail'), ['plan_detail' => 'brief'])->assertForbidden();
+    expect($project->organisation->fresh()->planDetail())->toBe(PlanDetail::Standard);
+});
+
+test('one team\'s plan detail does not change another team\'s plans', function () {
+    [$admin] = taskTeam(OrganisationRole::Admin);
+    [$other, $otherProject, $otherRepository] = taskTeam();
+    $sent = fakeClaude(claudeReply('Hi'));
+
+    $this->actingAs($admin)->put(route('settings.ai.plan-detail'), ['plan_detail' => 'brief'])->assertRedirect();
+    $this->actingAs($other)->post(route('projects.tasks.store', $otherProject), ['title' => 'T', 'description' => 'x', 'repository_id' => $otherRepository->id]);
+
+    expect(sentBody($sent)['system'][0]['text'])->toContain(PlanDetail::Standard->instruction())
+        ->and($otherProject->organisation->fresh()->planDetail())->toBe(PlanDetail::Standard);
 });
 
 test('the project page and sidebar list tasks and offer a new one', function () {

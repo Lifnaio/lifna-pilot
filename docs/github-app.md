@@ -23,8 +23,9 @@ On GitHub, go to **Settings → Developer settings → GitHub Apps → New GitHu
 | Permission | Access | Why |
 | --- | --- | --- |
 | Metadata | Read-only | Mandatory; lists repositories |
-| Contents | Read and write | Clone, then push the task branch (roadmap step 10) |
-| Pull requests | Read and write | Open draft pull requests (roadmap step 10) |
+| Contents | Read and write | Read files for planning; commit an approved plan's files to a new `pilot/…` branch |
+| Pull requests | Read and write | Open draft pull requests for approved plans (never merges) |
+| Issues | Read-only | Import GitHub issues as tasks (planned) |
 
 ### Organisation permissions
 

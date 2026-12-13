@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'created_by', 'title', 'description', 'source', 'status'])]
+#[Fillable(['project_id', 'project_repository_id', 'created_by', 'title', 'description', 'source', 'status', 'branch', 'pull_request_number', 'pull_request_url'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -24,11 +24,17 @@ class Task extends Model
 
     public const STATUS_APPROVED = 'approved';
 
+    public const STATUS_IMPLEMENTING = 'implementing';
+
+    public const STATUS_PR_OPEN = 'pr_open';
+
     public function statusLabel(): string
     {
         return match ($this->status) {
             self::STATUS_PLAN_READY => 'Plan ready for review',
             self::STATUS_APPROVED => 'Plan approved',
+            self::STATUS_IMPLEMENTING => 'Writing the change',
+            self::STATUS_PR_OPEN => 'Pull request open',
             default => 'Planning',
         };
     }

@@ -15,7 +15,7 @@ class AnthropicChat
      * @param  list<array{text: string, cache?: bool}>  $system
      * @param  list<array{role: string, content: string}>  $messages
      */
-    public function send(#[\SensitiveParameter] string $apiKey, string $model, array $system, array $messages, int $maxTokens, bool $fallback = true, ?array $thinking = null): BetaMessage
+    public function send(#[\SensitiveParameter] string $apiKey, string $model, array $system, array $messages, int $maxTokens, bool $fallback = true, ?array $thinking = null, ?array $outputConfig = null): BetaMessage
     {
         // Pinned so an ANTHROPIC_BASE_URL in the server environment can't redirect customer keys elsewhere.
         $client = new Client(apiKey: $apiKey, baseUrl: 'https://api.anthropic.com', requestOptions: [
@@ -35,6 +35,7 @@ class AnthropicChat
                 'cacheControl' => ($block['cache'] ?? false) ? ['type' => 'ephemeral'] : null,
             ]), $system),
             thinking: $thinking,
+            outputConfig: $outputConfig,
             // If Claude declines on policy grounds, Anthropic retries on its default fallback model.
             fallbacks: $fallback ? 'default' : null,
             betas: $fallback ? ['server-side-fallback-2026-07-01'] : null,

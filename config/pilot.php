@@ -14,6 +14,7 @@ return [
 
         // Caps what one reply and one task can spend, so a long chat can't run up a surprise bill.
         'max_reply_tokens' => (int) env('PILOT_MAX_REPLY_TOKENS', 8000),
+        'max_edit_tokens' => (int) env('PILOT_MAX_EDIT_TOKENS', 16000),
         'task_token_limit' => (int) env('PILOT_TASK_TOKEN_LIMIT', 2000000),
 
         // US dollars per million tokens, used only for Pilot's own spend estimates.

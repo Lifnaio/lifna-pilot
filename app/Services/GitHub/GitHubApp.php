@@ -149,6 +149,71 @@ class GitHubApp
         return $response->throw()->body();
     }
 
+    public function fileContent(int $installationId, string $fullName, string $path, string $ref): ?string
+    {
+        $response = $this->repo($installationId)
+            ->withHeaders(['Accept' => 'application/vnd.github.raw+json'])
+            ->get("/repos/{$fullName}/contents/".implode('/', array_map('rawurlencode', explode('/', $path))), ['ref' => $ref]);
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        return $response->throw()->body();
+    }
+
+    public function branchHead(int $installationId, string $fullName, string $branch): string
+    {
+        return (string) $this->repo($installationId)
+            ->get("/repos/{$fullName}/git/ref/heads/".rawurlencode($branch))
+            ->throw()
+            ->json('object.sha');
+    }
+
+    /**
+     * Commits files on top of $baseSha as one commit on a new branch, using the Git Data API so no
+     * checkout is needed.
+     *
+     * @param  array<string, string>  $files  path => full new contents
+     */
+    public function commitToNewBranch(int $installationId, string $fullName, string $baseSha, string $branch, array $files, string $message): string
+    {
+        $api = $this->repo($installationId);
+        $baseTree = $api->get("/repos/{$fullName}/git/commits/{$baseSha}")->throw()->json('tree.sha');
+
+        $tree = $api->post("/repos/{$fullName}/git/trees", [
+            'base_tree' => $baseTree,
+            'tree' => collect($files)->map(fn (string $content, string $path) => [
+                'path' => $path, 'mode' => '100644', 'type' => 'blob', 'content' => $content,
+            ])->values()->all(),
+        ])->throw()->json('sha');
+
+        $commit = $api->post("/repos/{$fullName}/git/commits", [
+            'message' => $message, 'tree' => $tree, 'parents' => [$baseSha],
+        ])->throw()->json('sha');
+
+        $api->post("/repos/{$fullName}/git/refs", ['ref' => "refs/heads/{$branch}", 'sha' => $commit])->throw();
+
+        return (string) $commit;
+    }
+
+    /** @return array{number: int, url: string} */
+    public function openPullRequest(int $installationId, string $fullName, string $head, string $base, string $title, string $body): array
+    {
+        $api = $this->repo($installationId);
+        $payload = ['title' => $title, 'head' => $head, 'base' => $base, 'body' => $body, 'draft' => true];
+        $response = $api->post("/repos/{$fullName}/pulls", $payload);
+
+        // Some plans don't allow draft pull requests on private repositories; open a normal one instead.
+        if ($response->status() === 422 && str_contains(strtolower($response->body()), 'draft')) {
+            $response = $api->post("/repos/{$fullName}/pulls", [...$payload, 'draft' => false]);
+        }
+
+        $response->throw();
+
+        return ['number' => (int) $response->json('number'), 'url' => (string) $response->json('html_url')];
+    }
+
     public function installationToken(int $installationId): string
     {
         return (string) $this->api()
@@ -206,6 +271,21 @@ class GitHubApp
         }
 
         return $items;
+    }
+
+    /** @var array<int, array{token: string, expires: int}> */
+    private array $tokens = [];
+
+    private function repo(int $installationId): PendingRequest
+    {
+        // One token per installation for a few minutes, so a multi-step commit doesn't mint one per request.
+        $cached = $this->tokens[$installationId] ?? null;
+
+        if (! $cached || $cached['expires'] < time()) {
+            $cached = $this->tokens[$installationId] = ['token' => $this->installationToken($installationId), 'expires' => time() + 300];
+        }
+
+        return $this->api()->withToken($cached['token']);
     }
 
     private function api(): PendingRequest

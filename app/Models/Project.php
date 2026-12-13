@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable(['organisation_id', 'name', 'slug', 'description'])]
@@ -20,6 +21,12 @@ class Project extends Model
     public function organisation(): BelongsTo
     {
         return $this->belongsTo(Organisation::class);
+    }
+
+    /** @return HasMany<ProjectRepository, $this> */
+    public function repositories(): HasMany
+    {
+        return $this->hasMany(ProjectRepository::class);
     }
 
     /** @param Builder<Project> $query */

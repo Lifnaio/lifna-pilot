@@ -38,6 +38,12 @@ class Organisation extends Model
         return $this->hasMany(Project::class);
     }
 
+    /** @return HasMany<GitHubInstallation, $this> */
+    public function githubInstallations(): HasMany
+    {
+        return $this->hasMany(GitHubInstallation::class);
+    }
+
     /** @return HasMany<AuditEvent, $this> */
     public function auditEvents(): HasMany
     {

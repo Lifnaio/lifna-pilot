@@ -12,17 +12,23 @@ How Lifna-managed Pilot is set up on Laravel Cloud. Self-hosters can ignore this
 
 ## Settings → Deployments
 
-Build commands (check they include the asset build, which pulls the Inter font from Bunny Fonts and bundles it):
+Build commands. Replace Cloud's defaults with exactly these. Without `npm ci && npm run build` there is no `public/build/manifest.json` and every page fails with `ViteManifestNotFoundException`. The asset build also pulls the Inter font from Bunny Fonts and bundles it, and needs Node 20.19+ or 22.12+ (Vite 8).
 
 ```bash
 composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
-npm ci
+npm ci --include=dev
 npm run build
+php artisan config:cache
+php artisan route:cache
+php artisan view:cache
 ```
 
-Deploy commands:
+`--include=dev` matters: Vite and Tailwind are dev dependencies, and `npm ci` skips them if the build sets `NODE_ENV=production`.
+
+Deploy commands. The first line stops a release without built assets from going live, so a broken build shows up as a failed deployment instead of a 500 error:
 
 ```bash
+test -f public/build/manifest.json || { echo "public/build/manifest.json missing: check the npm build commands"; exit 1; }
 php artisan migrate --force
 ```
 
@@ -45,6 +51,8 @@ php artisan migrate --force
 | `MAIL_USERNAME` | `resend` | |
 | `MAIL_PASSWORD` | a Resend API key with send-only access | Store as a secret |
 | `MAIL_FROM_ADDRESS` | `pilot@lifna.io` | `lifna.io` must be a verified domain in Resend |
+| `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID` | From the GitHub App's settings page | See `docs/github-app.md` |
+| `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY` | From the GitHub App; the key base64-encoded on one line | Store both as secrets |
 
 ## Domain
 

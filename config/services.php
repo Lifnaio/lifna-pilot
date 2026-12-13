@@ -18,6 +18,18 @@ return [
         'key' => env('POSTMARK_API_KEY'),
     ],
 
+    // Each Pilot installation registers its own GitHub App; see docs/github-app.md.
+    'github' => [
+        'app_id' => env('GITHUB_APP_ID'),
+        'app_slug' => env('GITHUB_APP_SLUG'),
+        'client_id' => env('GITHUB_APP_CLIENT_ID'),
+        'client_secret' => env('GITHUB_APP_CLIENT_SECRET'),
+        // PEM, or the PEM base64-encoded for hosts that can't store multi-line values.
+        'private_key' => env('GITHUB_APP_PRIVATE_KEY'),
+        'api_url' => env('GITHUB_API_URL', 'https://api.github.com'),
+        'web_url' => env('GITHUB_WEB_URL', 'https://github.com'),
+    ],
+
     'resend' => [
         'key' => env('RESEND_API_KEY'),
     ],

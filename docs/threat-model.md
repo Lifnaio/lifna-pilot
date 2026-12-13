@@ -22,7 +22,7 @@ Outside attacker; malicious or compromised tenant user; malicious repository con
 
 | # | Threat | Control | State |
 | --- | --- | --- | --- |
-| T1 | Cross-tenant read or write through a missing scope | `organisation_id` on every tenant row, `visibleTo()` scopes, policies on every route, cross-tenant tests for each model | Projects and orgs: tested |
+| T1 | Cross-tenant read or write through a missing scope | `organisation_id` on every tenant row, `visibleTo()` scopes, policies on every route, cross-tenant tests for each model | Projects, orgs, GitHub installations and project repositories: tested |
 | T2 | Privilege escalation inside an organisation (e.g. removing the last owner, reviewer approving own code) | Role matrix in one enum, last-owner guard with row lock, approval rules forbid self-approval when the policy requires it | Role matrix and last-owner guard: tested |
 | T3 | Hostile repository code escapes the sandbox (postinstall scripts, test suites, compromised dependencies) | Hardened sandbox (D3), no host Docker socket, read-only base image, non-root, seccomp, CPU/memory/disk/time limits, destroyed after each job | Not built |
 | T4 | Sandbox reaches internal services (metadata endpoints, control-plane DB, other workspaces) | Default-deny egress; allow only git host, package registries and permitted model endpoints; separate network per job | Not built |
@@ -39,6 +39,7 @@ Outside attacker; malicious or compromised tenant user; malicious repository con
 | T15 | Supply chain of Pilot itself | `composer audit` in CI, pinned actions, signed releases (phase 5), Dependabot without auto-merge | `composer audit` in CI |
 | T16 | Production impact | Pilot has no production credentials; never merges or deploys by default; production actions go through the host platform's own approval (e.g. Core) | By design |
 | T17 | Model generated changes that weaken security | Review stage checks for weakened auth, new dependencies, unrelated files; human code review stage mandatory by default | Not built |
+| T18 | Claiming someone else's GitHub installation by forging the `installation_id` in the setup redirect | The id is accepted only if GitHub lists it in `/user/installations` for the user who just authorised via OAuth (state + PKCE) and that user is the personal account or an active admin of the organisation it is installed on; repository ids are re-checked against the installation's live repository list on every add | Tested |
 
 ## Provider data flows
 

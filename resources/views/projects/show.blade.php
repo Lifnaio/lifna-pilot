@@ -46,13 +46,16 @@
         <x-lifna::card title="Tasks" padding="p-0">
             @if ($canCreateTask && $tasks->isNotEmpty())
                 <x-slot:actions>
+                    @if ($repositories->isNotEmpty())
+                        <x-lifna::button variant="secondary" size="sm" icon="lucide:github" :href="route('projects.issues.index', $project)">Import issue</x-lifna::button>
+                    @endif
                     <x-lifna::button size="sm" icon="lucide:plus" :href="route('projects.tasks.create', $project)">New task</x-lifna::button>
                 </x-slot:actions>
             @endif
 
             @forelse ($tasks as $task)
                 <a href="{{ route('projects.tasks.show', [$project, $task]) }}" class="flex items-center gap-3 border-t border-slate-100 px-6 py-3 first:border-t-0 hover:bg-slate-50">
-                    <iconify-icon icon="lucide:message-square-text" class="text-slate-400"></iconify-icon>
+                    <iconify-icon icon="{{ $task->source === \App\Models\Task::SOURCE_GITHUB_ISSUE ? 'lucide:circle-dot' : 'lucide:message-square-text' }}" class="text-slate-400"></iconify-icon>
                     <div class="min-w-0 flex-1">
                         <p class="truncate text-sm font-medium text-slate-800">{{ $task->title }}</p>
                         <p class="text-xs text-slate-500">{{ $task->creator?->name ?? 'A former member' }} · updated {{ $task->updated_at->diffForHumans() }}</p>
@@ -68,7 +71,12 @@
                         : 'Owners, admins and developers can start tasks.'">
                     @if ($canCreateTask)
                         <x-slot:action>
-                            <x-lifna::button icon="lucide:plus" :href="route('projects.tasks.create', $project)">New task</x-lifna::button>
+                            <div class="flex flex-wrap justify-center gap-2">
+                                <x-lifna::button icon="lucide:plus" :href="route('projects.tasks.create', $project)">New task</x-lifna::button>
+                                @if ($repositories->isNotEmpty())
+                                    <x-lifna::button variant="secondary" icon="lucide:github" :href="route('projects.issues.index', $project)">Import a GitHub issue</x-lifna::button>
+                                @endif
+                            </div>
                         </x-slot:action>
                     @endif
                 </x-lifna::empty-state>

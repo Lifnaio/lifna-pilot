@@ -5,6 +5,7 @@ namespace App\Services\Tasks;
 use Anthropic\Beta\Messages\BetaMessage;
 use Anthropic\Core\Exceptions\AuthenticationException;
 use App\Models\AiCredential;
+use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
@@ -148,6 +149,7 @@ class PlanImplementer
         $title = Str::limit(trim((string) $result['pull_request_title']) ?: $task->title, 200);
         $approver = $plan->decider?->name ?? 'a team member';
         $body = trim((string) $result['pull_request_body'])
+            .$this->issueReference($task, $repository)
             ."\n\n---\nOpened by Lifna Pilot for the task \"{$task->title}\". Plan v{$plan->version} was approved by {$approver}. "
             .'Pilot wrote these files without running any code or tests, so please review and test before merging.';
 
@@ -226,5 +228,20 @@ class PlanImplementer
         }
 
         return $path;
+    }
+
+    /**
+     * Mentioning the issue makes GitHub link the pull request from the issue, with no extra
+     * permission. "Refs" rather than "Closes", so merging never closes the issue by surprise.
+     */
+    private function issueReference(Task $task, ProjectRepository $repository): string
+    {
+        if ($task->source !== Task::SOURCE_GITHUB_ISSUE || ! $task->external_id) {
+            return '';
+        }
+
+        [$fullName, $number] = explode('#', $task->external_id, 2) + [1 => ''];
+
+        return "\n\nRefs ".($fullName === $repository->full_name ? '#'.$number : $task->external_id);
     }
 }

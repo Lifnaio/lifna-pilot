@@ -5,6 +5,7 @@ use App\Http\Controllers\AiSettingsController;
 use App\Http\Controllers\ApprovalSettingsController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GitHubConnectionController;
+use App\Http\Controllers\GitHubIssueController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\OrganisationSwitchController;
@@ -42,6 +43,8 @@ Route::middleware('auth')->group(function () {
 
     Route::resource('projects', ProjectController::class)->only(['index', 'create', 'store', 'show']);
     Route::resource('projects.tasks', TaskController::class)->only(['create', 'store', 'show'])->scoped();
+    Route::get('/projects/{project}/issues', [GitHubIssueController::class, 'index'])->name('projects.issues.index');
+    Route::post('/projects/{project}/issues', [GitHubIssueController::class, 'store'])->name('projects.issues.store');
     Route::get('/projects/{project}/tasks/{task}/messages', [TaskController::class, 'messages'])->scopeBindings()->name('projects.tasks.messages');
     Route::post('/projects/{project}/tasks/{task}/messages', [TaskMessageController::class, 'store'])->scopeBindings()->name('projects.tasks.messages.store');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/approve', [TaskPlanController::class, 'approve'])->scopeBindings()->name('projects.tasks.plans.approve');

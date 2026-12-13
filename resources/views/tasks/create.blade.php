@@ -43,6 +43,11 @@
             <div class="flex items-center gap-2">
                 <x-lifna::button icon="lucide:sparkles">Start task</x-lifna::button>
                 <x-lifna::button variant="ghost" :href="route('projects.show', $project)">Cancel</x-lifna::button>
+                @if ($repositories->isNotEmpty())
+                    <a href="{{ route('projects.issues.index', $project) }}" class="ml-auto inline-flex items-center gap-1.5 text-sm font-medium text-purple-700 hover:underline">
+                        <iconify-icon icon="lucide:github"></iconify-icon> Import a GitHub issue instead
+                    </a>
+                @endif
             </div>
         </form>
     </x-lifna::card>

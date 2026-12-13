@@ -149,6 +149,45 @@ class GitHubApp
         return $response->throw()->body();
     }
 
+    /**
+     * Open issues, most recently updated first. GitHub lists pull requests as issues too, so those are dropped.
+     *
+     * @return array{issues: list<array{number: int, title: string, url: string, author: string, labels: list<string>, comments: int, updated_at: string}>, more: bool}
+     */
+    public function openIssues(int $installationId, string $fullName, int $page = 1): array
+    {
+        $batch = $this->repo($installationId)
+            ->get("/repos/{$fullName}/issues", ['state' => 'open', 'sort' => 'updated', 'per_page' => 50, 'page' => $page])
+            ->throw()
+            ->json();
+
+        $issues = collect($batch)
+            ->reject(fn (array $issue) => isset($issue['pull_request']))
+            ->map(fn (array $issue) => $this->issueSummary($issue))
+            ->values()
+            ->all();
+
+        return ['issues' => $issues, 'more' => count($batch) === 50];
+    }
+
+    /** @return array{number: int, title: string, body: string, url: string, author: string, labels: list<string>, comments: int, updated_at: string}|null */
+    public function issue(int $installationId, string $fullName, int $number): ?array
+    {
+        $response = $this->repo($installationId)->get("/repos/{$fullName}/issues/{$number}");
+
+        if ($response->status() === 404 || $response->status() === 410) {
+            return null;
+        }
+
+        $issue = $response->throw()->json();
+
+        if (isset($issue['pull_request'])) {
+            return null;
+        }
+
+        return [...$this->issueSummary($issue), 'body' => (string) ($issue['body'] ?? '')];
+    }
+
     public function fileContent(int $installationId, string $fullName, string $path, string $ref): ?string
     {
         $response = $this->repo($installationId)
@@ -212,6 +251,20 @@ class GitHubApp
         $response->throw();
 
         return ['number' => (int) $response->json('number'), 'url' => (string) $response->json('html_url')];
+    }
+
+    /** @return array{number: int, title: string, url: string, author: string, labels: list<string>, comments: int, updated_at: string} */
+    private function issueSummary(array $issue): array
+    {
+        return [
+            'number' => (int) $issue['number'],
+            'title' => (string) $issue['title'],
+            'url' => (string) $issue['html_url'],
+            'author' => (string) ($issue['user']['login'] ?? 'ghost'),
+            'labels' => collect($issue['labels'] ?? [])->map(fn ($label) => (string) (is_array($label) ? $label['name'] : $label))->values()->all(),
+            'comments' => (int) ($issue['comments'] ?? 0),
+            'updated_at' => (string) ($issue['updated_at'] ?? ''),
+        ];
     }
 
     public function installationToken(int $installationId): string

@@ -18,6 +18,21 @@ class Task extends Model
 
     public const SOURCE_MANUAL = 'manual';
 
+    public const STATUS_PLANNING = 'open';
+
+    public const STATUS_PLAN_READY = 'plan_ready';
+
+    public const STATUS_APPROVED = 'approved';
+
+    public function statusLabel(): string
+    {
+        return match ($this->status) {
+            self::STATUS_PLAN_READY => 'Plan ready for review',
+            self::STATUS_APPROVED => 'Plan approved',
+            default => 'Planning',
+        };
+    }
+
     /** @return BelongsTo<Project, $this> */
     public function project(): BelongsTo
     {
@@ -34,6 +49,17 @@ class Task extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** @return HasMany<TaskPlan, $this> */
+    public function plans(): HasMany
+    {
+        return $this->hasMany(TaskPlan::class)->orderBy('version');
+    }
+
+    public function latestPlan(): ?TaskPlan
+    {
+        return $this->plans()->reorder('version', 'desc')->first();
     }
 
     /** @return HasMany<TaskMessage, $this> */

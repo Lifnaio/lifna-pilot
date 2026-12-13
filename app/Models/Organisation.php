@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['name', 'slug', 'personal'])]
+#[Fillable(['name', 'slug', 'personal', 'approver_role'])]
 class Organisation extends Model
 {
     /** @use HasFactory<OrganisationFactory> */
@@ -60,6 +60,11 @@ class Organisation extends Model
     public function auditEvents(): HasMany
     {
         return $this->hasMany(AuditEvent::class);
+    }
+
+    public function approverRole(): OrganisationRole
+    {
+        return OrganisationRole::tryFrom((string) $this->approver_role) ?? OrganisationRole::Reviewer;
     }
 
     public function roleOf(User $user): ?OrganisationRole

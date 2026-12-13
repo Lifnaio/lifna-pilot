@@ -25,7 +25,7 @@
         <aside class="space-y-4">
             <x-lifna::card title="Details">
                 <dl class="space-y-3 text-sm">
-                    <div><dt class="text-xs text-slate-500">Status</dt><dd><x-lifna::badge tone="purple">Planning</x-lifna::badge></dd></div>
+                    <div><dt class="text-xs text-slate-500">Status</dt><dd><x-lifna::badge :tone="$task->status === 'approved' ? 'success' : ($task->status === 'plan_ready' ? 'warning' : 'purple')">{{ $task->statusLabel() }}</x-lifna::badge></dd></div>
                     <div><dt class="text-xs text-slate-500">Source</dt><dd class="text-slate-800">Created in Pilot</dd></div>
                     <div><dt class="text-xs text-slate-500">Started by</dt><dd class="text-slate-800">{{ $task->creator?->name ?? 'A former member' }}</dd></div>
                     @if ($canSeeSpend)
@@ -33,7 +33,7 @@
                     @endif
                 </dl>
             </x-lifna::card>
-            <p class="px-1 text-xs text-slate-500">The agent can read the repository's file list and README. It can't change code yet: a person approves the plan first.</p>
+            <p class="px-1 text-xs text-slate-500">The agent can read the repository's file list and README. It can't change code until the plan is approved by {{ mb_strtolower($project->organisation->approverRole()->approverChoiceLabel()) }}.</p>
         </aside>
     </div>
 </x-layouts.app>

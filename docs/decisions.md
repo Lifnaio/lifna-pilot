@@ -14,6 +14,8 @@
 | A8 | Livewire not installed until the first UI PR | Keep each PR to one concern |
 | A9 | Laravel skeleton's GitHub workflows removed (they belong to laravel/laravel and included Dependabot auto-merge) | §10/§24: no automatic merging |
 | A10 | Licence: Apache-2.0 (replacing the initial MIT file) | Chosen by the project owner on 12 Dec 2026: permissive, with an explicit patent grant |
+| A12 | Until the sandbox worker lands, an approved plan may be carried out as file edits made through the GitHub API: Claude writes the full contents of the planned files and Pilot commits them to a `pilot/…` branch and opens a draft pull request. No repository code, installs or tests run, and nothing merges. Code changes that need tests wait for the sandbox | Chosen by the project owner on 13 Dec 2026, so docs and config tasks produce pull requests now |
+| A13 | Each team sets the least senior role that may approve plans and sign off UAT (owners and admins, plus developers, or everyone except viewers; default everyone except viewers). A new plan supersedes any earlier one, so an approval never carries over to changed content | Requested by the project owner on 13 Dec 2026 for agencies |
 | A11 | Lifna-managed Pilot runs managed, not self-operated: control plane on Laravel Cloud (EU/UK region) behind Bunny CDN; workers on a managed sandbox service | Chosen by the project owner on 12 Dec 2026: Lifna runs the app, not servers. Self-hosted installs are unaffected; see `docs/hosting.md` |
 
 ## Decided on 12 Dec 2026

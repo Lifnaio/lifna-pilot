@@ -15,7 +15,15 @@ use Throwable;
  */
 class RepositoryContext
 {
-    private const MAX_PATHS = 2000;
+    private const MAX_PATHS = 1500;
+
+    // Third-party and generated code the team doesn't edit. Listing it would cost tokens on every reply
+    // (Drupal core alone is thousands of files) without helping the agent plan.
+    private const SKIP = '#(^|/)(vendor|node_modules|bower_components|\.git|dist|build|\.next|\.nuxt|coverage|libraries)/'
+        .'|^(web/|docroot/|html/)?core/'
+        .'|(^|/)(modules|themes|profiles|drush)/contrib/'
+        .'|(^|/)sites/[^/]+/files/'
+        .'|\.min\.(js|css)$|\.map$#i';
 
     private const MAX_README_CHARS = 12000;
 
@@ -23,7 +31,7 @@ class RepositoryContext
 
     public function for(ProjectRepository $repository): ?string
     {
-        return Cache::remember("pilot:repo-context:{$repository->id}", now()->addMinutes(30), function () use ($repository) {
+        return Cache::remember("pilot:repo-context:v2:{$repository->id}", now()->addMinutes(30), function () use ($repository) {
             try {
                 return $this->build($repository);
             } catch (Throwable $e) {
@@ -40,8 +48,10 @@ class RepositoryContext
         $tree = $this->github->repositoryTree($installationId, $repository->full_name, $repository->default_branch);
         $readme = $this->github->readme($installationId, $repository->full_name);
 
-        $paths = array_slice($tree['paths'], 0, self::MAX_PATHS);
-        $omitted = count($tree['paths']) - count($paths);
+        $own = array_values(array_filter($tree['paths'], fn (string $path) => ! preg_match(self::SKIP, $path)));
+        $skipped = count($tree['paths']) - count($own);
+        $paths = array_slice($own, 0, self::MAX_PATHS);
+        $omitted = count($own) - count($paths);
 
         $lines = [
             "Repository: {$repository->full_name} (branch {$repository->default_branch})",
@@ -49,6 +59,10 @@ class RepositoryContext
             'Files:',
             ...$paths,
         ];
+
+        if ($skipped > 0) {
+            $lines[] = "({$skipped} third-party or generated files not listed, such as vendor/, node_modules/, Drupal core and contrib)";
+        }
 
         if ($omitted > 0 || $tree['truncated']) {
             $lines[] = '(file list shortened)';

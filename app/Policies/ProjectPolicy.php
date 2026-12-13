@@ -31,6 +31,13 @@ class ProjectPolicy
         return (bool) $project->organisation->roleOf($user)?->canCreateTasks();
     }
 
+    public function approvePlan(User $user, Project $project): bool
+    {
+        $role = $project->organisation->roleOf($user);
+
+        return $role !== null && $role->canReview() && $role->isAtLeast($project->organisation->approverRole());
+    }
+
     public function review(User $user, Project $project): bool
     {
         return (bool) $project->organisation->roleOf($user)?->canReview();

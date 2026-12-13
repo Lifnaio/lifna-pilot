@@ -41,6 +41,32 @@ enum OrganisationRole: string
         return in_array($this, [self::Owner, self::Admin, self::Developer], true);
     }
 
+    /** Lower is more senior. */
+    public function rank(): int
+    {
+        return array_search($this, self::cases(), true);
+    }
+
+    public function isAtLeast(self $role): bool
+    {
+        return $this->rank() <= $role->rank();
+    }
+
+    /** @return list<self> The settings a team can choose for who approves plans and signs off UAT. */
+    public static function approverChoices(): array
+    {
+        return [self::Admin, self::Developer, self::Reviewer];
+    }
+
+    public function approverChoiceLabel(): string
+    {
+        return match ($this) {
+            self::Admin => 'Owners and admins',
+            self::Developer => 'Owners, admins and developers',
+            default => 'Everyone except viewers',
+        };
+    }
+
     public function canReview(): bool
     {
         return $this !== self::Viewer;

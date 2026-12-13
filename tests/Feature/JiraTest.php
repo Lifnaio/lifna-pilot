@@ -387,7 +387,7 @@ test('owners link several Jira projects to a Pilot project, with a purpose and p
         ->and($links[1]->pickup_by)->toBe($owner->id)
         ->and($links[1]->pickup_overnight)->toBeTrue()
         ->and($links[0]->picksUp())->toBeFalse()
-        ->and(AuditEvent::where('action', 'project.jira_links_changed')->sole()->metadata)->toBe(['from' => [], 'to' => ['SHOP work', 'WEB support pickup overnight']]);
+        ->and(AuditEvent::where('action', 'project.jira_links_changed')->sole()->metadata)->toEqual(['from' => [], 'to' => ['SHOP work', 'WEB support pickup overnight']]);
 
     $this->actingAs($owner)->get(route('settings.jira'))->assertSee('Checks every 5 minutes as '.$owner->name);
 

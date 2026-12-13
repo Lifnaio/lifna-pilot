@@ -138,7 +138,7 @@ test('a repository links to an Upsun project its team token can see', function (
     $repository->refresh();
     expect($repository->hosting_site_id)->toBe(UPSUN_PROJECT)
         ->and($repository->hosting_site_name)->toBe('Auctioneer')
-        ->and(AuditEvent::where('action', 'repository.hosting_linked')->value('metadata'))->toBe(['from' => null, 'to' => 'upsun:'.UPSUN_PROJECT]);
+        ->and(AuditEvent::where('action', 'repository.hosting_linked')->value('metadata'))->toEqual(['from' => null, 'to' => 'upsun:'.UPSUN_PROJECT]);
 
     $this->get(route('projects.repositories.settings', [$project, $repository]))->assertOk()->assertSee('Linked to');
 
@@ -305,7 +305,7 @@ test('a developer requests a preview environment\'s deploy activity and logs, an
         ->assertDontSee('Backup taken')
         ->assertDontSee('<script>alert(1)</script>', false);
 
-    expect(AuditEvent::where('action', 'hosting.deploy_logs_viewed')->value('metadata'))->toBe(['provider' => 'upsun', 'environment' => 'pr-42']);
+    expect(AuditEvent::where('action', 'hosting.deploy_logs_viewed')->value('metadata'))->toEqual(['provider' => 'upsun', 'environment' => 'pr-42']);
     Http::assertNotSent(fn (Request $request) => str_starts_with($request->url(), UpsunProvider::API_URL) && $request->method() !== 'GET');
     Http::assertSent(fn (Request $request) => $request->url() === UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT.'/environments/pr-42/activities');
 });

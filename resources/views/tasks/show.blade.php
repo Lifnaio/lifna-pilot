@@ -40,15 +40,34 @@
                         @endif
                     </dd></div>
                     <div><dt class="text-xs text-slate-500">{{ $task->isImported() ? 'Picked up by' : 'Started by' }}</dt><dd class="text-slate-800">{{ $task->creator?->name ?? 'A former member' }}</dd></div>
-                    @if ($canSeeSpend)
-                        <div><dt class="text-xs text-slate-500">Spend so far</dt><dd class="text-slate-800">~${{ number_format($task->estimatedCost(), 2) }} · {{ number_format($task->tokensUsed()) }} tokens</dd></div>
-                    @endif
                 </dl>
             </x-lifna::card>
+            @if ($canSeeSpend)
+                @php($spend = $task->spendByStage())
+                <x-lifna::card title="AI spend">
+                    <dl class="space-y-3 text-sm" data-task-spend>
+                        <div class="flex items-baseline justify-between gap-2"><dt class="text-xs text-slate-500">So far</dt><dd class="font-medium tabular-nums text-slate-900">~${{ number_format($task->estimatedCost(), 2) }}</dd></div>
+                        @foreach ($spend['stages'] as $stage)
+                            <div class="flex items-baseline justify-between gap-2">
+                                <dt class="min-w-0">
+                                    <span class="block text-slate-800">{{ $stage['label'] }}</span>
+                                    <span class="block text-xs text-slate-500">{{ trans_choice('{1} :count call|[2,*] :count calls', $stage['calls']) }} · {{ number_format($stage['tokens']) }} tokens</span>
+                                </dt>
+                                <dd class="tabular-nums text-slate-800">~${{ number_format($stage['cost'], 2) }}</dd>
+                            </div>
+                        @endforeach
+                        @if ($spend['stages'] !== [])
+                            <p class="text-xs text-slate-500">{{ number_format($spend['cache_rate'] * 100) }}% of the prompt was served from cache, which costs a fraction of the normal price.</p>
+                        @else
+                            <p class="text-xs text-slate-500">No AI calls yet.</p>
+                        @endif
+                    </dl>
+                </x-lifna::card>
+            @endif
             @if ($task->isTriage())
-                <p class="px-1 text-xs text-slate-500">Support triage: the agent reads the ticket and the repository's file list and README, and drafts a comment. Nothing is posted to Jira until someone who can approve plans reviews it and posts it.</p>
+                <p class="px-1 text-xs text-slate-500">Support triage: the agent reads the ticket, looks through the repository and drafts a comment. Nothing is posted to Jira until someone who can approve plans reviews it and posts it.</p>
             @else
-                <p class="px-1 text-xs text-slate-500">The agent can read the repository's file list and README. It can't change code until the plan is approved by {{ mb_strtolower($project->organisation->approverRole()->approverChoiceLabel()) }}.</p>
+                <p class="px-1 text-xs text-slate-500">The agent can look through the repository's files. It can't change code until the plan is approved by {{ mb_strtolower($project->organisation->approverRole()->approverChoiceLabel()) }}.</p>
             @endif
         </aside>
     </div>

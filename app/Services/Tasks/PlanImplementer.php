@@ -66,7 +66,7 @@ class PlanImplementer
     public function run(TaskPlan $plan, TaskMessage $progress): void
     {
         $task = $plan->task()->with('project.organisation', 'repository.installation')->first();
-        $usage = ['model' => null, 'input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0];
+        $usage = ['stage' => TaskMessage::STAGE_BUILD, 'model' => null, 'input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'cache_write_1h_tokens' => 0];
 
         try {
             $summary = $this->implement($task, $plan, $usage);
@@ -417,6 +417,7 @@ class PlanImplementer
         $usage['output_tokens'] += $response->usage->outputTokens;
         $usage['cache_read_tokens'] += $response->usage->cacheReadInputTokens ?? 0;
         $usage['cache_write_tokens'] += $response->usage->cacheCreationInputTokens ?? 0;
+        $usage['cache_write_1h_tokens'] += $response->usage->cacheCreation?->ephemeral1hInputTokens ?? 0;
     }
 
     private function cleanPath(string $path): ?string

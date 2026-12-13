@@ -89,7 +89,7 @@ class AgentReplier
         $files = $this->attachments->start($task);
         $definitions = [...($tools?->definitions() ?? []), ...($files ? [$files->definition()] : [])] ?: null;
         $messages = $request['messages'];
-        $usage = ['input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0];
+        $usage = ['input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'cache_write_1h_tokens' => 0];
 
         try {
             for ($round = 1; ; $round++) {
@@ -165,7 +165,7 @@ class AgentReplier
     }
 
     /**
-     * @param  array{input_tokens: int, output_tokens: int, cache_read_tokens: int, cache_write_tokens: int}|null  $usage  across every round of the reply; defaults to this response's own
+     * @param  array{input_tokens: int, output_tokens: int, cache_read_tokens: int, cache_write_tokens: int, cache_write_1h_tokens: int}|null  $usage  across every round of the reply; defaults to this response's own
      * @param  string|null  $lookedAt  what the agent read, shown under the reply
      */
     public function apply(TaskMessage $reply, BetaMessage $response, ?array $usage = null, ?string $lookedAt = null): void
@@ -176,11 +176,11 @@ class AgentReplier
             ->implode("\n\n");
 
         if ($usage === null) {
-            $usage = ['input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0];
+            $usage = ['input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'cache_write_1h_tokens' => 0];
             $this->addUsage($usage, $response);
         }
 
-        $reply->fill(['model' => $response->model, ...$usage]);
+        $reply->fill(['model' => $response->model, 'stage' => TaskMessage::STAGE_REPLY, ...$usage]);
 
         if ($response->stopReason === 'refusal') {
             $reply->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => 'Claude declined to help with this request.'])->save();
@@ -204,16 +204,17 @@ class AgentReplier
 
     public function fail(TaskMessage $reply, string $error): void
     {
-        $reply->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => $error])->save();
+        $reply->fill(['status' => TaskMessage::STATUS_FAILED, 'stage' => TaskMessage::STAGE_REPLY, 'error' => $error])->save();
     }
 
-    /** @param array{input_tokens: int, output_tokens: int, cache_read_tokens: int, cache_write_tokens: int} $usage */
+    /** @param array{input_tokens: int, output_tokens: int, cache_read_tokens: int, cache_write_tokens: int, cache_write_1h_tokens: int} $usage */
     private function addUsage(array &$usage, BetaMessage $response): void
     {
         $usage['input_tokens'] += $response->usage->inputTokens;
         $usage['output_tokens'] += $response->usage->outputTokens;
         $usage['cache_read_tokens'] += $response->usage->cacheReadInputTokens ?? 0;
         $usage['cache_write_tokens'] += $response->usage->cacheCreationInputTokens ?? 0;
+        $usage['cache_write_1h_tokens'] += $response->usage->cacheCreation?->ephemeral1hInputTokens ?? 0;
     }
 
     /**
@@ -298,9 +299,14 @@ class AgentReplier
             $withTools => $this->context->overview($task->repository),
             default => $this->context->for($task->repository),
         };
+        // People often answer the agent more than 5 minutes later, which would rewrite the context
+        // at the cache-write price every time. The hour-long cache costs more to write (2x input
+        // rather than 1.25x) but pays for itself on the first follow-up within the hour. Overnight
+        // batch requests are one-offs, so they keep the default.
+        $cache = $withTools ? '1h' : true;
         $blocks[] = $repository
-            ? ['text' => "<repository_context>\n{$repository}\n</repository_context>", 'cache' => true]
-            : ['text' => 'No repository context is available for this task.', 'cache' => true];
+            ? ['text' => "<repository_context>\n{$repository}\n</repository_context>", 'cache' => $cache]
+            : ['text' => 'No repository context is available for this task.', 'cache' => $cache];
 
         return $blocks;
     }

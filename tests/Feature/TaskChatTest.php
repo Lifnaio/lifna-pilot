@@ -118,7 +118,7 @@ test('a developer starts a task and the agent replies with the repository as con
         ->and($body['fallbacks'])->toBe('default')
         ->and($body['max_tokens'])->toBe(config('pilot.ai.max_reply_tokens'))
         ->and($body['cache_control'])->toBe(['type' => 'ephemeral'])
-        ->and($body['system'][1]['cache_control'])->toBe(['type' => 'ephemeral'])
+        ->and($body['system'][1]['cache_control'])->toBe(['type' => 'ephemeral', 'ttl' => '1h'])
         ->and($body['system'][1]['text'])->toContain('app/ (1)')->toContain('composer.json')->toContain('A small shop.')->toContain('<repository_context>')
         // The agent has tools to look files up, so it gets folders rather than every path.
         ->not->toContain('app/Checkout.php')
@@ -286,8 +286,8 @@ test('spend is shown to managers and the task starter, not to reviewers', functi
 
     expect($task->estimatedCost())->toEqual(4.0);
 
-    $this->actingAs($dev)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Spend so far')->assertSee('~$4.00');
-    $this->actingAs($reviewer)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('Spend so far');
+    $this->actingAs($dev)->get(route('projects.tasks.show', [$project, $task]))->assertSee('AI spend')->assertSee('~$4.00');
+    $this->actingAs($reviewer)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('AI spend');
 });
 
 test('a reply that never finished is marked failed instead of spinning forever', function () {
@@ -1149,3 +1149,73 @@ test('the implementer must name its files once its lookups run out', function ()
         ->and($task->messages()->reorder('id', 'desc')->first()->error)->toStartWith('The agent did not name any files to change.')
         ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
 });
+
+test('live replies keep the repository context cached for an hour and price those writes', function () {
+    [$user, $project, $repository] = taskTeam();
+    $sent = fakeClaude(claudeReply('Which provider?', [
+        'model' => 'claude-sonnet-5-5',
+        'usage' => ['input_tokens' => 100, 'output_tokens' => 0, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 1_000_000,
+            'cache_creation' => ['ephemeral_1h_input_tokens' => 600_000, 'ephemeral_5m_input_tokens' => 400_000]],
+    ]));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Apple Pay', 'description' => 'Add it.', 'repository_id' => $repository->id]);
+
+    $body = sentBody($sent);
+    $reply = Task::sole()->messages()->sole();
+    expect($body['system'][1]['cache_control'])->toBe(['type' => 'ephemeral', 'ttl' => '1h'])
+        // The conversation tail keeps the 5-minute cache; replies within one tool loop are seconds apart.
+        ->and($body['cache_control'])->toBe(['type' => 'ephemeral'])
+        ->and($reply->stage)->toBe(TaskMessage::STAGE_REPLY)
+        ->and($reply->cache_write_tokens)->toBe(1_000_000)
+        ->and($reply->cache_write_1h_tokens)->toBe(600_000)
+        // Sonnet: 100 input at $2, 400k five-minute writes at $2.50 and 600k hour-long writes at $4 per million.
+        ->and(round($reply->estimatedCost(), 4))->toEqual(round((100 * 2 + 400_000 * 2.5 + 600_000 * 4) / 1_000_000, 4));
+});
+
+test('overnight requests keep the default five-minute cache', function () {
+    [$user, $project, $repository] = taskTeam();
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'created_by' => $user->id]);
+    $reply = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_QUEUED]);
+
+    expect(app(AgentReplier::class)->prepare($reply)['system'][1]['cache'])->toBeTrue();
+});
+
+test('the task page splits spend between the planning chat and building the change', function () {
+    [$user, $project, $task] = taskWithPlan(OrganisationRole::Owner);
+    fakeGitHubWrites();
+    fakeClaude(...array_map(fn (Response $r) => claudeReplyWithUsage($r, ['input_tokens' => 1_000_000]), implementationReplies()));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    $build = $task->messages()->reorder('id', 'desc')->first();
+    expect($build->stage)->toBe(TaskMessage::STAGE_BUILD)
+        ->and($build->input_tokens)->toBe(2_000_000);
+
+    $spend = $task->fresh()->spendByStage();
+    expect(array_column($spend['stages'], 'label'))->toBe(['Planning chat', 'Building the change'])
+        ->and($spend['stages'][1]['calls'])->toBe(1)
+        // Two Opus calls of a million input tokens each.
+        ->and($spend['stages'][1]['cost'])->toEqual(8.0);
+
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSeeInOrder(['AI spend', 'Planning chat', '1 call', 'Building the change', '~$8.00']);
+});
+
+test('spend recorded before stages were tracked is shown on its own', function () {
+    [$user, $project] = taskTeam();
+    $task = Task::factory()->for($project)->create(['created_by' => $user->id]);
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'body' => 'Hi', 'model' => 'claude-opus-5-5', 'input_tokens' => 500_000, 'cache_read_tokens' => 500_000]);
+
+    $spend = $task->spendByStage();
+    expect($spend['stages'][0]['label'])->toBe('Earlier, not split')
+        ->and($spend['cache_rate'])->toEqual(0.5);
+});
+
+/** The same Claude response with its usage replaced. */
+function claudeReplyWithUsage(Response $response, array $usage): Response
+{
+    $body = json_decode((string) $response->getBody(), true);
+    $body['usage'] = [...['input_tokens' => 0, 'output_tokens' => 0, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0], ...$usage];
+
+    return new Response(200, ['Content-Type' => 'application/json'], json_encode($body));
+}

@@ -24,13 +24,15 @@ class PullRequestSync
         private readonly GitHubApp $github,
         private readonly AuditLogger $audit,
         private readonly JiraFollowThrough $followThrough,
+        private readonly PullRequestFeedback $feedback,
     ) {}
 
     /** Called for a pull_request "closed" webhook. Returns the number of tasks updated. */
     public function closed(int $githubRepositoryId, int $number, bool $merged, ?string $mergedAt, ?string $by): int
     {
+        // Any status short of finished: a follow-up plan may be in review or being written.
         $tasks = Task::query()
-            ->where('status', Task::STATUS_PR_OPEN)
+            ->whereNotIn('status', Task::FINISHED)
             ->where('pull_request_number', $number)
             ->whereHas('repository', fn ($q) => $q->where('github_repository_id', $githubRepositoryId))
             ->get();
@@ -45,7 +47,7 @@ class PullRequestSync
     /** Looks the pull request up on GitHub at most every couple of minutes per task. */
     public function refresh(Task $task): void
     {
-        if ($task->status !== Task::STATUS_PR_OPEN || ! $task->pull_request_number || ! $task->repository || ! $this->github->isConfigured()) {
+        if (! $task->hasOpenPullRequest() || ! $task->repository || ! $this->github->isConfigured()) {
             return;
         }
 
@@ -66,7 +68,20 @@ class PullRequestSync
 
         if ($pr && $pr['state'] === 'closed') {
             $this->finish($task, $pr['merged'], $pr['merged_at'] ? Carbon::parse($pr['merged_at']) : now(), $pr['merged_by']);
+        } elseif ($pr && $pr['mergeable'] === false && $pr['head_sha']) {
+            // GitHub sends no pull request event when the base branch moves, so conflicts are noticed here.
+            $this->feedback->conflicts($task, $pr['head_sha'], $pr['base_ref'] ?? $repository->pullRequestBase());
         }
+    }
+
+    /** Checks every open pull request Pilot opened, for merges and conflicts nobody has looked at. Returns how many were checked. */
+    public function refreshOpen(): int
+    {
+        $tasks = Task::query()->whereNotNull('pull_request_number')->whereNotNull('branch')->whereNotIn('status', Task::FINISHED)->get();
+
+        $tasks->each(fn (Task $task) => $this->refresh($task));
+
+        return $tasks->count();
     }
 
     private function finish(Task $task, bool $merged, Carbon $at, ?string $by): void
@@ -74,7 +89,7 @@ class PullRequestSync
         $finished = DB::transaction(function () use ($task, $merged, $at, $by): bool {
             $fresh = Task::query()->lockForUpdate()->find($task->id);
 
-            if (! $fresh || $fresh->status !== Task::STATUS_PR_OPEN) {
+            if (! $fresh || $fresh->pull_request_number === null || in_array($fresh->status, Task::FINISHED, true)) {
                 return false;
             }
 

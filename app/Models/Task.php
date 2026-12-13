@@ -48,8 +48,27 @@ class Task extends Model
     /** Finished tasks drop out of the sidebar but stay on the project page and in reports. */
     public const FINISHED = [self::STATUS_MERGED, self::STATUS_PR_CLOSED];
 
+    /**
+     * Pilot opened a pull request for this task and nobody has merged or closed it yet. Follow-up
+     * plans go on to the same branch while this is true, whatever the task's status.
+     */
+    public function hasOpenPullRequest(): bool
+    {
+        return $this->pull_request_number !== null && $this->branch !== null && ! in_array($this->status, self::FINISHED, true);
+    }
+
     public function statusLabel(): string
     {
+        $followUp = $this->hasOpenPullRequest() ? match ($this->status) {
+            self::STATUS_PLAN_READY => 'Follow-up plan ready',
+            self::STATUS_IMPLEMENTING => 'Updating the pull request',
+            default => null,
+        } : null;
+
+        if ($followUp !== null) {
+            return $followUp;
+        }
+
         return match ($this->status) {
             self::STATUS_PLAN_READY => 'Plan ready for review',
             // Approval moves straight to implementing, so resting here means the last attempt failed.

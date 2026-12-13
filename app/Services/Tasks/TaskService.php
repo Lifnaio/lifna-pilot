@@ -165,11 +165,13 @@ class TaskService
                 : 'The agent stopped before replying. Try again.']);
 
         if ($task->status === Task::STATUS_IMPLEMENTING && ! $task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists()) {
-            $task->update(['status' => Task::STATUS_APPROVED]);
+            // Resolving conflicts isn't a plan, so there is nothing to retry: the pull request is just open again.
+            $resolvingConflicts = str_starts_with((string) $task->messages()->reorder('id', 'desc')->value('external_id'), ConflictResolver::PROGRESS_MARKER);
+            $task->update(['status' => $resolvingConflicts ? Task::STATUS_PR_OPEN : Task::STATUS_APPROVED]);
         }
     }
 
-    private function askAgent(Task $task, bool $overnight = false): void
+    public function askAgent(Task $task, bool $overnight = false): void
     {
         if ($reason = $this->budget->blockReason($task->project->organisation)) {
             $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_FAILED, 'error' => $reason]);

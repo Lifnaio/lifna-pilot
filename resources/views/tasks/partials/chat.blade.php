@@ -8,7 +8,33 @@
     </div>
 
     @foreach ($messages as $message)
-        @if ($message->role === \App\Models\TaskMessage::ROLE_USER)
+        @if ($message->isFromGitHub())
+            {{-- Pull request activity from GitHub, shown apart from the team's own messages. --}}
+            <div class="flex gap-3" data-github-activity>
+                <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-slate-900 text-white"><iconify-icon icon="lucide:github" class="text-sm"></iconify-icon></span>
+                <div class="min-w-0 flex-1">
+                    <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">GitHub</span> · {{ $message->created_at->diffForHumans() }}</p>
+                    <div class="mt-1 rounded-2xl rounded-tl-sm bg-slate-50 px-4 py-3 text-sm leading-relaxed text-slate-800 ring-1 ring-slate-200
+                        [&_a]:text-purple-700 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-slate-300 [&_blockquote]:pl-3 [&_blockquote]:text-slate-700 [&_code]:rounded [&_code]:bg-white [&_code]:px-1 [&_code]:text-[0.85em] [&_h3]:mt-3 [&_h3]:font-semibold
+                        [&_li]:my-0.5 [&_p]:my-2 [&_pre]:my-2 [&_pre]:max-h-64 [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-slate-900 [&_pre]:p-3 [&_pre]:text-xs [&_pre]:text-slate-100 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+                        {!! \Illuminate\Support\Str::markdown((string) $message->body, ['html_input' => 'escape', 'allow_unsafe_links' => false]) !!}
+                    </div>
+                    @if ($message->id === ($conflictMessageId ?? null))
+                        <div class="mt-2 rounded-xl bg-white px-4 py-3 text-sm ring-1 ring-slate-200" data-resolve-conflicts>
+                            @if ($canApprove)
+                                <p class="text-slate-600">Pilot merges the latest changes into the pull request's branch and writes the resolved files as one commit. Nothing is merged into the base branch.</p>
+                                <form method="POST" action="{{ route('projects.tasks.resolve-conflicts', [$project, $task]) }}" class="mt-2">
+                                    @csrf
+                                    <x-lifna::button size="sm" icon="lucide:git-merge">Resolve conflicts</x-lifna::button>
+                                </form>
+                            @else
+                                <p class="text-xs text-slate-500">{{ $project->organisation->approverRole()->approverChoiceLabel() }} can ask Pilot to resolve these conflicts.</p>
+                            @endif
+                        </div>
+                    @endif
+                </div>
+            </div>
+        @elseif ($message->role === \App\Models\TaskMessage::ROLE_USER)
             <div class="flex gap-3">
                 <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-purple-100 text-xs font-semibold text-purple-800">{{ mb_strtoupper(mb_substr($message->user?->name ?? '?', 0, 1)) }}</span>
                 <div class="min-w-0 flex-1">
@@ -23,7 +49,12 @@
                     <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">Pilot agent</span> · {{ $message->created_at->diffForHumans() }}</p>
                     @if ($message->isPending())
                         <div class="mt-1 inline-flex items-center gap-2 rounded-2xl rounded-tl-sm bg-purple-50 px-4 py-3 text-sm text-purple-800 ring-1 ring-purple-100">
-                            <iconify-icon icon="lucide:loader-circle" class="animate-spin"></iconify-icon> {{ $task->status === \App\Models\Task::STATUS_IMPLEMENTING ? 'Writing the change and opening a pull request…' : 'Thinking…' }}
+                            <iconify-icon icon="lucide:loader-circle" class="animate-spin"></iconify-icon> {{ match (true) {
+                                str_starts_with((string) $message->external_id, \App\Services\Tasks\ConflictResolver::PROGRESS_MARKER) => 'Resolving the merge conflicts…',
+                                $task->status !== \App\Models\Task::STATUS_IMPLEMENTING => 'Thinking…',
+                                $task->hasOpenPullRequest() => 'Writing the follow-up and adding it to the pull request…',
+                                default => 'Writing the change and opening a pull request…',
+                            } }}
                         </div>
                     @elseif ($message->isQueued())
                         <div class="mt-1 rounded-2xl rounded-tl-sm bg-indigo-50 px-4 py-3 text-sm text-indigo-900 ring-1 ring-indigo-100">
@@ -45,7 +76,8 @@
                                     {!! \Illuminate\Support\Str::markdown((string) $message->body, ['html_input' => 'escape', 'allow_unsafe_links' => false]) !!}
                                 </div>
                             @endif
-                            @if ($canChat && $loop->last)
+                            {{-- A failed conflict resolution is retried from the conflict notice, not by asking the agent. --}}
+                            @if ($canChat && $loop->last && ! str_starts_with((string) $message->external_id, \App\Services\Tasks\ConflictResolver::PROGRESS_MARKER))
                                 <form method="POST" action="{{ route('projects.tasks.retry', [$project, $task]) }}" class="mt-2">
                                     @csrf
                                     <x-lifna::button size="sm" variant="secondary" icon="lucide:rotate-ccw">Try again</x-lifna::button>

@@ -304,7 +304,7 @@ class GitHubApp
         return (string) $commit;
     }
 
-    /** @return array{state: string, merged: bool, merged_at: ?string, merged_by: ?string}|null */
+    /** @return array{state: string, merged: bool, merged_at: ?string, merged_by: ?string, head_sha: ?string, head_ref: ?string, base_ref: ?string, mergeable: ?bool}|null */
     public function pullRequest(int $installationId, string $fullName, int $number): ?array
     {
         $response = $this->repo($installationId)->get("/repos/{$fullName}/pulls/{$number}");
@@ -320,7 +320,178 @@ class GitHubApp
             'merged' => (bool) ($pr['merged'] ?? false),
             'merged_at' => $pr['merged_at'] ?? null,
             'merged_by' => $pr['merged_by']['login'] ?? null,
+            'head_sha' => $pr['head']['sha'] ?? null,
+            'head_ref' => $pr['head']['ref'] ?? null,
+            'base_ref' => $pr['base']['ref'] ?? null,
+            // Null while GitHub is still working it out after a push.
+            'mergeable' => $pr['mergeable'] ?? null,
         ];
+    }
+
+    /**
+     * What changed on $head since it split from $base (a three-dot comparison).
+     *
+     * @return array{merge_base: string, status: string, files: list<array{path: string, status: string, previous: ?string, sha: ?string}>, complete: bool}
+     */
+    public function compare(int $installationId, string $fullName, string $base, string $head): array
+    {
+        $response = $this->repo($installationId)->get("/repos/{$fullName}/compare/{$base}...{$head}", ['per_page' => 100])->throw();
+        $files = $response->json('files', []);
+
+        return [
+            'merge_base' => (string) $response->json('merge_base_commit.sha'),
+            'status' => (string) $response->json('status'),
+            'files' => collect($files)->map(fn (array $f) => [
+                'path' => (string) $f['filename'],
+                'status' => (string) $f['status'],
+                'previous' => $f['previous_filename'] ?? null,
+                'sha' => $f['sha'] ?? null,
+            ])->values()->all(),
+            // GitHub lists at most 300 files; beyond that Pilot can't see the whole change.
+            'complete' => count($files) < 300,
+        ];
+    }
+
+    /** @return array<string, string> path => file mode, for every file in a commit */
+    public function fileModes(int $installationId, string $fullName, string $sha): array
+    {
+        return collect($this->repo($installationId)->get("/repos/{$fullName}/git/trees/{$sha}", ['recursive' => 1])->throw()->json('tree', []))
+            ->where('type', 'blob')
+            ->mapWithKeys(fn (array $entry) => [(string) $entry['path'] => (string) $entry['mode']])
+            ->all();
+    }
+
+    /**
+     * Brings the base branch into a pull request's branch as a merge commit (parents: the branch,
+     * then the base). $tree lists what differs from the branch's own tree. Like commitToBranch, the
+     * ref only moves forward.
+     *
+     * @param  list<array<string, mixed>>  $tree
+     */
+    public function mergeCommit(int $installationId, string $fullName, string $branch, string $headSha, string $baseSha, array $tree, string $message): string
+    {
+        $api = $this->repo($installationId);
+        $headTree = $api->get("/repos/{$fullName}/git/commits/{$headSha}")->throw()->json('tree.sha');
+        $newTree = $api->post("/repos/{$fullName}/git/trees", ['base_tree' => $headTree, 'tree' => $tree])->throw()->json('sha');
+
+        $commit = $api->post("/repos/{$fullName}/git/commits", [
+            'message' => $message, 'tree' => $newTree, 'parents' => [$headSha, $baseSha],
+        ])->throw()->json('sha');
+
+        $api->patch("/repos/{$fullName}/git/refs/heads/".rawurlencode($branch), ['sha' => $commit, 'force' => false])->throw();
+
+        return (string) $commit;
+    }
+
+    /** GitHub's own "Update branch", for a branch that is behind but has no conflicts. */
+    public function updatePullRequestBranch(int $installationId, string $fullName, int $number, string $expectedHeadSha): void
+    {
+        $this->repo($installationId)->put("/repos/{$fullName}/pulls/{$number}/update-branch", ['expected_head_sha' => $expectedHeadSha])->throw();
+    }
+
+    /**
+     * The inline comments left as part of one review.
+     *
+     * @return list<array{path: string, line: ?int, body: string}>
+     */
+    public function reviewComments(int $installationId, string $fullName, int $number, int $reviewId): array
+    {
+        return collect($this->repo($installationId)
+            ->get("/repos/{$fullName}/pulls/{$number}/reviews/{$reviewId}/comments", ['per_page' => 50])
+            ->throw()
+            ->json())
+            ->map(fn (array $comment) => [
+                'path' => (string) ($comment['path'] ?? ''),
+                'line' => isset($comment['line']) ? (int) $comment['line'] : (isset($comment['original_line']) ? (int) $comment['original_line'] : null),
+                'body' => (string) ($comment['body'] ?? ''),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Check runs that failed on a commit, with what each one reported.
+     *
+     * @return list<array{id: int, name: string, app: string, title: string, summary: string, text: string}>
+     */
+    public function failedCheckRuns(int $installationId, string $fullName, string $sha): array
+    {
+        return collect($this->repo($installationId)
+            ->get("/repos/{$fullName}/commits/{$sha}/check-runs", ['filter' => 'latest', 'per_page' => 100])
+            ->throw()
+            ->json('check_runs', []))
+            ->filter(fn (array $run) => in_array($run['conclusion'] ?? null, ['failure', 'timed_out'], true))
+            ->map(fn (array $run) => [
+                'id' => (int) $run['id'],
+                'name' => (string) ($run['name'] ?? 'Check'),
+                'app' => (string) ($run['app']['slug'] ?? ''),
+                'title' => (string) ($run['output']['title'] ?? ''),
+                'summary' => (string) ($run['output']['summary'] ?? ''),
+                'text' => (string) ($run['output']['text'] ?? ''),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /** @return list<array{path: string, line: ?int, level: string, message: string}> */
+    public function checkRunAnnotations(int $installationId, string $fullName, int $checkRunId): array
+    {
+        return collect($this->repo($installationId)
+            ->get("/repos/{$fullName}/check-runs/{$checkRunId}/annotations", ['per_page' => 30])
+            ->throw()
+            ->json())
+            ->map(fn (array $a) => [
+                'path' => (string) ($a['path'] ?? ''),
+                'line' => isset($a['start_line']) ? (int) $a['start_line'] : null,
+                'level' => (string) ($a['annotation_level'] ?? ''),
+                'message' => (string) ($a['message'] ?? ''),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * A GitHub Actions job's log (a check run's id is its job's id). GitHub answers with a redirect
+     * to short-lived storage, which the HTTP client follows without the token. Null when the log
+     * has expired or the App can't read Actions.
+     */
+    public function actionsJobLog(int $installationId, string $fullName, int $jobId): ?string
+    {
+        $response = $this->repo($installationId)->get("/repos/{$fullName}/actions/jobs/{$jobId}/logs");
+
+        return $response->successful() ? $response->body() : null;
+    }
+
+    /**
+     * Adds one commit on top of $parentSha to an existing branch. The ref only moves forward, so if
+     * anyone pushed in the meantime GitHub refuses (422) rather than losing their work.
+     *
+     * @param  array<string, string>  $files  path => full new contents
+     */
+    public function commitToBranch(int $installationId, string $fullName, string $branch, string $parentSha, array $files, string $message): string
+    {
+        $api = $this->repo($installationId);
+        $parentTree = $api->get("/repos/{$fullName}/git/commits/{$parentSha}")->throw()->json('tree.sha');
+
+        $tree = $api->post("/repos/{$fullName}/git/trees", [
+            'base_tree' => $parentTree,
+            'tree' => collect($files)->map(fn (string $content, string $path) => [
+                'path' => $path, 'mode' => '100644', 'type' => 'blob', 'content' => $content,
+            ])->values()->all(),
+        ])->throw()->json('sha');
+
+        $commit = $api->post("/repos/{$fullName}/git/commits", [
+            'message' => $message, 'tree' => $tree, 'parents' => [$parentSha],
+        ])->throw()->json('sha');
+
+        $api->patch("/repos/{$fullName}/git/refs/heads/".rawurlencode($branch), ['sha' => $commit, 'force' => false])->throw();
+
+        return (string) $commit;
+    }
+
+    public function commentOnPullRequest(int $installationId, string $fullName, int $number, string $body): void
+    {
+        $this->repo($installationId)->post("/repos/{$fullName}/issues/{$number}/comments", ['body' => $body])->throw();
     }
 
     /** @return array{number: int, url: string} */

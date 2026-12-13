@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreTaskRequest;
 use App\Models\Project;
 use App\Models\Task;
+use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PullRequestSync;
 use App\Services\Tasks\TaskProgress;
@@ -19,6 +20,7 @@ class TaskController extends Controller
         private readonly TaskService $tasks,
         private readonly TaskProgress $progress,
         private readonly PullRequestSync $pullRequests,
+        private readonly ConflictResolver $conflicts,
         private readonly OvernightPlanner $overnight,
     ) {}
 
@@ -88,6 +90,7 @@ class TaskController extends Controller
             'canApprove' => $request->user()->can('approvePlan', $project),
             'plans' => $task->plans()->with('decider:id,name')->get()->keyBy('task_message_id'),
             'latestPlanId' => $task->latestPlan()?->id,
+            'conflictMessageId' => $this->conflicts->openNotice($task, $messages),
             'jiraComments' => $task->jiraComments()->with('poster:id,name')->get()->keyBy('task_message_id'),
             'steps' => $this->progress->steps($task),
             'canSeeSpend' => $request->user()->can('update', $project) || $task->created_by === $request->user()->id,

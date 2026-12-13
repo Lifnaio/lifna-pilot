@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\HandlePullRequestFeedback;
 use App\Services\Tasks\PullRequestSync;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -20,7 +21,9 @@ class GitHubWebhookController extends Controller
         $expected = 'sha256='.hash_hmac('sha256', $request->getContent(), $secret);
         abort_unless(hash_equals($expected, (string) $request->header('X-Hub-Signature-256')), 401);
 
-        if ($request->header('X-GitHub-Event') === 'pull_request' && $request->input('action') === 'closed') {
+        $event = $request->header('X-GitHub-Event');
+
+        if ($event === 'pull_request' && $request->input('action') === 'closed') {
             $pullRequests->closed(
                 (int) $request->input('repository.id'),
                 (int) $request->input('pull_request.number'),
@@ -28,6 +31,12 @@ class GitHubWebhookController extends Controller
                 $request->input('pull_request.merged_at'),
                 $request->input('pull_request.merged_by.login') ?? $request->input('sender.login'),
             );
+        }
+
+        // Follow-up on Pilot's own pull requests. Nothing is pushed from here: the agent drafts a
+        // plan and a person approves it first.
+        if (in_array($event, ['pull_request_review', 'issue_comment', 'check_suite'], true)) {
+            HandlePullRequestFeedback::dispatchAfterResponse($event, $request->all());
         }
 
         return response()->noContent();

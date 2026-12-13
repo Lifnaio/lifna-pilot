@@ -25,7 +25,8 @@ use Throwable;
 /**
  * Carries out an approved plan as file edits through the GitHub API (decision A12): Claude writes
  * the full contents of the planned files, and Pilot commits them to a new branch and opens a draft
- * pull request. No repository code runs anywhere, and nothing is merged.
+ * pull request. While that pull request is open, a later approved plan is a follow-up (A17): its
+ * commit goes on top of the same branch. No repository code runs anywhere, and nothing is merged.
  */
 class PlanImplementer
 {
@@ -98,14 +99,22 @@ class PlanImplementer
             ['text' => self::INSTRUCTIONS],
             ['text' => "<repository_context>\n".($this->context->for($repository) ?? 'Not available.')."\n</repository_context>", 'cache' => true],
         ];
+        $followUp = $task->hasOpenPullRequest();
         $planText = "Task: {$task->title}\n\n{$task->description}\n\nApproved plan (v{$plan->version}):\n{$plan->body}";
-        $base = $repository->pullRequestBase();
+        // A follow-up builds on the pull request's branch, which already holds the earlier work.
+        $base = $followUp ? $task->branch : $repository->pullRequestBase();
+
+        if ($followUp) {
+            $planText .= "\n\nThis is a follow-up to pull request #{$task->pull_request_number}. The files below are as they are on its branch, {$base}, and your changes become a new commit on that branch.";
+        }
 
         try {
             $baseSha = $this->github->branchHead($installationId, $repository->full_name, $base);
         } catch (RequestException $e) {
             if ($e->response->status() === 404) {
-                throw new PlanImplementationFailed("The base branch {$base} doesn't exist in {$repository->full_name}. An owner or admin can change it in the repository settings.");
+                throw new PlanImplementationFailed($followUp
+                    ? "The branch {$base} no longer exists in {$repository->full_name}, so there is nothing to add to."
+                    : "The base branch {$base} doesn't exist in {$repository->full_name}. An owner or admin can change it in the repository settings.");
             }
             throw $e;
         }
@@ -138,7 +147,9 @@ class PlanImplementer
             ."\n\nCurrent contents of the relevant files (files that don't exist yet are not listed):\n".implode("\n\n", $sources)
             ."\n\nYou may write only these files: ".implode(', ', $write).'.'
             .($missing ? "\nThese don't exist on {$base} yet, so writing them creates them: ".implode(', ', $missing).'.' : '')
-            ."\nReturn the complete new contents of each file you create or change, a one-line commit message, and a pull request title and description that explain the change and how to check it."
+            .($followUp
+                ? "\nReturn the complete new contents of each file you create or change, a one-line commit message, and in pull_request_body a short note for the reviewers on what this commit changes and why. Leave pull_request_title empty."
+                : "\nReturn the complete new contents of each file you create or change, a one-line commit message, and a pull request title and description that explain the change and how to check it.")
             ."\nIf you can't make the change, return no files and explain why in note, in a sentence or two for the team.", [
                 'type' => 'object',
                 'properties' => [
@@ -173,6 +184,10 @@ class PlanImplementer
             throw new PlanImplementationFailed('The agent made no file changes. Reply in the chat to adjust the plan, or try again.', $this->explanation((string) ($result['note'] ?? '')));
         }
 
+        if ($followUp) {
+            return $this->pushFollowUp($installationId, $task, $plan, $baseSha, $files, $result, $tools);
+        }
+
         $branch = $this->branches->branch($repository, $task);
         $title = $this->branches->title($repository, $task, Str::limit(trim((string) $result['pull_request_title']) ?: $task->title, 200));
         $approver = $plan->decider?->name ?? 'a team member';
@@ -199,6 +214,52 @@ class PlanImplementer
         return "I've opened [pull request #{$pr['number']}]({$pr['url']}) on `{$branch}` with these changes:\n\n"
             .collect(array_keys($files))->map(fn ($p) => "- `{$p}`")->implode("\n")
             ."\n\nNo code or tests were run. Please review it on GitHub."
+            .(($lookedAt = $tools->summary()) ? "\n\n{$lookedAt}" : '');
+    }
+
+    /**
+     * Adds the follow-up commit to the open pull request and says so on GitHub, so reviewers know
+     * what changed without opening Pilot.
+     *
+     * @param  array<string, string>  $files
+     * @param  array<string, mixed>  $result
+     */
+    private function pushFollowUp(int $installationId, Task $task, TaskPlan $plan, string $parentSha, array $files, array $result, RepositoryTools $tools): string
+    {
+        $repository = $task->repository;
+        $message = Str::limit(trim((string) $result['commit_message']) ?: "Follow up on plan v{$plan->version}", 200);
+
+        try {
+            $sha = $this->github->commitToBranch($installationId, $repository->full_name, $task->branch, $parentSha, $files, $message);
+        } catch (RequestException $e) {
+            if ($e->response->status() === 422) {
+                throw new PlanImplementationFailed("Someone pushed to {$task->branch} while Pilot was writing. Try again, and Pilot will start from the latest commit.");
+            }
+            if (in_array($e->response->status(), [403, 404], true)) {
+                throw new PlanImplementationFailed('GitHub refused the change. The Pilot GitHub App needs read and write access to Contents and Pull requests on this repository.');
+            }
+            throw $e;
+        }
+
+        $short = substr($sha, 0, 7);
+        $approver = $plan->approverName();
+        $note = trim((string) ($result['pull_request_body'] ?? ''));
+
+        try {
+            $this->github->commentOnPullRequest($installationId, $repository->full_name, $task->pull_request_number,
+                ($note !== '' ? $note."\n\n" : '')
+                ."---\nLifna Pilot pushed {$short} for follow-up plan v{$plan->version}, approved by {$approver}. "
+                .'Pilot wrote these files without running any code or tests, so please review and test before merging.');
+        } catch (Throwable $e) {
+            // The commit is what matters; a missing comment shouldn't make the task look failed.
+            Log::info('Follow-up comment failed', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+        }
+
+        $task->update(['status' => Task::STATUS_PR_OPEN]);
+
+        return "I've pushed `{$short}` to [pull request #{$task->pull_request_number}]({$task->pull_request_url}) with these changes:\n\n"
+            .collect(array_keys($files))->map(fn ($p) => "- `{$p}`")->implode("\n")
+            ."\n\nNo code or tests were run here. Any checks on GitHub run again on the new commit."
             .(($lookedAt = $tools->summary()) ? "\n\n{$lookedAt}" : '');
     }
 

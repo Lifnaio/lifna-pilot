@@ -19,7 +19,7 @@
         <span>
             @switch($status)
                 @case('proposed') Waiting for approval @break
-                @case('approved') Approved by {{ $plan->decider?->name ?? 'a former member' }} {{ $plan->decided_at?->diffForHumans() }} @break
+                @case('approved') Approved by {{ $plan->approverName() }} {{ $plan->decided_at?->diffForHumans() }} @break
                 @case('changes_requested') Changes requested by {{ $plan->decider?->name ?? 'a former member' }} @break
                 @default Replaced by a newer plan
             @endswitch
@@ -37,7 +37,12 @@
                 <div class="flex flex-wrap items-start gap-2">
                     <form method="POST" action="{{ route('projects.tasks.plans.approve', [$project, $task, $plan]) }}">
                         @csrf
-                        <x-lifna::button size="sm" icon="lucide:check">Approve plan</x-lifna::button>
+                        @if ($task->hasOpenPullRequest())
+                            {{-- A follow-up goes on to the open pull request, so say where it will land. --}}
+                            <x-lifna::button size="sm" icon="lucide:git-pull-request">Approve and add to #{{ $task->pull_request_number }}</x-lifna::button>
+                        @else
+                            <x-lifna::button size="sm" icon="lucide:check">Approve plan</x-lifna::button>
+                        @endif
                     </form>
                     <details class="group min-w-64 flex-1">
                         <summary class="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">

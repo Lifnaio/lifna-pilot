@@ -6,12 +6,15 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['task_id', 'user_id', 'role', 'body', 'status', 'batch_id', 'error', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens'])]
+#[Fillable(['task_id', 'user_id', 'role', 'source', 'external_id', 'body', 'status', 'batch_id', 'error', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens'])]
 class TaskMessage extends Model
 {
     public const ROLE_USER = 'user';
 
     public const ROLE_ASSISTANT = 'assistant';
+
+    /** Pull request activity from GitHub. Written by people outside Pilot's approval rules, so always untrusted. */
+    public const SOURCE_GITHUB = 'github';
 
     public const STATUS_PENDING = 'pending';
 
@@ -34,6 +37,11 @@ class TaskMessage extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function isFromGitHub(): bool
+    {
+        return $this->source === self::SOURCE_GITHUB;
     }
 
     public function isPending(): bool

@@ -13,3 +13,6 @@ Schedule::command('pilot:poll-overnight')->everyFiveMinutes()->withoutOverlappin
 
 // Jira tickets labelled for Pilot become tasks in projects that opt in.
 Schedule::command('pilot:pickup-jira')->everyFiveMinutes()->withoutOverlapping();
+
+// GitHub sends no event when a base branch moves, so Pilot's open pull requests are checked for conflicts.
+Schedule::command('pilot:check-pull-requests')->everyTenMinutes()->withoutOverlapping();

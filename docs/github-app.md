@@ -16,7 +16,7 @@ On GitHub, go to **Settings → Developer settings → GitHub Apps → New GitHu
 | Enable Device Flow | Off |
 | Setup URL | `https://pilot.example.com/github/setup` |
 | Redirect on update | On, so changing repository access returns to Pilot |
-| Webhook → Active | Off for now. Webhooks arrive in a later release |
+| Webhook → Active | On. Webhook URL `https://pilot.example.com/github/webhook`, with a random secret that you also set as `GITHUB_APP_WEBHOOK_SECRET` |
 
 ### Repository permissions
 
@@ -26,12 +26,27 @@ On GitHub, go to **Settings → Developer settings → GitHub Apps → New GitHu
 | Contents | Read and write | Read files for planning; commit an approved plan's files to a new `pilot/…` branch |
 | Pull requests | Read and write | Open draft pull requests for approved plans (never merges) |
 | Issues | Read-only | Import GitHub issues as tasks |
+| Checks | Read-only | Read why checks failed on Pilot's own pull requests, so the agent can propose a fix |
+| Actions | Read-only | Read the end of a failed GitHub Actions job's log for the same reason |
 
 ### Organisation permissions
 
 | Permission | Access | Why |
 | --- | --- | --- |
 | Members | Read-only | Checks that the person connecting an organisation's installation is an admin of that GitHub organisation |
+
+### Webhook events
+
+Subscribe to these events:
+
+| Event | Why |
+| --- | --- |
+| Pull request | Marks a task done when its pull request is merged, or stopped when it is closed |
+| Pull request review | Brings reviews of Pilot's own pull requests, with their inline comments, into the task |
+| Issue comment | Brings comments on Pilot's own pull requests into the task |
+| Check suite | Tells Pilot when checks fail on the latest commit of its own pull requests |
+
+Pilot only acts on pull requests it opened, and only on reviews and comments from people with write access to the repository. The agent answers reviews and comments in the task, usually with a follow-up plan, and nothing is pushed until someone at the team's approver role approves it. Fixes for failed checks (up to three per pull request) and merge conflicts are pushed without approval (decision A17). Either way Pilot adds a commit to the same pull request and never merges.
 
 Nothing else. Pilot never merges, so it needs no admin or workflow permissions. Asking for Contents and Pull requests now avoids every installer having to re-approve when step 10 ships.
 

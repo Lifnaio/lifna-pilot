@@ -9,6 +9,7 @@ use App\Services\GitHub\GitHubApp;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Throwable;
 
 /**
@@ -35,6 +36,7 @@ class PullRequestFeedback
         private readonly GitHubApp $github,
         private readonly TaskService $tasks,
         private readonly AuditLogger $audit,
+        private readonly ConflictResolver $conflicts,
     ) {}
 
     /** @param array<string, mixed> $payload a pull_request_review webhook */
@@ -165,15 +167,27 @@ class PullRequestFeedback
     }
 
     /**
-     * The pull request can't merge cleanly any more. The agent isn't asked: resolving conflicts
-     * takes a merge commit, which a person starts from the task (ConflictResolver).
+     * The pull request can't merge cleanly any more. The team lets Pilot resolve conflicts without
+     * approval (A15), so it starts straight away when nothing else is running; otherwise, or if it
+     * fails, the notice offers a Resolve conflicts button. Once per head commit, so a failed
+     * attempt isn't repeated on its own.
      */
     public function conflicts(Task $task, string $headSha, string $base): ?TaskMessage
     {
         $task->loadMissing('project.organisation');
 
-        return $this->record($task, 'conflicts:'.$headSha, "**Pull request #{$task->pull_request_number} has merge conflicts** with `{$base}`. "
-            .'Pilot can bring the latest changes into the branch and resolve them, or you can resolve them on GitHub.', ask: false);
+        $notice = $this->record($task, 'conflicts:'.$headSha, "**Pull request #{$task->pull_request_number} has merge conflicts** with `{$base}`. "
+            .'Pilot brings the latest changes into the branch and resolves them, or you can resolve them on GitHub.', ask: false);
+
+        if ($notice && ! $this->busy($task)) {
+            try {
+                $this->conflicts->start($task->fresh(), null);
+            } catch (InvalidArgumentException) {
+                // Something else started in the meantime; the notice's button is still there.
+            }
+        }
+
+        return $notice;
     }
 
     /**

@@ -76,7 +76,8 @@
                                     {!! \Illuminate\Support\Str::markdown((string) $message->body, ['html_input' => 'escape', 'allow_unsafe_links' => false]) !!}
                                 </div>
                             @endif
-                            @if ($canChat && $loop->last)
+                            {{-- A failed conflict resolution is retried from the conflict notice, not by asking the agent. --}}
+                            @if ($canChat && $loop->last && ! str_starts_with((string) $message->external_id, \App\Services\Tasks\ConflictResolver::PROGRESS_MARKER))
                                 <form method="POST" action="{{ route('projects.tasks.retry', [$project, $task]) }}" class="mt-2">
                                     @csrf
                                     <x-lifna::button size="sm" variant="secondary" icon="lucide:rotate-ccw">Try again</x-lifna::button>

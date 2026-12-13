@@ -17,9 +17,23 @@ class TaskPlan extends Model
 
     public const STATUS_SUPERSEDED = 'superseded';
 
+    /** Recorded on a follow-up plan Pilot approved itself to fix failing checks (A15). */
+    public const AUTOMATIC_CHECKS_NOTE = 'Approved automatically to fix failing checks';
+
     protected function casts(): array
     {
         return ['decided_at' => 'datetime', 'version' => 'integer'];
+    }
+
+    public function wasApprovedAutomatically(): bool
+    {
+        return $this->status === self::STATUS_APPROVED && $this->decided_by === null && $this->decision_note === self::AUTOMATIC_CHECKS_NOTE;
+    }
+
+    /** Who approved it, in words, for the task page and pull request comments. */
+    public function approverName(): string
+    {
+        return $this->wasApprovedAutomatically() ? 'Pilot, to fix failing checks' : ($this->decider?->name ?? 'a former member');
     }
 
     /** @return BelongsTo<Task, $this> */

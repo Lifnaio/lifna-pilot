@@ -19,7 +19,7 @@
         <span>
             @switch($status)
                 @case('proposed') Waiting for approval @break
-                @case('approved') Approved by {{ $plan->decider?->name ?? 'a former member' }} {{ $plan->decided_at?->diffForHumans() }} @break
+                @case('approved') Approved by {{ $plan->approverName() }} {{ $plan->decided_at?->diffForHumans() }} @break
                 @case('changes_requested') Changes requested by {{ $plan->decider?->name ?? 'a former member' }} @break
                 @default Replaced by a newer plan
             @endswitch

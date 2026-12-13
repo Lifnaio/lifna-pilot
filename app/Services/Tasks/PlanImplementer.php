@@ -242,7 +242,7 @@ class PlanImplementer
         }
 
         $short = substr($sha, 0, 7);
-        $approver = $plan->decider?->name ?? 'a team member';
+        $approver = $plan->approverName();
         $note = trim((string) ($result['pull_request_body'] ?? ''));
 
         try {

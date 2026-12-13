@@ -50,8 +50,8 @@ class ConflictResolver
         private readonly AuditLogger $audit,
     ) {}
 
-    /** A person at the team's approver role asked Pilot to resolve the conflicts. */
-    public function start(Task $task, User $actor): void
+    /** A person at the team's approver role asked, or with no actor, Pilot noticed the conflicts itself. */
+    public function start(Task $task, ?User $actor): void
     {
         $progress = DB::transaction(function () use ($task, $actor): TaskMessage {
             $fresh = Task::query()->lockForUpdate()->findOrFail($task->id);
@@ -65,7 +65,7 @@ class ConflictResolver
             }
 
             $fresh->update(['status' => Task::STATUS_IMPLEMENTING]);
-            $this->audit->record($fresh->project->organisation, $actor, 'task.conflicts_resolution_requested', $fresh, ['pull_request' => $fresh->pull_request_number]);
+            $this->audit->record($fresh->project->organisation, $actor, $actor ? 'task.conflicts_resolution_requested' : 'task.conflicts_resolution_started', $fresh, ['pull_request' => $fresh->pull_request_number]);
 
             return $fresh->messages()->create([
                 'role' => TaskMessage::ROLE_ASSISTANT,
@@ -172,7 +172,7 @@ class ConflictResolver
         $awkward = $both->filter(fn ($f) => $f['status'] !== 'modified' || ($ourFiles[$f['path']]['status'] ?? 'renamed') !== 'modified');
         if ($awkward->isNotEmpty() || $both->count() > self::MAX_FILES) {
             throw new PlanImplementationFailed('These conflicts need a person: '.($awkward->isNotEmpty()
-                ? 'files were renamed or deleted on one side ('.$awkward->pluck('path')->map(fn ($p) => "`{$p}`")->implode(', ').')'
+                ? 'files were renamed or deleted on one side ('.$awkward->pluck('path')->implode(', ').')'
                 : $both->count().' files changed on both sides').'. Resolve them on GitHub.');
         }
 
@@ -187,7 +187,7 @@ class ConflictResolver
 
             foreach ($versions as $version) {
                 if ($version !== null && (str_contains($version, "\0") || strlen($version) > self::MAX_FILE_BYTES)) {
-                    throw new PlanImplementationFailed("`{$path}` is too large or not text, so Pilot can't resolve it. Resolve the conflicts on GitHub.");
+                    throw new PlanImplementationFailed("{$path} is too large or not text, so Pilot can't resolve it. Resolve the conflicts on GitHub.");
                 }
             }
 
@@ -210,7 +210,7 @@ class ConflictResolver
             }
 
             if (preg_match('/^(<{7}|>{7}|={7})(\s|$)/m', $content)) {
-                throw new PlanImplementationFailed("The agent left conflict markers in `{$path}`. Resolve the conflicts on GitHub.");
+                throw new PlanImplementationFailed("The agent left conflict markers in {$path}. Resolve the conflicts on GitHub.");
             }
 
             $resolved[$path] = $content;

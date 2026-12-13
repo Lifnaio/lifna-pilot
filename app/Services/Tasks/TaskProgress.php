@@ -51,7 +51,7 @@ class TaskProgress
         };
 
         $steps[] = match (true) {
-            $approved !== null => $this->step('review', 'Plan approved', self::DONE, "v{$approved->version} by ".($approved->decider?->name ?? 'a former member'), $approved->decided_at),
+            $approved !== null => $this->step('review', 'Plan approved', self::DONE, "v{$approved->version} by ".$approved->approverName(), $approved->decided_at),
             $latest?->status === TaskPlan::STATUS_PROPOSED => $this->step('review', 'Plan review', self::CURRENT, "v{$latest->version} is waiting for approval", $latest->created_at),
             default => $this->step('review', 'Plan review', self::UPCOMING, null, null),
         };

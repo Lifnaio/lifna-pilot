@@ -28,7 +28,7 @@ class PlanService
             return null;
         }
 
-        return DB::transaction(function () use ($task, $reply, $match): TaskPlan {
+        $plan = DB::transaction(function () use ($task, $reply, $match): TaskPlan {
             // A new plan replaces any earlier one, so an old approval can never apply to new content.
             $task->plans()->whereIn('status', [TaskPlan::STATUS_PROPOSED, TaskPlan::STATUS_APPROVED])
                 ->update(['status' => TaskPlan::STATUS_SUPERSEDED]);
@@ -44,17 +44,40 @@ class PlanService
 
             return $plan;
         });
+
+        // The team chose to let Pilot fix its own failing checks without waiting for approval (A15).
+        if ($this->answersFailedChecks($task, $reply)) {
+            $this->approve($plan, null, TaskPlan::AUTOMATIC_CHECKS_NOTE);
+        }
+
+        return $plan;
     }
 
-    public function approve(TaskPlan $plan, User $actor): void
+    /**
+     * Whether this reply answers failed checks on Pilot's open pull request and nothing else: the
+     * last message before it is the checks report, not a person or a review.
+     */
+    private function answersFailedChecks(Task $task, TaskMessage $reply): bool
     {
-        [$plan, $progress] = DB::transaction(function () use ($plan, $actor): array {
+        if (! $task->hasOpenPullRequest()) {
+            return false;
+        }
+
+        $before = $task->messages()->where('id', '<', $reply->id)->where('role', TaskMessage::ROLE_USER)->reorder('id', 'desc')->first();
+
+        return $before !== null && $before->isFromGitHub() && str_starts_with((string) $before->external_id, 'checks:');
+    }
+
+    /** With no actor, Pilot approved it itself under the team's rules, and $note says why. */
+    public function approve(TaskPlan $plan, ?User $actor, ?string $note = null): void
+    {
+        [$plan, $progress] = DB::transaction(function () use ($plan, $actor, $note): array {
             $plan = $this->lockedLatest($plan);
             $task = $plan->task;
 
-            $plan->update(['status' => TaskPlan::STATUS_APPROVED, 'decided_by' => $actor->id, 'decided_at' => now()]);
+            $plan->update(['status' => TaskPlan::STATUS_APPROVED, 'decided_by' => $actor?->id, 'decided_at' => now(), 'decision_note' => $note]);
             $task->update(['status' => Task::STATUS_IMPLEMENTING]);
-            $this->audit->record($task->project->organisation, $actor, 'task.plan_approved', $plan, ['task_id' => $task->id, 'version' => $plan->version]);
+            $this->audit->record($task->project->organisation, $actor, $actor ? 'task.plan_approved' : 'task.plan_approved_automatically', $plan, array_filter(['task_id' => $task->id, 'version' => $plan->version, 'reason' => $note]));
 
             $progress = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
 

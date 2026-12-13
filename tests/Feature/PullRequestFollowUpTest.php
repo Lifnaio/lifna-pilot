@@ -265,9 +265,10 @@ test('a review reaches only the team whose repository it came from', function ()
         ->and($theirs->messages()->count())->toBe(0);
 });
 
-test('failed checks on the latest commit bring their output into the chat', function () {
+test('failed checks on the latest commit are fixed on the same pull request without waiting for approval', function () {
     [$user, $project, $task] = followUpTeam();
-    $sent = followUpFakeClaude(followUpClaude("The test expects the command.\n\n<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"));
+    fakeFollowUpWrites();
+    $sent = followUpFakeClaude(followUpClaude("The test expects the command.\n\n<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"), ...followUpEdits());
 
     followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
 
@@ -282,8 +283,30 @@ test('failed checks on the latest commit bring their output into the chat', func
         ->not->toContain('2026-12-13T20:00:00');
 
     expect(collect(followUpBody($sent)['messages'])->last()['content'])->toContain('Tests: 1 failed, 40 passed')
-        ->and(followUpBody($sent)['system'][0]['text'])->toContain('checks run again on GitHub after Pilot pushes')
+        ->and(followUpBody($sent)['system'][0]['text'])->toContain('checks run again on GitHub after Pilot pushes')->toContain('without approval');
+
+    // The team lets Pilot fix failing checks on its own, so the plan is approved and pushed straight away.
+    $plan = $task->plans()->sole();
+    expect($plan->wasApprovedAutomatically())->toBeTrue()
+        ->and($plan->decided_by)->toBeNull()
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and(AuditEvent::where('action', 'task.plan_approved_automatically')->exists())->toBeTrue();
+    Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/git/refs/heads/pilot%2Ftask-1-docs') && $r['force'] === false);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], 'approved by Pilot, to fix failing checks'));
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), '/merge'));
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Approved by Pilot, to fix failing checks');
+});
+
+test('a plan answering a review still waits for approval', function () {
+    [, , $task] = followUpTeam();
+    followUpFakeClaude(followUpClaude("<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"));
+
+    followUpWebhook('pull_request_review', reviewPayload())->assertNoContent();
+
+    expect($task->plans()->sole()->status)->toBe(TaskPlan::STATUS_PROPOSED)
         ->and($task->fresh()->status)->toBe(Task::STATUS_PLAN_READY);
+    Http::assertNotSent(fn ($r) => $r->method() === 'PATCH');
 });
 
 test('failed checks on an older commit are ignored', function () {
@@ -435,34 +458,6 @@ test('a merge while a follow-up plan waits still finishes the task', function ()
     expect($task->fresh()->status)->toBe(Task::STATUS_MERGED);
 });
 
-test('Pilot notices merge conflicts on its pull request and offers to resolve them', function () {
-    [$user, $project, $task] = followUpTeam();
-    config()->set('testing.pull_request', ['mergeable' => false]);
-    $sent = followUpFakeClaude();
-
-    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSee('has merge conflicts')
-        ->assertSee('Resolve conflicts');
-
-    $notice = $task->messages()->sole();
-    expect($notice->external_id)->toBe('conflicts:head456')
-        ->and($notice->isFromGitHub())->toBeTrue()
-        ->and($notice->body)->toContain('with `main`')
-        ->and($sent)->toHaveCount(0);
-
-    // The scheduled check notices it too, but records it once per commit.
-    Cache::flush();
-    $this->artisan('pilot:check-pull-requests')->expectsOutputToContain('1 open pull requests checked')->assertSuccessful();
-    expect($task->messages()->count())->toBe(1);
-
-    $viewer = User::factory()->create();
-    $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
-    $this->actingAs($viewer)->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSee('can ask Pilot to resolve these conflicts')
-        ->assertDontSee('Resolve conflicts</', false);
-    $this->post(route('projects.tasks.resolve-conflicts', [$project, $task]))->assertForbidden();
-});
-
 /** main moved on since the pull request started: both sides changed CLAUDE.md, and main also changed README.md. */
 function fakeConflict(array $mainFiles = [], int $refStatus = 200): void
 {
@@ -495,20 +490,23 @@ function mergedFiles(array $files, string $note = ''): Response
     return followUpClaude(json_encode(['files' => $files, 'note' => $note]));
 }
 
-test('resolving conflicts merges the base branch into Pilot\'s branch as a merge commit', function () {
+test('Pilot resolves merge conflicts on its own as soon as it notices them', function () {
     [$user, $project, $task] = followUpTeam();
     fakeConflict();
     $sent = followUpFakeClaude(mergedFiles([['path' => 'CLAUDE.md', 'content' => "# Shop\n\nUse PHP 8.3.\n\nRun `composer test`.\n"]]));
-    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]));
 
-    $this->post(route('projects.tasks.resolve-conflicts', [$project, $task]))->assertRedirect();
+    // GitHub sends no event when main moves, so opening the task (or the scheduled check) notices.
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('has merge conflicts');
 
     $task->refresh();
+    $notice = $task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->sole();
     $last = $task->messages()->reorder('id', 'desc')->first();
-    expect($task->status)->toBe(Task::STATUS_PR_OPEN)
+    expect($notice->external_id)->toBe('conflicts:head456')
+        ->and($notice->body)->toContain('with `main`')
+        ->and($task->status)->toBe(Task::STATUS_PR_OPEN)
         ->and($last->status)->toBe(TaskMessage::STATUS_COMPLETE)
         ->and($last->body)->toContain('merged main into')->toContain('`merge12`')->toContain('`CLAUDE.md`')
-        ->and(AuditEvent::where('action', 'task.conflicts_resolution_requested')->exists())->toBeTrue();
+        ->and(AuditEvent::where('action', 'task.conflicts_resolution_started')->exists())->toBeTrue();
 
     // Claude sees all three versions of the conflicting file, fenced as repository content.
     $prompt = collect(followUpBody($sent)['messages'])->last()['content'];
@@ -524,17 +522,19 @@ test('resolving conflicts merges the base branch into Pilot\'s branch as a merge
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], 'merged main into this branch in merge12'));
     Http::assertNotSent(fn ($r) => str_contains($r->url(), '/merge') && ! str_contains($r->url(), 'merge123'));
 
-    // Once resolved, the offer goes away.
+    // Resolved, so nothing is offered; the scheduled check doesn't try the same commit again.
     $this->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-resolve-conflicts', false);
+    Cache::flush();
+    $this->artisan('pilot:check-pull-requests')->expectsOutputToContain('1 open pull requests checked')->assertSuccessful();
+    expect($task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->count())->toBe(1);
 });
 
-test('conflicts Pilot can\'t safely resolve are left to people', function (array $mainFiles, ?Response $claude, string $error) {
+test('conflicts Pilot can\'t safely resolve are left to people, who can ask it to try again', function (array $mainFiles, ?Response $claude, string $error) {
     [$user, $project, $task] = followUpTeam();
     fakeConflict($mainFiles);
-    $sent = followUpFakeClaude(...array_filter([$claude]));
-    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]));
+    followUpFakeClaude(...array_filter([$claude]));
 
-    $this->post(route('projects.tasks.resolve-conflicts', [$project, $task]));
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]));
 
     $task->refresh();
     $last = $task->messages()->reorder('id', 'desc')->first();
@@ -542,6 +542,17 @@ test('conflicts Pilot can\'t safely resolve are left to people', function (array
         ->and($last->error)->toContain($error)
         ->and($task->status)->toBe(Task::STATUS_PR_OPEN);
     Http::assertNotSent(fn ($r) => $r->method() === 'PATCH');
+
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-resolve-conflicts', false)->assertSee('Resolve conflicts');
+
+    $viewer = User::factory()->create();
+    $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+    $this->actingAs($viewer)->get(route('projects.tasks.show', [$project, $task]))->assertSee('can ask Pilot to resolve these conflicts');
+    $this->post(route('projects.tasks.resolve-conflicts', [$project, $task]))->assertForbidden();
+
+    followUpFakeClaude(...array_filter([$claude]));
+    $this->actingAs($user)->post(route('projects.tasks.resolve-conflicts', [$project, $task]))->assertRedirect();
+    expect(AuditEvent::where('action', 'task.conflicts_resolution_requested')->value('actor_id'))->toBe($user->id);
 })->with([
     'deleted on main' => [[['filename' => 'CLAUDE.md', 'status' => 'removed', 'sha' => null]], null, 'renamed or deleted on one side'],
     'main changed a workflow' => [[['filename' => '.github/workflows/ci.yml', 'status' => 'modified', 'sha' => 'x']], null, 'Use Update branch on GitHub'],
@@ -554,9 +565,8 @@ test('a resolution never overwrites commits pushed while Pilot was working', fun
     [$user, $project, $task] = followUpTeam();
     fakeConflict([], 422);
     followUpFakeClaude(mergedFiles([['path' => 'CLAUDE.md', 'content' => "# Shop\n"]]));
-    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]));
 
-    $this->post(route('projects.tasks.resolve-conflicts', [$project, $task]));
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]));
 
     expect($task->messages()->reorder('id', 'desc')->first()->error)->toContain('Someone pushed to pilot/task-1-docs')
         ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);

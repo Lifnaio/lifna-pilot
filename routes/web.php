@@ -14,6 +14,7 @@ use App\Http\Controllers\GitHubSignInController;
 use App\Http\Controllers\GitHubWebhookController;
 use App\Http\Controllers\GitLabIssueController;
 use App\Http\Controllers\HelpController;
+use App\Http\Controllers\HomeController;
 use App\Http\Controllers\HostingSettingsController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\JiraCommentController;
@@ -42,7 +43,7 @@ use Illuminate\Support\Facades\Route;
 use Laravel\Cashier\Http\Controllers\WebhookController as StripeWebhookController;
 use Laravel\Cashier\Http\Middleware\VerifyWebhookSignature;
 
-Route::redirect('/', '/dashboard');
+Route::get('/', HomeController::class)->name('home');
 Route::view('/privacy', 'privacy')->name('privacy');
 
 // GitHub signs every delivery, so this needs neither a session nor a CSRF token.

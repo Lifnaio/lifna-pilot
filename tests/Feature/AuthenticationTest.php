@@ -6,8 +6,7 @@ use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Support\Facades\Notification;
 
-test('guests are sent to the login page', function () {
-    $this->get('/')->assertRedirect('/dashboard');
+test('guests who open the dashboard are sent to the login page', function () {
     $this->get('/dashboard')->assertRedirect('/login');
 });
 

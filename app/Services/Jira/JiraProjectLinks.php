@@ -19,9 +19,9 @@ class JiraProjectLinks
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
-     * Replaces a project's Jira links with the given list. Pickup keeps running as whoever first turned it on for a link.
+     * Replaces a project's Jira links with the given list. Pickup and planning ahead keep running as whoever first turned each on for a link.
      *
-     * @param  list<array{key: string, purpose?: string, pickup?: bool, overnight?: bool, filter_label?: string, hidden_statuses?: list<string>, trigger?: string, pickup_statuses?: list<string>, moves?: array<string, ?string>, comment_on_pr?: bool, comment_on_plan?: bool, comment_test_steps?: bool}>  $links
+     * @param  list<array{key: string, purpose?: string, pickup?: bool, overnight?: bool, filter_label?: string, hidden_statuses?: list<string>, trigger?: string, pickup_statuses?: list<string>, moves?: array<string, ?string>, comment_on_pr?: bool, comment_on_plan?: bool, comment_test_steps?: bool, plan_ahead?: bool, plan_ahead_per_night?: int, plan_ahead_comment?: bool}>  $links
      */
     public function sync(Project $project, User $actor, array $links): void
     {
@@ -53,6 +53,9 @@ class JiraProjectLinks
                     'comment_on_pull_request' => ! empty($link['comment_on_pr']),
                     'comment_on_plan_approved' => ! empty($link['comment_on_plan']),
                     'comment_test_steps' => ! empty($link['comment_test_steps']),
+                    'plan_ahead_by' => ! empty($link['plan_ahead']) && $purpose !== JiraProjectLink::PURPOSE_SUPPORT ? ($current?->plan_ahead_by ?? $actor->id) : null,
+                    'plan_ahead_per_night' => max(1, min(JiraProjectLink::MAX_PLAN_AHEAD_PER_NIGHT, (int) ($link['plan_ahead_per_night'] ?? 10))),
+                    'plan_ahead_comment' => ! empty($link['plan_ahead_comment']),
                 ]);
             }
 
@@ -160,7 +163,9 @@ class JiraProjectLinks
             .implode('', array_map(fn ($stage, $id) => " {$stage}->{$id}", array_keys($link->statusMoves()), $link->statusMoves()))
             .($link->comment_on_pull_request ? ' comment-on-pr' : '')
             .($link->comment_on_plan_approved ? ' comment-plan' : '')
-            .($link->comment_test_steps ? ' comment-test-steps' : ''), $links);
+            .($link->comment_test_steps ? ' comment-test-steps' : '')
+            .($link->plan_ahead_by ? ' plan-ahead:'.$link->planAheadPerNight() : '')
+            .($link->plan_ahead_by && $link->plan_ahead_comment ? ' plan-ahead-comment' : ''), $links);
         sort($described);
 
         return $described;

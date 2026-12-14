@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['project_id', 'jira_project_key', 'purpose', 'pickup_by', 'pickup_overnight', 'filter_label', 'hidden_status_ids', 'pickup_trigger', 'pickup_status_ids', 'status_moves', 'comment_on_pull_request', 'comment_on_plan_approved', 'comment_test_steps'])]
+#[Fillable(['project_id', 'jira_project_key', 'purpose', 'pickup_by', 'pickup_overnight', 'filter_label', 'hidden_status_ids', 'pickup_trigger', 'pickup_status_ids', 'status_moves', 'comment_on_pull_request', 'comment_on_plan_approved', 'comment_test_steps', 'plan_ahead_by', 'plan_ahead_per_night', 'plan_ahead_comment'])]
 class JiraProjectLink extends Model
 {
     public const PURPOSE_WORK = 'work';
@@ -22,7 +22,7 @@ class JiraProjectLink extends Model
 
     protected function casts(): array
     {
-        return ['pickup_overnight' => 'boolean', 'hidden_status_ids' => 'array', 'pickup_status_ids' => 'array', 'status_moves' => 'array', 'comment_on_pull_request' => 'boolean', 'comment_on_plan_approved' => 'boolean', 'comment_test_steps' => 'boolean'];
+        return ['pickup_overnight' => 'boolean', 'hidden_status_ids' => 'array', 'pickup_status_ids' => 'array', 'status_moves' => 'array', 'comment_on_pull_request' => 'boolean', 'comment_on_plan_approved' => 'boolean', 'comment_test_steps' => 'boolean', 'plan_ahead_per_night' => 'integer', 'plan_ahead_comment' => 'boolean'];
     }
 
     /** @return BelongsTo<Project, $this> */
@@ -35,6 +35,25 @@ class JiraProjectLink extends Model
     public function pickupUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'pickup_by');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function planAheadUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'plan_ahead_by');
+    }
+
+    public const MAX_PLAN_AHEAD_PER_NIGHT = 50;
+
+    /** Planning ahead writes code plans, so triage projects never do it. */
+    public function plansAhead(): bool
+    {
+        return $this->plan_ahead_by !== null && $this->purpose !== self::PURPOSE_SUPPORT;
+    }
+
+    public function planAheadPerNight(): int
+    {
+        return max(1, min(self::MAX_PLAN_AHEAD_PER_NIGHT, (int) ($this->plan_ahead_per_night ?: 10)));
     }
 
     public const TRIGGER_LABEL = 'label';

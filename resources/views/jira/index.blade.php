@@ -116,7 +116,22 @@
                                 @if ($issue['priority']) · {{ $issue['priority'] }} @endif
                             </p>
                         </div>
-                        @if ($issue['task_id'])
+                        @if ($ahead = $issue['planned_ahead'] ?? null)
+                            @if ($ahead->needs_design !== null)
+                                <x-lifna::badge tone="warning">Needs design</x-lifna::badge>
+                            @elseif ($ahead->status === \App\Models\Task::STATUS_PLAN_READY)
+                                <x-lifna::badge tone="info">Plan ready</x-lifna::badge>
+                            @else
+                                <x-lifna::badge tone="neutral">Planning overnight</x-lifna::badge>
+                            @endif
+                            <x-lifna::button size="sm" variant="ghost" icon="lucide:eye" :href="route('projects.tasks.show', [$project, $ahead])">View</x-lifna::button>
+                            <form method="POST" action="{{ route('projects.jira.store', $project) }}">
+                                @csrf
+                                <input type="hidden" name="repository_id" value="{{ $repository->id }}">
+                                <input type="hidden" name="key" value="{{ $issue['key'] }}">
+                                <x-lifna::button size="sm" icon="lucide:hand">Pick up</x-lifna::button>
+                            </form>
+                        @elseif ($issue['task_id'])
                             <x-lifna::button size="sm" variant="secondary" icon="lucide:message-square-text" :href="route('projects.tasks.show', [$project, $issue['task_id']])">Open task</x-lifna::button>
                         @else
                             <form method="POST" action="{{ route('projects.jira.store', $project) }}" class="flex items-center gap-1">

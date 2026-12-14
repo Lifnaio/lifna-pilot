@@ -178,4 +178,30 @@
             <p class="ml-6 text-xs text-slate-500">When this is on, Pilot checks every 5 minutes and starts a task for each new ticket that matches.</p>
         @endif
     </div>
+
+    {{-- Workflow automations. Planning ahead writes code plans, so triage projects don't offer it. --}}
+    <fieldset class="group/ahead space-y-1.5 text-sm text-slate-700 group-has-[[data-purpose-support]:checked]/link:hidden" data-plan-ahead>
+        <legend class="mb-1.5 text-xs font-medium text-slate-500">Automations</legend>
+        <label class="flex items-start gap-2">
+            <input type="checkbox" name="{{ $field }}[plan_ahead]" value="1" @checked($link?->plan_ahead_by) data-plan-ahead-on class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
+            <span>Plan To Do tickets overnight <span class="text-slate-500">(each ticket once, at half price, ready for whoever picks it up)</span></span>
+        </label>
+        <div class="ml-6 hidden space-y-1.5 group-has-[[data-plan-ahead-on]:checked]/ahead:block">
+            <div class="flex flex-wrap items-center gap-2">
+                <label for="{{ $field }}-per-night">Up to</label>
+                <div class="w-20"><x-lifna::input type="number" id="{{ $field }}-per-night" name="{{ $field }}[plan_ahead_per_night]" :value="$link?->planAheadPerNight() ?? 10" min="1" max="{{ \App\Models\JiraProjectLink::MAX_PLAN_AHEAD_PER_NIGHT }}" /></div>
+                <span>tickets a night</span>
+            </div>
+            <label class="flex items-start gap-2">
+                <input type="checkbox" name="{{ $field }}[plan_ahead_comment]" value="1" @checked($link?->plan_ahead_comment) class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
+                <span>Comment on the ticket with the draft plan <span class="text-slate-500">(marked as not yet approved)</span></span>
+            </label>
+            <p class="text-xs text-slate-500">Claude flags tickets that need design first instead of planning them, and Pilot labels them <span class="font-mono">{{ config('pilot.jira.plan_ahead.design_label') }}</span> in Jira.</p>
+        </div>
+        @if ($link && ($blocker = $planAheadBlockers[$link->id] ?? null))
+            <p class="ml-6 flex items-center gap-1.5 text-xs text-amber-700"><iconify-icon icon="lucide:pause-circle"></iconify-icon> Planning ahead is paused. {{ $blocker }}</p>
+        @elseif ($link?->plansAhead())
+            <p class="ml-6 flex items-center gap-1.5 text-xs text-slate-500"><iconify-icon icon="lucide:moon"></iconify-icon> Runs at {{ \Illuminate\Support\Carbon::parse(config('pilot.jira.plan_ahead.at'))->format('g A') }} UK time as {{ $link->planAheadUser->name }}.</p>
+        @endif
+    </fieldset>
 </div>

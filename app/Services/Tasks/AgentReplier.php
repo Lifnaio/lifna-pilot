@@ -52,6 +52,11 @@ class AgentReplier
         When you need the team to decide something, ask with the ask_questions tool rather than listing questions in your text: Pilot shows them as a card with clickable options, which people answer far more readily. Give each question two to four likely answers and recommend one where you can. Put your findings first as normal text, then call ask_questions as the last step of the reply. Don't call it in the same reply as a tagged plan or comment.
         TXT;
 
+    private const PLAN_AHEAD_INSTRUCTIONS = <<<'TXT'
+        Nobody has picked this ticket up yet. Pilot is planning it ahead, overnight, so a plan and any context the team needs are ready when someone does, and nobody can answer questions before then. Write the best plan you can between the plan tags anyway: put any open questions and the assumptions you made at the top of the plan, so whoever picks it up can answer them or request changes.
+        If the ticket can't be built until someone designs it, for example new screens, layouts or user journeys that nobody has decided on yet, don't write a plan. Instead say briefly what needs designing and why, between <needs_design> and </needs_design> tags, once. Pilot flags the ticket "Needs design". Small changes to existing screens, copy changes and bugs don't need design.
+        TXT;
+
     // Rounds of tool use in one reply before the agent must answer with what it has.
     private const MAX_TOOL_ROUNDS = 12;
 
@@ -76,6 +81,7 @@ class AgentReplier
         private readonly JiraCommentService $comments,
         private readonly RepositoryTools $tools,
         private readonly TicketAttachments $attachments,
+        private readonly PlanAhead $planAhead,
     ) {}
 
     public function reply(TaskMessage $reply): void
@@ -206,6 +212,7 @@ class AgentReplier
         $reply->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => trim($text), 'questions' => $this->questionsIn($response)])->save();
         $task = $reply->task;
         $task->isTriage() ? $this->comments->recordFromReply($task, $reply) : $this->plans->recordFromReply($task, $reply);
+        $this->planAhead->replied($task, $reply);
         $task->touch();
     }
 
@@ -308,6 +315,10 @@ class AgentReplier
 
         if (! $task->isTriage() && $task->hasOpenPullRequest()) {
             $instructions .= "\n\n".sprintf(self::PULL_REQUEST_INSTRUCTIONS, $task->pull_request_number, $task->branch);
+        }
+
+        if (! $task->isTriage() && $task->isWaitingForPickup()) {
+            $instructions .= "\n\n".self::PLAN_AHEAD_INSTRUCTIONS;
         }
 
         // Overnight batch replies can't use tools, so they keep asking in their text.

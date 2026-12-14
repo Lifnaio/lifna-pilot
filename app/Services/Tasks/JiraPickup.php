@@ -111,8 +111,11 @@ class JiraPickup
                 break;
             }
 
-            // A task someone deleted stays deleted; importing would bring it back on every run.
-            if ($project->tasks()->withTrashed()->where('source', Task::SOURCE_JIRA)->where('external_id', $issue['key'])->exists()) {
+            // A task someone deleted stays deleted; importing would bring it back on every run. A task planned ahead
+            // overnight is still waiting for someone, so pickup hands it to the person who turned pickup on.
+            $existing = $project->tasks()->withTrashed()->where('source', Task::SOURCE_JIRA)->where('external_id', $issue['key'])->first();
+
+            if ($existing && ($existing->trashed() || ! $existing->isWaitingForPickup())) {
                 continue;
             }
 

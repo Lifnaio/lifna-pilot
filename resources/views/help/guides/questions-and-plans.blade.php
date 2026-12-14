@@ -24,7 +24,7 @@
         <li>{{ $choice->approverChoiceLabel() }}</li>
     @endforeach
 </ul>
-<p>Each plan says who can approve it. Viewers can never approve.</p>
+<p>To let one developer or reviewer approve as well, without changing the team's setting or their role, tick <strong>Plan approver</strong> next to their name on the same page. Each plan says who can approve it. Viewers can never approve.</p>
 
 <h2>How detailed plans are</h2>
 <p>Owners and admins choose under <strong>AI providers → Plan detail</strong>:</p>

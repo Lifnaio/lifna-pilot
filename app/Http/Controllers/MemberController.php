@@ -51,6 +51,24 @@ class MemberController extends Controller
         return back()->with('status', "{$member->name} is now ".OrganisationRole::from($data['role'])->label().'.');
     }
 
+    public function approver(Request $request, User $member): RedirectResponse
+    {
+        $organisation = $this->organisation($request, $member);
+        $this->authorize('manageMembers', $organisation);
+
+        $approves = $request->boolean('approves_plans');
+
+        try {
+            $this->organisations->setPlanApprover($organisation, $request->user(), $member, $approves);
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('status', $approves
+            ? "{$member->name} can now approve plans."
+            : "{$member->name} can no longer approve plans, unless their role allows it.");
+    }
+
     public function destroy(Request $request, User $member): RedirectResponse
     {
         $organisation = $this->organisation($request, $member);

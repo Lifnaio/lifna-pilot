@@ -19,6 +19,7 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 function claudeReply(string $text, array $overrides = []): Response
@@ -514,6 +515,60 @@ test('a team can limit approval to owners and admins', function () {
     $this->actingAs($dev)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertForbidden();
     $this->actingAs($admin)->get('/settings/members')->assertSee('Owners and admins');
     $this->actingAs($admin)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
+});
+
+test('a developer marked as plan approver can approve plans when the team limits approval to admins', function () {
+    [$dev, $project, $task] = taskWithPlan();
+    $plan = $task->plans()->sole();
+    $organisation = $project->organisation;
+    $admin = User::factory()->create();
+    $organisation->members()->attach($admin->id, ['role' => OrganisationRole::Admin]);
+    $organisation->update(['approver_role' => 'admin']);
+
+    $this->actingAs($dev)->put(route('members.approver', $dev), ['approves_plans' => '1'])->assertForbidden();
+    $this->actingAs($dev)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertForbidden();
+
+    $this->actingAs($admin)->put(route('members.approver', $dev), ['approves_plans' => '1'])->assertRedirect();
+
+    expect($organisation->members()->whereKey($dev->id)->first()->membership->approves_plans)->toBeTrue()
+        ->and(AuditEvent::where('action', 'member.plan_approver_changed')->exists())->toBeTrue();
+    $this->actingAs($admin)->get('/settings/members')->assertSee('Plan approver');
+    $this->actingAs($dev)->get(route('projects.tasks.show', [$project, $task]))->assertSee('approved by owners and admins, plus plan approvers');
+
+    $this->actingAs($dev)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
+    expect($plan->fresh()->status)->toBe('approved');
+});
+
+test('the plan approver switch can be taken away and never lets a viewer approve', function () {
+    [$dev, $project, $task] = taskWithPlan();
+    $plan = $task->plans()->sole();
+    $organisation = $project->organisation;
+    $organisation->update(['approver_role' => 'admin']);
+    $admin = User::factory()->create();
+    $viewer = User::factory()->create();
+    $organisation->members()->attach($admin->id, ['role' => OrganisationRole::Admin]);
+    $organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+
+    $this->actingAs($admin)->put(route('members.approver', $viewer), ['approves_plans' => '1'])->assertSessionHas('error');
+    expect($organisation->members()->whereKey($viewer->id)->first()->membership->approves_plans)->toBeFalse();
+
+    $this->actingAs($admin)->put(route('members.approver', $dev), ['approves_plans' => '1']);
+    $this->actingAs($admin)->put(route('members.approver', $dev), ['approves_plans' => '0']);
+    $this->actingAs($dev)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertForbidden();
+
+    // A plan approver who is later made a viewer loses approval with the rest of their access.
+    $this->actingAs($admin)->put(route('members.approver', $dev), ['approves_plans' => '1']);
+    $this->actingAs($admin)->patch(route('members.update', $dev), ['role' => 'viewer']);
+    $this->actingAs($dev)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertForbidden();
+});
+
+test('admins cannot mark members of another team as plan approvers', function () {
+    [$dev] = taskWithPlan();
+    [$outsider] = taskTeam(OrganisationRole::Owner);
+
+    $this->actingAs($outsider)->put(route('members.approver', $dev), ['approves_plans' => '1'])->assertNotFound();
+
+    expect(DB::table('organisation_user')->where('user_id', $dev->id)->value('approves_plans'))->toBeFalsy();
 });
 
 test('plans cannot be approved through another task or team', function () {

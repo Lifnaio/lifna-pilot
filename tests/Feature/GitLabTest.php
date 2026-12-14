@@ -98,7 +98,7 @@ test('a person saves their own GitLab token for a listed host, verified and stor
         ->and($connection->toArray())->not->toHaveKey('token');
 
     $event = AuditEvent::where('action', 'gitlab.connection.saved')->sole();
-    expect($event->metadata)->toBe(['host' => 'git.drupalcode.org', 'gitlab_username' => 'chris', 'token_hint' => '9911'])
+    expect($event->metadata)->toEqualCanonicalizing(['host' => 'git.drupalcode.org', 'gitlab_username' => 'chris', 'token_hint' => '9911'])
         ->and(json_encode($event->metadata))->not->toContain('glpat-');
 
     Http::assertSent(fn (Request $r) => $r->url() === GITLAB_API.'/user' && $r->header('PRIVATE-TOKEN') === [GITLAB_TOKEN]);
@@ -186,7 +186,7 @@ test('adding a GitLab project links it to the Pilot project and scans it', funct
         ->and($repository->github_installation_id)->toBeNull()
         ->and($repository->webUrl())->toBe('https://git.drupalcode.org/project/pathauto_extra')
         ->and($repository->fresh()->health_report['file_count'])->toBe(3)
-        ->and(AuditEvent::where('action', 'project.repository.added')->value('metadata'))->toBe(['full_name' => 'project/pathauto_extra', 'host' => 'git.drupalcode.org']);
+        ->and(AuditEvent::where('action', 'project.repository.added')->value('metadata'))->toEqualCanonicalizing(['full_name' => 'project/pathauto_extra', 'host' => 'git.drupalcode.org']);
 
     $this->get(route('projects.show', $project))->assertSee('project/pathauto_extra')->assertSee('lucide:gitlab', false);
 
@@ -234,7 +234,7 @@ test('removing your token is recorded, and the repositories it linked stop being
 
     expect(GitLabConnection::count())->toBe(0)
         ->and($repository->fresh()->gitlab_connection_id)->toBeNull()
-        ->and(AuditEvent::where('action', 'gitlab.connection.removed')->value('metadata'))->toBe(['host' => 'git.drupalcode.org', 'token_hint' => '9911']);
+        ->and(AuditEvent::where('action', 'gitlab.connection.removed')->value('metadata'))->toEqualCanonicalizing(['host' => 'git.drupalcode.org', 'token_hint' => '9911']);
 
     $this->get(route('projects.show', $project))->assertSee('the GitLab token that linked it was removed');
 

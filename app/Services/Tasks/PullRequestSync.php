@@ -89,7 +89,9 @@ class PullRequestSync
     /** Checks every open pull request Pilot opened, for merges and conflicts nobody has looked at. Returns how many were checked. */
     public function refreshOpen(): int
     {
-        $tasks = Task::query()->whereNotNull('pull_request_number')->whereNotNull('branch')->whereNotIn('status', Task::FINISHED)->get();
+        // A deleted project's pull requests are left alone, so conflicts there are never resolved and pushed.
+        $tasks = Task::query()->whereNotNull('pull_request_number')->whereNotNull('branch')->whereNotIn('status', Task::FINISHED)
+            ->whereHas('project')->get();
 
         $tasks->each(fn (Task $task) => $this->refresh($task));
 

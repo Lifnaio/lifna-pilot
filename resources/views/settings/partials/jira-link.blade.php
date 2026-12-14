@@ -121,7 +121,7 @@
         </label>
         <label class="flex items-start gap-2 text-sm text-slate-700 group-has-[[data-purpose-support]:checked]/link:hidden">
             <input type="checkbox" name="{{ $field }}[comment_test_steps]" value="1" @checked($link?->comment_test_steps) class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
-            <span>Comment with plain-English test steps when UAT starts <span class="text-slate-500">(when the pull request opens, or when it's merged if the repository tests after merging)</span></span>
+            <span>Comment with plain-English test steps when UAT starts <span class="text-slate-500">(when the pull request opens, or when it's merged if the repository's workflow tests after merging)</span></span>
         </label>
     </fieldset>
 

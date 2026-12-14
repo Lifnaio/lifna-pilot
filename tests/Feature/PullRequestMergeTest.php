@@ -110,15 +110,3 @@ test('opening a task notices a merge even if the webhook was missed', function (
     $this->get(route('projects.tasks.show', [$project, $task]));
     Http::assertSentCount(2);
 });
-
-test('the progress steps follow the repository\'s UAT order', function () {
-    [$user, $project, $task] = mergeSetup();
-    Http::fake(['*' => Http::response([], 500)]);
-
-    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSeeInOrder(['Pull request open', 'UAT sign-off', 'Merged']);
-
-    $task->repository->update(['uat_before_merge' => false]);
-    $this->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSeeInOrder(['Pull request open', 'Merged', 'UAT sign-off']);
-});

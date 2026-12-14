@@ -16,7 +16,7 @@
     <div><dt>Base branch</dt><dd>The branch pull requests target. Leave it empty to use the repository's default branch.</dd></div>
     <div><dt>Open pull requests as</dt><dd>Draft or ready for review. Either way, Pilot never merges: a person reviews and merges in GitHub.</dd></div>
     <div><dt>Pull request title format</dt><dd>For example <code>{jira}: {title}</code>.</dd></div>
-    <div><dt>UAT sign-off happens</dt><dd>Before or after the pull request is merged. This sets the order of the steps on each task.</dd></div>
+    <div><dt>Workflow</dt><dd>The team default or another of the team's workflows, set up under Team, Workflows. It says whether UAT happens before or after the merge, and what Pilot does on its own once a pull request is open.</dd></div>
     <div><dt>When a pull request is merged</dt><dd>Whether to close the GitHub issue the task came from.</dd></div>
 </dl>
 

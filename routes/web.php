@@ -38,6 +38,7 @@ use App\Http\Controllers\TaskMessageController;
 use App\Http\Controllers\TaskPlanController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TicketController;
+use App\Http\Controllers\WorkflowController;
 use App\Http\Middleware\EnsureSuperAdmin;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
@@ -145,6 +146,12 @@ Route::middleware('auth')->group(function () {
     Route::put('/settings/ai/model', [AiSettingsController::class, 'updateModel'])->name('settings.ai.model');
     Route::put('/settings/ai/plan-detail', [AiSettingsController::class, 'updatePlanDetail'])->name('settings.ai.plan-detail');
     Route::delete('/settings/ai', [AiSettingsController::class, 'destroy'])->name('settings.ai.destroy');
+
+    Route::get('/settings/workflows', [WorkflowController::class, 'index'])->name('settings.workflows');
+    Route::post('/settings/workflows', [WorkflowController::class, 'store'])->name('settings.workflows.store');
+    Route::put('/settings/workflows/{workflow}', [WorkflowController::class, 'update'])->name('settings.workflows.update');
+    Route::post('/settings/workflows/{workflow}/default', [WorkflowController::class, 'makeDefault'])->name('settings.workflows.default');
+    Route::delete('/settings/workflows/{workflow}', [WorkflowController::class, 'destroy'])->name('settings.workflows.destroy');
 
     Route::get('/settings/hosting', [HostingSettingsController::class, 'show'])->name('settings.hosting');
     Route::put('/settings/hosting/{provider}', [HostingSettingsController::class, 'update'])->name('settings.hosting.update');

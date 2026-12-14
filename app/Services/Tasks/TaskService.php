@@ -17,6 +17,7 @@ use App\Services\AuditLogger;
 use App\Services\Billing\Billing;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Reports\BudgetGuard;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -28,6 +29,7 @@ class TaskService
         private readonly AuditLogger $audit,
         private readonly BudgetGuard $budget,
         private readonly Billing $billing,
+        private readonly WorkflowService $workflows,
         private readonly JiraFollowThrough $followThrough,
     ) {}
 
@@ -98,7 +100,12 @@ class TaskService
         }
 
         $task = DB::transaction(function () use ($project, $actor, $attributes, $plannedAhead): Task {
-            $task = $project->tasks()->create([...$attributes, 'created_by' => $actor->id, 'planned_ahead_at' => $plannedAhead ? now() : null]);
+            $task = $project->tasks()->create([
+                ...$attributes,
+                'workflow_version_id' => $this->workflowVersionId($project, $attributes['project_repository_id'] ?? null),
+                'created_by' => $actor->id,
+                'planned_ahead_at' => $plannedAhead ? now() : null,
+            ]);
 
             $this->audit->record($project->organisation, $actor, $plannedAhead ? 'task.planned_ahead' : 'task.created', $task, array_filter([
                 'source' => $task->source,
@@ -131,7 +138,8 @@ class TaskService
 
         $claimed = DB::transaction(function () use ($task, $actor): bool {
             $claimed = Task::whereKey($task->id)->whereNotNull('planned_ahead_at')->whereNull('picked_up_at')
-                ->update(['created_by' => $actor->id, 'picked_up_at' => now()]) === 1;
+                // Planned ahead overnight, but it follows the workflow as it is when someone picks it up.
+                ->update(['created_by' => $actor->id, 'picked_up_at' => now(), 'workflow_version_id' => $this->workflowVersionId($task->project, $task->project_repository_id)]) === 1;
 
             if ($claimed) {
                 $this->audit->record($task->project->organisation, $actor, 'task.picked_up', $task, array_filter(['external_id' => $task->external_id]));
@@ -146,6 +154,13 @@ class TaskService
         }
 
         return $claimed;
+    }
+
+    private function workflowVersionId(Project $project, ?int $repositoryId): ?int
+    {
+        $repository = $repositoryId ? $project->repositories()->find($repositoryId) : null;
+
+        return $repository ? $this->workflows->currentVersionFor($repository)->id : null;
     }
 
     public function sendMessage(Task $task, User $actor, string $body): TaskMessage

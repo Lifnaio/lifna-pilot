@@ -11,6 +11,7 @@ use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Log;
@@ -31,6 +32,7 @@ class JiraFollowThrough
         private readonly JiraConnectionService $connections,
         private readonly JiraApp $app,
         private readonly AuditLogger $audit,
+        private readonly WorkflowService $workflows,
     ) {}
 
     /** Called as a task reaches a stage. Does nothing unless the ticket's Jira project asked for something at it. */
@@ -141,10 +143,16 @@ class JiraFollowThrough
         return $comments;
     }
 
-    /** UAT starts when the pull request opens, unless the repository tests on a shared site after merging. */
-    private function uatStage(Task $task): string
+    /** UAT starts when the pull request opens, unless the task's workflow tests after merging or not at all. */
+    private function uatStage(Task $task): ?string
     {
-        return ($task->repository?->uat_before_merge ?? true) ? JiraProjectLink::STAGE_PR_OPENED : JiraProjectLink::STAGE_MERGED;
+        $workflow = $this->workflows->settingsFor($task);
+
+        return match (true) {
+            ! $workflow->uat => null,
+            $workflow->uatBeforeMerge => JiraProjectLink::STAGE_PR_OPENED,
+            default => JiraProjectLink::STAGE_MERGED,
+        };
     }
 
     /** Jira refuses comments over 32,767 characters. */

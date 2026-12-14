@@ -34,7 +34,7 @@ Each module is a folder of services, models and policies in the one app. Modules
 | Audit | Append-only audit events | Done |
 | Repositories | Git provider connections, repositories per project | Next |
 | Tasks | Task records, revisions, lifecycle state, event log | Phase 2 |
-| Workflows | Workflow definitions, stages, runs, approvals | Phase 2–3 |
+| Workflows | Workflow definitions, stages, runs, approvals | Started: team workflows with fixed stages and versions (A24) |
 | AI | Providers, models, capabilities, routing policy, usage | Phase 2 |
 | Execution | Workers, job leases, sandboxes, logs | Phase 2 |
 | Context | Retrieval, redaction, prompt assembly | Phase 2 |
@@ -60,6 +60,8 @@ Approvals reference `task_revision_id` and, where relevant, a commit SHA or arti
 ## Workflows
 
 A workflow is versioned JSON stored in the database, validated by a schema: an ordered list of stages, each with type, enabled flag, assignee rule, conditions and `on_changes_requested` target stage. Mandatory stages set by agency policy (e.g. human code review) cannot be disabled by a project. Runs pin the workflow version they started with.
+
+The first increment (A24) stores each version's options as JSON in `workflow_versions`, read through `WorkflowSettings`; a task records the version it started with in `tasks.workflow_version_id`. Plan review and merge are not options at all, so no stored workflow can turn them off.
 
 ## AI providers and runtimes
 

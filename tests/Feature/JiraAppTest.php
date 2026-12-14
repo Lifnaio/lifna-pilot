@@ -1,6 +1,8 @@
 <?php
 
 use App\Enums\OrganisationRole;
+use App\Jobs\SubmitOvernightReply;
+use App\Models\AiCredential;
 use App\Models\AuditEvent;
 use App\Models\JiraAppInstallation;
 use App\Models\JiraProjectLink;
@@ -14,9 +16,11 @@ use App\Services\Jira\JiraApp;
 use App\Services\Jira\JiraCommentService;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Tasks\JiraPickup;
+use App\Services\Tasks\PlanAhead;
 use App\Services\Tasks\TicketAttachments;
 use Firebase\JWT\JWT;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -365,4 +369,24 @@ test('ticket attachments are opened as the Pilot app, and never with a person\'s
     Http::fake();
     expect(json_encode(app(TicketAttachments::class)->start($task->fresh())->run(['id' => '10001'])))->toContain('The Pilot app hasn');
     Http::assertNothingSent();
+});
+
+test('planning tickets ahead overnight searches Jira as the Pilot app, and pauses when the app stops checking in', function () {
+    Bus::fake([SubmitOvernightReply::class]);
+    [$owner, $organisation, $project] = appTeam();
+    $organisation->aiCredentials()->create(['provider' => AiCredential::ANTHROPIC, 'api_key' => 'sk-ant-test', 'key_hint' => 'test']);
+    installApp();
+    useApp($organisation, $owner);
+    $link = $project->jiraLinks()->create(['jira_project_key' => 'SHOP', 'purpose' => JiraProjectLink::PURPOSE_WORK, 'plan_ahead_by' => $owner->id]);
+    $issue = ['key' => 'SHOP-12', 'fields' => ['summary' => 'Fix VAT', 'status' => ['name' => 'To Do', 'statusCategory' => ['key' => 'new']], 'project' => ['key' => 'SHOP'], 'labels' => []]];
+    Http::fake([
+        APP_API.'/search/jql' => Http::response(['issues' => [$issue], 'isLast' => true]),
+        APP_API.'/issue/SHOP-12*' => Http::response([...$issue, 'fields' => [...$issue['fields'], 'description' => null]]),
+    ]);
+
+    expect(app(PlanAhead::class)->run())->toBe(1);
+    Http::assertNotSent(fn (Request $r) => $r->header('Authorization')[0] !== 'Bearer app-token');
+
+    JiraAppInstallation::query()->update(['token_expires_at' => now()->subMinute()]);
+    expect(app(PlanAhead::class)->blocker($link->fresh()))->toContain('The Pilot app hasn\'t checked in');
 });

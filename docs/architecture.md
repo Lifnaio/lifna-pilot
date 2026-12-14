@@ -43,7 +43,7 @@ Each module is a folder of services, models and policies in the one app. Modules
 
 ## Tenancy model
 
-- Everyone who signs up gets a **personal organisation**; people who join through an invitation only get the team they joined. Agencies are organisations with several members.
+- People who sign up choose a **personal organisation** or a **team** they own; people who join through an invitation only get the team they joined. Agencies are organisations with several members.
 - Roles: owner, admin, developer, reviewer, viewer (`app/Enums/OrganisationRole.php`).
 - Every tenant-owned row carries `organisation_id` directly (denormalised where needed) so isolation is one indexed `WHERE`, and policies check membership.
 - Settings resolve **agency policy → project → agent → user**, with any policy field marked *enforced* at agency level unable to be loosened below it.

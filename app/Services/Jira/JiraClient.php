@@ -223,6 +223,14 @@ class JiraClient
             ->json('id');
     }
 
+    /** Adds a label as the signed-in person, leaving the ticket's other labels alone. */
+    public function addLabel(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key, string $label): void
+    {
+        $this->site($connection, $cloudId)
+            ->put('/rest/api/3/issue/'.rawurlencode($key), ['update' => ['labels' => [['add' => $label]]]])
+            ->throw();
+    }
+
     /** The id of the ticket's current status, or null when the ticket is gone or this person can't see it. */
     public function statusOf(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key): ?string
     {

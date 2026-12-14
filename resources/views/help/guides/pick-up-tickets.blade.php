@@ -26,3 +26,6 @@
 
 <h2>Tickets Pilot picks up on its own</h2>
 <p>A team can have Pilot pick up Jira tickets automatically when they get a label or reach a status. See <a href="{{ route('help.show', 'jira') }}">Link Jira</a>.</p>
+
+<h2>Tickets planned overnight</h2>
+<p>A team can have Pilot plan its Jira tickets in To Do each night, so a plan is waiting when someone picks a ticket up. These tickets show <strong>Plan ready</strong>, <strong>Planning overnight</strong> or <strong>Needs design</strong> on the Tickets tab. Choose <strong>View</strong> to read the plan, or <strong>Pick up</strong> to make it yours: the plan comes with it, and you can approve it or ask for changes as usual. Nobody can approve the plan or chat with the agent until someone picks the ticket up. If Claude thinks a ticket needs design before it can be built, it says what needs designing instead of writing a plan.</p>

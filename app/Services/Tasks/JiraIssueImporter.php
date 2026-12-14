@@ -231,9 +231,15 @@ class JiraIssueImporter
 
         $imported = $project->tasks()->where('source', Task::SOURCE_JIRA)
             ->whereIn('external_id', array_column($result['issues'], 'key'))
-            ->pluck('id', 'external_id');
+            ->get(['id', 'external_id', 'status', 'planned_ahead_at', 'picked_up_at', 'needs_design'])
+            ->keyBy('external_id');
 
-        $result['issues'] = array_map(fn ($issue) => [...$issue, 'task_id' => $imported[$issue['key']] ?? null], $result['issues']);
+        $result['issues'] = array_map(function (array $issue) use ($imported) {
+            $task = $imported->get($issue['key']);
+
+            // Planned overnight and waiting: the ticket can still be picked up, and the plan comes with it.
+            return [...$issue, 'task_id' => $task?->id, 'planned_ahead' => $task?->isWaitingForPickup() ? $task : null];
+        }, $result['issues']);
 
         return $result;
     }
@@ -270,12 +276,18 @@ class JiraIssueImporter
     }
 
     /** Returns null when the ticket doesn't exist or this person can't see it. */
-    public function import(Project $project, User $actor, JiraConnection|JiraAppInstallation $connection, ProjectRepository $repository, string $key, bool $overnight = false): ?Task
+    /** @param  bool  $plannedAhead  started by the nightly plan-ahead run: nobody owns it until someone picks it up */
+    public function import(Project $project, User $actor, JiraConnection|JiraAppInstallation $connection, ProjectRepository $repository, string $key, bool $overnight = false, bool $plannedAhead = false): ?Task
     {
         $existing = $project->tasks()->where('source', Task::SOURCE_JIRA)->where('external_id', $key)->first();
 
         if ($existing) {
-            return $existing;
+            // Picking up a ticket Pilot already planned overnight hands that plan to whoever picks it up.
+            if (! $plannedAhead && $existing->isWaitingForPickup()) {
+                $this->tasks->pickUp($existing, $actor);
+            }
+
+            return $existing->fresh();
         }
 
         $organisation = $project->organisation;
@@ -298,9 +310,10 @@ class JiraIssueImporter
             $overnight,
             $this->isSupport($project, $issue['project']) ? Task::MODE_TRIAGE : Task::MODE_CHANGE,
             ['ticket_files' => self::files($issue), 'ticket_files_checked_at' => now()],
+            $plannedAhead,
         );
 
-        if ($task->wasRecentlyCreated) {
+        if ($task->wasRecentlyCreated && ! $plannedAhead) {
             $this->followThrough->reached($task, JiraProjectLink::STAGE_PICKED_UP);
         }
 

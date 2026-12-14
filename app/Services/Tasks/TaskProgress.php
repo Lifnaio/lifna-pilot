@@ -6,6 +6,7 @@ use App\Models\JiraComment;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Support\Carbon;
 
 /**
@@ -24,6 +25,8 @@ class TaskProgress
     public const WAITING = 'waiting';
 
     public const UPCOMING = 'upcoming';
+
+    public function __construct(private readonly WorkflowService $workflows) {}
 
     /**
      * @return list<array{key: string, label: string, state: string, detail: ?string, at: ?Carbon}>
@@ -72,13 +75,17 @@ class TaskProgress
             default => $this->step('pull_request', 'Pull request', self::UPCOMING, null, null),
         };
 
+        $workflow = $this->workflows->settingsFor($task);
         $uat = $this->step('uat', 'UAT sign-off', self::UPCOMING, 'Coming soon to Pilot', null);
         $merge = $task->status === Task::STATUS_MERGED
             ? $this->step('done', 'Merged', self::DONE, 'Done', $task->merged_at)
             : $this->step('done', 'Merged', self::UPCOMING, 'Merging stays with people in GitHub', null);
 
-        // Each repository says whether people test before or after merging, and the steps follow that order.
-        array_push($steps, ...(($task->repository?->uat_before_merge ?? true) ? [$uat, $merge] : [$merge, $uat]));
+        array_push($steps, ...match (true) {
+            ! $workflow->uat => [$merge],
+            $workflow->uatBeforeMerge => [$uat, $merge],
+            default => [$merge, $uat],
+        });
 
         return $steps;
     }

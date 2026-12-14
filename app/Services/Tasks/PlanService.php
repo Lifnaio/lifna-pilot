@@ -10,6 +10,7 @@ use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Jira\JiraFollowThrough;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -21,6 +22,7 @@ class PlanService
         private readonly AuditLogger $audit,
         private readonly TaskService $tasks,
         private readonly JiraFollowThrough $followThrough,
+        private readonly WorkflowService $workflows,
     ) {}
 
     /** Turns a <plan>…</plan> block in an agent reply into a new plan version awaiting review. */
@@ -65,7 +67,7 @@ class PlanService
      */
     private function answersFailedChecks(Task $task, TaskMessage $reply): bool
     {
-        if (! $task->hasOpenPullRequest()) {
+        if (! $task->hasOpenPullRequest() || ! $this->workflows->settingsFor($task)->fixFailedChecks) {
             return false;
         }
 

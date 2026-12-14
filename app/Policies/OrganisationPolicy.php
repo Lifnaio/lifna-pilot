@@ -32,6 +32,12 @@ class OrganisationPolicy
         return (bool) $organisation->roleOf($user)?->canManageProjects();
     }
 
+    // Workflows decide what Pilot may do without asking, so they sit with the people who run the team.
+    public function manageWorkflows(User $user, Organisation $organisation): bool
+    {
+        return (bool) $organisation->roleOf($user)?->canManageMembers();
+    }
+
     // Spend and staff activity are for the people who run the team.
     public function viewReports(User $user, Organisation $organisation): bool
     {

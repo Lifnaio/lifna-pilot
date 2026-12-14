@@ -8,6 +8,7 @@ use App\Services\AuditLogger;
 use App\Services\GitHub\GitHubApp;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -33,6 +34,8 @@ class PullRequestFeedback
     private const MAX_LOG_CHARS = 6000;
 
     private const MAX_FAILED_CHECKS = 5;
+
+    private const FAILED_CONCLUSIONS = ['failure', 'timed_out', 'startup_failure'];
 
     public function __construct(
         private readonly GitHubApp $github,
@@ -158,44 +161,75 @@ class PullRequestFeedback
     /** @param array<string, mixed> $payload a check_suite webhook */
     public function checkSuite(array $payload): ?TaskMessage
     {
-        $suite = (array) ($payload['check_suite'] ?? []);
+        return ($payload['action'] ?? null) === 'completed'
+            ? $this->checksFinished($payload, (array) ($payload['check_suite'] ?? []))
+            : null;
+    }
 
-        if (($payload['action'] ?? null) !== 'completed' || ! in_array($suite['conclusion'] ?? null, ['failure', 'timed_out'], true)) {
-            return null;
-        }
+    /**
+     * GitHub Actions also reports each finished workflow run. Apps aren't always sent other apps'
+     * check suites, so this is a second route to the same check.
+     *
+     * @param  array<string, mixed>  $payload  a workflow_run webhook
+     */
+    public function workflowRun(array $payload): ?TaskMessage
+    {
+        return ($payload['action'] ?? null) === 'completed'
+            ? $this->checksFinished($payload, (array) ($payload['workflow_run'] ?? []))
+            : null;
+    }
 
-        $number = (int) data_get($suite, 'pull_requests.0.number');
-        $task = $number ? $this->openTask((int) data_get($payload, 'repository.id'), $number, $suite['head_branch'] ?? null) : null;
-
-        if (! $task) {
-            return null;
-        }
-
+    /**
+     * Reads the checks on the pull request's latest commit, keeps the task's checks state up to
+     * date, and once every check has finished with a failure, brings the failures into the chat.
+     * The agent answers, and a plan that only fixes them is approved automatically (A17), at most
+     * MAX_CI_ATTEMPTS times per pull request. Called from webhooks and from the regular check, so
+     * a missed or never-sent webhook can't hide a failure.
+     */
+    public function checkHead(Task $task, string $sha): ?TaskMessage
+    {
+        $task->loadMissing('repository.installation', 'project.organisation');
         $repository = $task->repository;
         $installationId = (int) $repository->installation->installation_id;
-        $sha = (string) ($suite['head_sha'] ?? '');
 
         try {
-            // Results for an older commit are already out of date; only the latest one is worth fixing.
-            $pr = $this->github->pullRequest($installationId, $repository->full_name, $task->pull_request_number);
-            if (! $pr || $pr['head_sha'] !== $sha) {
-                return null;
+            $runs = collect($this->github->checkRuns($installationId, $repository->full_name, $sha));
+        } catch (RequestException $e) {
+            if (in_array($e->response->status(), [403, 404], true)) {
+                $task->update(['checks_state' => Task::CHECKS_UNREADABLE, 'checks_sha' => $sha, 'checks_failing' => null]);
             }
+            Log::info('Could not read checks', ['task_id' => $task->id, 'status' => $e->response->status()]);
 
-            $runs = array_slice($this->github->failedCheckRuns($installationId, $repository->full_name, $sha), 0, self::MAX_FAILED_CHECKS);
+            return null;
         } catch (Throwable $e) {
-            Log::info('Could not read failed checks', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+            Log::info('Could not read checks', ['task_id' => $task->id, 'error' => $e->getMessage()]);
 
             return null;
         }
 
-        if ($runs === []) {
+        $failed = $runs->filter(fn ($run) => in_array($run['conclusion'], self::FAILED_CONCLUSIONS, true))->values();
+        $running = $runs->contains(fn ($run) => $run['status'] !== 'completed');
+
+        $task->update([
+            'checks_state' => match (true) {
+                $failed->isNotEmpty() => Task::CHECKS_FAILING,
+                $running => Task::CHECKS_PENDING,
+                $runs->isEmpty() => null,
+                default => Task::CHECKS_PASSING,
+            },
+            'checks_sha' => $sha,
+            'checks_failing' => $failed->isEmpty() ? null : Str::limit($failed->pluck('name')->unique()->implode(', '), 490),
+        ]);
+
+        // Wait for every check, so the agent fixes all of the failures in one go.
+        $externalId = 'checks:'.$sha;
+        if ($failed->isEmpty() || $running || $task->messages()->where('external_id', $externalId)->exists()) {
             return null;
         }
 
         $text = '**Checks failed** on the latest commit (`'.substr($sha, 0, 7)."`) of [pull request #{$task->pull_request_number}]({$task->pull_request_url}).";
 
-        foreach ($runs as $run) {
+        foreach ($failed->take(self::MAX_FAILED_CHECKS) as $run) {
             $text .= "\n\n".$this->describeRun($installationId, $repository->full_name, $run);
         }
 
@@ -207,10 +241,40 @@ class PullRequestFeedback
         $giveUp = $attempts >= self::MAX_CI_ATTEMPTS;
 
         if ($giveUp) {
-            $text .= "\n\n_Pilot has answered failed checks ".self::MAX_CI_ATTEMPTS.' times on this pull request, so it won\'t draft another fix on its own. Ask in the chat if you want it to try again._';
+            $text .= "\n\n_Pilot has answered failed checks ".self::MAX_CI_ATTEMPTS.' times on this pull request, so it won\'t fix them on its own again. Ask in the chat if you want it to try again._';
         }
 
-        return $this->record($task, 'checks:'.$suite['id'], $text, ask: ! $giveUp);
+        return $this->record($task, $externalId, $text, ask: ! $giveUp);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @param  array<string, mixed>  $run  the check suite or workflow run
+     */
+    private function checksFinished(array $payload, array $run): ?TaskMessage
+    {
+        $repositoryId = (int) data_get($payload, 'repository.id');
+        $sha = (string) ($run['head_sha'] ?? '');
+        $branch = $run['head_branch'] ?? null;
+
+        // GitHub leaves pull_requests empty for some runs (pushes, for one), so the branch also finds the task.
+        $number = (int) data_get($run, 'pull_requests.0.number');
+        $task = $number ? $this->openTask($repositoryId, $number, $branch) : ($branch ? $this->openTaskForBranch($repositoryId, $branch) : null);
+
+        if (! $task || $sha === '') {
+            return null;
+        }
+
+        try {
+            // Results for an older commit are already out of date; only the latest one counts.
+            $pr = $this->github->pullRequest((int) $task->repository->installation->installation_id, $task->repository->full_name, $task->pull_request_number);
+        } catch (Throwable $e) {
+            Log::info('Could not read the pull request', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+
+            return null;
+        }
+
+        return $pr && $pr['head_sha'] === $sha ? $this->checkHead($task, $sha) : null;
     }
 
     /**
@@ -338,6 +402,18 @@ class PullRequestFeedback
         }
 
         return $task;
+    }
+
+    private function openTaskForBranch(int $githubRepositoryId, string $branch): ?Task
+    {
+        $number = Task::query()
+            ->where('branch', $branch)
+            ->whereNotNull('pull_request_number')
+            ->whereNotIn('status', Task::FINISHED)
+            ->whereHas('repository', fn ($q) => $q->where('github_repository_id', $githubRepositoryId))
+            ->value('pull_request_number');
+
+        return $number ? $this->openTask($githubRepositoryId, (int) $number, $branch) : null;
     }
 
     /** @param array<string, mixed> $author a review or comment */

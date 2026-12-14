@@ -112,6 +112,8 @@ class TaskController extends Controller
     {
         $this->tasks->recoverStalled($task);
         $this->pullRequests->refresh($task);
+        // The check may have finished the task, started a fix or found failing checks.
+        $task->refresh();
         $this->overnight->pollTask($task);
 
         $messages = $task->messages()->with('user:id,name')->get();

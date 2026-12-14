@@ -74,7 +74,7 @@ class AppServiceProvider extends ServiceProvider
             ->withSharedCount()
             ->latest('updated_at')
             ->limit(500)
-            ->get(['id', 'project_id', 'title', 'status', 'mode', 'branch', 'pull_request_number', 'pull_request_reviews', 'updated_at'])
+            ->get(['id', 'project_id', 'title', 'status', 'mode', 'branch', 'pull_request_number', 'pull_request_reviews', 'checks_state', 'updated_at'])
             ->each(fn (Task $task) => $task->setRelation('project', $projects->firstWhere('id', $task->project_id)));
 
         $items = app(TaskAttention::class)->forUser($user, $tasks);

@@ -15,6 +15,8 @@ use InvalidArgumentException;
 
 class PlanService
 {
+    public const MAX_TEST_STEPS = 10000;
+
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly TaskService $tasks,
@@ -33,13 +35,17 @@ class PlanService
             $task->plans()->whereIn('status', [TaskPlan::STATUS_PROPOSED, TaskPlan::STATUS_APPROVED])
                 ->update(['status' => TaskPlan::STATUS_SUPERSEDED]);
 
+            // Test steps may sit inside the plan or just after it; either way they are approved with it.
+            $steps = preg_match('#<test_steps>(.*?)</test_steps>#s', (string) $reply->body, $stepsMatch) ? trim($stepsMatch[1]) : '';
+
             $plan = $task->plans()->create([
                 'task_message_id' => $reply->id,
                 'version' => (int) $task->plans()->max('version') + 1,
-                'body' => trim($match[1]),
+                'body' => trim(preg_replace('#<test_steps>.*?</test_steps>#s', '', $match[1])),
+                'test_steps' => $steps === '' ? null : mb_substr($steps, 0, self::MAX_TEST_STEPS),
             ]);
 
-            $reply->update(['body' => trim(preg_replace('#<plan>.*?</plan>#s', '', (string) $reply->body))]);
+            $reply->update(['body' => trim(preg_replace(['#<plan>.*?</plan>#s', '#<test_steps>.*?</test_steps>#s'], '', (string) $reply->body))]);
             $task->update(['status' => Task::STATUS_PLAN_READY]);
 
             return $plan;

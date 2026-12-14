@@ -21,7 +21,7 @@ class JiraProjectLinks
     /**
      * Replaces a project's Jira links with the given list. Pickup keeps running as whoever first turned it on for a link.
      *
-     * @param  list<array{key: string, purpose?: string, pickup?: bool, overnight?: bool, filter_label?: string, hidden_statuses?: list<string>, trigger?: string, pickup_statuses?: list<string>, moves?: array<string, ?string>, comment_on_pr?: bool}>  $links
+     * @param  list<array{key: string, purpose?: string, pickup?: bool, overnight?: bool, filter_label?: string, hidden_statuses?: list<string>, trigger?: string, pickup_statuses?: list<string>, moves?: array<string, ?string>, comment_on_pr?: bool, comment_on_plan?: bool, comment_test_steps?: bool}>  $links
      */
     public function sync(Project $project, User $actor, array $links): void
     {
@@ -51,6 +51,8 @@ class JiraProjectLinks
                     'pickup_status_ids' => $this->statusIds($link['pickup_statuses'] ?? []) ?: null,
                     'status_moves' => $this->moves($link['moves'] ?? []) ?: null,
                     'comment_on_pull_request' => ! empty($link['comment_on_pr']),
+                    'comment_on_plan_approved' => ! empty($link['comment_on_plan']),
+                    'comment_test_steps' => ! empty($link['comment_test_steps']),
                 ]);
             }
 
@@ -156,7 +158,9 @@ class JiraProjectLinks
             .($link->filter_label ? ' label:'.$link->filter_label : '')
             .($link->hiddenStatusIds() !== [] ? ' hiding:'.implode(',', $link->hiddenStatusIds()) : '')
             .implode('', array_map(fn ($stage, $id) => " {$stage}->{$id}", array_keys($link->statusMoves()), $link->statusMoves()))
-            .($link->comment_on_pull_request ? ' comment-on-pr' : ''), $links);
+            .($link->comment_on_pull_request ? ' comment-on-pr' : '')
+            .($link->comment_on_plan_approved ? ' comment-plan' : '')
+            .($link->comment_test_steps ? ' comment-test-steps' : ''), $links);
         sort($described);
 
         return $described;

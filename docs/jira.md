@@ -44,11 +44,13 @@ On **Linked Jira projects**, an owner or admin can turn on **Pick up tickets lab
 On **Linked Jira projects**, an owner or admin can choose, for each linked Jira project, a status to move tickets to as their task reaches each stage. Every stage starts as **Leave as it is**.
 
 - Build changes: **Picked up**, **Plan approved**, **Pull request opened** and **Pull request merged**. **Comment on the ticket with the pull request link when one opens** posts the link as a comment.
+  - **Comment with the plan once someone approves it** posts each plan a person approves, with the approver's name. Follow-up plans Pilot approves itself to fix failing checks are not posted.
+  - **Comment with plain-English test steps when UAT starts** posts the approved plan's steps for testers. The agent writes these steps as part of every plan, in plain English with no code or file paths, and they are approved with the plan. UAT starts when the pull request opens, or when it's merged if the repository's settings say UAT happens after merging. The steps are posted once per task, from the latest approved plan that has them.
 - Triage support: **Picked up** and **Reply posted to Jira**.
 
 The list shows that Jira project's own statuses. Pilot moves a ticket through Jira's workflow, so Jira's own rules apply: if the workflow has no move from where the ticket is to the chosen status, nothing changes. A ticket already in the chosen status, or in a status chosen for a later stage, is left where it is, so a late or repeated event never moves it backwards.
 
-Moves and comments run as the person who picked the ticket up (for automatic pickup, the person who turned pickup on), so they show in Jira under that person's name and need their Jira permissions. If that person has left the team or unlinked Atlassian, or Jira refuses, the task carries on and its chat says what didn't happen. Every move, comment and failure is in the audit log (`jira.status_moved`, `jira.pull_request_commented`, `jira.status_move_failed`).
+Moves and comments run as the person who picked the ticket up (for automatic pickup, the person who turned pickup on), so they show in Jira under that person's name and need their Jira permissions. If that person has left the team or unlinked Atlassian, or Jira refuses, the task carries on and its chat says what didn't happen. Every move, comment and failure is in the audit log (`jira.status_moved`, `jira.pull_request_commented`, `jira.plan_commented`, `jira.test_steps_commented`, `jira.status_move_failed`).
 
 UAT sign-off isn't a stage yet, because Pilot doesn't record UAT sign-off.
 

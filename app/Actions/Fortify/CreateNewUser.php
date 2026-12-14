@@ -15,8 +15,12 @@ class CreateNewUser implements CreatesNewUsers
 
     public function __construct(private readonly OrganisationService $organisations) {}
 
-    /** @param array<string, string> $input */
-    public function create(array $input): User
+    /**
+     * People who join through an invitation skip the personal workspace: they came to work in that team (A5).
+     *
+     * @param  array<string, string>  $input
+     */
+    public function create(array $input, bool $withPersonalWorkspace = true): User
     {
         Validator::make($input, [
             'name' => ['required', 'string', 'max:255'],
@@ -24,14 +28,16 @@ class CreateNewUser implements CreatesNewUsers
             'password' => $this->passwordRules(),
         ])->validate();
 
-        return DB::transaction(function () use ($input): User {
+        return DB::transaction(function () use ($input, $withPersonalWorkspace): User {
             $user = User::create([
                 'name' => $input['name'],
                 'email' => $input['email'],
                 'password' => $input['password'],
             ]);
 
-            $this->organisations->create($user, $user->name, personal: true);
+            if ($withPersonalWorkspace) {
+                $this->organisations->create($user, $user->name, personal: true);
+            }
 
             return $user;
         });

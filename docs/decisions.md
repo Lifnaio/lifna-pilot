@@ -8,7 +8,7 @@
 | A2 | Laravel 13 (latest), PHP 8.3+ | New app; Laravel 11 security support is ending. Requires `lifna-ui` to accept Laravel 13 |
 | A3 | MySQL 8 in DDEV and production; SQLite for fast tests; CI runs both | Matches Lifna's stack |
 | A4 | Pest 4 | Matches Lifna's test style |
-| A5 | Organisation model: every user gets a personal organisation; agencies are multi-member organisations; five roles | Supports individuals and agencies with one code path |
+| A5 | Organisation model: everyone who signs up gets a personal organisation; agencies are multi-member organisations; five roles. People who join through an invitation get no personal organisation and land in the team that invited them, and an empty personal organisation is hidden once its owner is in a team. Anyone can still create a team | Supports individuals and agencies with one code path. The invitation change was asked for by the project owner on 14 Dec 2026: invited members are there to work in that team |
 | A6 | Append-only audit log from day one | Required by §15; cheap to start early, hard to retrofit |
 | A7 | No Lifna Core code copied | The Lifna repo is private and this one is public; see D2 |
 | A8 | Livewire not installed until the first UI PR | Keep each PR to one concern |

@@ -3,6 +3,7 @@
 use App\Enums\OrganisationRole;
 use App\Models\AuditEvent;
 use App\Models\Organisation;
+use App\Models\Project;
 use App\Models\User;
 use App\Services\OrganisationService;
 
@@ -200,4 +201,47 @@ test('the last owner sees why they cannot step down, with no controls on their o
     $this->actingAs($owner)->get('/settings/members')
         ->assertDontSee('id="role-'.$owner->id.'"', false)
         ->assertSee('Make someone else an owner before you step down.');
+});
+
+test('an empty personal workspace is hidden once you are in a team, and you land in the team', function () {
+    [$team, $member] = teamWith(OrganisationRole::Developer);
+    $team->update(['name' => 'Vintage Saga']);
+    app(OrganisationService::class)->create($member, 'Sam Personal', personal: true);
+
+    $this->actingAs($member)->get('/dashboard')
+        ->assertOk()
+        ->assertSee('Vintage Saga')
+        ->assertDontSee('Sam Personal')
+        ->assertSee('New team');
+});
+
+test('a personal workspace with projects stays in the switcher and is still where you land', function () {
+    [$team, $member] = teamWith(OrganisationRole::Developer);
+    $team->update(['name' => 'Vintage Saga']);
+    $personal = app(OrganisationService::class)->create($member, 'Sam Personal', personal: true);
+    Project::factory()->for($personal)->create(['name' => 'Side project']);
+
+    $this->actingAs($member)->get('/dashboard')
+        ->assertOk()
+        ->assertSee('Sam Personal')
+        ->assertSee('Vintage Saga')
+        ->assertSee('Side project');
+});
+
+test('without a personal workspace, a team the person is in comes first', function () {
+    [$team, $member] = teamWith(OrganisationRole::Developer);
+    $team->update(['name' => 'Vintage Saga']);
+
+    $this->actingAs($member)->get('/projects')->assertOk()->assertSee('Vintage Saga');
+});
+
+test('someone who is in no team is offered a new team instead of an empty dashboard', function () {
+    [$team, $owner, $member] = teamWith(OrganisationRole::Owner, OrganisationRole::Developer);
+
+    $this->actingAs($member)->delete(route('members.destroy', $member))->assertRedirect(route('dashboard'));
+
+    $this->get('/dashboard')
+        ->assertOk()
+        ->assertSee("You're not in a team")
+        ->assertSee(route('teams.create'));
 });

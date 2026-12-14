@@ -73,6 +73,21 @@ class OrganisationService
         SyncBillingSeats::dispatchAfterResponse($organisation);
     }
 
+    public function setPlanApprover(Organisation $organisation, User $actor, User $member, bool $approves): void
+    {
+        DB::transaction(function () use ($organisation, $actor, $member, $approves): void {
+            $current = $this->lockedRole($organisation, $member);
+            $this->assertCanAssign($organisation, $actor, $current, $current);
+
+            if ($approves && ! $current->canReview()) {
+                throw new InvalidArgumentException('Viewers cannot approve plans. Change their role first.');
+            }
+
+            $organisation->members()->updateExistingPivot($member->id, ['approves_plans' => $approves]);
+            $this->audit->record($organisation, $actor, 'member.plan_approver_changed', $member, ['approves_plans' => $approves]);
+        });
+    }
+
     public function removeMember(Organisation $organisation, User $actor, User $member): void
     {
         DB::transaction(function () use ($organisation, $actor, $member): void {

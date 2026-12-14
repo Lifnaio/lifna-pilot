@@ -155,8 +155,30 @@ test('a new person can create an account from the invitation, with the invited e
     expect(User::where('email', 'attacker@example.com')->exists())->toBeFalse()
         ->and($user->email_verified_at)->not->toBeNull()
         ->and($team->roleOf($user))->toBe(OrganisationRole::Developer)
-        ->and($user->organisations()->where('personal', true)->count())->toBe(1);
+        ->and($user->organisations()->sole()->is($team))->toBeTrue();
     $this->assertAuthenticatedAs($user);
+});
+
+test('someone who joined through an invitation gets no personal workspace and lands in the team next time they sign in', function () {
+    [$team, $owner] = teamOwnedBy();
+    $team->update(['name' => 'Vintage Saga']);
+    app(InvitationService::class)->invite($team, $owner, 'new@example.com', OrganisationRole::Developer);
+
+    $this->post(inviteLink('new@example.com').'/register', [
+        'name' => 'New Person',
+        'password' => 'a-long-enough-password',
+        'password_confirmation' => 'a-long-enough-password',
+    ]);
+    $user = User::where('email', 'new@example.com')->sole();
+
+    expect(Organisation::where('personal', true)->whereHas('members', fn ($q) => $q->whereKey($user->id))->exists())->toBeFalse();
+
+    $this->post('/logout');
+    $this->flushSession();
+
+    $this->actingAs($user)->get('/dashboard')
+        ->assertOk()
+        ->assertSee('Vintage Saga');
 });
 
 test('registering through an invitation is refused when the address already has an account', function () {

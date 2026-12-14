@@ -30,7 +30,7 @@ class Organisation extends Model
         return $this->belongsToMany(User::class)
             ->using(Membership::class)
             ->as('membership')
-            ->withPivot('role')
+            ->withPivot('role', 'approves_plans')
             ->withTimestamps();
     }
 
@@ -84,6 +84,29 @@ class Organisation extends Model
     public function approverRole(): OrganisationRole
     {
         return OrganisationRole::tryFrom((string) $this->approver_role) ?? OrganisationRole::Reviewer;
+    }
+
+    public function canApprovePlans(User $user): bool
+    {
+        $membership = $this->members()->whereKey($user->id)->first()?->membership;
+        $role = $membership?->role;
+
+        return $role !== null && $role->canReview()
+            && ($role->isAtLeast($this->approverRole()) || $membership->approves_plans);
+    }
+
+    public function approversLabel(): string
+    {
+        $label = $this->approverRole()->approverChoiceLabel();
+        $named = $this->members()
+            ->wherePivot('approves_plans', true)
+            ->wherePivotIn('role', array_map(fn ($r) => $r->value, array_filter(
+                OrganisationRole::cases(),
+                fn ($r) => $r->canReview() && ! $r->isAtLeast($this->approverRole()),
+            )))
+            ->exists();
+
+        return $named ? "{$label}, plus plan approvers" : $label;
     }
 
     public function planDetail(): PlanDetail

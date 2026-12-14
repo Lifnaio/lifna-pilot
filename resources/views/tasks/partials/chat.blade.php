@@ -28,7 +28,7 @@
                                     <x-lifna::button size="sm" icon="lucide:git-merge">Resolve conflicts</x-lifna::button>
                                 </form>
                             @else
-                                <p class="text-xs text-slate-500">{{ $project->organisation->approverRole()->approverChoiceLabel() }} can ask Pilot to resolve these conflicts.</p>
+                                <p class="text-xs text-slate-500">{{ $project->organisation->approversLabel() }} can ask Pilot to resolve these conflicts.</p>
                             @endif
                         </div>
                     @endif
@@ -52,6 +52,7 @@
                             <iconify-icon icon="lucide:loader-circle" class="animate-spin"></iconify-icon> {{ match (true) {
                                 str_starts_with((string) $message->external_id, \App\Services\Tasks\ConflictResolver::PROGRESS_MARKER) => 'Resolving the merge conflicts…',
                                 $task->status !== \App\Models\Task::STATUS_IMPLEMENTING => 'Thinking…',
+                                filled($message->body) => $message->body.'…',
                                 $task->hasOpenPullRequest() => 'Writing the follow-up and adding it to the pull request…',
                                 default => 'Writing the change and opening a pull request…',
                             } }}

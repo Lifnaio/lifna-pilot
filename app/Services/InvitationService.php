@@ -128,7 +128,7 @@ class InvitationService
     public function registerAndAccept(OrganisationInvitation $invitation, array $input): User
     {
         return DB::transaction(function () use ($invitation, $input): User {
-            $user = app(CreateNewUser::class)->create([...$input, 'email' => $invitation->email]);
+            $user = app(CreateNewUser::class)->create([...$input, 'email' => $invitation->email], withPersonalWorkspace: false);
             $user->forceFill(['email_verified_at' => now()])->save();
             $this->accept($invitation, $user);
 

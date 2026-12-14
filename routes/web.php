@@ -3,6 +3,7 @@
 use App\Http\Controllers\AcceptInvitationController;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AccountGitHubController;
+use App\Http\Controllers\Admin\PlatformController;
 use App\Http\Controllers\AiSettingsController;
 use App\Http\Controllers\ApprovalSettingsController;
 use App\Http\Controllers\BillingController;
@@ -11,6 +12,7 @@ use App\Http\Controllers\GitHubConnectionController;
 use App\Http\Controllers\GitHubIssueController;
 use App\Http\Controllers\GitHubSignInController;
 use App\Http\Controllers\GitHubWebhookController;
+use App\Http\Controllers\HelpController;
 use App\Http\Controllers\HostingSettingsController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\JiraCommentController;
@@ -25,12 +27,14 @@ use App\Http\Controllers\RepositoryHealthController;
 use App\Http\Controllers\RepositoryHostingController;
 use App\Http\Controllers\RepositorySettingsController;
 use App\Http\Controllers\SpendReportController;
+use App\Http\Controllers\SupportRequestController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TaskDeployController;
 use App\Http\Controllers\TaskMessageController;
 use App\Http\Controllers\TaskPlanController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TicketController;
+use App\Http\Middleware\EnsureSuperAdmin;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 use Laravel\Cashier\Http\Controllers\WebhookController as StripeWebhookController;
@@ -80,6 +84,7 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/settings/members', [MemberController::class, 'index'])->name('members.index');
     Route::patch('/settings/members/{member}', [MemberController::class, 'update'])->name('members.update');
+    Route::put('/settings/members/{member}/approver', [MemberController::class, 'approver'])->name('members.approver');
     Route::delete('/settings/members/{member}', [MemberController::class, 'destroy'])->name('members.destroy');
     Route::put('/settings/approvals', ApprovalSettingsController::class)->name('settings.approvals');
     Route::post('/settings/invitations', [InvitationController::class, 'store'])->name('member-invitations.store');
@@ -109,6 +114,11 @@ Route::middleware('auth')->group(function () {
     Route::put('/projects/{project}/repositories/{repository}/settings', [RepositorySettingsController::class, 'update'])->scopeBindings()->name('projects.repositories.settings.update');
     Route::put('/projects/{project}/repositories/{repository}/hosting', [RepositoryHostingController::class, 'update'])->scopeBindings()->name('projects.repositories.hosting');
     Route::resource('projects.repositories', ProjectRepositoryController::class)->only(['create', 'store', 'destroy'])->scoped();
+
+    Route::get('/help', [HelpController::class, 'index'])->name('help.index');
+    Route::get('/help/{guide}', [HelpController::class, 'show'])->where('guide', '[a-z-]+')->name('help.show');
+    Route::get('/support', [SupportRequestController::class, 'create'])->name('support.create');
+    Route::post('/support', [SupportRequestController::class, 'store'])->middleware('throttle:5,10')->name('support.store');
 
     Route::get('/settings/billing', [BillingController::class, 'show'])->name('settings.billing');
     Route::post('/settings/billing/checkout', [BillingController::class, 'checkout'])->name('settings.billing.checkout');
@@ -141,4 +151,12 @@ Route::middleware('auth')->group(function () {
     Route::post('/github/connect', [GitHubConnectionController::class, 'start'])->name('github.connect');
     Route::get('/github/setup', [GitHubConnectionController::class, 'setup'])->name('github.setup');
     Route::get('/github/callback', [GitHubConnectionController::class, 'callback'])->name('github.callback');
+
+    // The super admin check runs before password confirmation so other people get a 404, not a password prompt.
+    Route::middleware([EnsureSuperAdmin::class, 'password.confirm'])->prefix('admin')->name('admin.')->group(function () {
+        Route::get('/', [PlatformController::class, 'overview'])->name('overview');
+        Route::get('/teams', [PlatformController::class, 'teams'])->name('teams');
+        Route::get('/teams/{organisation}', [PlatformController::class, 'team'])->withTrashed()->name('teams.show');
+        Route::get('/users', [PlatformController::class, 'users'])->name('users');
+    });
 });

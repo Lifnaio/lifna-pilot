@@ -68,7 +68,7 @@
             @if ($task->isTriage())
                 <p class="px-1 text-xs text-slate-500">Support triage: the agent reads the ticket, looks through the repository and drafts a comment. Nothing is posted to Jira until someone who can approve plans reviews it and posts it.</p>
             @else
-                <p class="px-1 text-xs text-slate-500">The agent can look through the repository's files. It can't change code until the plan is approved by {{ mb_strtolower($project->organisation->approverRole()->approverChoiceLabel()) }}.</p>
+                <p class="px-1 text-xs text-slate-500">The agent can look through the repository's files. It can't change code until the plan is approved by {{ mb_strtolower($project->organisation->approversLabel()) }}.</p>
             @endif
         </aside>
     </div>

@@ -24,6 +24,8 @@ return [
         // Caps what one reply and one task can spend, so a long chat can't run up a surprise bill.
         'max_reply_tokens' => (int) env('PILOT_MAX_REPLY_TOKENS', 8000),
         'max_edit_tokens' => (int) env('PILOT_MAX_EDIT_TOKENS', 16000),
+        // A large change is written one file per reply, streamed; this caps each of those replies.
+        'max_file_tokens' => (int) env('PILOT_MAX_FILE_TOKENS', 64000),
         'task_token_limit' => (int) env('PILOT_TASK_TOKEN_LIMIT', 2000000),
 
         // US dollars per million tokens, used only for Pilot's own spend estimates.
@@ -65,6 +67,11 @@ return [
             'paid_seats' => 3,
             'tasks_per_month' => 25,
         ],
+    ],
+
+    // Messages from the Contact support form are emailed here. Leave empty and the form tells people to ask whoever runs this installation instead.
+    'support' => [
+        'email' => env('PILOT_SUPPORT_EMAIL'),
     ],
 
     // Shown on the public privacy page. Self-hosters should set their own: the operator is whoever runs this installation.

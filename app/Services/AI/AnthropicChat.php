@@ -5,12 +5,16 @@ namespace App\Services\AI;
 use Anthropic\Beta\Messages\Batches\MessageBatchIndividualResponse;
 use Anthropic\Beta\Messages\BetaMessage;
 use Anthropic\Client;
+use Anthropic\Lib\Streaming\MessageAccumulator;
 use GuzzleHttp\Client as GuzzleClient;
 use Psr\Http\Client\ClientInterface;
 
 class AnthropicChat
 {
     private const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
+
+    // A streamed reply can run for many minutes while it writes a long file.
+    private const STREAM_TIMEOUT = 900.0;
 
     public function __construct(private readonly ?ClientInterface $http = null) {}
 
@@ -25,6 +29,32 @@ class AnthropicChat
             ...$this->params($model, $system, $messages, $maxTokens, $fallback, $thinking, $outputConfig, $tools, $toolChoice),
             betas: $fallback ? [self::FALLBACK_BETA] : null,
         );
+    }
+
+    /**
+     * Like send(), but streamed, for replies with a high max_tokens: a long non-streamed request
+     * can be dropped by the network before Claude finishes, and would outlast the normal timeout.
+     *
+     * @param  list<array{text: string, cache?: bool|string}>  $system
+     * @param  list<array{role: string, content: string|list<array<string, mixed>>}>  $messages
+     */
+    public function stream(#[\SensitiveParameter] string $apiKey, string $model, array $system, array $messages, int $maxTokens, bool $fallback = true, ?array $outputConfig = null): BetaMessage
+    {
+        $events = $this->client($apiKey, self::STREAM_TIMEOUT)->beta->messages->createStream(
+            ...$this->params($model, $system, $messages, $maxTokens, $fallback, outputConfig: $outputConfig),
+            betas: $fallback ? [self::FALLBACK_BETA] : null,
+        );
+
+        $accumulator = MessageAccumulator::forBetaMessages();
+        foreach ($events as $event) {
+            $accumulator->accumulate($event);
+        }
+
+        if (! $accumulator->isComplete()) {
+            throw new \RuntimeException('The streamed reply ended before it was complete.');
+        }
+
+        return $accumulator->message();
     }
 
     /**
@@ -86,11 +116,11 @@ class AnthropicChat
         ], fn ($value) => $value !== null);
     }
 
-    private function client(#[\SensitiveParameter] string $apiKey): Client
+    private function client(#[\SensitiveParameter] string $apiKey, float $timeout = 180.0): Client
     {
         // Pinned so an ANTHROPIC_BASE_URL in the server environment can't redirect customer keys elsewhere.
         return new Client(apiKey: $apiKey, baseUrl: 'https://api.anthropic.com', requestOptions: [
-            'transporter' => $this->http ?? new GuzzleClient(['timeout' => 180.0]),
+            'transporter' => $this->http ?? new GuzzleClient(['timeout' => $timeout]),
             'maxRetries' => 2,
         ]);
     }

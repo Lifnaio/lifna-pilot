@@ -7,6 +7,7 @@ use App\Models\JiraConnection;
 use App\Models\JiraProjectLink;
 use App\Models\Task;
 use App\Models\TaskMessage;
+use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Http\Client\ConnectionException;
@@ -15,12 +16,14 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Keeps a Jira ticket in step with its task: moves it to the status its Jira project chose for each stage, and can
- * comment with the pull request link. Runs as the person who picked the ticket up, so Jira's own workflow and
- * permissions for that person decide what is allowed. Nothing here can stop the task itself: a move that fails is
- * audited and noted in the task chat.
+ * comment with the approved plan, the pull request link and the plan's test steps when UAT starts. Runs as the person
+ * who picked the ticket up, so Jira's own workflow and permissions for that person decide what is allowed. Nothing
+ * here can stop the task itself: a move that fails is audited and noted in the task chat.
  */
 class JiraFollowThrough
 {
+    private const MAX_COMMENT = 30000;
+
     public function __construct(
         private readonly JiraClient $jira,
         private readonly JiraConnectionService $connections,
@@ -32,14 +35,14 @@ class JiraFollowThrough
     {
         $link = $this->linkFor($task);
 
-        if ($link && ($link->statusFor($stage) !== null || ($stage === JiraProjectLink::STAGE_PR_OPENED && $link->commentsOnPullRequest()))) {
+        if ($link && ($link->statusFor($stage) !== null || $this->comments($task, $link, $stage) !== [])) {
             MoveJiraTicket::dispatchAfterResponse($task, $stage);
         }
     }
 
     public function move(Task $task, string $stage): void
     {
-        $task = $task->fresh(['project.organisation', 'creator']);
+        $task = $task->fresh(['project.organisation', 'creator', 'repository']);
         $link = $task ? $this->linkFor($task) : null;
 
         if (! $link) {
@@ -47,9 +50,9 @@ class JiraFollowThrough
         }
 
         $target = $link->statusFor($stage);
-        $comment = $stage === JiraProjectLink::STAGE_PR_OPENED && $link->commentsOnPullRequest() && $task->pull_request_url;
+        $comments = $this->comments($task, $link, $stage);
 
-        if ($target === null && ! $comment) {
+        if ($target === null && $comments === []) {
             return;
         }
 
@@ -70,9 +73,13 @@ class JiraFollowThrough
                 $this->moveTo($task, $link, $user, $connection, $stage, $target);
             }
 
-            if ($comment) {
-                $id = $this->jira->addComment($connection, $organisation->jira_cloud_id, $task->external_id, "Pilot opened a pull request for this ticket: {$task->pull_request_url}");
-                $this->audit->record($organisation, $user, 'jira.pull_request_commented', $task, ['key' => $task->external_id, 'jira_comment_id' => $id]);
+            foreach ($comments as [$action, $text, $plan]) {
+                $id = $this->jira->addComment($connection, $organisation->jira_cloud_id, $task->external_id, $text);
+                $this->audit->record($organisation, $user, $action, $task, array_filter(['key' => $task->external_id, 'jira_comment_id' => $id, 'version' => $plan?->version]));
+
+                if ($action === 'jira.test_steps_commented') {
+                    $plan->update(['test_steps_posted_at' => now()]);
+                }
             }
         } catch (JiraNeedsReconnect) {
             $this->connections->unlink($organisation, $user);
@@ -86,6 +93,51 @@ class JiraFollowThrough
         } catch (ConnectionException) {
             $this->failed($task, $user, $stage, 'Jira could not be reached.');
         }
+    }
+
+    /**
+     * The comments this Jira project asked for at a stage, as [audit action, text, plan].
+     *
+     * @return list<array{0: string, 1: string, 2: ?TaskPlan}>
+     */
+    private function comments(Task $task, JiraProjectLink $link, string $stage): array
+    {
+        $comments = [];
+
+        if ($stage === JiraProjectLink::STAGE_PLAN_APPROVED && $link->commentsOnPlanApproved()) {
+            $plan = $task->plans()->where('status', TaskPlan::STATUS_APPROVED)->reorder('version', 'desc')->first();
+
+            // Plans Pilot approved itself only fix failing checks, which testers and ticket watchers don't need.
+            if ($plan && ! $plan->wasApprovedAutomatically()) {
+                $comments[] = ['jira.plan_commented', $this->clip("Plan v{$plan->version} was approved in Pilot by {$plan->approverName()}.\n\n{$plan->body}"), $plan];
+            }
+        }
+
+        if ($stage === JiraProjectLink::STAGE_PR_OPENED && $link->commentsOnPullRequest() && $task->pull_request_url) {
+            $comments[] = ['jira.pull_request_commented', "Pilot opened a pull request for this ticket: {$task->pull_request_url}", null];
+        }
+
+        if ($stage === $this->uatStage($task) && $link->commentsTestSteps() && ! $task->plans()->whereNotNull('test_steps_posted_at')->exists()) {
+            $plan = $task->plans()->where('status', TaskPlan::STATUS_APPROVED)->whereNotNull('test_steps')->reorder('version', 'desc')->first();
+
+            if ($plan) {
+                $comments[] = ['jira.test_steps_commented', $this->clip("Ready for testing. Steps to check this change:\n\n{$plan->test_steps}"), $plan];
+            }
+        }
+
+        return $comments;
+    }
+
+    /** UAT starts when the pull request opens, unless the repository tests on a shared site after merging. */
+    private function uatStage(Task $task): string
+    {
+        return ($task->repository?->uat_before_merge ?? true) ? JiraProjectLink::STAGE_PR_OPENED : JiraProjectLink::STAGE_MERGED;
+    }
+
+    /** Jira refuses comments over 32,767 characters. */
+    private function clip(string $text): string
+    {
+        return mb_strlen($text) > self::MAX_COMMENT ? mb_substr($text, 0, self::MAX_COMMENT - 40)."\n\n(Cut short. The full text is in Pilot.)" : $text;
     }
 
     private function moveTo(Task $task, JiraProjectLink $link, User $user, JiraConnection $connection, string $stage, string $target): void

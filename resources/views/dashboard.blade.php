@@ -7,7 +7,18 @@
         @endif
     </x-lifna::page-header>
 
-    @if (! $dashboard || $dashboard['projects']->isEmpty())
+    @if (! $organisation)
+        <x-lifna::card>
+            <x-lifna::empty-state
+                icon="lucide:users-round"
+                title="You're not in a team"
+                description="Ask a team owner or admin to invite you again, or start a team of your own.">
+                <x-slot:action>
+                    <x-lifna::button :href="route('teams.create')" icon="lucide:plus">New team</x-lifna::button>
+                </x-slot:action>
+            </x-lifna::empty-state>
+        </x-lifna::card>
+    @elseif (! $dashboard || $dashboard['projects']->isEmpty())
         <x-lifna::card>
             <x-lifna::empty-state
                 icon="lucide:rocket"

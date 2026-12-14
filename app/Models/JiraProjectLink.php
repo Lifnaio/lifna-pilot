@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['project_id', 'jira_project_key', 'purpose', 'pickup_by', 'pickup_overnight', 'filter_label', 'hidden_status_ids', 'pickup_trigger', 'pickup_status_ids', 'status_moves', 'comment_on_pull_request'])]
+#[Fillable(['project_id', 'jira_project_key', 'purpose', 'pickup_by', 'pickup_overnight', 'filter_label', 'hidden_status_ids', 'pickup_trigger', 'pickup_status_ids', 'status_moves', 'comment_on_pull_request', 'comment_on_plan_approved', 'comment_test_steps'])]
 class JiraProjectLink extends Model
 {
     public const PURPOSE_WORK = 'work';
@@ -22,7 +22,7 @@ class JiraProjectLink extends Model
 
     protected function casts(): array
     {
-        return ['pickup_overnight' => 'boolean', 'hidden_status_ids' => 'array', 'pickup_status_ids' => 'array', 'status_moves' => 'array', 'comment_on_pull_request' => 'boolean'];
+        return ['pickup_overnight' => 'boolean', 'hidden_status_ids' => 'array', 'pickup_status_ids' => 'array', 'status_moves' => 'array', 'comment_on_pull_request' => 'boolean', 'comment_on_plan_approved' => 'boolean', 'comment_test_steps' => 'boolean'];
     }
 
     /** @return BelongsTo<Project, $this> */
@@ -155,8 +155,18 @@ class JiraProjectLink extends Model
         return $this->comment_on_pull_request && $this->purpose !== self::PURPOSE_SUPPORT;
     }
 
+    public function commentsOnPlanApproved(): bool
+    {
+        return $this->comment_on_plan_approved && $this->purpose !== self::PURPOSE_SUPPORT;
+    }
+
+    public function commentsTestSteps(): bool
+    {
+        return $this->comment_test_steps && $this->purpose !== self::PURPOSE_SUPPORT;
+    }
+
     public function followsThrough(): bool
     {
-        return $this->commentsOnPullRequest() || array_filter(array_map(fn ($stage) => $this->statusFor($stage), $this->stages())) !== [];
+        return $this->commentsOnPullRequest() || $this->commentsOnPlanApproved() || $this->commentsTestSteps() || array_filter(array_map(fn ($stage) => $this->statusFor($stage), $this->stages())) !== [];
     }
 }

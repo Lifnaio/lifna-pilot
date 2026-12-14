@@ -115,6 +115,14 @@
             <input type="checkbox" name="{{ $field }}[comment_on_pr]" value="1" @checked($link?->comment_on_pull_request) class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
             <span>Comment on the ticket with the pull request link when one opens</span>
         </label>
+        <label class="flex items-start gap-2 text-sm text-slate-700 group-has-[[data-purpose-support]:checked]/link:hidden">
+            <input type="checkbox" name="{{ $field }}[comment_on_plan]" value="1" @checked($link?->comment_on_plan_approved) class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
+            <span>Comment with the plan once someone approves it</span>
+        </label>
+        <label class="flex items-start gap-2 text-sm text-slate-700 group-has-[[data-purpose-support]:checked]/link:hidden">
+            <input type="checkbox" name="{{ $field }}[comment_test_steps]" value="1" @checked($link?->comment_test_steps) class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
+            <span>Comment with plain-English test steps when UAT starts <span class="text-slate-500">(when the pull request opens, or when it's merged if the repository tests after merging)</span></span>
+        </label>
     </fieldset>
 
     <div class="group space-y-1.5 text-sm text-slate-700">

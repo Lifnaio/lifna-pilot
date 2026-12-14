@@ -9,7 +9,7 @@
         <article class="space-y-8 text-sm leading-6 text-slate-700">
             <header>
                 <h1 class="text-2xl font-semibold text-slate-900">Privacy policy</h1>
-                <p class="mt-1 text-slate-500">Last updated 13 December 2026</p>
+                <p class="mt-1 text-slate-500">Last updated 14 December 2026</p>
                 <p class="mt-4">
                     This policy explains what Lifna Pilot stores about you, why, and who else sees it.
                     Pilot plans, builds and tests changes to your code, and people approve every step.
@@ -62,6 +62,10 @@
                         <dd class="mt-1">For each AI reply, the model used, token counts and an estimated cost, so your team can see and cap its AI spend.</dd>
                     </div>
                     <div>
+                        <dt class="font-medium text-slate-900">Support messages</dt>
+                        <dd class="mt-1">When you contact support from Pilot, we keep your message, its topic, the team you sent it from and the Pilot page you came from, and email it to our support inbox with your name and email address so we can reply. Support messages are never sent to an AI provider.</dd>
+                    </div>
+                    <div>
                         <dt class="font-medium text-slate-900">Audit log</dt>
                         <dd class="mt-1">A record of security-relevant actions, such as who changed a role, connected an account or approved a plan, and when.</dd>
                     </div>
@@ -73,6 +77,7 @@
                 <ul class="mt-2 list-disc space-y-1 pl-5">
                     <li>To provide Pilot: sign you in, run your teams, plan and make the code changes you ask for, and open pull requests.</li>
                     <li>To send the emails Pilot needs, such as team invitations and password resets.</li>
+                    <li>To answer you when you contact support.</li>
                     <li>To keep Pilot secure, investigate misuse and keep the audit log your team relies on.</li>
                 </ul>
                 <p class="mt-2">

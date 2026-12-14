@@ -1,6 +1,6 @@
 # Billing
 
-Paid plans are for Lifna-managed Pilot. A self-hosted install leaves `PILOT_BILLING` off: there is no billing page, no Stripe webhook and no plan limits. See decisions A18 and A19.
+Paid plans are for Lifna-managed Pilot. A self-hosted install leaves `PILOT_BILLING` off: there is no billing page, no Stripe webhook and no plan limits. See decisions A21 and A22.
 
 ## Plans
 

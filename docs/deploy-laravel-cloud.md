@@ -45,6 +45,7 @@ php artisan migrate --force
 | `SESSION_DRIVER` | `redis` | Sessions in Valkey rather than MySQL |
 | `SESSION_DOMAIN` | leave unset | A domain would break the `__Host-` cookie and share it with `*.lifna.io` |
 | `PILOT_REGISTRATION` | `true` until your own account exists, then `false` | Stops strangers signing up while Pilot is private |
+| `PILOT_SUPPORT_EMAIL` | The inbox that answers support, such as `support@lifna.io` | Messages from **Help and support → Contact support** are emailed here, with the sender as reply-to. The form is hidden until this is set |
 | `MAIL_MAILER` | `smtp` | |
 | `MAIL_SCHEME` | `smtps` | |
 | `MAIL_HOST` | `smtp.resend.com` | Resend over SMTP; no extra package needed |
@@ -62,3 +63,5 @@ Add `pilot.lifna.io` under Domains with wildcard off, then add the DNS record Cl
 ## First user
 
 With `PILOT_REGISTRATION=true`, open `https://pilot.lifna.io/register` and create your account. Then set `PILOT_REGISTRATION=false` and redeploy. Further users can be created from a shell with `php artisan pilot:create-user email@example.com` (it prompts for the password, so it needs an interactive terminal).
+
+To see every team, run `php artisan pilot:super-admin you@example.com` from Cloud's Commands tab, then open **Super admin** in the sidebar (it asks for your password again). `--revoke` takes it away. Nothing in the web app can grant it.

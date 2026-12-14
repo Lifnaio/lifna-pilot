@@ -10,6 +10,7 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Services\AI\AnthropicChat;
 use App\Services\Jira\JiraCommentService;
+use App\Services\Repositories\RepositoryNotes;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -87,6 +88,7 @@ class AgentReplier
     public function __construct(
         private readonly AnthropicChat $chat,
         private readonly RepositoryContext $context,
+        private readonly RepositoryNotes $notes,
         private readonly PlanService $plans,
         private readonly JiraCommentService $comments,
         private readonly RepositoryTools $tools,
@@ -408,8 +410,9 @@ class AgentReplier
         // rather than 1.25x) but pays for itself on the first follow-up within the hour. Overnight
         // batch requests are one-offs, so they keep the default.
         $cache = $withTools ? '1h' : true;
+        $notes = $task->repository ? $this->notes->forPrompt($task->repository) : null;
         $blocks[] = $repository
-            ? ['text' => "<repository_context>\n{$repository}\n</repository_context>", 'cache' => $cache]
+            ? ['text' => "<repository_context>\n{$repository}\n</repository_context>".($notes ? "\n\n{$notes}" : ''), 'cache' => $cache]
             : ['text' => 'No repository context is available for this task.', 'cache' => $cache];
 
         return $blocks;

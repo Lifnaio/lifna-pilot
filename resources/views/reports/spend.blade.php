@@ -44,6 +44,9 @@
             </x-lifna::card>
         @endforeach
     </div>
+    @if ($report['notes'] > 0)
+        <p class="-mt-3 mb-6 text-xs text-slate-500">Includes {{ $money($report['notes']) }} for keeping repository notes, which isn't shown per day or per task.</p>
+    @endif
 
     <x-lifna::card padding="p-0" class="mb-6" title="Spend per day" :subtitle="'Estimated cost of agent replies, in '.\App\Services\Reports\AiCurrency::name().'.'">
         <div class="px-5 pb-5">

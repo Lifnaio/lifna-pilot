@@ -55,7 +55,7 @@
                     </div>
                     <div>
                         <dt class="font-medium text-slate-900">Your work</dt>
-                        <dd class="mt-1">Projects, tasks, task chats, plans, and links to branches and pull requests. When you import a GitHub issue or Jira ticket, we store its key, title, description, type, status, priority and the name of its reporter. While working on a task, Pilot reads files from the linked repository.</dd>
+                        <dd class="mt-1">Projects, tasks, task chats, plans, and links to branches and pull requests. When you import a GitHub issue or Jira ticket, we store its key, title, description, type, status, priority and the name of its reporter. While working on a task, Pilot reads files from the linked repository. Pilot also keeps short notes about each linked repository, such as how it is laid out and lessons from merged tasks, with every earlier version. The notes are written by the AI provider, leave out names, email addresses and client details, and your team can edit or clear them.</dd>
                     </div>
                     <div>
                         <dt class="font-medium text-slate-900">Usage and spend</dt>

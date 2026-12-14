@@ -29,5 +29,7 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <!-- Off by default so a merge in an unrelated test never calls Claude; notes tests turn it on. -->
+        <env name="PILOT_NOTES_MODEL" value=""/>
     </php>
 </phpunit>

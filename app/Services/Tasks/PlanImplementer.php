@@ -18,6 +18,7 @@ use App\Services\GitLab\GitLabProvider;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Reports\BudgetGuard;
 use App\Services\Repositories\BranchNamer;
+use App\Services\Repositories\RepositoryNotes;
 use App\Services\Repositories\RepositoryPaths;
 use App\Services\Repositories\RepositoryUnavailable;
 use Illuminate\Http\Client\RequestException;
@@ -73,6 +74,7 @@ class PlanImplementer
         private readonly AnthropicChat $chat,
         private readonly GitHubApp $github,
         private readonly RepositoryContext $context,
+        private readonly RepositoryNotes $notes,
         private readonly BranchNamer $branches,
         private readonly BudgetGuard $budget,
         private readonly RepositoryTools $tools,
@@ -116,7 +118,7 @@ class PlanImplementer
         $installationId = $gitlab ? 0 : (int) $repository->installation->installation_id;
         $system = [
             ['text' => self::INSTRUCTIONS],
-            ['text' => "<repository_context>\n".($this->context->overview($repository) ?? 'Not available.')."\n</repository_context>", 'cache' => true],
+            ['text' => "<repository_context>\n".($this->context->overview($repository) ?? 'Not available.')."\n</repository_context>".(($notes = $this->notes->forPrompt($repository)) ? "\n\n{$notes}" : ''), 'cache' => true],
         ];
         $followUp = $task->hasOpenPullRequest();
         $planText = "Task: {$task->title}\n\n{$task->description}\n\nApproved plan (v{$plan->version}):\n{$plan->body}";

@@ -17,7 +17,7 @@ return new class extends Migration
             $table->foreignId('gitlab_connection_id')->nullable()->after('github_repository_id')->constrained()->nullOnDelete();
             $table->string('gitlab_host')->nullable()->after('gitlab_connection_id');
             $table->unsignedBigInteger('gitlab_project_id')->nullable()->after('gitlab_host');
-            $table->unique(['project_id', 'gitlab_host', 'gitlab_project_id']);
+            $table->unique(['project_id', 'gitlab_host', 'gitlab_project_id'], 'project_repositories_gitlab_project_unique');
         });
     }
 
@@ -26,7 +26,7 @@ return new class extends Migration
         DB::table('project_repositories')->where('provider', 'gitlab')->delete();
 
         Schema::table('project_repositories', function (Blueprint $table) {
-            $table->dropUnique(['project_id', 'gitlab_host', 'gitlab_project_id']);
+            $table->dropUnique('project_repositories_gitlab_project_unique');
             $table->dropConstrainedForeignId('gitlab_connection_id');
             $table->dropColumn(['provider', 'gitlab_host', 'gitlab_project_id']);
             $table->foreignId('github_installation_id')->nullable(false)->change();

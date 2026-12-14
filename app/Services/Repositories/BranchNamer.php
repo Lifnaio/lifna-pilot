@@ -72,7 +72,7 @@ class BranchNamer
 
     private function issueNumber(Task $task): string
     {
-        if ($task->source !== Task::SOURCE_GITHUB_ISSUE || ! $task->external_id) {
+        if (! in_array($task->source, [Task::SOURCE_GITHUB_ISSUE, Task::SOURCE_GITLAB_ISSUE], true) || ! $task->external_id) {
             return '';
         }
 

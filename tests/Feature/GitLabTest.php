@@ -172,6 +172,18 @@ test('the add repository page lists GitLab projects you can push to, without iss
     Http::assertSent(fn (Request $r) => str_starts_with($r->url(), GITLAB_API.'/projects?') && str_contains($r->url(), 'min_access_level=30') && str_contains($r->url(), 'membership=true'));
 });
 
+test('a read-only token is marked on the add repository page and can be replaced', function () {
+    [$user, $organisation, $project] = gitlabTeam();
+    connectGitLab($organisation, $user)->update(['scopes' => ['read_api']]);
+    fakeGitLab();
+
+    $this->actingAs($user)->get(route('projects.repositories.create', $project))
+        ->assertOk()
+        ->assertSee('read only, so no merge requests')
+        ->assertSee('Replace token')
+        ->assertSee('Tick the api scope so Pilot can open draft merge requests as you');
+});
+
 test('adding a GitLab project links it to the Pilot project and scans it', function () {
     [$user, $organisation, $project] = gitlabTeam();
     $connection = connectGitLab($organisation, $user);

@@ -173,7 +173,8 @@ class TaskService
      */
     public function recoverStalled(Task $task): void
     {
-        $task->messages()->where('status', TaskMessage::STATUS_PENDING)->where('created_at', '<', now()->subMinutes(10))
+        // updated_at, not created_at: a long build updates its message as it writes each file.
+        $task->messages()->where('status', TaskMessage::STATUS_PENDING)->where('updated_at', '<', now()->subMinutes(10))
             ->update(['status' => TaskMessage::STATUS_FAILED, 'error' => $task->status === Task::STATUS_IMPLEMENTING
                 ? 'Pilot stopped before the change was finished. Try again.'
                 : 'The agent stopped before replying. Try again.']);

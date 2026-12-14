@@ -197,3 +197,19 @@ test('another team\'s workflows can\'t be seen, changed, chosen or followed', fu
         ->and($theirs->fresh()->name)->toBe('Their secret workflow')
         ->and($theirs->versions()->count())->toBe(1);
 });
+
+test('a ticket planned ahead overnight follows the workflow as it is when someone picks it up', function () {
+    [$user, $organisation, $project, $repository] = workflowTeam();
+    $service = app(WorkflowService::class);
+    $before = $service->currentVersionFor($repository);
+    $task = Task::factory()->for($project)->create([
+        'project_repository_id' => $repository->id, 'created_by' => $user->id,
+        'planned_ahead_at' => now(), 'workflow_version_id' => $before->id,
+    ]);
+
+    changeWorkflow($repository, $user, ['uat' => ['enabled' => false]]);
+    expect(app(TaskService::class)->pickUp($task, $user))->toBeTrue();
+
+    expect($task->fresh()->workflow_version_id)->not->toBe($before->id)
+        ->and($service->settingsFor($task->fresh())->uat)->toBeFalse();
+});

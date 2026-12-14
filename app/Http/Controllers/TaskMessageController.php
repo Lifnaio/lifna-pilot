@@ -70,6 +70,10 @@ class TaskMessageController extends Controller
         $this->authorize('view', $project);
         $this->authorize('createTask', $project);
 
+        if ($task->isWaitingForPickup()) {
+            return back()->with('error', 'Pick up this ticket first.');
+        }
+
         if (! $overnight->replyNow($task)) {
             return back()->with('error', 'There is no overnight reply waiting.');
         }

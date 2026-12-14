@@ -25,7 +25,7 @@ class Dashboard
         $projectIds = $projects->pluck('id');
         $approvable = $projects->filter(fn (Project $project) => $user->can('approvePlan', $project))->pluck('id');
         $chattable = $projects->filter(fn (Project $project) => $user->can('createTask', $project))->pluck('id');
-        $tasks = fn () => Task::query()->whereIn('project_id', $projectIds)->with('project:id,name');
+        $tasks = fn () => Task::query()->pickedUp()->whereIn('project_id', $projectIds)->with('project:id,name');
 
         $canSeeSpend = $user->can('viewReports', $organisation);
         $spend = $canSeeSpend ? $this->spend->for($organisation, now()->startOfMonth(), now()) : null;

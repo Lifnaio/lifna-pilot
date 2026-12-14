@@ -47,7 +47,7 @@ class AppServiceProvider extends ServiceProvider
                 'sidebarProjects' => $organisation?->projects()->orderBy('name')->get(['id', 'organisation_id', 'name']) ?? collect(),
                 'currentProject' => $currentProject = request()->route('project'),
                 'sidebarTasks' => $currentProject instanceof Project
-                    ? $currentProject->tasks()->whereNotIn('status', Task::FINISHED)->latest('updated_at')->limit(8)->get(['id', 'project_id', 'title', 'status', 'mode'])
+                    ? $currentProject->tasks()->pickedUp()->whereNotIn('status', Task::FINISHED)->latest('updated_at')->limit(8)->get(['id', 'project_id', 'title', 'status', 'mode'])
                     : collect(),
             ]);
         });

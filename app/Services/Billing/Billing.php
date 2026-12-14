@@ -42,7 +42,10 @@ class Billing
         return DB::table('tasks')
             ->join('projects', 'projects.id', '=', 'tasks.project_id')
             ->where('projects.organisation_id', $organisation->id)
-            ->where('tasks.created_at', '>=', now()->startOfMonth())
+            // A plan-ahead task counts from the month someone picks it up, and not at all until then.
+            ->where(fn ($query) => $query
+                ->where(fn ($query) => $query->whereNull('tasks.planned_ahead_at')->where('tasks.created_at', '>=', now()->startOfMonth()))
+                ->orWhere('tasks.picked_up_at', '>=', now()->startOfMonth()))
             ->count();
     }
 

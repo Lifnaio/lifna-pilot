@@ -6,6 +6,7 @@ use App\Jobs\GenerateAgentReply;
 use App\Jobs\ImplementApprovedPlan;
 use App\Jobs\NameTask;
 use App\Jobs\SubmitOvernightReply;
+use App\Models\JiraProjectLink;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
@@ -14,6 +15,7 @@ use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Billing\Billing;
+use App\Services\Jira\JiraFollowThrough;
 use App\Services\Reports\BudgetGuard;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -28,6 +30,7 @@ class TaskService
         private readonly BudgetGuard $budget,
         private readonly Billing $billing,
         private readonly WorkflowService $workflows,
+        private readonly JiraFollowThrough $followThrough,
     ) {}
 
     public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false): Task
@@ -50,7 +53,7 @@ class TaskService
      * Starts a task from an issue or ticket elsewhere. Importing the same item again returns the
      * task that already exists, so the conversation and approvals stay in one place.
      */
-    public function import(Project $project, User $actor, ProjectRepository $repository, string $source, string $externalId, string $externalUrl, string $title, string $description, bool $overnight = false, string $mode = Task::MODE_CHANGE, array $extra = []): Task
+    public function import(Project $project, User $actor, ProjectRepository $repository, string $source, string $externalId, string $externalUrl, string $title, string $description, bool $overnight = false, string $mode = Task::MODE_CHANGE, array $extra = [], bool $plannedAhead = false): Task
     {
         if ($repository->project_id !== $project->id) {
             throw new InvalidArgumentException('That repository is not part of this project.');
@@ -81,7 +84,7 @@ class TaskService
                 'external_url' => $externalUrl,
                 'mode' => $mode,
                 ...$extra,
-            ], overnight: $overnight);
+            ], overnight: $overnight, plannedAhead: $plannedAhead);
         } catch (UniqueConstraintViolationException) {
             // Two people imported the same issue at once; both end up on the one task.
             return $existing();
@@ -89,19 +92,22 @@ class TaskService
     }
 
     /** @param  array<string, mixed>  $attributes */
-    private function start(Project $project, User $actor, array $attributes, bool $needsName = false, bool $overnight = false): Task
+    private function start(Project $project, User $actor, array $attributes, bool $needsName = false, bool $overnight = false, bool $plannedAhead = false): Task
     {
-        $this->billing->assertCanStartTask($project->organisation);
+        // A plan-ahead task counts towards the plan's limit when someone picks it up, not when it's planned.
+        if (! $plannedAhead) {
+            $this->billing->assertCanStartTask($project->organisation);
+        }
 
-        $task = DB::transaction(function () use ($project, $actor, $attributes): Task {
-            $repository = isset($attributes['project_repository_id']) ? $project->repositories()->find($attributes['project_repository_id']) : null;
+        $task = DB::transaction(function () use ($project, $actor, $attributes, $plannedAhead): Task {
             $task = $project->tasks()->create([
                 ...$attributes,
-                'workflow_version_id' => $repository ? $this->workflows->currentVersionFor($repository)->id : null,
+                'workflow_version_id' => $this->workflowVersionId($project, $attributes['project_repository_id'] ?? null),
                 'created_by' => $actor->id,
+                'planned_ahead_at' => $plannedAhead ? now() : null,
             ]);
 
-            $this->audit->record($project->organisation, $actor, 'task.created', $task, array_filter([
+            $this->audit->record($project->organisation, $actor, $plannedAhead ? 'task.planned_ahead' : 'task.created', $task, array_filter([
                 'source' => $task->source,
                 'external_id' => $task->external_id,
             ]));
@@ -118,8 +124,51 @@ class TaskService
         return $task;
     }
 
+    /**
+     * Makes a plan-ahead task this person's. From then on it is an ordinary task: it counts towards the plan's limit,
+     * and Jira updates run as them (A16). Returns false when someone else got there first.
+     */
+    public function pickUp(Task $task, User $actor): bool
+    {
+        if (! $task->isWaitingForPickup()) {
+            return false;
+        }
+
+        $this->billing->assertCanStartTask($task->project->organisation);
+
+        $claimed = DB::transaction(function () use ($task, $actor): bool {
+            $claimed = Task::whereKey($task->id)->whereNotNull('planned_ahead_at')->whereNull('picked_up_at')
+                // Planned ahead overnight, but it follows the workflow as it is when someone picks it up.
+                ->update(['created_by' => $actor->id, 'picked_up_at' => now(), 'workflow_version_id' => $this->workflowVersionId($task->project, $task->project_repository_id)]) === 1;
+
+            if ($claimed) {
+                $this->audit->record($task->project->organisation, $actor, 'task.picked_up', $task, array_filter(['external_id' => $task->external_id]));
+            }
+
+            return $claimed;
+        });
+
+        if ($claimed) {
+            $task->refresh();
+            $this->followThrough->reached($task, JiraProjectLink::STAGE_PICKED_UP);
+        }
+
+        return $claimed;
+    }
+
+    private function workflowVersionId(Project $project, ?int $repositoryId): ?int
+    {
+        $repository = $repositoryId ? $project->repositories()->find($repositoryId) : null;
+
+        return $repository ? $this->workflows->currentVersionFor($repository)->id : null;
+    }
+
     public function sendMessage(Task $task, User $actor, string $body): TaskMessage
     {
+        if ($task->isWaitingForPickup()) {
+            throw new InvalidArgumentException('Pick up this ticket first.');
+        }
+
         if ($task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists()) {
             throw new InvalidArgumentException('Wait for the agent to finish replying first.');
         }
@@ -156,6 +205,10 @@ class TaskService
 
     public function retry(Task $task): void
     {
+        if ($task->isWaitingForPickup()) {
+            throw new InvalidArgumentException('Pick up this ticket first.');
+        }
+
         $last = $task->messages()->reorder('id', 'desc')->first();
 
         if (! $last || $last->role !== TaskMessage::ROLE_ASSISTANT || $last->status !== TaskMessage::STATUS_FAILED) {

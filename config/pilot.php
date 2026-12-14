@@ -42,6 +42,15 @@ return [
         'pickup_label' => env('PILOT_JIRA_LABEL', 'lifna-pilot'),
         // Caps how many tickets one project picks up per run, so a bulk relabel can't start dozens of AI replies at once.
         'pickup_per_run' => 10,
+        // The nightly plan-ahead run (pilot:plan-ahead). Each linked Jira project sets its own cap on tickets a night.
+        'plan_ahead' => [
+            'at' => '01:00',
+            'timezone' => 'Europe/London',
+            // Added to tickets Claude says need design before they can be planned.
+            'design_label' => 'needs-design',
+            // Search pages of 50 to look through for tickets not planned yet, so a long backlog can't keep the run busy.
+            'max_pages' => 5,
+        ],
     ],
 
     'gitlab' => [

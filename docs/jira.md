@@ -39,6 +39,17 @@ On **Linked Jira projects**, an owner or admin can turn on **Pick up tickets lab
 - A picked-up task someone deleted is not picked up again.
 - Change the label with `PILOT_JIRA_LABEL`. The scheduler must be running (see `docs/deploy-laravel-cloud.md`).
 
+## Plan To Do tickets overnight
+
+The first workflow automation. On **Linked Jira projects**, an owner or admin can turn on **Plan To Do tickets overnight** for a Jira project set to **Build changes**. Each night at 1 AM UK time the scheduler (`pilot:plan-ahead`) looks for that Jira project's tickets in the To Do status category, skipping hidden statuses, and starts a task for each one Pilot hasn't seen, planned overnight at half price with the Message Batches API.
+
+- Each ticket is planned once. A ticket that already has a task, including one someone deleted, is never planned again.
+- At most the chosen number of tickets per Jira project a night (10 by default, up to 50), most recently updated first. The rest wait for the next night.
+- The task waits with no owner. It stays out of the sidebar, the overview and the approval queue, doesn't move the Jira ticket, and doesn't count towards Starter's monthly tasks. Nobody can approve its plan or chat until someone picks the ticket up, from the Tickets tab, the task page or automatic pickup. Then it is an ordinary task belonging to that person: it counts towards the plan's limit that month, and Jira updates run as them.
+- The agent is told nobody can answer questions yet, so it writes its best plan with open questions and assumptions at the top. If it judges the ticket needs design first (new screens, layouts or user journeys nobody has decided on), it says what needs designing instead of planning. The task shows **Needs design** and Pilot adds the `needs-design` label to the ticket.
+- **Comment on the ticket with the draft plan** (off by default) posts the plan, the design note or the agent's questions, marked as not yet approved.
+- The search, the label and comments run as the person who turned it on. If they leave the team or unlink Atlassian, the team has no Claude key, or the monthly AI budget is reached, planning ahead pauses and the settings page says why. Audited as `task.planned_ahead`, `jira.ticket_planned_ahead`, `jira.ticket_needs_design`, `jira.plan_ahead_commented` and `task.picked_up`.
+
 ## Update Jira as tasks move on
 
 On **Linked Jira projects**, an owner or admin can choose, for each linked Jira project, a status to move tickets to as their task reaches each stage. Every stage starts as **Leave as it is**.

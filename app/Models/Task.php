@@ -4,13 +4,14 @@ namespace App\Models;
 
 use Database\Factories\TaskFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'created_by', 'title', 'description', 'source', 'mode', 'external_id', 'external_url', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'merged_at'])]
+#[Fillable(['project_id', 'project_repository_id', 'created_by', 'title', 'description', 'source', 'mode', 'external_id', 'external_url', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'merged_at'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -57,8 +58,29 @@ class Task extends Model
         return $this->pull_request_number !== null && $this->branch !== null && ! in_array($this->status, self::FINISHED, true);
     }
 
+    /** Planned overnight by the plan-ahead automation and not yet picked up by anyone. */
+    public function isWaitingForPickup(): bool
+    {
+        return $this->planned_ahead_at !== null && $this->picked_up_at === null;
+    }
+
+    /**
+     * Tasks someone is working on: waiting plan-ahead tasks stay out of the sidebar, the dashboard and the
+     * approval queue until a person picks them up.
+     *
+     * @param  Builder<Task>  $query
+     */
+    public function scopePickedUp(Builder $query): void
+    {
+        $query->where(fn (Builder $query) => $query->whereNull('planned_ahead_at')->orWhereNotNull('picked_up_at'));
+    }
+
     public function statusLabel(): string
     {
+        if ($this->isWaitingForPickup()) {
+            return $this->needs_design !== null ? 'Needs design' : 'Planned ahead';
+        }
+
         $followUp = $this->hasOpenPullRequest() ? match ($this->status) {
             self::STATUS_PLAN_READY => 'Follow-up plan ready',
             self::STATUS_IMPLEMENTING => 'Updating the pull request',
@@ -85,7 +107,7 @@ class Task extends Model
 
     protected function casts(): array
     {
-        return ['merged_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime'];
+        return ['merged_at' => 'datetime', 'planned_ahead_at' => 'datetime', 'picked_up_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime'];
     }
 
     public function sourceLabel(): string
@@ -126,6 +148,10 @@ class Task extends Model
 
     public function statusTone(): string
     {
+        if ($this->isWaitingForPickup()) {
+            return $this->needs_design !== null ? 'warning' : 'purple';
+        }
+
         return match ($this->status) {
             self::STATUS_PR_OPEN => 'success',
             self::STATUS_MERGED => 'neutral',

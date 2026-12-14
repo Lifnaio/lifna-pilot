@@ -77,6 +77,10 @@ class PlanService
     /** With no actor, Pilot approved it itself under the team's rules, and $note says why. */
     public function approve(TaskPlan $plan, ?User $actor, ?string $note = null): void
     {
+        if ($plan->task->isWaitingForPickup()) {
+            throw new InvalidArgumentException('Pick up this ticket first.');
+        }
+
         [$plan, $progress] = DB::transaction(function () use ($plan, $actor, $note): array {
             $plan = $this->lockedLatest($plan);
             $task = $plan->task;
@@ -96,6 +100,10 @@ class PlanService
 
     public function requestChanges(TaskPlan $plan, User $actor, string $note): void
     {
+        if ($plan->task->isWaitingForPickup()) {
+            throw new InvalidArgumentException('Pick up this ticket first.');
+        }
+
         DB::transaction(function () use ($plan, $actor, $note): void {
             $plan = $this->lockedLatest($plan);
             $plan->update(['status' => TaskPlan::STATUS_CHANGES_REQUESTED, 'decided_by' => $actor->id, 'decided_at' => now(), 'decision_note' => $note]);

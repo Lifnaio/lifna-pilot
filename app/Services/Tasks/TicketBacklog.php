@@ -94,7 +94,8 @@ class TicketBacklog
         $tickets = $this->markImported($project, $tickets);
 
         if ($filters['hide_imported']) {
-            $tickets = $tickets->whereNull('task_id');
+            // A ticket planned ahead overnight hasn't been picked up yet, so it stays in the list.
+            $tickets = $tickets->filter(fn (array $ticket) => $ticket['task'] === null || $ticket['task']->isWaitingForPickup());
         }
 
         $result['tickets'] = $tickets
@@ -228,7 +229,7 @@ class TicketBacklog
         $tasks = $project->tasks()
             ->whereIn('source', [Task::SOURCE_JIRA, Task::SOURCE_GITHUB_ISSUE])
             ->whereIn('external_id', $tickets->pluck('reference')->all())
-            ->get(['id', 'source', 'external_id', 'status'])
+            ->get(['id', 'source', 'external_id', 'status', 'planned_ahead_at', 'picked_up_at', 'needs_design'])
             ->keyBy(fn (Task $task) => $task->source.'|'.$task->external_id);
 
         return $tickets->map(function (array $ticket) use ($tasks) {

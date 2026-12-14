@@ -4,6 +4,24 @@
 
     <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
         <div class="space-y-6">
+            @if ($task->isWaitingForPickup())
+                <div class="flex flex-wrap items-center gap-3 rounded-xl border border-purple-200 bg-purple-50 px-4 py-3" data-planned-ahead>
+                    <iconify-icon icon="{{ $task->needs_design !== null ? 'lucide:pen-tool' : 'lucide:moon' }}" class="text-xl text-purple-700"></iconify-icon>
+                    <div class="min-w-0 flex-1 text-sm">
+                        <p class="font-medium text-slate-900">{{ $task->needs_design !== null ? 'Needs design before it can be planned' : 'Planned ahead overnight' }}</p>
+                        <p class="text-slate-600">Nobody has picked this ticket up yet. Whoever does gets this {{ $task->needs_design !== null ? 'note' : 'plan' }} and can carry on from here.</p>
+                    </div>
+                    @if ($canPickUp && $task->repository)
+                        <form method="POST" action="{{ route('projects.jira.store', $project) }}">
+                            @csrf
+                            <input type="hidden" name="repository_id" value="{{ $task->repository->id }}">
+                            <input type="hidden" name="key" value="{{ $task->external_id }}">
+                            <x-lifna::button size="sm" icon="lucide:hand">Pick up</x-lifna::button>
+                        </form>
+                    @endif
+                </div>
+            @endif
+
             @include('tasks.partials.chat')
 
             @if ($canChat)
@@ -17,7 +35,7 @@
                         <x-lifna::button size="sm" icon="lucide:send">Send</x-lifna::button>
                     </div>
                 </form>
-            @else
+            @elseif (! $task->isWaitingForPickup())
                 <p class="text-sm text-slate-500">You can follow this task. Owners, admins and developers can chat with the agent.</p>
             @endif
         </div>
@@ -40,7 +58,7 @@
                             {{ $task->sourceLabel() }}
                         @endif
                     </dd></div>
-                    <div><dt class="text-xs text-slate-500">{{ $task->isImported() ? 'Picked up by' : 'Started by' }}</dt><dd class="text-slate-800">{{ $task->creator?->name ?? 'A former member' }}</dd></div>
+                    <div><dt class="text-xs text-slate-500">{{ $task->isImported() ? 'Picked up by' : 'Started by' }}</dt><dd class="text-slate-800">{{ $task->isWaitingForPickup() ? 'Nobody yet' : ($task->creator?->name ?? 'A former member') }}</dd></div>
                 </dl>
             </x-lifna::card>
             @if ($canSeeSpend)

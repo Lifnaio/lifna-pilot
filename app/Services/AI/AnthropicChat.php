@@ -35,9 +35,10 @@ class AnthropicChat
      */
     public function createBatch(#[\SensitiveParameter] string $apiKey, string $customId, string $model, array $system, array $messages, int $maxTokens): string
     {
+        // The Batches API rejects the whole batch if a request asks for refusal fallbacks, so overnight
+        // replies go without them; a declined overnight reply fails like any other and can be retried.
         return $this->client($apiKey)->beta->messages->batches->create(
-            requests: [['customID' => $customId, 'params' => $this->params($model, $system, $messages, $maxTokens, true)]],
-            betas: [self::FALLBACK_BETA],
+            requests: [['customID' => $customId, 'params' => $this->params($model, $system, $messages, $maxTokens, false)]],
         )->id;
     }
 

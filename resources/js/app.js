@@ -5,6 +5,7 @@ import { initMentions } from './mentions';
 import { initSidebar } from './sidebar';
 import { initQuestionCards } from './question-card';
 import { initTaskChat } from './task-chat';
+import { initChatComposer } from './chat-composer';
 import { initTicketPreview } from './ticket-preview';
 
 // Icons are bundled so browsers never call the public Iconify API: self-hosted
@@ -13,6 +14,7 @@ addCollection(lucide);
 
 initSidebar();
 initTaskChat();
+initChatComposer();
 initTicketPreview();
 initQuestionCards();
 initAddPerson();

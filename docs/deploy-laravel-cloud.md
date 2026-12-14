@@ -7,7 +7,8 @@ How Lifna-managed Pilot is set up on Laravel Cloud. Self-hosters can ignore this
 - App cluster: London (EU West). Flex is fine for now.
 - Laravel MySQL database attached. Cloud injects `DB_HOST`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD`.
 - Laravel Valkey cache attached. Cloud injects `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` and related variables.
-- No queue yet. Nothing in Pilot is queued so far, and password reset emails send immediately. Add a managed queue when the worker protocol lands (roadmap step 7); it needs `aws/aws-sdk-php`, which will be added then.
+- No queue yet. Nothing in Pilot is queued so far, and password reset emails send immediately. Add a managed queue when the worker protocol lands (roadmap step 7).
+- Object storage bucket for chat screenshots, **private**. Attach it to the environment as a disk named `chat-images` (Cloud injects its credentials) and set `PILOT_CHAT_IMAGES_DISK=chat-images`. Cloud's own disk is wiped on every deploy and isn't shared between replicas, so without a bucket screenshots disappear.
 - Scheduler on. Turn on **Scheduler** for the app compute so `pilot:poll-overnight` runs every five minutes and collects "Plan overnight" replies. Without it, a reply still arrives when someone opens the task.
 - No Reverb yet. Live updates arrive with the task page (roadmap step 11).
 
@@ -47,6 +48,7 @@ php artisan migrate --force
 | `PILOT_REGISTRATION` | `true` until your own account exists, then `false` | Stops strangers signing up while Pilot is private |
 | `PILOT_SUPPORT_EMAIL` | The inbox that answers support, such as `support@lifna.io` | Messages from **Help and support → Contact support** are emailed here, with the sender as reply-to. The form is hidden until this is set |
 | `PILOT_AI_CURRENCY`, `PILOT_AI_USD_RATE` | `gbp` and what one US dollar buys in pounds, such as `0.79` | AI cost estimates and budgets are shown and entered in this currency. Anthropic charges in US dollars, so the rate is fixed here and never fetched; update it now and then. Budgets already set are read in the new currency, so check them after switching |
+| `PILOT_CHAT_IMAGES_DISK` | `chat-images`, the private bucket's disk name | Where screenshots attached in the task chat are kept. Must be private: Pilot serves them itself, only to the task's team |
 | `MAIL_MAILER` | `smtp` | |
 | `MAIL_SCHEME` | `smtps` | |
 | `MAIL_HOST` | `smtp.resend.com` | Resend over SMTP; no extra package needed |

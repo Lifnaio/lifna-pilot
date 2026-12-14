@@ -43,7 +43,19 @@
                 <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-purple-100 text-xs font-semibold text-purple-800">{{ mb_strtoupper(mb_substr($message->user?->name ?? '?', 0, 1)) }}</span>
                 <div class="min-w-0 flex-1">
                     <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">{{ $message->user?->name ?? 'A former member' }}</span> · {{ $message->created_at->diffForHumans() }}</p>
-                    <div class="mt-1 whitespace-pre-line rounded-2xl rounded-tl-sm bg-white px-4 py-3 text-sm text-slate-800 shadow-sm ring-1 ring-slate-200">{{ $message->body }}</div>
+                    @if (filled($message->body))
+                        <div class="mt-1 whitespace-pre-line rounded-2xl rounded-tl-sm bg-white px-4 py-3 text-sm text-slate-800 shadow-sm ring-1 ring-slate-200">{{ $message->body }}</div>
+                    @endif
+                    @if ($message->images->isNotEmpty())
+                        <div class="mt-2 flex flex-wrap gap-2" data-chat-images-shown>
+                            @foreach ($message->images as $image)
+                                @php($url = route('projects.tasks.images.show', [$project, $task, $image]))
+                                <a href="{{ $url }}" target="_blank" rel="noopener" class="block overflow-hidden rounded-xl bg-slate-100 ring-1 ring-slate-200 hover:ring-purple-300" title="{{ $image->filename }}">
+                                    <img src="{{ $url }}" alt="Screenshot {{ $image->filename }}" loading="lazy" width="{{ $image->width }}" height="{{ $image->height }}" class="h-32 w-auto max-w-[16rem] object-cover object-top">
+                                </a>
+                            @endforeach
+                        </div>
+                    @endif
                 </div>
             </div>
         @else

@@ -94,6 +94,17 @@ return [
         ],
     ],
 
+    // Screenshots people attach in the task chat. Kept on a private disk and only ever served to members of the
+    // task's team. On Laravel Cloud the local disk is wiped on deploy, so point this at an object storage bucket.
+    'chat_images' => [
+        'disk' => env('PILOT_CHAT_IMAGES_DISK', 'local'),
+        // Anthropic refuses larger images, so this is also the most that can reach the agent.
+        'max_bytes' => 5 * 1024 * 1024,
+        'per_message' => 4,
+        // Longest side Pilot accepts. Anthropic rejects images over 8000 pixels, and decoding a huge image could exhaust memory.
+        'max_side' => 8000,
+    ],
+
     // Messages from the Contact support form are emailed here. Leave empty and the form tells people to ask whoever runs this installation instead.
     'support' => [
         'email' => env('PILOT_SUPPORT_EMAIL'),

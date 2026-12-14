@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ChatImage;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\TaskMessage;
@@ -11,7 +12,10 @@ use App\Services\Tasks\TaskMentions;
 use App\Services\Tasks\TaskService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Number;
 use InvalidArgumentException;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 
 class TaskMessageController extends Controller
 {
@@ -21,16 +25,32 @@ class TaskMessageController extends Controller
     {
         $this->authorize('view', $project);
         $this->authorize('chat', $task);
-        $data = $request->validate(['body' => ['required', 'string', 'max:20000']]);
+        $data = $request->validate([
+            'body' => ['required_without:images', 'nullable', 'string', 'max:20000'],
+            'images' => ['array', 'max:'.config('pilot.chat_images.per_message')],
+            // The service checks the bytes; this only stops oversized uploads early.
+            'images.*' => ['file', 'max:'.intdiv((int) config('pilot.chat_images.max_bytes'), 1024)],
+        ], [
+            'body.required_without' => 'Write a message or attach a screenshot.',
+            'images.max' => 'Attach up to :max screenshots to one message.',
+            'images.*.max' => 'Each screenshot can be up to '.Number::fileSize((int) config('pilot.chat_images.max_bytes')).'.',
+        ]);
+        $body = (string) ($data['body'] ?? '');
+        $images = $request->file('images', []);
 
         try {
-            $mentioned = $this->mentions->post($task, $request->user(), $data['body']);
-            if ($mentioned !== null) {
-                return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest')
-                    ->with('status', 'Note sent to '.$mentioned->pluck('name')->join(', ', ' and ').'. The agent doesn\'t see notes.');
+            if ($images === []) {
+                $mentioned = $this->mentions->post($task, $request->user(), $body);
+                if ($mentioned !== null) {
+                    return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest')
+                        ->with('status', 'Note sent to '.$mentioned->pluck('name')->join(', ', ' and ').'. The agent doesn\'t see notes.');
+                }
+            } elseif ($this->mentions->mentioned($task, $body)->reject(fn ($person) => $person->is($request->user()))->isNotEmpty()) {
+                // Notes are for people and screenshots are for the agent, so a message can't be both.
+                return back()->withInput()->with('error', 'Notes to teammates can\'t carry screenshots yet. Send the screenshot to the agent without the @mention, or the note without the screenshot.');
             }
 
-            $this->tasks->sendMessage($task, $request->user(), $data['body']);
+            $this->tasks->sendMessage($task, $request->user(), $body, $images);
         } catch (InvalidArgumentException $e) {
             return back()->withInput()->with('error', $e->getMessage());
         }
@@ -56,6 +76,23 @@ class TaskMessageController extends Controller
         }
 
         return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest');
+    }
+
+    /** Serves a screenshot from the chat to members of the task's team, never from a public URL. */
+    public function image(Project $project, Task $task, ChatImage $image): Response
+    {
+        $this->authorize('view', $project);
+        $bytes = $image->contents();
+        abort_if($bytes === null, 404);
+
+        return response($bytes, 200, [
+            'Content-Type' => $image->mime_type,
+            'Content-Disposition' => HeaderUtils::makeDisposition(HeaderUtils::DISPOSITION_INLINE, $image->filename, 'screenshot.'.pathinfo($image->path, PATHINFO_EXTENSION)),
+            'X-Content-Type-Options' => 'nosniff',
+            // Opened on its own, the file can't run anything or reach anywhere.
+            'Content-Security-Policy' => "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+            'Cache-Control' => 'private, max-age=3600',
+        ]);
     }
 
     public function retry(Request $request, Project $project, Task $task): RedirectResponse

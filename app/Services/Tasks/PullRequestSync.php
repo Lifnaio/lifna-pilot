@@ -31,6 +31,7 @@ class PullRequestSync
         private readonly PullRequestFeedback $feedback,
         private readonly GitLabClient $gitlab,
         private readonly GitLabProvider $gitlabRepositories,
+        private readonly ChatImages $images,
     ) {}
 
     /** Called for a pull_request "closed" webhook. Returns the number of tasks updated. */
@@ -153,6 +154,9 @@ class PullRequestSync
 
         if ($finished && $merged) {
             $this->followThrough->reached($task, JiraProjectLink::STAGE_MERGED);
+            // Screenshots are kept only while the task is open. A pull request closed without merging can
+            // still be picked up again in the chat, so those keep theirs.
+            $this->images->removeFor($task);
         }
     }
 }

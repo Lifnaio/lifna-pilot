@@ -56,6 +56,8 @@ class PlanService
         // The team chose to let Pilot fix its own failing checks without waiting for approval (A17).
         if ($this->answersFailedChecks($task, $reply)) {
             $this->approve($plan, null, TaskPlan::AUTOMATIC_CHECKS_NOTE);
+        } elseif ($requester = $this->fixAndPushRequester($task, $reply)) {
+            $this->approve($plan, $requester, TaskPlan::FIX_AND_PUSH_NOTE);
         }
 
         return $plan;
@@ -74,6 +76,22 @@ class PlanService
         $before = $task->messages()->where('id', '<', $reply->id)->where('role', TaskMessage::ROLE_USER)->reorder('id', 'desc')->first();
 
         return $before !== null && $before->isFromGitHub() && str_starts_with((string) $before->external_id, 'checks:');
+    }
+
+    /**
+     * The approver who sent the message this reply answers with Fix and push (A33). The go-ahead is
+     * that click, never text, so nothing the agent read can approve a plan by itself. Their right to
+     * approve is checked again now, in case it was taken away while the agent worked.
+     */
+    private function fixAndPushRequester(Task $task, TaskMessage $reply): ?User
+    {
+        $before = $task->messages()->where('id', '<', $reply->id)->where('role', TaskMessage::ROLE_USER)->reorder('id', 'desc')->first();
+
+        if (! $before?->fix_and_push || ! $before->user || ! $this->tasks->canFixAndPush($task, $before->user)) {
+            return null;
+        }
+
+        return $before->user;
     }
 
     /** With no actor, Pilot approved it itself under the team's rules, and $note says why. */

@@ -578,7 +578,7 @@ test('a stalled conflict resolution returns the task to pull request open, not a
     [$user, $project, $task] = followUpTeam();
     $task->update(['status' => Task::STATUS_IMPLEMENTING]);
     $progress = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING, 'external_id' => ConflictResolver::PROGRESS_MARKER.'x']);
-    TaskMessage::whereKey($progress->id)->update(['created_at' => now()->subMinutes(11)]);
+    TaskMessage::whereKey($progress->id)->update(['created_at' => now()->subMinutes(11), 'updated_at' => now()->subMinutes(11)]);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
 

@@ -295,7 +295,7 @@ test('a reply that never finished is marked failed instead of spinning forever',
     [$user, $project] = taskTeam();
     $task = Task::factory()->for($project)->create();
     $stale = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
-    $stale->forceFill(['created_at' => now()->subMinutes(15)])->save();
+    $stale->forceFill(['created_at' => now()->subMinutes(15), 'updated_at' => now()->subMinutes(15)])->save();
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('The agent stopped before replying');
 });
@@ -801,7 +801,7 @@ test('a change that stopped part way shows as failed with Try again, instead of 
     $plan->update(['status' => 'approved', 'decided_by' => $user->id, 'decided_at' => now()->subMinutes(15)]);
     $task->update(['status' => Task::STATUS_IMPLEMENTING]);
     $progress = $task->messages()->create(['role' => 'assistant', 'status' => TaskMessage::STATUS_PENDING]);
-    TaskMessage::whereKey($progress->id)->update(['created_at' => now()->subMinutes(15)]);
+    TaskMessage::whereKey($progress->id)->update(['created_at' => now()->subMinutes(15), 'updated_at' => now()->subMinutes(15)]);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('Building failed')
@@ -1279,3 +1279,151 @@ function claudeReplyWithUsage(Response $response, array $usage): Response
 
     return new Response(200, ['Content-Type' => 'application/json'], json_encode($body));
 }
+
+/** A streamed Claude reply, as server-sent events. */
+function claudeStream(string $text, string $stopReason = 'end_turn'): Response
+{
+    $events = [
+        ['type' => 'message_start', 'message' => ['id' => 'msg_stream', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-opus-5-5', 'content' => [], 'stop_reason' => null, 'stop_sequence' => null,
+            'usage' => ['input_tokens' => 50, 'output_tokens' => 1, 'cache_read_input_tokens' => 4000, 'cache_creation_input_tokens' => 0]]],
+        ['type' => 'content_block_start', 'index' => 0, 'content_block' => ['type' => 'text', 'text' => '']],
+        ['type' => 'content_block_delta', 'index' => 0, 'delta' => ['type' => 'text_delta', 'text' => $text]],
+        ['type' => 'content_block_stop', 'index' => 0],
+        ['type' => 'message_delta', 'delta' => ['stop_reason' => $stopReason, 'stop_sequence' => null], 'usage' => ['output_tokens' => 900]],
+        ['type' => 'message_stop'],
+    ];
+
+    return new Response(200, ['Content-Type' => 'text/event-stream'], collect($events)
+        ->map(fn ($e) => "event: {$e['type']}\ndata: ".json_encode($e)."\n\n")->implode(''));
+}
+
+function claudeSummary(string $title = 'Update checkout', string $note = ''): Response
+{
+    return claudeReply(json_encode(['commit_message' => $title, 'pull_request_title' => $title, 'pull_request_body' => 'Updates the checkout.', 'note' => $note]));
+}
+
+/** An existing file too large for the whole change to be written in one reply. */
+function fakeLargeCheckout(): string
+{
+    $large = "<?php\n\n".str_repeat("// existing checkout code\n", 1600);
+    Http::fake([
+        'api.github.com/repos/acme/shop/contents/app/Checkout.php*' => Http::response($large),
+        'api.github.com/repos/acme/shop/contents/app/Eurotax.php*' => Http::response('', 404),
+    ]);
+
+    return $large;
+}
+
+test('a large change is written one file per streamed reply, sharing the cached plan and files', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    fakeLargeCheckout();
+    $sent = fakeClaude(
+        claudeChooseFiles(['app/Checkout.php', 'app/Eurotax.php']),
+        claudeStream(json_encode(['content' => "<?php\n// new checkout\n", 'unchanged' => false])),
+        claudeStream(json_encode(['content' => "<?php\n// eurotax\n", 'unchanged' => false])),
+        claudeSummary(),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
+
+    $first = sentBody($sent, 1);
+    $second = sentBody($sent, 2);
+    expect($sent)->toHaveCount(4)
+        ->and($first['stream'])->toBeTrue()
+        ->and($first['max_tokens'])->toBe(config('pilot.ai.max_file_tokens'))
+        ->and($first['output_config']['format']['schema']['required'])->toBe(['content', 'unchanged'])
+        // The plan and current files are one cached block, identical in every request.
+        ->and($first['messages'][0]['content'][0]['cache_control'])->toBe(['type' => 'ephemeral'])
+        ->and($first['messages'][0]['content'][0]['text'])->toContain('<file path="app/Checkout.php">')
+        ->and($second['messages'][0]['content'][0])->toBe($first['messages'][0]['content'][0])
+        ->and($first['messages'][0]['content'][1]['text'])->toContain('Now write app/Checkout.php')
+        // Later files see what was already written, so the change stays consistent.
+        ->and($second['messages'][0]['content'][1]['text'])->toContain("<file path=\"app/Checkout.php\">\n<?php\n// new checkout")
+        ->toContain('Now write app/Eurotax.php')
+        ->and(sentBody($sent, 3))->not->toHaveKey('stream')
+        ->and(sentBody($sent, 3)['output_config']['format']['schema']['required'])->toBe(['commit_message', 'pull_request_title', 'pull_request_body', 'note']);
+
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees')
+        && collect($r['tree'])->pluck('content', 'path')->all() === ['app/Checkout.php' => "<?php\n// new checkout\n", 'app/Eurotax.php' => "<?php\n// eurotax\n"]);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/pulls') && $r['title'] === 'Update checkout');
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe('complete')
+        ->and($last->body)->toContain('pull request #7')->toContain('`app/Eurotax.php`')
+        ->and($last->output_tokens)->toBe(80 + 900 + 900 + 80);
+});
+
+test('a change that does not fit in one reply is written file by file instead of failing', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    $sent = fakeClaude(
+        claudeChooseFiles(['CLAUDE.md']),
+        claudeReply('{"files": [{"path": "CLAUDE.md", "content": "# Sho', ['stop_reason' => 'max_tokens']),
+        claudeStream(json_encode(['content' => "# Shop\n", 'unchanged' => false])),
+        claudeSummary('Add CLAUDE.md'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and(sentBody($sent, 1)['max_tokens'])->toBe(config('pilot.ai.max_edit_tokens'))
+        ->and(sentBody($sent, 2)['stream'])->toBeTrue();
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && $r['tree'][0]['content'] === "# Shop\n");
+});
+
+test('a file too long to write even on its own fails with what to do, and can be retried', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    fakeLargeCheckout();
+    fakeClaude(
+        claudeChooseFiles(['app/Checkout.php']),
+        claudeStream('{"content": "<?php', 'max_tokens'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($task->fresh()->status)->toBe(Task::STATUS_APPROVED)
+        ->and($last->status)->toBe('failed')
+        ->and($last->error)->toBe('app/Checkout.php is too long for Pilot to write as a whole file. Split it into smaller files in the plan, or make that part of the change by hand.')
+        ->and($last->body)->toBeNull()
+        ->and($last->output_tokens)->toBe(80 + 900);
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/git/trees'));
+});
+
+test('a file the agent finds needs no change is left out of the commit', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    fakeLargeCheckout();
+    $sent = fakeClaude(
+        claudeChooseFiles(['app/Checkout.php', 'app/Eurotax.php']),
+        claudeStream(json_encode(['content' => '', 'unchanged' => true])),
+        claudeStream(json_encode(['content' => "<?php\n// eurotax\n", 'unchanged' => false])),
+        claudeSummary(),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect(sentBody($sent, 2)['messages'][0]['content'][1]['text'])->not->toContain('already written');
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && collect($r['tree'])->pluck('path')->all() === ['app/Eurotax.php']);
+});
+
+test('a long build shows which file it is writing and is not mistaken for a stalled one', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $plan = $task->plans()->sole();
+    $plan->update(['status' => 'approved', 'decided_by' => $user->id, 'decided_at' => now()->subMinutes(15)]);
+    $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+    $progress = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+    // Started 15 minutes ago, but still writing: its message was updated a moment ago.
+    TaskMessage::whereKey($progress->id)->update(['created_at' => now()->subMinutes(15), 'updated_at' => now()->subMinute(), 'body' => 'Writing app/Checkout.php (2 of 3)']);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Writing app/Checkout.php (2 of 3)…')
+        ->assertDontSee('Building failed');
+
+    expect($progress->fresh()->status)->toBe(TaskMessage::STATUS_PENDING)
+        ->and($task->fresh()->status)->toBe(Task::STATUS_IMPLEMENTING);
+});

@@ -36,6 +36,17 @@ class PlanImplementer
 
     private const MAX_WRITE_BYTES = 300_000;
 
+    // Above this many bytes of existing files to rewrite, writing them all in one reply would not
+    // fit within max_edit_tokens (thinking counts towards it too), so each file gets its own reply.
+    private const ONE_REPLY_BYTES = 30_000;
+
+    private const SUMMARY_PROPERTIES = [
+        'commit_message' => ['type' => 'string'],
+        'pull_request_title' => ['type' => 'string'],
+        'pull_request_body' => ['type' => 'string'],
+        'note' => ['type' => 'string'],
+    ];
+
     // Rounds of repository lookups before the agent must name its files.
     private const MAX_LOOKUP_ROUNDS = 12;
 
@@ -69,14 +80,14 @@ class PlanImplementer
         $usage = ['stage' => TaskMessage::STAGE_BUILD, 'model' => null, 'input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'cache_write_1h_tokens' => 0];
 
         try {
-            $summary = $this->implement($task, $plan, $usage);
+            $summary = $this->implement($task, $plan, $progress, $usage);
             $progress->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => $summary, ...$usage])->save();
         } catch (PlanImplementationFailed $e) {
             $progress->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => $e->getMessage(), 'body' => $e->explanation, ...$usage])->save();
             $task->update(['status' => Task::STATUS_APPROVED]);
         } catch (Throwable $e) {
             Log::warning('Plan implementation failed', ['task_id' => $task->id, 'error' => $e->getMessage()]);
-            $progress->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => 'Pilot could not finish the change. Try again in a moment.', ...$usage])->save();
+            $progress->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => 'Pilot could not finish the change. Try again in a moment.', 'body' => null, ...$usage])->save();
             $task->update(['status' => Task::STATUS_APPROVED]);
         }
 
@@ -84,7 +95,7 @@ class PlanImplementer
     }
 
     /** @param array<string, mixed> $usage */
-    private function implement(Task $task, TaskPlan $plan, array &$usage): string
+    private function implement(Task $task, TaskPlan $plan, TaskMessage $progress, array &$usage): string
     {
         $repository = $task->repository ?? throw new PlanImplementationFailed('This task has no repository, so there is nowhere to open a pull request.');
         $credential = $task->project->organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->first()
@@ -133,40 +144,26 @@ class PlanImplementer
 
         $sources = [];
         $missing = [];
+        $writeBytes = 0;
         foreach ($toRead as $path) {
             $content = $this->github->fileContent($installationId, $repository->full_name, $path, $baseSha);
             if ($content !== null) {
                 $sources[] = "<file path=\"{$path}\">\n".mb_strcut($content, 0, self::MAX_READ_BYTES)."\n</file>";
+                $writeBytes += in_array($path, $write, true) ? strlen($content) : 0;
             } elseif (in_array($path, $write, true)) {
                 $missing[] = $path;
             }
         }
 
-        // Step 2: the edits themselves.
-        $result = $this->ask($credential, $system, $planText
+        $context = $planText
             ."\n\nCurrent contents of the relevant files (files that don't exist yet are not listed):\n".implode("\n\n", $sources)
             ."\n\nYou may write only these files: ".implode(', ', $write).'.'
-            .($missing ? "\nThese don't exist on {$base} yet, so writing them creates them: ".implode(', ', $missing).'.' : '')
-            .($followUp
-                ? "\nReturn the complete new contents of each file you create or change, a one-line commit message, and in pull_request_body a short note for the reviewers on what this commit changes and why. Leave pull_request_title empty."
-                : "\nReturn the complete new contents of each file you create or change, a one-line commit message, and a pull request title and description that explain the change and how to check it.")
-            ."\nIf you can't make the change, return no files and explain why in note, in a sentence or two for the team.", [
-                'type' => 'object',
-                'properties' => [
-                    'files' => ['type' => 'array', 'items' => [
-                        'type' => 'object',
-                        'properties' => ['path' => ['type' => 'string'], 'content' => ['type' => 'string']],
-                        'required' => ['path', 'content'],
-                        'additionalProperties' => false,
-                    ]],
-                    'commit_message' => ['type' => 'string'],
-                    'pull_request_title' => ['type' => 'string'],
-                    'pull_request_body' => ['type' => 'string'],
-                    'note' => ['type' => 'string'],
-                ],
-                'required' => ['files', 'commit_message', 'pull_request_title', 'pull_request_body', 'note'],
-                'additionalProperties' => false,
-            ], (int) config('pilot.ai.max_edit_tokens'), $usage);
+            .($missing ? "\nThese don't exist on {$base} yet, so writing them creates them: ".implode(', ', $missing).'.' : '');
+
+        // Step 2: the edits themselves. A small change is written in one reply. A large one, or one
+        // that turns out not to fit, is written a file at a time, so no reply has to hold all of it.
+        $result = $writeBytes <= self::ONE_REPLY_BYTES ? $this->writeInOneReply($credential, $system, $context, $followUp, $usage) : null;
+        $result ??= $this->writeFileByFile($credential, $system, $context, $write, $followUp, $progress, $usage);
 
         $files = [];
         foreach ($result['files'] ?? [] as $file) {
@@ -368,6 +365,84 @@ class PlanImplementer
             ->all();
     }
 
+    /**
+     * @param  list<array{text: string, cache?: bool|string}>  $system
+     * @param  array<string, mixed>  $usage
+     * @return array<string, mixed>|null null when the change didn't fit in one reply
+     */
+    private function writeInOneReply(AiCredential $credential, array $system, string $context, bool $followUp, array &$usage): ?array
+    {
+        return $this->ask($credential, $system, $context
+            .($followUp
+                ? "\nReturn the complete new contents of each file you create or change, a one-line commit message, and in pull_request_body a short note for the reviewers on what this commit changes and why. Leave pull_request_title empty."
+                : "\nReturn the complete new contents of each file you create or change, a one-line commit message, and a pull request title and description that explain the change and how to check it.")
+            ."\nIf you can't make the change, return no files and explain why in note, in a sentence or two for the team.", [
+                'type' => 'object',
+                'properties' => [
+                    'files' => ['type' => 'array', 'items' => [
+                        'type' => 'object',
+                        'properties' => ['path' => ['type' => 'string'], 'content' => ['type' => 'string']],
+                        'required' => ['path', 'content'],
+                        'additionalProperties' => false,
+                    ]],
+                    ...self::SUMMARY_PROPERTIES,
+                ],
+                'required' => ['files', ...array_keys(self::SUMMARY_PROPERTIES)],
+                'additionalProperties' => false,
+            ], (int) config('pilot.ai.max_edit_tokens'), $usage);
+    }
+
+    /**
+     * Writes each file in its own streamed reply, then asks for the commit message and pull request
+     * text. The plan and file contents are the same in every request and cached, so each extra
+     * request pays a tenth of their price, and files written earlier are passed on to keep them consistent.
+     *
+     * @param  list<array{text: string, cache?: bool|string}>  $system
+     * @param  list<string>  $write
+     * @param  array<string, mixed>  $usage
+     * @return array<string, mixed>
+     */
+    private function writeFileByFile(AiCredential $credential, array $system, string $context, array $write, bool $followUp, TaskMessage $progress, array &$usage): array
+    {
+        $shared = ['type' => 'text', 'text' => $context, 'cacheControl' => ['type' => 'ephemeral']];
+        $files = [];
+        $written = '';
+
+        foreach ($write as $i => $path) {
+            // Also shows the stall check that a long build is still going (TaskService::recoverStalled).
+            $progress->update(['body' => "Writing {$path} (".($i + 1).' of '.count($write).')']);
+
+            $result = $this->ask($credential, $system, [$shared, ['type' => 'text', 'text' => ($written !== '' ? "You have already written these files for this change:\n{$written}\n" : '')
+                ."Now write {$path}. Return its complete new contents in content. If the plan turns out not to need a change to it, set unchanged to true and leave content empty."]], [
+                    'type' => 'object',
+                    'properties' => ['content' => ['type' => 'string'], 'unchanged' => ['type' => 'boolean']],
+                    'required' => ['content', 'unchanged'],
+                    'additionalProperties' => false,
+                ], (int) config('pilot.ai.max_file_tokens'), $usage, stream: true)
+                ?? throw new PlanImplementationFailed("{$path} is too long for Pilot to write as a whole file. Split it into smaller files in the plan, or make that part of the change by hand.");
+
+            if (! ($result['unchanged'] ?? false)) {
+                $files[] = ['path' => $path, 'content' => (string) ($result['content'] ?? '')];
+                $written .= "<file path=\"{$path}\">\n{$result['content']}\n</file>\n";
+            }
+        }
+
+        $progress->update(['body' => 'Opening the pull request']);
+
+        $summary = $this->ask($credential, $system, [$shared, ['type' => 'text', 'text' => ($written !== '' ? "You have written these files for this change:\n{$written}\n" : "You found that no file needed a change.\n")
+            .($followUp
+                ? 'Return a one-line commit message, and in pull_request_body a short note for the reviewers on what this commit changes and why. Leave pull_request_title empty.'
+                : 'Return a one-line commit message, and a pull request title and description that explain the change and how to check it.')
+            .($written === '' ? ' Explain in note, in a sentence or two for the team, why nothing needed to change.' : ' Leave note empty.')]], [
+                'type' => 'object',
+                'properties' => self::SUMMARY_PROPERTIES,
+                'required' => array_keys(self::SUMMARY_PROPERTIES),
+                'additionalProperties' => false,
+            ], 4000, $usage) ?? [];
+
+        return ['files' => $files, ...$summary];
+    }
+
     private function explanation(string $note): ?string
     {
         $note = trim($note);
@@ -376,16 +451,21 @@ class PlanImplementer
     }
 
     /**
-     * @param  list<array{text: string, cache?: bool}>  $system
+     * @param  list<array{text: string, cache?: bool|string}>  $system
+     * @param  string|list<array<string, mixed>>  $content
      * @param  array<string, mixed>  $schema
      * @param  array<string, mixed>  $usage
-     * @return array<string, mixed>
+     * @return array<string, mixed>|null null when the reply reached max_tokens before it was finished
      */
-    private function ask(AiCredential $credential, array $system, string $prompt, array $schema, int $maxTokens, array &$usage): array
+    private function ask(AiCredential $credential, array $system, string|array $content, array $schema, int $maxTokens, array &$usage, bool $stream = false): ?array
     {
+        $messages = [['role' => 'user', 'content' => $content]];
+        $outputConfig = ['effort' => config('pilot.ai.agent_effort'), 'format' => ['type' => 'json_schema', 'schema' => $schema]];
+
         try {
-            $response = $this->chat->send($credential->api_key, $credential->chatModel(), $system, [['role' => 'user', 'content' => $prompt]], $maxTokens,
-                outputConfig: ['effort' => config('pilot.ai.agent_effort'), 'format' => ['type' => 'json_schema', 'schema' => $schema]]);
+            $response = $stream
+                ? $this->chat->stream($credential->api_key, $credential->chatModel(), $system, $messages, $maxTokens, outputConfig: $outputConfig)
+                : $this->chat->send($credential->api_key, $credential->chatModel(), $system, $messages, $maxTokens, outputConfig: $outputConfig);
         } catch (AuthenticationException) {
             throw new PlanImplementationFailed('Anthropic rejected the Claude API key. An owner or admin can replace it under AI providers.');
         }
@@ -397,7 +477,7 @@ class PlanImplementer
         }
 
         if ($response->stopReason === 'max_tokens') {
-            throw new PlanImplementationFailed('The change was too large to write in one go. Ask the agent to split the plan into smaller tasks.');
+            return null;
         }
 
         $text = collect($response->content)->filter(fn ($b) => ($b->type ?? null) === 'text')->map(fn ($b) => $b->text)->implode('');

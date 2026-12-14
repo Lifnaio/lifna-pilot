@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -192,6 +193,27 @@ class Task extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /**
+     * Teammates the owner shared the task with. Rows stay when someone leaves the team, so read
+     * them through `involves()` or `TaskCollaborators::current()`, which check membership.
+     *
+     * @return BelongsToMany<User, $this>
+     */
+    public function collaborators(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'task_collaborators')->withPivot('added_by')->withTimestamps();
+    }
+
+    /** The owner (who started or picked it up) or a collaborator who is still in the team. */
+    public function involves(User $user): bool
+    {
+        if ($this->project->organisation->roleOf($user) === null) {
+            return false;
+        }
+
+        return $this->created_by === $user->id || $this->collaborators()->whereKey($user->id)->exists();
     }
 
     /** @return HasMany<TaskPlan, $this> */

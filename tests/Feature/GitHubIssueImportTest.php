@@ -119,7 +119,7 @@ test('importing an issue starts a task with the issue as the first message', fun
     $this->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('GitHub issue acme/shop#12')
         ->assertSee('https://github.com/acme/shop/issues/12', false)
-        ->assertSee('Picked up by');
+        ->assertSee('Picked it up');
 
     $this->get(route('projects.issues.index', $project))->assertSee('Open task');
 });

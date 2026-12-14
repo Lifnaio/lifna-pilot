@@ -1,6 +1,6 @@
 @php($attachments = $task->attachments())
 <x-lifna::card title="Files">
-    @if ($canChat)
+    @if ($canStartTasks)
         <x-slot:actions>
             <form method="POST" action="{{ route('projects.tasks.ticket-files', [$project, $task]) }}">
                 @csrf

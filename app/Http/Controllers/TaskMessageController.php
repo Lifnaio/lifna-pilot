@@ -19,7 +19,7 @@ class TaskMessageController extends Controller
     public function store(Request $request, Project $project, Task $task): RedirectResponse
     {
         $this->authorize('view', $project);
-        $this->authorize('createTask', $project);
+        $this->authorize('chat', $task);
         $data = $request->validate(['body' => ['required', 'string', 'max:20000']]);
 
         try {
@@ -34,7 +34,7 @@ class TaskMessageController extends Controller
     public function answer(Request $request, Project $project, Task $task, TaskMessage $message): RedirectResponse
     {
         $this->authorize('view', $project);
-        $this->authorize('createTask', $project);
+        $this->authorize('chat', $task);
         $data = $request->validate([
             'answers' => ['array', 'max:'.AgentQuestions::MAX_QUESTIONS],
             'answers.*.choice' => ['nullable', 'string', 'max:10'],
@@ -54,7 +54,7 @@ class TaskMessageController extends Controller
     public function retry(Request $request, Project $project, Task $task): RedirectResponse
     {
         $this->authorize('view', $project);
-        $this->authorize('createTask', $project);
+        $this->authorize('chat', $task);
 
         try {
             $this->tasks->retry($task);
@@ -68,7 +68,7 @@ class TaskMessageController extends Controller
     public function replyNow(Request $request, Project $project, Task $task, OvernightPlanner $overnight): RedirectResponse
     {
         $this->authorize('view', $project);
-        $this->authorize('createTask', $project);
+        $this->authorize('chat', $task);
 
         if ($task->isWaitingForPickup()) {
             return back()->with('error', 'Pick up this ticket first.');

@@ -27,7 +27,7 @@
                 @if ($environment->passwordProtected)
                     <p class="text-xs text-slate-500">Password protected: the sign-in details are in {{ $preview['provider'] }}.</p>
                 @endif
-                @if ($canChat)
+                @if ($canStartTasks)
                     <a href="{{ route('projects.tasks.deploys', [$project, $task]) }}" class="inline-flex items-center gap-1 text-xs font-medium text-purple-700 hover:underline">
                         <iconify-icon icon="lucide:scroll-text"></iconify-icon> Deploy activity and logs
                     </a>

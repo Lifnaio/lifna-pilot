@@ -3,6 +3,7 @@
 use App\Http\Controllers\AcceptInvitationController;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AccountGitHubController;
+use App\Http\Controllers\Admin\PlatformController;
 use App\Http\Controllers\AiSettingsController;
 use App\Http\Controllers\ApprovalSettingsController;
 use App\Http\Controllers\DashboardController;
@@ -30,6 +31,7 @@ use App\Http\Controllers\TaskMessageController;
 use App\Http\Controllers\TaskPlanController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TicketController;
+use App\Http\Middleware\EnsureSuperAdmin;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 
@@ -125,4 +127,12 @@ Route::middleware('auth')->group(function () {
     Route::post('/github/connect', [GitHubConnectionController::class, 'start'])->name('github.connect');
     Route::get('/github/setup', [GitHubConnectionController::class, 'setup'])->name('github.setup');
     Route::get('/github/callback', [GitHubConnectionController::class, 'callback'])->name('github.callback');
+
+    // The super admin check runs before password confirmation so other people get a 404, not a password prompt.
+    Route::middleware([EnsureSuperAdmin::class, 'password.confirm'])->prefix('admin')->name('admin.')->group(function () {
+        Route::get('/', [PlatformController::class, 'overview'])->name('overview');
+        Route::get('/teams', [PlatformController::class, 'teams'])->name('teams');
+        Route::get('/teams/{organisation}', [PlatformController::class, 'team'])->withTrashed()->name('teams.show');
+        Route::get('/users', [PlatformController::class, 'users'])->name('users');
+    });
 });

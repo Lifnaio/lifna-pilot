@@ -30,6 +30,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'github_user_id' => 'integer',
             'github_linked_at' => 'datetime',
+            'super_admin_at' => 'datetime',
         ];
     }
 
@@ -37,6 +38,12 @@ class User extends Authenticatable
     public function hasLinkedGitHub(): bool
     {
         return $this->github_user_id !== null;
+    }
+
+    // Granted only with `pilot:super-admin`, never through a web form, so the column stays out of Fillable.
+    public function isSuperAdmin(): bool
+    {
+        return $this->super_admin_at !== null;
     }
 
     /** @return BelongsToMany<Organisation, $this, Membership, 'membership'> */

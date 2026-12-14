@@ -1,0 +1,177 @@
+<?php
+
+use App\Enums\OrganisationRole;
+use App\Models\AuditEvent;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\Task;
+use App\Models\TaskMessage;
+use App\Models\User;
+
+function superAdmin(): User
+{
+    $user = User::factory()->create(['name' => 'Chris']);
+    $user->forceFill(['super_admin_at' => now()])->save();
+
+    return $user;
+}
+
+function adminTeam(string $name = 'Acme Agency'): array
+{
+    $owner = User::factory()->create(['name' => 'Olive Owner', 'email' => 'olive@'.str($name)->slug().'.test']);
+    $organisation = Organisation::factory()->create(['name' => $name]);
+    $organisation->members()->attach($owner->id, ['role' => OrganisationRole::Owner]);
+    $project = Project::factory()->for($organisation)->create(['name' => 'Shop']);
+
+    return [$owner, $organisation, $project];
+}
+
+test('the command grants super admin by email and records it', function () {
+    $user = User::factory()->create(['email' => 'chris@example.test']);
+
+    $this->artisan('pilot:super-admin', ['email' => 'chris@example.test'])
+        ->expectsOutputToContain('is now a super admin')
+        ->assertSuccessful();
+
+    expect($user->fresh()->isSuperAdmin())->toBeTrue();
+
+    $event = AuditEvent::where('action', 'platform.super_admin_granted')->sole();
+    expect($event->organisation_id)->toBeNull()
+        ->and($event->subject->is($user))->toBeTrue()
+        ->and($event->metadata)->toBe(['via' => 'console']);
+});
+
+test('the command revokes super admin and records it', function () {
+    $user = superAdmin();
+
+    $this->artisan('pilot:super-admin', ['email' => $user->email, '--revoke' => true])
+        ->expectsOutputToContain('no longer a super admin')
+        ->assertSuccessful();
+
+    expect($user->fresh()->isSuperAdmin())->toBeFalse()
+        ->and(AuditEvent::where('action', 'platform.super_admin_revoked')->count())->toBe(1);
+});
+
+test('the command fails for an unknown email and changes nothing when nothing changes', function () {
+    $this->artisan('pilot:super-admin', ['email' => 'nobody@example.test'])->assertFailed();
+
+    $user = superAdmin();
+    $this->artisan('pilot:super-admin', ['email' => $user->email])->expectsOutputToContain('already')->assertSuccessful();
+
+    expect(AuditEvent::count())->toBe(0);
+});
+
+test('super admin cannot be granted through a web form', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)->put('/user/profile-information', [
+        'name' => 'Sneaky', 'email' => $user->email, 'super_admin_at' => now()->toDateTimeString(),
+    ]);
+
+    expect($user->fresh()->isSuperAdmin())->toBeFalse()
+        ->and((new User)->isFillable('super_admin_at'))->toBeFalse();
+});
+
+test('everyone else gets a 404 from every super admin page, team owners included', function (string $route) {
+    [$owner, $organisation] = adminTeam();
+
+    $url = route($route, $route === 'admin.teams.show' ? $organisation : []);
+
+    $this->actingAs($owner)->get($url)->assertNotFound();
+    auth()->logout();
+    $this->get($url)->assertRedirect(route('login'));
+})->with(['admin.overview', 'admin.teams', 'admin.teams.show', 'admin.users']);
+
+test('super admins confirm their password before the area opens', function () {
+    $this->actingAs(superAdmin())->get(route('admin.overview'))->assertRedirect(route('password.confirm'));
+});
+
+test('the sidebar links to the area only for super admins', function () {
+    [$owner] = adminTeam();
+
+    $this->actingAs($owner)->get(route('dashboard'))->assertDontSee('Super admin');
+    $this->actingAs(superAdmin())->get(route('dashboard'))->assertSee('Super admin')->assertSee(route('admin.overview'));
+});
+
+test('the overview totals teams, people, tasks and AI spend across every team', function () {
+    [, $acme, $shop] = adminTeam('Acme Agency');
+    [, $globex, $site] = adminTeam('Globex');
+    Task::factory()->for($shop)->create();
+    $task = Task::factory()->for($site)->create();
+    $task->messages()->create([
+        'role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'ok', 'model' => 'claude-sonnet-5-5',
+        'input_tokens' => 1_000_000, 'output_tokens' => 100_000, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0,
+    ]);
+    $admin = superAdmin();
+
+    $this->actingAs($admin)->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('admin.overview'))
+        ->assertOk()
+        ->assertSee('data-stat="teams">2<', false)
+        ->assertSee('data-stat="people">3<', false)
+        ->assertSee('data-stat="tasks">2<', false)
+        ->assertSee('data-stat="ai-spend-this-month">$3.00<', false)
+        ->assertSee('Globex')
+        ->assertSee("Billing isn't set up yet");
+});
+
+test('the teams list shows every team with its counts and spend, and searches by name', function () {
+    [, $acme, $shop] = adminTeam('Acme Agency');
+    Task::factory()->count(2)->for($shop)->create();
+    adminTeam('Globex');
+
+    $this->actingAs(superAdmin())->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('admin.teams'))
+        ->assertOk()
+        ->assertSee('Acme Agency')
+        ->assertSee('Globex');
+
+    $this->get(route('admin.teams', ['search' => 'acme']))
+        ->assertSee('Acme Agency')
+        ->assertDontSee('Globex');
+});
+
+test('opening a team shows members and counts, never task content, and lands in its audit trail', function () {
+    [$owner, $organisation, $project] = adminTeam();
+    $task = Task::factory()->for($project)->create(['title' => 'Secret client redesign']);
+    $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'The launch password is hunter2']);
+    $admin = superAdmin();
+
+    $this->actingAs($admin)->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('admin.teams.show', $organisation))
+        ->assertOk()
+        ->assertSee('Olive Owner')
+        ->assertSee('olive@acme-agency.test')
+        ->assertSee('Shop')
+        ->assertSee('1 task')
+        ->assertDontSee('Secret client redesign')
+        ->assertDontSee('hunter2');
+
+    $event = $organisation->auditEvents()->where('action', 'platform.team_viewed')->sole();
+    expect($event->actor_id)->toBe($admin->id);
+});
+
+test('deleted teams can still be opened', function () {
+    [, $organisation] = adminTeam();
+    $organisation->delete();
+
+    $this->actingAs(superAdmin())->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('admin.teams.show', $organisation))
+        ->assertOk()
+        ->assertSee('This team was deleted');
+});
+
+test('the people list shows every account and searches by name or email', function () {
+    adminTeam();
+    $admin = superAdmin();
+
+    $this->actingAs($admin)->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('admin.users'))
+        ->assertOk()
+        ->assertSee('Olive Owner')
+        ->assertSee('Chris');
+
+    $this->get(route('admin.users', ['search' => 'olive@acme-agency']))
+        ->assertSee('Olive Owner')
+        ->assertDontSee('data-user="'.$admin->id.'"', false);
+});

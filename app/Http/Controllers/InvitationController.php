@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\OrganisationRole;
 use App\Models\Organisation;
 use App\Models\OrganisationInvitation;
+use App\Services\Billing\PlanLimitReached;
 use App\Services\CurrentOrganisation;
 use App\Services\InvitationEmailFailed;
 use App\Services\InvitationService;
@@ -31,6 +32,8 @@ class InvitationController extends Controller
 
         try {
             $this->invitations->invite($organisation, $request->user(), $data['email'], OrganisationRole::from($data['role']));
+        } catch (PlanLimitReached $e) {
+            throw $e;
         } catch (InvalidArgumentException $e) {
             return back()->withInput()->withErrors(['email' => $e->getMessage()]);
         } catch (InvitationEmailFailed $e) {

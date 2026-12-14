@@ -2,6 +2,10 @@
     <x-lifna::page-header title="New task" :subtitle="$project->name"
         :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'New task']]" />
 
+    @if ($planLimit && ! session('plan_limit'))
+        <x-plan-limit :message="$planLimit" :organisation="$project->organisation" class="mb-6 max-w-3xl" />
+    @endif
+
     @unless ($hasKey)
         <x-lifna::alert tone="warning" class="mb-6 max-w-3xl" title="The agent can't reply yet">
             Add a Claude API key under AI providers first. You can still create the task now.

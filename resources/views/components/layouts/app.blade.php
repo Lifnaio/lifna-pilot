@@ -205,7 +205,9 @@
                 @if (session('status'))
                     <x-lifna::alert tone="success" class="mb-6">{{ session('status') }}</x-lifna::alert>
                 @endif
-                @if (session('error'))
+                @if (session('error') && session('plan_limit'))
+                    <x-plan-limit :message="session('error')" :organisation="$currentOrganisation" class="mb-6" />
+                @elseif (session('error'))
                     <x-lifna::alert tone="danger" class="mb-6">{{ session('error') }}</x-lifna::alert>
                 @endif
                 {{ $slot }}

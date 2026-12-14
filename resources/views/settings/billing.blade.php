@@ -40,6 +40,11 @@
             </x-lifna::card>
         @else
             <x-lifna::card title="Starter" subtitle="The free plan. Choose a Team plan below to remove these limits. Nothing is lost either way.">
+                @if ($overLimits)
+                    <x-lifna::alert tone="info" class="mb-5" title="Everything you already have keeps working">
+                        This team has {{ implode(' and ', $overLimits) }}, from before paid plans started. Nothing is switched off or removed, but you can't add more of these until you're within Starter or on the Team plan.
+                    </x-lifna::alert>
+                @endif
                 <div class="space-y-4">
                     <x-lifna::usage-meter label="Projects" :used="$usage['projects']['used']" :quota="$usage['projects']['limit']" unit="" :decimals="0" />
                     <x-lifna::usage-meter label="Owners, admins and developers (including invitations)" :used="$usage['paid_seats']['used']" :quota="$usage['paid_seats']['limit']" unit="" :decimals="0" />

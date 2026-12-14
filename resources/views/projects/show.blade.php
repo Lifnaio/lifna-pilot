@@ -64,7 +64,7 @@
 
             @forelse ($tasks as $task)
                 <a href="{{ route('projects.tasks.show', [$project, $task]) }}" class="flex items-center gap-3 border-t border-slate-100 px-6 py-3 first:border-t-0 hover:bg-slate-50">
-                    <iconify-icon icon="{{ $task->source === \App\Models\Task::SOURCE_GITHUB_ISSUE ? 'lucide:circle-dot' : 'lucide:message-square-text' }}" class="text-slate-400"></iconify-icon>
+                    <iconify-icon icon="{{ in_array($task->source, [\App\Models\Task::SOURCE_GITHUB_ISSUE, \App\Models\Task::SOURCE_GITLAB_ISSUE], true) ? 'lucide:circle-dot' : 'lucide:message-square-text' }}" class="text-slate-400"></iconify-icon>
                     <div class="min-w-0 flex-1">
                         <p class="truncate text-sm font-medium text-slate-800">{{ $task->title }}</p>
                         <p class="text-xs text-slate-500">{{ $task->creator?->name ?? 'A former member' }} · updated {{ $task->updated_at->diffForHumans() }}</p>

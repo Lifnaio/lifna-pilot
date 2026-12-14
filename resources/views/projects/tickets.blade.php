@@ -7,12 +7,12 @@
     @if ($repositories->isEmpty())
         <x-lifna::card>
             <x-lifna::empty-state icon="lucide:git-branch" title="No repositories yet"
-                description="Add a GitHub or GitLab repository to this project first. Then tickets from GitHub and Jira show up here to pick up." />
+                description="Add a GitHub or GitLab repository to this project first. Then tickets from Jira, GitHub and GitLab show up here to pick up." />
         </x-lifna::card>
     @else
         <div class="space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3" data-write-task>
-                <p class="text-sm text-slate-600">Pick up a ticket to start a task, or write one yourself if it isn't in Jira or GitHub.</p>
+                <p class="text-sm text-slate-600">Pick up a ticket to start a task, or write one yourself if it isn't in Jira, GitHub or GitLab.</p>
                 <x-lifna::button variant="secondary" size="sm" icon="lucide:pencil" :href="route('projects.tasks.create', [$project, 'write' => 1])">Write a task instead</x-lifna::button>
             </div>
             <form method="GET" action="{{ route('projects.tickets', $project) }}" class="flex flex-wrap items-end gap-3" data-ticket-filters>
@@ -81,6 +81,12 @@
                 </x-lifna::alert>
             @endif
 
+            @if ($gitlab === 'needs_token' && $filters['source'] !== 'jira' && $filters['source'] !== 'github')
+                <x-lifna::alert tone="info">
+                    To see GitLab issues assigned to you, add your own GitLab token on the <a href="{{ route('projects.repositories.create', $project) }}" class="font-medium underline">Add repository</a> page, or show everyone's tickets.
+                </x-lifna::alert>
+            @endif
+
             @if ($github === 'needs_username')
                 <x-lifna::card padding="p-4" data-github-username>
                     <form method="POST" action="{{ route('projects.tickets.github-username', $project) }}" class="flex flex-wrap items-end gap-3">
@@ -98,7 +104,7 @@
             @endif
 
             <x-lifna::card :title="$filters['scope'] === 'all' ? 'Tickets to pick up' : 'Your tickets to pick up'"
-                :subtitle="'Picking up a ticket starts a task with the ticket as its first message. The agent asks questions and proposes a plan for approval.'.($github === 'status_unsupported' && $filters['source'] !== 'jira' ? ' GitHub issues are only open or closed, so they show under Not done.' : '')"
+                :subtitle="'Picking up a ticket starts a task with the ticket as its first message. The agent asks questions and proposes a plan for approval.'.(($github === 'status_unsupported' || $gitlab === 'status_unsupported') && $filters['source'] !== 'jira' ? ' GitHub and GitLab issues are only open or closed, so they show under Not done.' : '')"
                 padding="p-0">
                 @foreach ($errors as $source => $message)
                     <div class="border-b border-slate-100 px-6 py-4"><x-lifna::alert tone="danger">{{ $message }}</x-lifna::alert></div>
@@ -107,7 +113,7 @@
                 @forelse ($tickets as $ticket)
                     {{-- The title keeps at least 14rem, so on a narrow screen the status and actions wrap below it instead of squeezing it away. --}}
                     <div class="flex flex-wrap items-center gap-3 border-t border-slate-100 px-6 py-3 first:border-t-0" data-ticket="{{ $ticket['reference'] }}">
-                        <iconify-icon icon="{{ $ticket['source'] === 'jira' ? 'lucide:ticket' : 'lucide:github' }}" class="text-lg text-slate-400" title="{{ $ticket['source'] === 'jira' ? 'Jira' : 'GitHub' }}"></iconify-icon>
+                        <iconify-icon icon="{{ ['jira' => 'lucide:ticket', 'github' => 'lucide:github', 'gitlab' => 'lucide:gitlab'][$ticket['source']] }}" class="text-lg text-slate-400" title="{{ ['jira' => 'Jira', 'github' => 'GitHub', 'gitlab' => 'GitLab'][$ticket['source']] }}"></iconify-icon>
                         <div class="min-w-0 flex-1 basis-56">
                             <a href="{{ $ticket['url'] }}" target="_blank" rel="noopener" class="block truncate text-sm font-medium text-slate-800 hover:text-purple-700"
                                 @if ($ticket['source'] === 'jira') data-jira-preview="{{ route('projects.jira.preview', [$project, $ticket['key'], 'repository' => $repository->id]) }}" @endif>{{ $ticket['title'] }}</a>
@@ -123,7 +129,7 @@
                                 <iconify-icon icon="lucide:message-square-text"></iconify-icon> Task · {{ $ticket['task']->statusLabel() }}
                             </a>
                         @else
-                            <form method="POST" action="{{ $ticket['source'] === 'jira' ? route('projects.jira.store', $project) : route('projects.issues.store', $project) }}" class="flex items-center gap-1">
+                            <form method="POST" action="{{ match ($ticket['source']) { 'jira' => route('projects.jira.store', $project), 'gitlab' => route('projects.gitlab-issues.store', $project), default => route('projects.issues.store', $project) } }}" class="flex items-center gap-1">
                                 @csrf
                                 @if ($ticket['source'] === 'jira')
                                     <input type="hidden" name="repository_id" value="{{ $repository->id }}">
@@ -144,6 +150,10 @@
                     @endif
                 @endforelse
             </x-lifna::card>
+
+            @if ($more['gitlab'] ?? false)
+                <p class="text-right text-xs text-slate-500">Only the 50 most recently updated GitLab issues of each repository are shown. Use the label filter to find older ones.</p>
+            @endif
 
             @if (($more['jira'] ?? false) || ($more['github'] ?? false))
                 <div class="flex justify-end gap-2 text-sm">

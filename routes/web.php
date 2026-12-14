@@ -12,6 +12,7 @@ use App\Http\Controllers\GitHubConnectionController;
 use App\Http\Controllers\GitHubIssueController;
 use App\Http\Controllers\GitHubSignInController;
 use App\Http\Controllers\GitHubWebhookController;
+use App\Http\Controllers\GitLabIssueController;
 use App\Http\Controllers\HelpController;
 use App\Http\Controllers\HostingSettingsController;
 use App\Http\Controllers\InvitationController;
@@ -95,6 +96,8 @@ Route::middleware('auth')->group(function () {
     Route::resource('projects.tasks', TaskController::class)->only(['create', 'store', 'show'])->scoped();
     Route::get('/projects/{project}/issues', [GitHubIssueController::class, 'index'])->name('projects.issues.index');
     Route::post('/projects/{project}/issues', [GitHubIssueController::class, 'store'])->name('projects.issues.store');
+    Route::post('/projects/{project}/gitlab-issues', [GitLabIssueController::class, 'store'])->name('projects.gitlab-issues.store');
+    Route::put('/projects/{project}/repositories/{repository}/tickets', [RepositorySettingsController::class, 'updateTickets'])->scopeBindings()->name('projects.repositories.tickets');
     Route::get('/projects/{project}/tickets', [TicketController::class, 'index'])->name('projects.tickets');
     Route::put('/projects/{project}/tickets/github-username', [TicketController::class, 'updateGitHubUsername'])->name('projects.tickets.github-username');
     Route::get('/projects/{project}/tasks/{task}/messages', [TaskController::class, 'messages'])->scopeBindings()->name('projects.tasks.messages');

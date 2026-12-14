@@ -7,9 +7,12 @@ use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\GitHub\GitHubApp;
+use App\Services\GitLab\GitLabClient;
+use App\Services\GitLab\GitLabProvider;
 use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraNeedsReconnect;
+use App\Services\Repositories\RepositoryUnavailable;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -18,12 +21,12 @@ use InvalidArgumentException;
 use Throwable;
 
 /**
- * One list of tickets a project could pick up, from its linked Jira projects and its repositories' GitHub issues.
+ * One list of tickets a project could pick up, from its linked Jira projects and its repositories' GitHub and GitLab issues.
  * Each source is searched as the signed-in person, so nobody sees a ticket their own account can't.
  */
 class TicketBacklog
 {
-    public const SOURCES = ['all' => 'Jira and GitHub', 'jira' => 'Jira', 'github' => 'GitHub'];
+    public const SOURCES = ['all' => 'Every source', 'jira' => 'Jira', 'github' => 'GitHub', 'gitlab' => 'GitLab'];
 
     public const STATUSES = ['open' => 'Not done', 'todo' => 'To do', 'in_progress' => 'In progress'];
 
@@ -37,6 +40,8 @@ class TicketBacklog
         private readonly JiraConnectionService $connections,
         private readonly GitHubApp $github,
         private readonly JiraIssueImporter $importer,
+        private readonly GitLabClient $gitlab,
+        private readonly GitLabProvider $gitlabRepositories,
     ) {}
 
     /**
@@ -69,11 +74,11 @@ class TicketBacklog
 
     /**
      * @param  array{source: string, scope: string, status: string, label: string, hide_imported: bool, use_saved?: bool}  $filters
-     * @return array{tickets: list<array<string, mixed>>, errors: array<string, string>, more: array<string, bool>, jira: ?string, github: ?string}
+     * @return array{tickets: list<array<string, mixed>>, errors: array<string, string>, more: array<string, bool>, jira: ?string, github: ?string, gitlab: ?string}
      */
     public function list(Project $project, User $user, array $filters): array
     {
-        $result = ['tickets' => [], 'errors' => [], 'more' => [], 'jira' => null, 'github' => null];
+        $result = ['tickets' => [], 'errors' => [], 'more' => [], 'jira' => null, 'github' => null, 'gitlab' => null];
         $tickets = collect();
 
         // Checked here rather than per source, so a bad label never reaches Jira's search or GitHub's.
@@ -83,12 +88,16 @@ class TicketBacklog
             return $result;
         }
 
-        if ($filters['source'] !== 'github') {
+        if (in_array($filters['source'], ['all', 'jira'], true)) {
             $tickets = $tickets->merge($this->jiraTickets($project, $user, $filters, $result));
         }
 
-        if ($filters['source'] !== 'jira') {
+        if (in_array($filters['source'], ['all', 'github'], true)) {
             $tickets = $tickets->merge($this->githubTickets($project, $user, $filters, $result));
+        }
+
+        if (in_array($filters['source'], ['all', 'gitlab'], true)) {
+            $tickets = $tickets->merge($this->gitlabTickets($project, $user, $filters, $result));
         }
 
         $tickets = $this->markImported($project, $tickets);
@@ -172,6 +181,13 @@ class TicketBacklog
             return collect();
         }
 
+        $repositories = $project->repositories()->onGitHub()->where('show_issues', true)->with('installation')->orderBy('full_name')->limit(self::MAX_REPOSITORIES)->get();
+
+        // A project with only GitLab repositories shouldn't ask for a GitHub username.
+        if ($repositories->isEmpty()) {
+            return collect();
+        }
+
         $assignee = null;
 
         if ($filters['scope'] === 'mine') {
@@ -183,13 +199,11 @@ class TicketBacklog
             $assignee = $user->github_username;
         }
 
-        $repositories = $project->repositories()->onGitHub()->with('installation')->orderBy('full_name')->limit(self::MAX_REPOSITORIES)->get();
+        return $repositories->flatMap(function (ProjectRepository $repository) use ($assignee, $filters, &$result) {
+            $labels = $this->labels($repository, $filters);
 
-        $label = $filters['label'] !== '' ? $filters['label'] : null;
-
-        return $repositories->flatMap(function (ProjectRepository $repository) use ($assignee, $label, &$result) {
             try {
-                $page = $this->github->openIssues((int) $repository->installation->installation_id, $repository->full_name, 1, $assignee, $label);
+                $page = $this->github->openIssues((int) $repository->installation->installation_id, $repository->full_name, 1, $assignee, $labels === [] ? null : implode(',', $labels));
             } catch (RequestException $e) {
                 $result['errors']['github'] = in_array($e->response->status(), [403, 404], true)
                     ? "GitHub refused to list issues for {$repository->full_name}. The Pilot GitHub App needs read access to Issues."
@@ -223,16 +237,93 @@ class TicketBacklog
         });
     }
 
+    /** @param  array<string, mixed>  $result */
+    private function gitlabTickets(Project $project, User $user, array $filters, array &$result): Collection
+    {
+        // GitLab issues are only open or closed, like GitHub's.
+        if ($filters['status'] !== 'open') {
+            $result['gitlab'] = 'status_unsupported';
+
+            return collect();
+        }
+
+        $repositories = $project->repositories()->where('provider', ProjectRepository::PROVIDER_GITLAB)->where('show_issues', true)
+            ->with('gitlabConnection.organisation', 'gitlabConnection.user', 'project')->orderBy('full_name')->limit(self::MAX_REPOSITORIES)->get();
+
+        return $repositories->flatMap(function (ProjectRepository $repository) use ($project, $user, $filters, &$result) {
+            $assignee = null;
+
+            // "Mine" means assigned to the viewer's own GitLab account on that site, known only from their own token.
+            if ($filters['scope'] === 'mine') {
+                $assignee = $project->organisation->gitlabConnections()->where('user_id', $user->id)->where('host', $repository->gitlab_host)->value('gitlab_username');
+
+                if (! $assignee) {
+                    $result['gitlab'] = 'needs_token';
+
+                    return [];
+                }
+            }
+
+            try {
+                $page = $this->gitlab->openIssues($this->gitlabRepositories->connection($repository), $repository->gitlab_project_id, $this->labels($repository, $filters), $assignee);
+            } catch (RepositoryUnavailable $e) {
+                $result['errors']['gitlab'] = $e->getMessage();
+
+                return [];
+            } catch (RequestException $e) {
+                $result['errors']['gitlab'] = in_array($e->response->status(), [401, 403], true)
+                    ? "{$repository->gitlab_host} refused to list issues for {$repository->full_name}. The token that linked it may have expired."
+                    : "{$repository->gitlab_host} could not be reached. Please try again.";
+
+                return [];
+            } catch (ConnectionException) {
+                $result['errors']['gitlab'] = "{$repository->gitlab_host} could not be reached. Please try again.";
+
+                return [];
+            }
+
+            $result['more']['gitlab'] = ($result['more']['gitlab'] ?? false) || $page['more'];
+
+            return array_map(fn (array $issue) => [
+                'source' => 'gitlab',
+                'reference' => GitLabIssueImporter::reference($repository, $issue['number']),
+                'title' => $issue['title'],
+                'url' => $issue['url'],
+                'status' => 'Open',
+                'tone' => 'neutral',
+                'details' => array_values(array_filter([
+                    $repository->full_name,
+                    $issue['assignees'] !== [] ? implode(', ', array_map(fn ($login) => '@'.$login, $issue['assignees'])) : 'Unassigned',
+                    $issue['labels'] !== [] ? implode(', ', array_slice($issue['labels'], 0, 3)) : null,
+                ])),
+                'updated' => $this->date($issue['updated_at']),
+                'repository_id' => $repository->id,
+                'number' => $issue['number'],
+            ], $page['issues']);
+        });
+    }
+
+    /**
+     * The repository's own label rule plus any label typed in the filter; an issue must have all of them.
+     *
+     * @return list<string>
+     */
+    private function labels(ProjectRepository $repository, array $filters): array
+    {
+        return array_values(array_unique([...$repository->issueLabels(), ...($filters['label'] !== '' ? [$filters['label']] : [])]));
+    }
+
     private function markImported(Project $project, Collection $tickets): Collection
     {
+        $sources = ['jira' => Task::SOURCE_JIRA, 'github' => Task::SOURCE_GITHUB_ISSUE, 'gitlab' => Task::SOURCE_GITLAB_ISSUE];
         $tasks = $project->tasks()
-            ->whereIn('source', [Task::SOURCE_JIRA, Task::SOURCE_GITHUB_ISSUE])
+            ->whereIn('source', array_values($sources))
             ->whereIn('external_id', $tickets->pluck('reference')->all())
             ->get(['id', 'source', 'external_id', 'status'])
             ->keyBy(fn (Task $task) => $task->source.'|'.$task->external_id);
 
-        return $tickets->map(function (array $ticket) use ($tasks) {
-            $task = $tasks[($ticket['source'] === 'jira' ? Task::SOURCE_JIRA : Task::SOURCE_GITHUB_ISSUE).'|'.$ticket['reference']] ?? null;
+        return $tickets->map(function (array $ticket) use ($tasks, $sources) {
+            $task = $tasks[$sources[$ticket['source']].'|'.$ticket['reference']] ?? null;
 
             return [...$ticket, 'task_id' => $task?->id, 'task' => $task];
         });

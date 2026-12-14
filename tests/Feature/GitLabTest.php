@@ -6,6 +6,7 @@ use App\Models\GitLabConnection;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
+use App\Models\Task;
 use App\Models\User;
 use App\Services\OrganisationService;
 use App\Services\Repositories\RepositoryHealthScanner;
@@ -361,4 +362,138 @@ test('a GitLab token form opens again with its error after a rejected token', fu
         ->assertSee('GitLab rejected that token')
         ->assertSee('<details class="group mt-2 ml-8"  open >', false)
         ->assertDontSee(GITLAB_TOKEN);
+});
+
+function gitlabIssue(int $iid, string $title, array $extra = []): array
+{
+    return array_replace([
+        'iid' => $iid, 'title' => $title, 'description' => 'Steps to reproduce', 'web_url' => "https://git.drupalcode.org/project/pathauto_extra/-/issues/{$iid}",
+        'author' => ['username' => 'reporter'], 'labels' => ['Bug'], 'assignees' => [['username' => 'chris']],
+        'user_notes_count' => 2, 'updated_at' => '2026-12-13T09:00:00Z',
+    ], $extra);
+}
+
+function fakeGitLabIssues(): void
+{
+    Http::preventStrayRequests();
+    Http::fake([
+        GITLAB_API.'/projects/77/issues/5' => Http::response(gitlabIssue(5, 'Aliases break on save')),
+        GITLAB_API.'/projects/77/issues/*' => Http::response(['message' => '404 Not found'], 404),
+        GITLAB_API.'/projects/77/issues?*' => Http::response([gitlabIssue(5, 'Aliases break on save'), gitlabIssue(6, 'Add Drupal 11 support', ['assignees' => []])]),
+    ]);
+}
+
+test('the tickets tab lists a GitLab repository\'s open issues, read with the linking token', function () {
+    [$user, $organisation, $project] = gitlabTeam();
+    linkGitLabProject($project, connectGitLab($organisation, $user));
+    fakeGitLabIssues();
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'scope' => 'all']))
+        ->assertOk()
+        ->assertSee('Aliases break on save')
+        ->assertSee('Add Drupal 11 support')
+        ->assertSee('lucide:gitlab', false)
+        ->assertSee(route('projects.gitlab-issues.store', $project), false)
+        ->assertDontSee('Your GitHub username');
+
+    Http::assertSent(fn (Request $r) => str_starts_with($r->url(), GITLAB_API.'/projects/77/issues?') && $r['state'] === 'opened'
+        && ! isset($r['assignee_username']) && $r->header('PRIVATE-TOKEN') === [GITLAB_TOKEN]);
+});
+
+test('"assigned to me" uses your own GitLab username, and asks for your token when there is none', function () {
+    [$owner, $organisation, $project] = gitlabTeam(OrganisationRole::Owner);
+    linkGitLabProject($project, connectGitLab($organisation, $owner));
+    $developer = User::factory()->create();
+    $organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer]);
+    fakeGitLabIssues();
+
+    $this->actingAs($owner)->get(route('projects.tickets', [$project, 'scope' => 'mine']))->assertSee('Aliases break on save');
+    Http::assertSent(fn (Request $r) => str_contains($r->url(), '/issues?') && $r['assignee_username'] === 'chris');
+
+    $this->actingAs($developer)->get(route('projects.tickets', $project))
+        ->assertSee('add your own GitLab token')
+        ->assertDontSee('Aliases break on save');
+});
+
+test('a repository\'s ticket settings choose which issues appear', function () {
+    [$user, $organisation, $project] = gitlabTeam();
+    $repository = linkGitLabProject($project, connectGitLab($organisation, $user));
+    fakeGitLabIssues();
+
+    $this->actingAs($user)->put(route('projects.repositories.tickets', [$project, $repository]), ['show_issues' => '1', 'issue_labels' => 'Needs work, priority::high, Needs work'])
+        ->assertRedirect(route('projects.repositories.settings', [$project, $repository]));
+
+    expect($repository->fresh()->issueLabels())->toBe(['Needs work', 'priority::high'])
+        ->and(AuditEvent::where('action', 'repository.ticket_settings_updated')->exists())->toBeTrue();
+
+    $this->get(route('projects.tickets', [$project, 'scope' => 'all', 'label' => 'Bug']))->assertOk();
+    Http::assertSent(fn (Request $r) => str_contains($r->url(), '/issues?') && $r['labels'] === 'Needs work,priority::high,Bug');
+
+    $this->put(route('projects.repositories.tickets', [$project, $repository]), ['show_issues' => '0', 'issue_labels' => '']);
+    Http::fake();
+    Http::preventStrayRequests();
+    $this->get(route('projects.tickets', [$project, 'scope' => 'all']))->assertDontSee('Aliases break on save');
+    Http::assertNothingSent();
+
+    $this->get(route('projects.repositories.settings', [$project, $repository]))->assertSee('Which of this repository&#039;s GitLab issues', false);
+});
+
+test('ticket settings refuse labels Pilot cannot search for, and only managers can change them', function () {
+    [$user, $organisation, $project] = gitlabTeam();
+    $repository = linkGitLabProject($project, connectGitLab($organisation, $user));
+
+    $this->actingAs($user)->put(route('projects.repositories.tickets', [$project, $repository]), ['show_issues' => '1', 'issue_labels' => 'ok, "quoted"'])
+        ->assertSessionHasErrors('issue_labels');
+    expect($repository->fresh()->issue_labels)->toBeNull();
+
+    $developer = User::factory()->create();
+    $organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer]);
+    $this->actingAs($developer)->put(route('projects.repositories.tickets', [$project, $repository]), ['show_issues' => '0'])->assertForbidden();
+
+    [$other, , $otherProject] = gitlabTeam();
+    $this->actingAs($other)->put(route('projects.repositories.tickets', [$otherProject, $repository]), ['show_issues' => '0'])->assertNotFound();
+    expect($repository->fresh()->show_issues)->toBeTrue();
+});
+
+test('picking up a GitLab issue starts a task with the issue as untrusted text, once', function () {
+    [$user, $organisation, $project] = gitlabTeam();
+    $repository = linkGitLabProject($project, connectGitLab($organisation, $user));
+    fakeGitLabIssues();
+
+    $response = $this->actingAs($user)->post(route('projects.gitlab-issues.store', $project), ['repository_id' => $repository->id, 'number' => 5]);
+
+    $task = Task::sole();
+    $response->assertRedirect(route('projects.tasks.show', [$project, $task]));
+    expect($task->source)->toBe(Task::SOURCE_GITLAB_ISSUE)
+        ->and($task->external_id)->toBe('project/pathauto_extra#5')
+        ->and($task->external_url)->toBe('https://git.drupalcode.org/project/pathauto_extra/-/issues/5')
+        ->and($task->title)->toBe('Aliases break on save')
+        ->and($task->description)->toContain('Picked up from GitLab issue project/pathauto_extra#5, opened by @reporter.')->toContain('Steps to reproduce')
+        ->and($task->sourceLabel())->toBe('GitLab issue project/pathauto_extra#5');
+
+    $this->post(route('projects.gitlab-issues.store', $project), ['repository_id' => $repository->id, 'number' => 5]);
+    expect(Task::count())->toBe(1);
+
+    $this->get(route('projects.tickets', [$project, 'scope' => 'all']))->assertSee('Task ·');
+
+    $this->post(route('projects.gitlab-issues.store', $project), ['repository_id' => $repository->id, 'number' => 99])->assertSessionHas('error');
+});
+
+test('GitLab issues can only be picked up through the project\'s own GitLab repositories', function () {
+    [$user, $organisation, $project] = gitlabTeam();
+    [$other, $otherOrganisation, $otherProject] = gitlabTeam();
+    $foreign = linkGitLabProject($otherProject, connectGitLab($otherOrganisation, $other));
+    $github = ProjectRepository::factory()->for($project)->create();
+    fakeGitLabIssues();
+
+    $this->actingAs($user)->post(route('projects.gitlab-issues.store', $project), ['repository_id' => $foreign->id, 'number' => 5])->assertNotFound();
+    $this->post(route('projects.gitlab-issues.store', $project), ['repository_id' => $github->id, 'number' => 5])->assertNotFound();
+    $this->post(route('projects.gitlab-issues.store', $otherProject), ['repository_id' => $foreign->id, 'number' => 5])->assertNotFound();
+
+    $viewer = User::factory()->create();
+    $organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+    $own = linkGitLabProject($project, connectGitLab($organisation, $user));
+    $this->actingAs($viewer)->post(route('projects.gitlab-issues.store', $project), ['repository_id' => $own->id, 'number' => 5])->assertForbidden();
+
+    expect(Task::count())->toBe(0);
 });

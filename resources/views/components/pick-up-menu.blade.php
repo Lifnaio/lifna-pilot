@@ -2,7 +2,7 @@
 
 @php
     $sources = [
-        ['label' => 'All tickets', 'hint' => 'Jira and GitHub in one list', 'icon' => 'lucide:inbox', 'url' => route('projects.tickets', $project)],
+        ['label' => 'All tickets', 'hint' => 'Every source in one list', 'icon' => 'lucide:inbox', 'url' => route('projects.tickets', $project)],
         ['label' => 'GitHub issue', 'hint' => 'From a linked repository', 'icon' => 'lucide:github', 'url' => route('projects.issues.index', $project)],
     ];
     if ($project->organisation->hasJiraSite()) {

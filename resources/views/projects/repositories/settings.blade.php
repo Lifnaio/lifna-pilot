@@ -68,6 +68,27 @@
             </div>
         </form>
     </x-lifna::card>
+
+    <x-lifna::card class="mt-6 max-w-3xl" title="Tickets" :subtitle="'Which of this repository\'s '.$repository->providerName().' issues appear on the Tickets tab to pick up.'" data-ticket-settings>
+        <form method="POST" action="{{ route('projects.repositories.tickets', [$project, $repository]) }}" class="space-y-5">
+            @csrf
+            @method('PUT')
+            <fieldset>
+                <legend class="mb-1 block text-sm font-medium text-slate-700">{{ $repository->providerName() }} issues</legend>
+                <div class="flex flex-wrap gap-4 text-sm text-slate-700">
+                    <label class="inline-flex items-center gap-2"><input type="radio" name="show_issues" value="1" @checked((string) old('show_issues', (int) $repository->show_issues) === '1') class="text-purple-700 focus:ring-purple-700"> Show open issues</label>
+                    <label class="inline-flex items-center gap-2"><input type="radio" name="show_issues" value="0" @checked((string) old('show_issues', (int) $repository->show_issues) === '0') class="text-purple-700 focus:ring-purple-700"> Don't show issues from this repository</label>
+                </div>
+            </fieldset>
+            <div>
+                <x-lifna::label for="issue_labels">Only issues with these labels</x-lifna::label>
+                <x-lifna::input id="issue_labels" name="issue_labels" :value="old('issue_labels', implode(', ', $repository->issueLabels()))" maxlength="1000" placeholder="For example Needs work, pilot" :invalid="$errors->has('issue_labels')" />
+                <x-lifna::field-error :messages="$errors->get('issue_labels')" />
+                <p class="mt-1 text-xs text-slate-500">Separate labels with commas. An issue must have all of them. Leave empty for every open issue. The label filter on the Tickets tab narrows this further.</p>
+            </div>
+            <x-lifna::button icon="lucide:check">Save ticket settings</x-lifna::button>
+        </form>
+    </x-lifna::card>
     @foreach ($hostingProviders as $key => $provider)
         <x-lifna::card class="mt-6 max-w-3xl" :title="'Preview sites on '.$provider->name()" subtitle="Link the project that deploys this repository, and each task shows the preview environment for its branch or pull request.">
             @if (! $hostingConnections->has($key))

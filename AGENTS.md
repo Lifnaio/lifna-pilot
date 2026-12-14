@@ -63,6 +63,7 @@ CI runs Pint, `composer audit` and Pest against SQLite and MySQL 8.
 | `app/Models/AuditEvent.php`, `app/Services/AuditLogger.php` | Append-only audit trail |
 | `app/Actions/Fortify/`, `app/Providers/FortifyServiceProvider.php` | Sign-up (creates a personal organisation), password reset, auth views |
 | `resources/views/components/layouts/` | `guest` and `app` layouts, built from `<x-lifna::…>` components |
+| `app/Services/Admin/`, `app/Console/Commands/SuperAdminCommand.php` | Super admin area across all teams (decision A18) |
 | `app/Services/` | All business logic |
 | `app/Policies/` | Authorisation; reuse, never bypass |
 | `docs/` | Architecture, threat model, roadmap, API contracts, decisions |

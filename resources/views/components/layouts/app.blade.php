@@ -144,6 +144,12 @@
                     </x-sidebar.section>
                 @endif
 
+                @if (auth()->user()->isSuperAdmin())
+                    <x-sidebar.section label="Platform">
+                        <x-sidebar.link :href="route('admin.overview')" icon="lucide:shield-check" :active="request()->routeIs('admin.*')">Super admin</x-sidebar.link>
+                    </x-sidebar.section>
+                @endif
+
                 <div class="space-y-1">
                     <x-sidebar.link :href="route('help.index')" icon="lucide:life-buoy" :active="request()->routeIs('help.*', 'support.*')">Help and support</x-sidebar.link>
                 </div>

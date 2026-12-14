@@ -74,6 +74,12 @@ class Organisation extends Model
         return $this->hasMany(GitHubInstallation::class);
     }
 
+    /** @return HasMany<GitLabConnection, $this> */
+    public function gitlabConnections(): HasMany
+    {
+        return $this->hasMany(GitLabConnection::class);
+    }
+
     /** @return HasMany<AuditEvent, $this> */
     public function auditEvents(): HasMany
     {

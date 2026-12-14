@@ -105,6 +105,11 @@ class PlanImplementer
             throw new PlanImplementationFailed($reason);
         }
 
+        // Stage 1 of GitLab support only reads; merge requests need their own approval rules first (docs/gitlab.md).
+        if ($repository->isGitLab()) {
+            throw new PlanImplementationFailed("Pilot can't open merge requests on GitLab yet, so this plan wasn't applied. Make the change from the plan yourself on {$repository->gitlab_host}.");
+        }
+
         $installationId = (int) $repository->installation->installation_id;
         $system = [
             ['text' => self::INSTRUCTIONS],

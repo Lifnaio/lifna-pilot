@@ -6,8 +6,8 @@
 
     @if ($repositories->isEmpty())
         <x-lifna::card>
-            <x-lifna::empty-state icon="lucide:github" title="No repositories yet"
-                description="Add a GitHub repository to this project first. Then tickets from GitHub and Jira show up here to pick up." />
+            <x-lifna::empty-state icon="lucide:git-branch" title="No repositories yet"
+                description="Add a GitHub or GitLab repository to this project first. Then tickets from GitHub and Jira show up here to pick up." />
         </x-lifna::card>
     @else
         <div class="space-y-4">

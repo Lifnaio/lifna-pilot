@@ -1,0 +1,257 @@
+<?php
+
+namespace App\Services\GitLab;
+
+use App\Models\GitLabConnection;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Http;
+
+/**
+ * Talks to a GitLab instance's REST API with one person's personal access token, so GitLab's
+ * own permissions for that person decide what Pilot can see. Only hosts the operator listed in
+ * config are ever called, and redirects are never followed: git.drupalcode.org answers blocked
+ * endpoints with a redirect, and following one could leave the allowed host.
+ */
+class GitLabClient
+{
+    // Caps tree walks so one huge repository can't hold a request open; Drupal modules are far smaller.
+    private const MAX_TREE_PAGES = 50;
+
+    /** @return list<string> */
+    public function hosts(): array
+    {
+        return array_values(array_filter(array_map(
+            fn ($host) => strtolower(trim((string) $host)),
+            (array) config('pilot.gitlab.hosts', []),
+        )));
+    }
+
+    public function allowsHost(string $host): bool
+    {
+        return in_array(strtolower($host), $this->hosts(), true);
+    }
+
+    /**
+     * Checks a token before it is saved.
+     *
+     * @return array{id: int, username: string, scopes: list<string>|null, expires_at: ?string}
+     */
+    public function verify(string $host, #[\SensitiveParameter] string $token): array
+    {
+        $user = $this->api($host, $token)->get('/user');
+
+        if (in_array($user->status(), [401, 403], true)) {
+            throw new GitLabTokenRejected('GitLab rejected that token.');
+        }
+
+        $user->throw();
+
+        // Not every instance exposes this endpoint, so a token is only refused here when GitLab says
+        // plainly that it can't read the API.
+        $self = $this->api($host, $token)->get('/personal_access_tokens/self');
+        $scopes = $self->successful() ? array_values(array_map('strval', (array) $self->json('scopes', []))) : null;
+
+        if ($scopes !== null && array_intersect($scopes, ['api', 'read_api']) === []) {
+            throw new GitLabTokenRejected('That token can\'t read the GitLab API. Create one with the read_api or api scope.');
+        }
+
+        return [
+            'id' => (int) $user->json('id'),
+            'username' => (string) $user->json('username'),
+            'scopes' => $scopes,
+            'expires_at' => $self->successful() ? $self->json('expires_at') : null,
+        ];
+    }
+
+    /**
+     * Projects the person can push to (Developer or above), most recently active first. Issue forks
+     * on git.drupalcode.org live under issue/ and are left out: they belong to one issue, not a module.
+     *
+     * @return list<array{id: int, full_name: string, default_branch: string, private: bool}>
+     */
+    public function projects(GitLabConnection $connection): array
+    {
+        $projects = [];
+
+        for ($page = 1; $page <= 3; $page++) {
+            $batch = $this->for($connection)->get('/projects', [
+                'membership' => 'true', 'min_access_level' => 30, 'simple' => 'true', 'archived' => 'false',
+                'order_by' => 'last_activity_at', 'per_page' => 100, 'page' => $page,
+            ])->throw()->json();
+
+            foreach ($batch as $project) {
+                if (str_starts_with((string) $project['path_with_namespace'], 'issue/') || empty($project['default_branch'])) {
+                    continue;
+                }
+
+                $projects[] = $this->summary($project);
+            }
+
+            if (count($batch) < 100) {
+                break;
+            }
+        }
+
+        return $projects;
+    }
+
+    /** @return array{id: int, full_name: string, default_branch: string, private: bool}|null */
+    public function project(GitLabConnection $connection, int $projectId): ?array
+    {
+        $response = $this->for($connection)->get("/projects/{$projectId}");
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        $project = $response->throw()->json();
+
+        return empty($project['default_branch']) ? null : $this->summary($project);
+    }
+
+    /** @return array{paths: list<string>, truncated: bool} */
+    public function tree(GitLabConnection $connection, int $projectId, string $ref): array
+    {
+        $paths = [];
+
+        for ($page = 1; $page <= self::MAX_TREE_PAGES; $page++) {
+            $response = $this->for($connection)
+                ->get("/projects/{$projectId}/repository/tree", ['ref' => $ref, 'recursive' => 'true', 'per_page' => 100, 'page' => $page])
+                ->throw();
+
+            foreach ($response->json() as $entry) {
+                if ($entry['type'] === 'blob') {
+                    $paths[] = (string) $entry['path'];
+                }
+            }
+
+            if (! $this->hasNextPage($response)) {
+                return ['paths' => $paths, 'truncated' => false];
+            }
+        }
+
+        return ['paths' => $paths, 'truncated' => true];
+    }
+
+    /**
+     * One directory's entries. GitLab doesn't report sizes here, so size is null. Null when the path
+     * doesn't exist or is a file.
+     *
+     * @return list<array{name: string, type: string, size: ?int}>|null
+     */
+    public function directory(GitLabConnection $connection, int $projectId, string $path, string $ref): ?array
+    {
+        $entries = [];
+
+        for ($page = 1; $page <= 10; $page++) {
+            $response = $this->for($connection)
+                ->get("/projects/{$projectId}/repository/tree", array_filter(['ref' => $ref, 'path' => $path, 'per_page' => 100, 'page' => $page]));
+
+            if ($response->status() === 404) {
+                return null;
+            }
+
+            foreach ($response->throw()->json() as $entry) {
+                $entries[] = [
+                    'name' => (string) $entry['name'],
+                    'type' => match ($entry['type']) {
+                        'tree' => 'dir',
+                        'commit' => 'submodule',
+                        default => 'file',
+                    },
+                    'size' => null,
+                ];
+            }
+
+            if (! $this->hasNextPage($response)) {
+                break;
+            }
+        }
+
+        // GitLab answers a file's path with an empty list rather than an error.
+        return $entries === [] && $path !== '' ? null : $entries;
+    }
+
+    public function fileContent(GitLabConnection $connection, int $projectId, string $path, string $ref): ?string
+    {
+        $response = $this->for($connection)
+            ->get("/projects/{$projectId}/repository/files/".rawurlencode($path).'/raw', ['ref' => $ref]);
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        return $response->throw()->body();
+    }
+
+    public function readme(GitLabConnection $connection, int $projectId, string $ref): ?string
+    {
+        $root = $this->directory($connection, $projectId, '', $ref) ?? [];
+        $readme = collect($root)
+            ->where('type', 'file')
+            ->pluck('name')
+            ->sortBy(fn (string $name) => [strlen($name), $name])
+            ->first(fn (string $name) => (bool) preg_match('/^readme(\.(md|txt|markdown|rst))?$/i', $name));
+
+        return $readme ? $this->fileContent($connection, $projectId, $readme, $ref) : null;
+    }
+
+    /**
+     * GitLab's basic search within one project's default branch.
+     *
+     * @return array{total: int, items: list<array{path: string, fragments: list<string>}>}
+     */
+    public function searchCode(GitLabConnection $connection, int $projectId, string $query): array
+    {
+        $response = $this->for($connection)
+            ->get("/projects/{$projectId}/search", ['scope' => 'blobs', 'search' => $query, 'per_page' => 20])
+            ->throw();
+
+        $items = collect($response->json())
+            ->groupBy(fn (array $blob) => (string) $blob['path'])
+            ->map(fn ($blobs, string $path) => [
+                'path' => $path,
+                'fragments' => $blobs->pluck('data')->map(fn ($data) => (string) $data)->values()->all(),
+            ])
+            ->values()
+            ->all();
+
+        return ['total' => (int) ($response->header('X-Total') ?: count($items)), 'items' => $items];
+    }
+
+    /** @return array{id: int, full_name: string, default_branch: string, private: bool} */
+    private function summary(array $project): array
+    {
+        return [
+            'id' => (int) $project['id'],
+            'full_name' => (string) $project['path_with_namespace'],
+            'default_branch' => (string) $project['default_branch'],
+            // The simple listing leaves visibility out; anything not shown as public is treated as private.
+            'private' => ($project['visibility'] ?? 'private') !== 'public',
+        ];
+    }
+
+    private function hasNextPage(Response $response): bool
+    {
+        return filled($response->header('X-Next-Page'));
+    }
+
+    private function for(GitLabConnection $connection): PendingRequest
+    {
+        return $this->api($connection->host, $connection->token);
+    }
+
+    private function api(string $host, #[\SensitiveParameter] string $token): PendingRequest
+    {
+        if (! $this->allowsHost($host)) {
+            throw new GitLabHostNotAllowed("{$host} is not a GitLab host this Pilot is set up to use.");
+        }
+
+        return Http::baseUrl("https://{$host}/api/v4")
+            ->acceptJson()
+            ->withHeaders(['PRIVATE-TOKEN' => $token])
+            ->withOptions(['allow_redirects' => false])
+            ->timeout(20);
+    }
+}

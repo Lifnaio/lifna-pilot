@@ -20,6 +20,7 @@ use App\Http\Controllers\JiraIssueController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\OrganisationSwitchController;
 use App\Http\Controllers\ProjectController;
+use App\Http\Controllers\ProjectGitLabController;
 use App\Http\Controllers\ProjectRepositoryController;
 use App\Http\Controllers\PullRequestConflictController;
 use App\Http\Controllers\RepositoryHealthController;
@@ -101,6 +102,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/projects/{project}/repositories/{repository}/settings', [RepositorySettingsController::class, 'edit'])->scopeBindings()->name('projects.repositories.settings');
     Route::put('/projects/{project}/repositories/{repository}/settings', [RepositorySettingsController::class, 'update'])->scopeBindings()->name('projects.repositories.settings.update');
     Route::put('/projects/{project}/repositories/{repository}/hosting', [RepositoryHostingController::class, 'update'])->scopeBindings()->name('projects.repositories.hosting');
+    Route::put('/projects/{project}/gitlab/token', [ProjectGitLabController::class, 'connect'])->middleware('throttle:10,1')->name('projects.gitlab.connect');
+    Route::delete('/projects/{project}/gitlab/token', [ProjectGitLabController::class, 'disconnect'])->name('projects.gitlab.disconnect');
+    Route::post('/projects/{project}/gitlab/repositories', [ProjectGitLabController::class, 'store'])->name('projects.gitlab.repositories.store');
     Route::resource('projects.repositories', ProjectRepositoryController::class)->only(['create', 'store', 'destroy'])->scoped();
 
     Route::get('/help', [HelpController::class, 'index'])->name('help.index');

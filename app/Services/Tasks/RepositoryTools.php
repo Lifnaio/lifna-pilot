@@ -3,8 +3,10 @@
 namespace App\Services\Tasks;
 
 use App\Models\ProjectRepository;
-use App\Services\GitHub\GitHubApp;
+use App\Services\Repositories\GitProvider;
+use App\Services\Repositories\GitProviders;
 use App\Services\Repositories\RepositoryPaths;
+use App\Services\Repositories\RepositoryUnavailable;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -12,7 +14,7 @@ use Throwable;
 /**
  * Read-only tools the task agent uses to look around the task's repository before it asks the
  * team anything, and the implementer uses to find the files a plan touches. They only read,
- * through the project's own installation token; nothing runs and nothing is written. Results
+ * with the repository's own GitHub installation token or GitLab token; nothing runs and nothing is written. Results
  * are untrusted repository content and are framed as such for the model.
  */
 class RepositoryTools
@@ -42,7 +44,9 @@ class RepositoryTools
 
     private ?string $ref = null;
 
-    public function __construct(private readonly GitHubApp $github) {}
+    private GitProvider $provider;
+
+    public function __construct(private readonly GitProviders $providers) {}
 
     /**
      * Starts a fresh reply against one repository, reading its default branch unless another is
@@ -51,6 +55,7 @@ class RepositoryTools
     public function start(ProjectRepository $repository, ?string $ref = null): static
     {
         $this->repository = $repository;
+        $this->provider = $this->providers->for($repository);
         $this->ref = $ref;
         $this->tree = null;
         $this->bytesRead = 0;
@@ -80,7 +85,7 @@ class RepositoryTools
             ],
             [
                 'name' => 'search_code',
-                'description' => 'Search file contents on the default branch with GitHub code search. Use it to find where a permission, route, function, class or piece of UI text is defined or used. Returns up to 20 matching files with short excerpts. Exact phrases go in double quotes; path limits the search to a folder. GitHub does not index very large files or every file in very large repositories, so no result is not proof that something is absent.',
+                'description' => 'Search file contents on the default branch with the code host\'s search. Use it to find where a permission, route, function, class or piece of UI text is defined or used. Returns up to 20 matching files with short excerpts. Exact phrases go in double quotes; path limits the search to a folder. Code search does not index very large files or every file in very large repositories, so no result is not proof that something is absent.',
                 'inputSchema' => ['type' => 'object', 'properties' => [
                     'query' => ['type' => 'string'],
                     'path' => ['type' => 'string', 'description' => 'Optional folder to search in'],
@@ -113,13 +118,16 @@ class RepositoryTools
                 'read_file' => $this->readFile((string) ($input['path'] ?? ''), max(1, (int) ($input['start_line'] ?? 1))),
                 default => $this->error("There is no tool called {$name}."),
             };
+        } catch (RepositoryUnavailable $e) {
+            return $this->error($e->getMessage());
         } catch (RequestException $e) {
             $status = $e->response->status();
+            $host = $this->provider->name();
 
             return $this->error(match (true) {
-                $status === 403 || $status === 429 => 'GitHub is rate limiting these requests. Wait or carry on with what you have.',
-                $status === 422 => 'GitHub could not run that request. Try simpler terms.',
-                default => "GitHub returned an error ({$status}).",
+                $status === 403 || $status === 429 => "{$host} is rate limiting these requests. Wait or carry on with what you have.",
+                $status === 422 || $status === 400 => "{$host} could not run that request. Try simpler terms.",
+                default => "{$host} returned an error ({$status}).",
             });
         } catch (Throwable $e) {
             Log::warning('Repository tool failed', ['repository_id' => $this->repository->id, 'tool' => $name, 'error' => $e->getMessage()]);
@@ -159,7 +167,7 @@ class RepositoryTools
             return $this->error('That path is not available.');
         }
 
-        $entries = $this->github->directory($this->installationId(), $this->repository->full_name, $path, $this->ref());
+        $entries = $this->provider->directory($this->repository, $path, $this->ref());
 
         if ($entries === null) {
             return $this->error("{$path} is not a directory on {$this->ref()}.");
@@ -168,7 +176,11 @@ class RepositoryTools
         usort($entries, fn ($a, $b) => [$a['type'] !== 'dir', $a['name']] <=> [$b['type'] !== 'dir', $b['name']]);
         $shown = array_slice($entries, 0, self::MAX_LIST_ENTRIES);
 
-        $lines = array_map(fn ($e) => $e['type'] === 'dir' ? "{$e['name']}/" : "{$e['name']} ({$e['size']} bytes)", $shown);
+        $lines = array_map(fn ($e) => match (true) {
+            $e['type'] === 'dir' => "{$e['name']}/",
+            $e['size'] === null => $e['name'],
+            default => "{$e['name']} ({$e['size']} bytes)",
+        }, $shown);
 
         if (count($entries) > count($shown)) {
             $lines[] = '('.(count($entries) - count($shown)).' more entries not shown; use find_files with a pattern to narrow down)';
@@ -186,7 +198,7 @@ class RepositoryTools
             return $this->error('Give a pattern such as **/user.role.*.yml.');
         }
 
-        $tree = $this->tree ??= $this->github->repositoryTree($this->installationId(), $this->repository->full_name, $this->ref());
+        $tree = $this->tree ??= $this->provider->tree($this->repository, $this->ref());
         $regex = $this->patternRegex($pattern);
         $byName = ! str_contains($pattern, '/');
 
@@ -200,7 +212,7 @@ class RepositoryTools
         }
 
         if ($tree['truncated']) {
-            $lines[] = '(GitHub returned only part of this very large repository, so some files may be missing here; use list_directory to browse a folder directly)';
+            $lines[] = '('.$this->provider->name().' returned only part of this very large repository, so some files may be missing here; use list_directory to browse a folder directly)';
         }
 
         return $this->result(implode("\n", $lines));
@@ -227,10 +239,10 @@ class RepositoryTools
         }
 
         $this->searches++;
-        $found = $this->github->searchCode($this->installationId(), $this->repository->full_name, $query);
+        $found = $this->provider->searchCode($this->repository, $query);
 
         if ($found['items'] === []) {
-            return $this->result('No matches. GitHub code search does not index every file, so try find_files or read_file if you know where to look.');
+            return $this->result('No matches. Code search does not index every file, so try find_files or read_file if you know where to look.');
         }
 
         $lines = ["{$found['total']} matching files".($found['total'] > count($found['items']) ? ', first '.count($found['items']).' shown' : '').':'];
@@ -264,7 +276,7 @@ class RepositoryTools
             return $this->error('You have read as much as one reply allows. Answer with what you have, and say what you would check next.');
         }
 
-        $content = $this->github->fileContent($this->installationId(), $this->repository->full_name, $path, $this->ref());
+        $content = $this->provider->fileContent($this->repository, $path, $this->ref());
 
         if ($content === null) {
             return $this->error("{$path} does not exist on {$this->ref()}. Use find_files to look for it.");
@@ -324,11 +336,6 @@ class RepositoryTools
         ]);
 
         return '#^'.$regex.'$#i';
-    }
-
-    private function installationId(): int
-    {
-        return (int) $this->repository->installation->installation_id;
     }
 
     private function ref(): string

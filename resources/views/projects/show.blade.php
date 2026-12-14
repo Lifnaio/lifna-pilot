@@ -14,10 +14,13 @@
 
             @forelse ($repositories as $repository)
                 <div class="flex items-center gap-3 border-t border-slate-100 px-6 py-3 first:border-t-0">
-                    <iconify-icon icon="lucide:github" class="text-slate-500"></iconify-icon>
+                    <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-slate-500" title="{{ $repository->providerName() }}"></iconify-icon>
                     <div class="min-w-0 flex-1">
                         <p class="truncate text-sm font-medium text-slate-800">{{ $repository->full_name }}</p>
-                        <p class="text-xs text-slate-500">{{ $repository->pullRequestBase() }} · {{ $repository->private ? 'Private' : 'Public' }}@if ($repository->branch_pattern) · branches <code>{{ $repository->branch_pattern }}</code>@endif</p>
+                        <p class="text-xs text-slate-500">@if ($repository->isGitLab()){{ $repository->gitlab_host }} · @endif{{ $repository->pullRequestBase() }} · {{ $repository->private ? 'Private' : 'Public' }}@if ($repository->branch_pattern) · branches <code>{{ $repository->branch_pattern }}</code>@endif</p>
+                        @if ($repository->isGitLab() && ! $repository->gitlab_connection_id)
+                            <p class="text-xs text-amber-700">Pilot can't read this repository: the GitLab token that linked it was removed. Remove it and add it again with your own token.</p>
+                        @endif
                     </div>
                     @if ($canUpdate)
                         <a href="{{ route('projects.repositories.settings', [$project, $repository]) }}" class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-purple-700" title="Repository settings" aria-label="Settings for {{ $repository->full_name }}">
@@ -34,11 +37,11 @@
                 </div>
             @empty
                 <x-lifna::empty-state
-                    icon="lucide:github"
+                    icon="lucide:git-branch"
                     title="No repositories yet"
                     :description="$canUpdate
-                        ? 'Add a GitHub repository so Pilot can work on it. Pilot only sees repositories you choose.'
-                        : 'An owner or admin can add GitHub repositories to this project.'">
+                        ? 'Add a GitHub or GitLab repository so Pilot can work on it. Pilot only sees repositories you choose.'
+                        : 'An owner or admin can add repositories to this project.'">
                     @if ($canUpdate)
                         <x-slot:action>
                             <x-lifna::button icon="lucide:plus" :href="route('projects.repositories.create', $project)">Add repository</x-lifna::button>

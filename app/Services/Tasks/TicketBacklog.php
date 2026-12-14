@@ -183,7 +183,7 @@ class TicketBacklog
             $assignee = $user->github_username;
         }
 
-        $repositories = $project->repositories()->with('installation')->orderBy('full_name')->limit(self::MAX_REPOSITORIES)->get();
+        $repositories = $project->repositories()->onGitHub()->with('installation')->orderBy('full_name')->limit(self::MAX_REPOSITORIES)->get();
 
         $label = $filters['label'] !== '' ? $filters['label'] : null;
 

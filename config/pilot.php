@@ -44,6 +44,12 @@ return [
         'pickup_per_run' => 10,
     ],
 
+    'gitlab' => [
+        // GitLab sites people may connect with their own personal access token. Pilot calls only these hosts,
+        // over HTTPS, and never follows redirects. Self-managed instances are not supported yet (docs/gitlab.md).
+        'hosts' => array_values(array_filter(array_map('trim', explode(',', (string) env('PILOT_GITLAB_HOSTS', 'git.drupalcode.org,gitlab.com'))))),
+    ],
+
     'hosting' => [
         // Hosting platforms teams can connect, read-only. Each implements App\Services\Hosting\HostingProvider.
         'providers' => [

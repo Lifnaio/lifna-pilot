@@ -49,6 +49,11 @@ return [
         ],
     ],
 
+    // Messages from the Contact support form are emailed here. Leave empty and the form tells people to ask whoever runs this installation instead.
+    'support' => [
+        'email' => env('PILOT_SUPPORT_EMAIL'),
+    ],
+
     // Shown on the public privacy page. Self-hosters should set their own: the operator is whoever runs this installation.
     'privacy' => [
         'operator' => env('PILOT_OPERATOR_NAME'),

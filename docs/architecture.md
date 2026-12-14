@@ -88,7 +88,7 @@ Every UI action calls the same service as the JSON API (`/api/v1`, Sanctum token
 
 ## Extension points
 
-Interfaces with one working reference implementation each, documented in `docs/extending/` as they land: `ModelProvider`, `AgentRuntime`, `GitProvider` (read side: GitHub and GitLab, see `docs/gitlab.md`), `TaskSource` (GitHub Issues, Jira; Linear and GitLab later), `HostingProvider` with capability interfaces such as `ProvidesPreviews` (Upsun; Lifna Core and a manual URL later), workflow stage handlers, test reporters, notification channels. Registered in config; no plugin marketplace.
+Interfaces with one working reference implementation each, documented in `docs/extending/` as they land: `ModelProvider`, `AgentRuntime`, `GitProvider` (read side: GitHub and GitLab; GitLab merge requests in `PlanImplementer`, see `docs/gitlab.md`), `TaskSource` (GitHub Issues, Jira; Linear and GitLab later), `HostingProvider` with capability interfaces such as `ProvidesPreviews` (Upsun; Lifna Core and a manual URL later), workflow stage handlers, test reporters, notification channels. Registered in config; no plugin marketplace.
 
 ## Operating models
 

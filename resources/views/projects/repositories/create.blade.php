@@ -46,7 +46,7 @@
             @endif
         </x-lifna::card>
 
-        <x-lifna::card title="Accounts" subtitle="Where Pilot finds repositories. GitLab tokens are yours: Pilot reads GitLab as you." padding="p-0" data-repository-accounts>
+        <x-lifna::card title="Accounts" subtitle="Where Pilot finds repositories. GitLab tokens are yours: Pilot works in GitLab as you." padding="p-0" data-repository-accounts>
             <ul class="divide-y divide-slate-100">
                 @foreach ($available as $group)
                     <li class="flex items-center gap-3 px-6 py-3">
@@ -81,6 +81,7 @@
 
                 @foreach ($gitlabSites as $site)
                     @php($showForm = old('host') === $site['host'] && $errors->has('token'))
+                    @php($readOnly = $site['connection'] && $site['connection']->scopes !== null && ! in_array('api', $site['connection']->scopes, true))
                     <li class="px-6 py-3" data-gitlab-site="{{ $site['host'] }}">
                         <div class="flex items-center gap-3">
                             <iconify-icon icon="lucide:gitlab" class="text-lg {{ $site['connection'] ? 'text-slate-500' : 'text-slate-400' }}"></iconify-icon>
@@ -90,6 +91,7 @@
                                     <p class="text-xs text-slate-500">
                                         {{ $site['connection']->gitlab_username }} · token ending <span class="font-mono">{{ $site['connection']->token_hint }}</span>
                                         @if ($site['connection']->expires_at) · expires {{ $site['connection']->expires_at->format('j M Y') }} @endif
+                                        @if ($readOnly) · read only, so no merge requests @endif
                                     </p>
                                 @else
                                     <p class="text-xs text-slate-500">{{ $site['host'] === 'git.drupalcode.org' ? 'Drupal.org projects you maintain' : 'GitLab projects you can push to' }}</p>
@@ -110,7 +112,7 @@
                             <p class="mt-2 text-xs text-amber-700">{{ $site['error'] }}</p>
                         @endif
 
-                        @if (! $site['connection'] || $site['error'])
+                        @if (! $site['connection'] || $site['error'] || $readOnly)
                             <details class="group mt-2 ml-8" @if ($showForm) open @endif>
                                 <summary class="inline-flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-purple-700 hover:text-purple-800">
                                     <iconify-icon icon="lucide:key-round"></iconify-icon> {{ $site['connection'] ? 'Replace token' : 'Add your token' }}
@@ -126,7 +128,7 @@
                                         @if (old('host') === $site['host'])
                                             <x-lifna::field-error :messages="$errors->get('token')" />
                                         @endif
-                                        <p class="mt-1 text-xs text-slate-500">On {{ $site['host'] }}, go to Preferences, then Access tokens, and generate a legacy token with the read_api scope and an expiry date. Pilot stores it encrypted and never shows it again.</p>
+                                        <p class="mt-1 text-xs text-slate-500">On {{ $site['host'] }}, go to Preferences, then Access tokens, and generate a legacy token with an expiry date. Tick the api scope so Pilot can open draft merge requests as you, or only read_api if Pilot should just read. Pilot stores the token encrypted and never shows it again.</p>
                                     </div>
                                     <x-lifna::button size="sm" icon="lucide:check">Save and verify</x-lifna::button>
                                 </form>

@@ -720,13 +720,81 @@ test('the agent cannot write files outside its own list, secrets or workflows', 
     'path traversal' => [['../x'], '../x'],
 ]);
 
-test('approving a plan on a GitLab repository says merge requests are not available yet, and writes nothing', function () {
+/** A task with a proposed plan on a git.drupalcode.org repository linked with $owner's token (the approver's by default). */
+function gitlabTaskWithPlan(?array $scopes = ['api'], ?User $owner = null): array
+{
     [$user, $project, $task] = taskWithPlan();
     $connection = $project->organisation->gitlabConnections()->create([
-        'user_id' => $user->id, 'host' => 'git.drupalcode.org', 'token' => 'glpat-abcdefghijklmnop', 'token_hint' => 'mnop',
-        'gitlab_user_id' => 1, 'gitlab_username' => 'sam', 'verified_at' => now(),
+        'user_id' => ($owner ?? $user)->id, 'host' => 'git.drupalcode.org', 'token' => 'glpat-abcdefghijklmnop', 'token_hint' => 'mnop',
+        'gitlab_user_id' => 1, 'gitlab_username' => 'sam', 'scopes' => $scopes, 'verified_at' => now(),
     ]);
-    $task->repository->update(['provider' => 'gitlab', 'github_installation_id' => null, 'github_repository_id' => null, 'gitlab_connection_id' => $connection->id, 'gitlab_host' => 'git.drupalcode.org', 'gitlab_project_id' => 77]);
+    $task->repository->update(['provider' => 'gitlab', 'github_installation_id' => null, 'github_repository_id' => null, 'gitlab_connection_id' => $connection->id, 'gitlab_host' => 'git.drupalcode.org', 'gitlab_project_id' => 77, 'full_name' => 'project/shop']);
+
+    return [$user, $project, $task->fresh()];
+}
+
+function fakeGitLabWrites(array $overrides = []): void
+{
+    // array_merge keeps each default's place, so the catch-all stays last and an override replaces its default.
+    Http::fake(array_merge([
+        'git.drupalcode.org/api/v4/projects/77/repository/branches/*' => Http::response(['name' => 'main', 'commit' => ['id' => 'base123']]),
+        'git.drupalcode.org/api/v4/projects/77/repository/files/CLAUDE.md/raw*' => Http::response(['message' => '404 File Not Found'], 404),
+        'git.drupalcode.org/api/v4/projects/77/repository/files/composer.json/raw*' => Http::response('{"name":"drupal/shop"}'),
+        'git.drupalcode.org/api/v4/projects/77/repository/commits' => Http::response(['id' => 'commit222abcdef'], 201),
+        'git.drupalcode.org/api/v4/projects/77/merge_requests' => Http::response(['iid' => 5, 'web_url' => 'https://git.drupalcode.org/project/shop/-/merge_requests/5'], 201),
+        'git.drupalcode.org/*' => Http::response([]),
+    ], $overrides));
+}
+
+test('approving a plan on a GitLab repository commits the files and opens a draft merge request that says it is AI-assisted', function () {
+    [$user, $project, $task] = gitlabTaskWithPlan();
+    fakeGitLabWrites();
+    fakeClaude(...implementationReplies([['path' => 'CLAUDE.md', 'content' => "# Shop\n"], ['path' => 'composer.json', 'content' => "{}\n"]], ['CLAUDE.md', 'composer.json']));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]))->assertRedirect();
+
+    $task->refresh();
+    expect($task->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->pull_request_number)->toBe(5)
+        ->and($task->pull_request_url)->toBe('https://git.drupalcode.org/project/shop/-/merge_requests/5')
+        ->and($task->branch)->toBe("pilot/task-{$task->id}-docs");
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe('complete')
+        ->and($last->body)->toContain('merge request !5')->toContain('as sam')->toContain('review it on GitLab');
+
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/projects/77/repository/commits')
+        && $r->hasHeader('PRIVATE-TOKEN', 'glpat-abcdefghijklmnop')
+        && $r['branch'] === "pilot/task-{$task->id}-docs" && $r['start_sha'] === 'base123'
+        && $r['actions'] === [
+            ['action' => 'create', 'file_path' => 'CLAUDE.md', 'content' => "# Shop\n"],
+            ['action' => 'update', 'file_path' => 'composer.json', 'content' => "{}\n"],
+        ]);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/projects/77/merge_requests') && $r->method() === 'POST'
+        && $r['title'] === 'Draft: Add CLAUDE.md' && $r['target_branch'] === 'main' && $r['source_branch'] === "pilot/task-{$task->id}-docs"
+        && str_contains($r['description'], 'AI-assisted: Lifna Pilot used Claude') && str_contains($r['description'], "which {$user->name} approved"));
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), 'api.github.com') || str_contains($r->url(), '/notes') || str_contains($r->url(), '/merge?'));
+
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Merge request open')->assertSee('!5');
+});
+
+test('a merge request for a picked-up GitLab issue mentions it, and closes it only when the repository says so', function (bool $close, string $keyword) {
+    [$user, $project, $task] = gitlabTaskWithPlan();
+    $task->update(['source' => Task::SOURCE_GITLAB_ISSUE, 'external_id' => 'project/shop#12']);
+    $task->repository->update(['close_issue_on_merge' => $close]);
+    fakeGitLabWrites();
+    fakeClaude(...implementationReplies());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/merge_requests') && str_contains($r['description'], "{$keyword} #12"));
+})->with([
+    'refs' => [false, 'Refs'],
+    'closes' => [true, 'Closes'],
+]);
+
+test('a read-only GitLab token is refused before Claude is asked anything', function () {
+    [$user, $project, $task] = gitlabTaskWithPlan(['read_api']);
     Http::fake();
     $sent = fakeClaude();
 
@@ -734,11 +802,102 @@ test('approving a plan on a GitLab repository says merge requests are not availa
 
     $last = $task->messages()->reorder('id', 'desc')->first();
     expect($last->status)->toBe('failed')
-        ->and($last->error)->toContain("Pilot can't open merge requests on GitLab yet")
+        ->and($last->error)->toContain('can only read')->toContain('api scope')
         ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED)
         ->and($sent)->toHaveCount(0);
     Http::assertNothingSent();
 });
+
+test('a GitLab token whose owner has left the team is never used to write', function () {
+    $leaver = User::factory()->create();
+    [$user, $project, $task] = gitlabTaskWithPlan(['api'], $leaver);
+    Http::fake();
+    $sent = fakeClaude();
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->messages()->reorder('id', 'desc')->first()->error)->toContain("Nobody's GitLab token is linked")
+        ->and($sent)->toHaveCount(0);
+    Http::assertNothingSent();
+});
+
+test('a taken GitLab branch name moves on to a numbered one', function () {
+    [$user, $project, $task] = gitlabTaskWithPlan();
+    fakeGitLabWrites(['git.drupalcode.org/api/v4/projects/77/repository/commits' => Http::sequence()
+        ->push(['message' => "A branch called 'pilot/task-1-docs' already exists."], 400)
+        ->push(['id' => 'commit333'], 201)]);
+    fakeClaude(...implementationReplies());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->branch)->toBe("pilot/task-{$task->id}-docs-2");
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/merge_requests') && $r['source_branch'] === "pilot/task-{$task->id}-docs-2");
+});
+
+test('GitLab refusals say what to fix, and a blocked call on git.drupalcode.org is not taken for success', function (int $status, string $error) {
+    [$user, $project, $task] = gitlabTaskWithPlan();
+    fakeGitLabWrites(['git.drupalcode.org/api/v4/projects/77/merge_requests' => Http::response('', $status, $status === 301 ? ['Location' => 'https://www.drupal.org/'] : [])]);
+    fakeClaude(...implementationReplies());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe('failed')
+        ->and($last->error)->toContain($error)
+        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED)
+        ->and($task->fresh()->pull_request_number)->toBeNull();
+})->with([
+    'forbidden' => [403, "sam's token needs the api scope"],
+    'blocked by redirect' => [301, "git.drupalcode.org doesn't allow this change through its API"],
+]);
+
+test('a follow-up plan on an open merge request adds a disclosed commit to its branch and posts nothing on GitLab', function () {
+    [$user, $project, $task] = gitlabTaskWithPlan();
+    $task->update(['branch' => 'pilot/task-1-docs', 'pull_request_number' => 5, 'pull_request_url' => 'https://git.drupalcode.org/project/shop/-/merge_requests/5']);
+    fakeGitLabWrites();
+    fakeClaude(...implementationReplies());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe('complete')
+        ->and($last->body)->toContain("I've pushed `commit2` to [merge request !5]")
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
+
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/repository/branches/pilot%2Ftask-1-docs'));
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/repository/commits') && $r['branch'] === 'pilot/task-1-docs'
+        && ! isset($r['start_sha']) && str_contains($r['commit_message'], 'AI-assisted'));
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/merge_requests') || str_contains($r->url(), '/notes'));
+});
+
+test('a GitLab follow-up stops if someone pushed to the branch while Pilot was writing', function () {
+    [$user, $project, $task] = gitlabTaskWithPlan();
+    $task->update(['branch' => 'pilot/task-1-docs', 'pull_request_number' => 5, 'pull_request_url' => 'https://git.drupalcode.org/project/shop/-/merge_requests/5']);
+    fakeGitLabWrites(['git.drupalcode.org/api/v4/projects/77/repository/branches/*' => Http::sequence()
+        ->push(['commit' => ['id' => 'base123']])
+        ->push(['commit' => ['id' => 'someone-else']])]);
+    fakeClaude(...implementationReplies());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->messages()->reorder('id', 'desc')->first()->error)->toContain('Someone pushed to pilot/task-1-docs');
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/repository/commits'));
+});
+
+test('a merged or closed GitLab merge request finishes the task when someone views it', function (string $state, string $status, string $said) {
+    [$user, $project, $task] = gitlabTaskWithPlan();
+    $task->update(['status' => Task::STATUS_PR_OPEN, 'branch' => 'pilot/task-1-docs', 'pull_request_number' => 5, 'pull_request_url' => 'https://git.drupalcode.org/project/shop/-/merge_requests/5']);
+    Http::fake(['git.drupalcode.org/api/v4/projects/77/merge_requests/5' => Http::response(['state' => $state, 'merged_at' => $state === 'merged' ? '2026-12-14T10:00:00Z' : null, 'merged_by' => ['username' => 'chris']]), '*' => Http::response([])]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+
+    expect($task->fresh()->status)->toBe($status)
+        ->and($task->messages()->reorder('id', 'desc')->first()->body)->toContain($said);
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), 'api.github.com'));
+})->with([
+    'merged' => ['merged', Task::STATUS_MERGED, 'Merge request !5 was merged by @chris'],
+    'closed' => ['closed', Task::STATUS_PR_CLOSED, 'Reopen it on GitLab'],
+]);
 
 test('secret files are never read into the prompt', function () {
     [$user, $project, $task] = taskWithPlan();

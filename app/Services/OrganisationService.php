@@ -3,8 +3,10 @@
 namespace App\Services;
 
 use App\Enums\OrganisationRole;
+use App\Jobs\SyncBillingSeats;
 use App\Models\Organisation;
 use App\Models\User;
+use App\Services\Billing\Billing;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -12,7 +14,10 @@ use InvalidArgumentException;
 
 class OrganisationService
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly Billing $billing,
+    ) {}
 
     public function create(User $owner, string $name, bool $personal = false): Organisation
     {
@@ -42,8 +47,11 @@ class OrganisationService
             throw new InvalidArgumentException('That user is already a member.');
         }
 
+        $this->billing->assertCanAddSeat($organisation, $role);
+
         $organisation->members()->attach($member->id, ['role' => $role]);
         $this->audit->record($organisation, $actor, 'member.added', $member, ['role' => $role->value]);
+        SyncBillingSeats::dispatchAfterResponse($organisation);
     }
 
     public function changeRole(Organisation $organisation, User $actor, User $member, OrganisationRole $role): void
@@ -56,9 +64,13 @@ class OrganisationService
                 $this->assertAnotherOwner($organisation, $member);
             }
 
+            $this->billing->assertCanAddSeat($organisation, $role, $current);
+
             $organisation->members()->updateExistingPivot($member->id, ['role' => $role]);
             $this->audit->record($organisation, $actor, 'member.role_changed', $member, ['from' => $current->value, 'to' => $role->value]);
         });
+
+        SyncBillingSeats::dispatchAfterResponse($organisation);
     }
 
     public function removeMember(Organisation $organisation, User $actor, User $member): void
@@ -78,6 +90,8 @@ class OrganisationService
             $organisation->members()->detach($member->id);
             $this->audit->record($organisation, $actor, 'member.removed', $member);
         });
+
+        SyncBillingSeats::dispatchAfterResponse($organisation);
     }
 
     /**

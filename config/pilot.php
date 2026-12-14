@@ -49,6 +49,24 @@ return [
         ],
     ],
 
+    // Paid plans for Lifna-managed Pilot (docs/billing.md). Off unless the operator turns it on, so a
+    // self-hosted install never needs Stripe or a Lifna account and has no plan limits.
+    'billing' => [
+        'enabled' => (bool) env('PILOT_BILLING', false),
+        'prices' => [
+            'monthly' => env('PILOT_STRIPE_PRICE_MONTHLY'),
+            'yearly' => env('PILOT_STRIPE_PRICE_YEARLY'),
+        ],
+        // Shown on the billing page; Stripe's prices are what is charged.
+        'seat_price' => ['monthly' => 15, 'yearly' => 12],
+        // What a team gets on Starter, the free plan. Reviewers and viewers never count as people here.
+        'starter' => [
+            'projects' => 1,
+            'paid_seats' => 3,
+            'tasks_per_month' => 25,
+        ],
+    ],
+
     // Shown on the public privacy page. Self-hosters should set their own: the operator is whoever runs this installation.
     'privacy' => [
         'operator' => env('PILOT_OPERATOR_NAME'),

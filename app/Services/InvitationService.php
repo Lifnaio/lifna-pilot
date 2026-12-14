@@ -4,10 +4,12 @@ namespace App\Services;
 
 use App\Actions\Fortify\CreateNewUser;
 use App\Enums\OrganisationRole;
+use App\Jobs\SyncBillingSeats;
 use App\Models\Organisation;
 use App\Models\OrganisationInvitation;
 use App\Models\User;
 use App\Notifications\OrganisationInvitationNotification;
+use App\Services\Billing\Billing;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -22,6 +24,7 @@ class InvitationService
     public function __construct(
         private readonly OrganisationService $organisations,
         private readonly AuditLogger $audit,
+        private readonly Billing $billing,
     ) {}
 
     public function invite(Organisation $organisation, User $actor, string $email, OrganisationRole $role): OrganisationInvitation
@@ -36,6 +39,10 @@ class InvitationService
         if ($organisation->members()->whereRaw('lower(email) = ?', [$email])->exists()) {
             throw new InvalidArgumentException('That person is already a member.');
         }
+
+        // A new invitation replaces any live one to the same address, so don't count that one twice.
+        $replacing = $organisation->invitations()->pending()->where('email', $email)->first();
+        $this->billing->assertCanAddSeat($organisation, $role, $replacing?->role);
 
         [$invitation, $token] = DB::transaction(function () use ($organisation, $actor, $email, $role): array {
             // One live invitation per address, so an old link can't be used after a new one with a different role.
@@ -88,7 +95,7 @@ class InvitationService
             throw new AuthorizationException('This invitation was sent to a different email address.');
         }
 
-        return DB::transaction(function () use ($invitation, $user): Organisation {
+        $organisation = DB::transaction(function () use ($invitation, $user): Organisation {
             $fresh = OrganisationInvitation::pending()->whereKey($invitation->id)->lockForUpdate()->first();
 
             if (! $fresh) {
@@ -106,6 +113,10 @@ class InvitationService
 
             return $organisation;
         });
+
+        SyncBillingSeats::dispatchAfterResponse($organisation);
+
+        return $organisation;
     }
 
     /**

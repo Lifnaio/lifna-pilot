@@ -13,6 +13,7 @@ use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Billing\Billing;
 use App\Services\Reports\BudgetGuard;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +25,7 @@ class TaskService
     public function __construct(
         private readonly AuditLogger $audit,
         private readonly BudgetGuard $budget,
+        private readonly Billing $billing,
     ) {}
 
     public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false): Task
@@ -87,6 +89,8 @@ class TaskService
     /** @param  array<string, mixed>  $attributes */
     private function start(Project $project, User $actor, array $attributes, bool $needsName = false, bool $overnight = false): Task
     {
+        $this->billing->assertCanStartTask($project->organisation);
+
         $task = DB::transaction(function () use ($project, $actor, $attributes): Task {
             $task = $project->tasks()->create([...$attributes, 'created_by' => $actor->id]);
 

@@ -55,12 +55,27 @@ class SpendReport
         return $this->summarise($rows)['cost'];
     }
 
-    private function base(Organisation $organisation, Carbon $from, Carbon $to, ?int $projectId): Builder
+    /**
+     * Estimated spend per team across the whole installation, for the super admin area.
+     *
+     * @return Collection<int, float> Keyed by organisation id.
+     */
+    public function perOrganisation(Carbon $from, Carbon $to): Collection
+    {
+        return $this->base(null, $from, $to, null)
+            ->selectRaw('p.organisation_id, m.model, '.self::BATCHED.' as batched, '.self::TOKENS)
+            ->groupBy('p.organisation_id', 'm.model', DB::raw(self::BATCHED))
+            ->get()
+            ->groupBy('organisation_id')
+            ->map(fn ($rows) => $this->summarise($rows)['cost']);
+    }
+
+    private function base(?Organisation $organisation, Carbon $from, Carbon $to, ?int $projectId): Builder
     {
         return DB::table('task_messages as m')
             ->join('tasks as t', 't.id', '=', 'm.task_id')
             ->join('projects as p', 'p.id', '=', 't.project_id')
-            ->where('p.organisation_id', $organisation->id)
+            ->when($organisation, fn ($q) => $q->where('p.organisation_id', $organisation->id))
             ->where('m.role', TaskMessage::ROLE_ASSISTANT)
             ->whereNotNull('m.model')
             ->whereBetween('m.created_at', [$from, $to])

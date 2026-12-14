@@ -190,7 +190,7 @@ test('an admin can add a repository the installation can see', function () {
     $this->actingAs($user)->get(route('projects.repositories.create', $project))
         ->assertOk()->assertSee('acme/shop')->assertSee('acme/blog');
 
-    $this->post(route('projects.repositories.store', $project), ['installation_id' => $installation->id, 'repository_id' => 7])
+    $this->post(route('projects.repositories.store', $project), ['source' => 'github:'.$installation->id.':7'])
         ->assertRedirect(route('projects.show', $project));
 
     $repo = ProjectRepository::sole();
@@ -205,7 +205,7 @@ test('a repository id the installation cannot see is rejected', function () {
     $installation = GitHubInstallation::factory()->for($organisation)->create();
     fakeGitHub(repositories: [ghRepo(7, 'acme/shop')]);
 
-    $this->actingAs($user)->post(route('projects.repositories.store', $project), ['installation_id' => $installation->id, 'repository_id' => 999])
+    $this->actingAs($user)->post(route('projects.repositories.store', $project), ['source' => 'github:'.$installation->id.':999'])
         ->assertSessionHasErrors('repository_id');
 
     expect(ProjectRepository::count())->toBe(0);
@@ -217,7 +217,7 @@ test('another organisation\'s installation cannot be used', function () {
     $foreign = GitHubInstallation::factory()->create();
     fakeGitHub(repositories: [ghRepo(7, 'victim/secret')]);
 
-    $this->actingAs($user)->post(route('projects.repositories.store', $project), ['installation_id' => $foreign->id, 'repository_id' => 7])
+    $this->actingAs($user)->post(route('projects.repositories.store', $project), ['source' => 'github:'.$foreign->id.':7'])
         ->assertNotFound();
 
     expect(ProjectRepository::count())->toBe(0);
@@ -231,7 +231,7 @@ test('developers cannot add or remove repositories', function () {
     $repo = ProjectRepository::factory()->for($project)->create(['github_installation_id' => $installation->id]);
 
     $this->actingAs($user)->get(route('projects.repositories.create', $project))->assertForbidden();
-    $this->post(route('projects.repositories.store', $project), ['installation_id' => $installation->id, 'repository_id' => 1])->assertForbidden();
+    $this->post(route('projects.repositories.store', $project), ['source' => 'github:'.$installation->id.':1'])->assertForbidden();
     $this->delete(route('projects.repositories.destroy', [$project, $repo]))->assertForbidden();
 });
 

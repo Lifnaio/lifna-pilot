@@ -59,21 +59,33 @@ class ProjectRepositoryController extends Controller
         ]);
     }
 
-    public function store(Request $request, Project $project): RedirectResponse
+    public function store(Request $request, Project $project, GitLabConnectionService $connections): RedirectResponse
     {
         $this->authorize('update', $project);
 
+        // One picker covers every source, so each option names its own: github:{installation}:{repository} or gitlab:{host}:{project}.
         $data = $request->validate([
-            'installation_id' => ['required', 'integer'],
-            'repository_id' => ['required', 'integer'],
-        ]);
+            'source' => ['required', 'string', 'max:300', 'regex:/^(github:\d+|gitlab:[a-z0-9.-]+):\d+$/i'],
+        ], ['source.*' => 'Choose a repository.']);
 
-        $installation = $project->organisation->githubInstallations()->findOrFail($data['installation_id']);
+        [$kind, $account, $id] = explode(':', $data['source']);
 
-        try {
-            $repository = $this->repositories->add($project, $request->user(), $installation, (int) $data['repository_id']);
-        } catch (RequestException) {
-            return back()->with('error', 'GitHub could not be reached. Please try again.');
+        if ($kind === 'github') {
+            $installation = $project->organisation->githubInstallations()->findOrFail((int) $account);
+
+            try {
+                $repository = $this->repositories->add($project, $request->user(), $installation, (int) $id);
+            } catch (RequestException|ConnectionException) {
+                return back()->with('error', 'GitHub could not be reached. Please try again.');
+            }
+        } else {
+            $connection = $connections->connectionFor($project->organisation, $request->user(), strtolower($account)) ?? abort(404);
+
+            try {
+                $repository = $this->repositories->addFromGitLab($project, $request->user(), $connection, (int) $id);
+            } catch (RequestException|ConnectionException) {
+                return back()->with('error', "{$connection->host} could not be reached. Please try again.");
+            }
         }
 
         return redirect()->route('projects.show', $project)->with('status', "Added {$repository->full_name}.");

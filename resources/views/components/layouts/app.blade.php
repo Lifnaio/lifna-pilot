@@ -143,6 +143,12 @@
                         @endcan
                     </x-sidebar.section>
                 @endif
+
+                @if (auth()->user()->isSuperAdmin())
+                    <x-sidebar.section label="Platform">
+                        <x-sidebar.link :href="route('admin.overview')" icon="lucide:shield-check" :active="request()->routeIs('admin.*')">Super admin</x-sidebar.link>
+                    </x-sidebar.section>
+                @endif
             </nav>
 
             {{-- Account --}}

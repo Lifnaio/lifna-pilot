@@ -220,6 +220,55 @@ class GitLabClient
         return ['total' => (int) ($response->header('X-Total') ?: count($items)), 'items' => $items];
     }
 
+    /**
+     * Open issues, most recently updated first. $labels must all be present; $assignee is a GitLab username.
+     *
+     * @param  list<string>  $labels
+     * @return array{issues: list<array{number: int, title: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string}>, more: bool}
+     */
+    public function openIssues(GitLabConnection $connection, int $projectId, array $labels = [], ?string $assignee = null): array
+    {
+        $response = $this->for($connection)->get("/projects/{$projectId}/issues", array_filter([
+            'state' => 'opened', 'order_by' => 'updated_at', 'sort' => 'desc', 'per_page' => 50,
+            'labels' => $labels === [] ? null : implode(',', $labels),
+            'assignee_username' => $assignee,
+        ]))->throw();
+
+        return [
+            'issues' => array_map(fn (array $issue) => $this->issueSummary($issue), $response->json()),
+            'more' => $this->hasNextPage($response),
+        ];
+    }
+
+    /** @return array{number: int, title: string, body: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string}|null */
+    public function issue(GitLabConnection $connection, int $projectId, int $iid): ?array
+    {
+        $response = $this->for($connection)->get("/projects/{$projectId}/issues/{$iid}");
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        $issue = $response->throw()->json();
+
+        return [...$this->issueSummary($issue), 'body' => (string) ($issue['description'] ?? '')];
+    }
+
+    /** @return array{number: int, title: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string} */
+    private function issueSummary(array $issue): array
+    {
+        return [
+            'number' => (int) $issue['iid'],
+            'title' => (string) $issue['title'],
+            'url' => (string) $issue['web_url'],
+            'author' => (string) ($issue['author']['username'] ?? 'unknown'),
+            'labels' => array_values(array_map('strval', $issue['labels'] ?? [])),
+            'assignees' => collect($issue['assignees'] ?? [])->map(fn ($user) => (string) ($user['username'] ?? ''))->filter()->values()->all(),
+            'comments' => (int) ($issue['user_notes_count'] ?? 0),
+            'updated_at' => (string) ($issue['updated_at'] ?? ''),
+        ];
+    }
+
     /** @return array{id: int, full_name: string, default_branch: string, private: bool} */
     private function summary(array $project): array
     {

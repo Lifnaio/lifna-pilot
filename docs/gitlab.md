@@ -23,6 +23,12 @@ Drupal.org's GitLab has rules that shape later stages:
 - [GitLab operations](https://project.pages.drupalcode.org/groupsdrupalorg/gitlab-operations/): reads work over the API; triggering pipelines and changing project settings are blocked; git pushes are SSH only.
 - [AI policy](https://www.drupal.org/docs/develop/issues/issue-procedures-and-etiquette/policy-on-the-use-of-ai-when-contributing-to-drupal): AI-written work must be disclosed by a person, posters are responsible for everything they post, and unreviewed AI comments, abandoned failing merge requests and AI code added to someone else's merge request can lead to a ban (O8).
 
+## Issues
+
+Open issues from linked GitLab repositories appear on the Tickets tab, read with the token that linked the repository. "Assigned to me" uses the viewer's own GitLab username, so it needs their own token on that site. Each repository's settings choose whether its issues appear and which labels they must all have (GitHub repositories use the same settings). Picking an issue up starts a task with the issue text as untrusted task text; Pilot never writes to the issue.
+
+Drupal.org projects that still use the drupal.org issue queue rather than GitLab issues aren't covered yet.
+
 ## Not built yet
 
-Draft merge requests, merge request follow-up, GitLab issues as a ticket source, issue forks for contributors who aren't maintainers, sign in with GitLab and self-managed instances.
+Draft merge requests, merge request follow-up, the drupal.org issue queue, issue forks for contributors who aren't maintainers, sign in with GitLab and self-managed instances.

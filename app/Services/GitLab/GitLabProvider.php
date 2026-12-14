@@ -41,7 +41,7 @@ class GitLabProvider implements GitProvider
         return $this->gitlab->searchCode($this->connection($repository), $repository->gitlab_project_id, $query);
     }
 
-    private function connection(ProjectRepository $repository): GitLabConnection
+    public function connection(ProjectRepository $repository): GitLabConnection
     {
         $connection = $repository->gitlabConnection;
 

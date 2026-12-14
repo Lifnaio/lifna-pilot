@@ -18,13 +18,7 @@
 <p>Each plan is numbered (v1, v2 and so on). Approval belongs to one version: a new plan replaces the old one, so an approval never carries over to content nobody has read.</p>
 
 <h2>Who can approve</h2>
-<p>An owner or admin chooses who can approve plans under <strong>Team → Members → Who can approve</strong>:</p>
-<ul>
-    @foreach (\App\Enums\OrganisationRole::approverChoices() as $choice)
-        <li>{{ $choice->approverChoiceLabel() }}</li>
-    @endforeach
-</ul>
-<p>To let one developer or reviewer approve as well, without changing the team's setting or their role, tick <strong>Plan approver</strong> next to their name on the same page. Each plan says who can approve it. Viewers can never approve.</p>
+<p>Owners and admins can always approve. They choose which developers and reviewers can approve as well under <strong>Team → Members → Approvers</strong>, one person at a time, so one developer can approve while others can't. Each plan says who can approve it. Viewers can never approve.</p>
 
 <h2>How detailed plans are</h2>
 <p>Owners and admins choose under <strong>AI providers → Plan detail</strong>:</p>

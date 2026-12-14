@@ -644,7 +644,6 @@ test('only approvers can post, and only on their own team\'s tasks', function ()
 
     $this->actingAs($viewer)->post(route('projects.tasks.jira-comments.post', [$project, $task, $comment]), ['body' => 'x'])->assertForbidden();
     $this->actingAs($viewer)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('Post to Jira')->assertSee('Waiting for');
-    $organisation->update(['approver_role' => OrganisationRole::Admin]);
     $this->actingAs($developer)->post(route('projects.tasks.jira-comments.post', [$project, $task, $comment]), ['body' => 'x'])->assertForbidden();
     $this->actingAs(User::factory()->create())->post(route('projects.tasks.jira-comments.post', [$project, $task, $comment]), ['body' => 'x'])->assertNotFound();
 

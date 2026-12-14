@@ -2,29 +2,31 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\OrganisationRole;
-use App\Services\AuditLogger;
 use App\Services\CurrentOrganisation;
+use App\Services\OrganisationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use InvalidArgumentException;
 
 class ApprovalSettingsController extends Controller
 {
-    public function __invoke(Request $request, CurrentOrganisation $current, AuditLogger $audit): RedirectResponse
+    public function __invoke(Request $request, CurrentOrganisation $current, OrganisationService $organisations): RedirectResponse
     {
         $organisation = $current->for($request->user());
         abort_unless($organisation && ! $organisation->personal, 404);
         $this->authorize('manageMembers', $organisation);
 
         $data = $request->validate([
-            'approver_role' => ['required', Rule::in(array_map(fn ($r) => $r->value, OrganisationRole::approverChoices()))],
+            'approvers' => ['array'],
+            'approvers.*' => ['integer'],
         ]);
 
-        $from = $organisation->approverRole()->value;
-        $organisation->update(['approver_role' => $data['approver_role']]);
-        $audit->record($organisation, $request->user(), 'organisation.approvers_changed', $organisation, ['from' => $from, 'to' => $data['approver_role']]);
+        try {
+            $organisations->setApprovers($organisation, $request->user(), array_map('intval', $data['approvers'] ?? []));
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
-        return back()->with('status', 'Approval settings saved.');
+        return back()->with('status', 'Approvers saved.');
     }
 }

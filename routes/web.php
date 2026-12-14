@@ -12,6 +12,7 @@ use App\Http\Controllers\GitHubConnectionController;
 use App\Http\Controllers\GitHubIssueController;
 use App\Http\Controllers\GitHubSignInController;
 use App\Http\Controllers\GitHubWebhookController;
+use App\Http\Controllers\GitLabIssueController;
 use App\Http\Controllers\HelpController;
 use App\Http\Controllers\HostingSettingsController;
 use App\Http\Controllers\InvitationController;
@@ -92,7 +93,6 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/settings/members', [MemberController::class, 'index'])->name('members.index');
     Route::patch('/settings/members/{member}', [MemberController::class, 'update'])->name('members.update');
-    Route::put('/settings/members/{member}/approver', [MemberController::class, 'approver'])->name('members.approver');
     Route::delete('/settings/members/{member}', [MemberController::class, 'destroy'])->name('members.destroy');
     Route::put('/settings/approvals', ApprovalSettingsController::class)->name('settings.approvals');
     Route::post('/settings/invitations', [InvitationController::class, 'store'])->name('member-invitations.store');
@@ -103,6 +103,8 @@ Route::middleware('auth')->group(function () {
     Route::resource('projects.tasks', TaskController::class)->only(['create', 'store', 'show'])->scoped();
     Route::get('/projects/{project}/issues', [GitHubIssueController::class, 'index'])->name('projects.issues.index');
     Route::post('/projects/{project}/issues', [GitHubIssueController::class, 'store'])->name('projects.issues.store');
+    Route::post('/projects/{project}/gitlab-issues', [GitLabIssueController::class, 'store'])->name('projects.gitlab-issues.store');
+    Route::put('/projects/{project}/repositories/{repository}/tickets', [RepositorySettingsController::class, 'updateTickets'])->scopeBindings()->name('projects.repositories.tickets');
     Route::get('/projects/{project}/tickets', [TicketController::class, 'index'])->name('projects.tickets');
     Route::put('/projects/{project}/tickets/github-username', [TicketController::class, 'updateGitHubUsername'])->name('projects.tickets.github-username');
     Route::get('/projects/{project}/tasks/{task}/messages', [TaskController::class, 'messages'])->scopeBindings()->name('projects.tasks.messages');
@@ -123,7 +125,6 @@ Route::middleware('auth')->group(function () {
     Route::put('/projects/{project}/repositories/{repository}/hosting', [RepositoryHostingController::class, 'update'])->scopeBindings()->name('projects.repositories.hosting');
     Route::put('/projects/{project}/gitlab/token', [ProjectGitLabController::class, 'connect'])->middleware('throttle:10,1')->name('projects.gitlab.connect');
     Route::delete('/projects/{project}/gitlab/token', [ProjectGitLabController::class, 'disconnect'])->name('projects.gitlab.disconnect');
-    Route::post('/projects/{project}/gitlab/repositories', [ProjectGitLabController::class, 'store'])->name('projects.gitlab.repositories.store');
     Route::resource('projects.repositories', ProjectRepositoryController::class)->only(['create', 'store', 'destroy'])->scoped();
 
     Route::get('/help', [HelpController::class, 'index'])->name('help.index');

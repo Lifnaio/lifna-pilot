@@ -77,24 +77,8 @@
                             <p class="truncate text-xs text-slate-500">{{ $member->email }}</p>
                         </div>
 
-                        @if ($role->canReview() && ! $role->canManageMembers())
-                            @php($coveredByRole = $role->isAtLeast($organisation->approverRole()))
-                            @if ($canManage && ! $organisation->personal)
-                                <form method="POST" action="{{ route('members.approver', $member) }}">
-                                    @csrf
-                                    @method('PUT')
-                                    <label class="flex items-center gap-2 text-sm text-slate-600" @if ($coveredByRole) title="Every {{ mb_strtolower($role->label()) }} in this team can already approve plans." @endif>
-                                        <input type="hidden" name="approves_plans" value="0">
-                                        <input type="checkbox" name="approves_plans" value="1" onchange="this.form.requestSubmit()"
-                                            @checked($coveredByRole || $member->membership->approves_plans) @disabled($coveredByRole)
-                                            class="rounded border-slate-300 text-purple-700 focus:ring-purple-700 disabled:opacity-50">
-                                        Plan approver
-                                    </label>
-                                    <noscript><x-lifna::button size="sm" variant="secondary">Save</x-lifna::button></noscript>
-                                </form>
-                            @elseif ($member->membership->approves_plans)
-                                <x-lifna::badge tone="purple">Plan approver</x-lifna::badge>
-                            @endif
+                        @if ($role->canReview() && ! $role->canManageMembers() && $member->membership->approves_plans)
+                            <x-lifna::badge tone="purple">Approver</x-lifna::badge>
                         @endif
 
                         @if ($canEdit)
@@ -133,19 +117,35 @@
         </x-lifna::card>
 
         @if ($canManage)
-            <x-lifna::card title="Approvals" subtitle="Who can approve a task's plan before code is written, and sign off UAT before a pull request is ready.">
-                <form method="POST" action="{{ route('settings.approvals') }}" class="flex flex-wrap items-center gap-2">
-                    @csrf
-                    @method('PUT')
-                    <label for="approver_role" class="sr-only">Who can approve</label>
-                    <select id="approver_role" name="approver_role" class="rounded-lg border-slate-300 py-2 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
-                        @foreach (\App\Enums\OrganisationRole::approverChoices() as $choice)
-                            <option value="{{ $choice->value }}" @selected($organisation->approverRole() === $choice)>{{ $choice->approverChoiceLabel() }}</option>
-                        @endforeach
-                    </select>
-                    <x-lifna::button variant="secondary" icon="lucide:check">Save</x-lifna::button>
-                </form>
-                <p class="mt-2 text-xs text-slate-500">Agencies often choose owners and admins, or invite client contacts as reviewers so they can approve their own projects. To let one developer or reviewer approve as well, tick Plan approver next to their name.</p>
+            <x-lifna::card title="Approvers" subtitle="Who can approve a task's plan before code is written, and sign off UAT before a pull request is ready. Owners and admins always can.">
+                @php($candidates = $organisation->approverCandidates())
+                @if ($candidates->isEmpty())
+                    <p class="text-sm text-slate-600">Only owners and admins can approve. Developers and reviewers you invite can be chosen here.</p>
+                @else
+                    <form method="POST" action="{{ route('settings.approvals') }}" class="space-y-4">
+                        @csrf
+                        @method('PUT')
+                        <fieldset>
+                            <legend class="sr-only">Choose approvers</legend>
+                            <ul class="-my-2 divide-y divide-slate-100">
+                                @foreach ($candidates as $candidate)
+                                    <li>
+                                        <label class="flex cursor-pointer items-center gap-3 py-2.5">
+                                            <input type="checkbox" name="approvers[]" value="{{ $candidate->id }}" @checked($candidate->membership->approves_plans)
+                                                class="rounded border-slate-300 text-purple-700 focus:ring-purple-700">
+                                            <span class="min-w-0 flex-1">
+                                                <span class="block truncate text-sm font-medium text-slate-900">{{ $candidate->name }}</span>
+                                                <span class="block truncate text-xs text-slate-500">{{ $candidate->membership->role->label() }} · {{ $candidate->email }}</span>
+                                            </span>
+                                        </label>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        </fieldset>
+                        <x-lifna::button variant="secondary" icon="lucide:check">Save approvers</x-lifna::button>
+                    </form>
+                @endif
+                <p class="mt-3 text-xs text-slate-500">Agencies often invite client contacts as reviewers and tick them here, so they can approve their own projects.</p>
             </x-lifna::card>
         @endif
 
@@ -155,8 +155,6 @@
                     <dt class="font-medium text-slate-900">{{ $option->label() }}</dt>
                     <dd class="text-slate-600">{{ $option->description() }}</dd>
                 @endforeach
-                <dt class="font-medium text-slate-900">Plan approver</dt>
-                <dd class="text-slate-600">Added to a developer or reviewer so they can also approve plans and sign off UAT, whatever the team's approval setting</dd>
             </dl>
         </x-lifna::card>
 

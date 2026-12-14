@@ -66,6 +66,39 @@ class RepositorySettingsController extends Controller
         return redirect()->route('projects.repositories.settings', [$project, $repository])->with('status', 'Repository settings saved.');
     }
 
+    public function updateTickets(Request $request, Project $project, ProjectRepository $repository, AuditLogger $audit): RedirectResponse
+    {
+        $this->authorize('view', $project);
+        $this->authorize('update', $project);
+
+        $data = $request->validate([
+            'show_issues' => ['required', 'boolean'],
+            'issue_labels' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $labels = array_values(array_unique(array_filter(array_map('trim', explode(',', (string) ($data['issue_labels'] ?? ''))), 'strlen')));
+
+        // GitHub and GitLab labels can hold spaces and scoped "::" names, but a comma would split one label into two.
+        foreach ($labels as $label) {
+            if (mb_strlen($label) > 100 || ! preg_match('/^[\p{L}\p{N} _.:\/&+()-]+$/u', $label)) {
+                return back()->withInput()->withErrors(['issue_labels' => "\"{$label}\" isn't a label Pilot can search for. Use letters, numbers, spaces and . _ - : / & + ( )."]);
+            }
+        }
+
+        if (count($labels) > 10) {
+            return back()->withInput()->withErrors(['issue_labels' => 'Use at most 10 labels.']);
+        }
+
+        $repository->update(['show_issues' => (bool) $data['show_issues'], 'issue_labels' => $labels === [] ? null : $labels]);
+
+        $audit->record($project->organisation, $request->user(), 'repository.ticket_settings_updated', $repository, [
+            'show_issues' => $repository->show_issues,
+            'issue_labels' => $labels,
+        ]);
+
+        return redirect()->route('projects.repositories.settings', [$project, $repository])->with('status', 'Ticket settings saved.');
+    }
+
     /** @param  list<string>  $allowed */
     private function tokens(array $allowed): Closure
     {

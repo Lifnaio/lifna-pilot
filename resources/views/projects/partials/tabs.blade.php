@@ -3,6 +3,9 @@
     if ($canCreateTask) {
         $tabs[] = ['key' => 'tickets', 'label' => 'Tickets', 'icon' => 'lucide:inbox', 'url' => route('projects.tickets', $project)];
     }
+    if (auth()->user()?->can('update', $project)) {
+        $tabs[] = ['key' => 'settings', 'label' => 'Settings', 'icon' => 'lucide:settings', 'url' => route('projects.settings', $project)];
+    }
 @endphp
 
 @if (count($tabs) > 1)

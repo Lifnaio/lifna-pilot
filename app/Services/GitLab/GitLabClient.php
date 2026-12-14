@@ -4,6 +4,7 @@ namespace App\Services\GitLab;
 
 use App\Models\GitLabConnection;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 
@@ -252,6 +253,87 @@ class GitLabClient
         $issue = $response->throw()->json();
 
         return [...$this->issueSummary($issue), 'body' => (string) ($issue['description'] ?? '')];
+    }
+
+    /** The commit a branch points at, or null when the branch doesn't exist. */
+    public function branchHead(GitLabConnection $connection, int $projectId, string $branch): ?string
+    {
+        $response = $this->for($connection)->get("/projects/{$projectId}/repository/branches/".rawurlencode($branch));
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        if (! $response->successful()) {
+            throw new RequestException($response);
+        }
+
+        return (string) $response->json('commit.id');
+    }
+
+    /**
+     * Commits whole files in one commit through GitLab's commits API, so nothing is cloned or pushed.
+     * With $startSha the branch is created from that commit; without it the commit goes on top of the
+     * existing branch. Paths in $create are new files; the rest replace existing ones.
+     *
+     * @param  array<string, string>  $files
+     * @param  list<string>  $create
+     */
+    public function commit(GitLabConnection $connection, int $projectId, string $branch, ?string $startSha, array $files, array $create, string $message): Response
+    {
+        $actions = [];
+        foreach ($files as $path => $content) {
+            $actions[] = ['action' => in_array($path, $create, true) ? 'create' : 'update', 'file_path' => $path, 'content' => $content];
+        }
+
+        return $this->for($connection)->post("/projects/{$projectId}/repository/commits", array_filter([
+            'branch' => $branch,
+            'start_sha' => $startSha,
+            'commit_message' => $message,
+            'actions' => $actions,
+        ], fn ($value) => $value !== null));
+    }
+
+    /**
+     * GitLab marks a merge request as a draft by its title, so a draft gets the "Draft:" prefix.
+     *
+     * @return array{number: int, url: string}
+     */
+    public function openMergeRequest(GitLabConnection $connection, int $projectId, string $source, string $target, string $title, string $description, bool $draft): array
+    {
+        $response = $this->for($connection)->post("/projects/{$projectId}/merge_requests", [
+            'source_branch' => $source,
+            'target_branch' => $target,
+            'title' => ($draft ? 'Draft: ' : '').$title,
+            'description' => $description,
+        ]);
+
+        // A redirect means the host blocks this call; it must fail rather than read as success.
+        if (! $response->successful()) {
+            throw new RequestException($response);
+        }
+
+        $mergeRequest = $response->json();
+
+        return ['number' => (int) $mergeRequest['iid'], 'url' => (string) $mergeRequest['web_url']];
+    }
+
+    /** @return array{state: string, merged_at: ?string, merged_by: ?string}|null */
+    public function mergeRequest(GitLabConnection $connection, int $projectId, int $iid): ?array
+    {
+        $response = $this->for($connection)->get("/projects/{$projectId}/merge_requests/{$iid}");
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        $mergeRequest = $response->throw()->json();
+
+        return [
+            'state' => (string) $mergeRequest['state'],
+            'merged_at' => $mergeRequest['merged_at'] ?? null,
+            'merged_by' => $mergeRequest['merged_by']['username'] ?? $mergeRequest['merge_user']['username'] ?? null,
+        ];
     }
 
     /** @return array{number: int, title: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string} */

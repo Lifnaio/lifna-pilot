@@ -3,10 +3,13 @@
 namespace App\Services\Tasks;
 
 use App\Models\JiraProjectLink;
+use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Services\AuditLogger;
 use App\Services\GitHub\GitHubApp;
+use App\Services\GitLab\GitLabClient;
+use App\Services\GitLab\GitLabProvider;
 use App\Services\Jira\JiraFollowThrough;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -17,6 +20,7 @@ use Throwable;
 /**
  * Keeps a task in step with its pull request: merged means done, closed without merging means
  * stopped. GitHub tells Pilot by webhook; viewing a task also checks, in case a webhook was missed.
+ * GitLab merge requests are only checked that way, since Pilot has no GitLab webhooks.
  */
 class PullRequestSync
 {
@@ -25,6 +29,8 @@ class PullRequestSync
         private readonly AuditLogger $audit,
         private readonly JiraFollowThrough $followThrough,
         private readonly PullRequestFeedback $feedback,
+        private readonly GitLabClient $gitlab,
+        private readonly GitLabProvider $gitlabRepositories,
     ) {}
 
     /** Called for a pull_request "closed" webhook. Returns the number of tasks updated. */
@@ -47,7 +53,7 @@ class PullRequestSync
     /** Looks the pull request up on GitHub at most every couple of minutes per task. */
     public function refresh(Task $task): void
     {
-        if (! $task->hasOpenPullRequest() || ! $task->repository || ! $this->github->isConfigured()) {
+        if (! $task->hasOpenPullRequest() || ! $task->repository || (! $task->repository->isGitLab() && ! $this->github->isConfigured())) {
             return;
         }
 
@@ -56,6 +62,12 @@ class PullRequestSync
         }
 
         $repository = $task->repository()->with('installation')->first();
+
+        if ($repository->isGitLab()) {
+            $this->refreshMergeRequest($task, $repository);
+
+            return;
+        }
 
         try {
             $pr = $this->github->pullRequest((int) $repository->installation->installation_id, $repository->full_name, $task->pull_request_number);
@@ -84,6 +96,23 @@ class PullRequestSync
         return $tasks->count();
     }
 
+    /** Merge conflicts are left to people on GitLab, so only merging and closing are picked up. */
+    private function refreshMergeRequest(Task $task, ProjectRepository $repository): void
+    {
+        try {
+            $mergeRequest = $this->gitlab->mergeRequest($this->gitlabRepositories->connection($repository), $repository->gitlab_project_id, $task->pull_request_number);
+        } catch (Throwable $e) {
+            Log::info('Merge request check failed', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+
+            return;
+        }
+
+        if ($mergeRequest && in_array($mergeRequest['state'], ['merged', 'closed'], true)) {
+            $merged = $mergeRequest['state'] === 'merged';
+            $this->finish($task, $merged, $merged && $mergeRequest['merged_at'] ? Carbon::parse($mergeRequest['merged_at']) : now(), $mergeRequest['merged_by']);
+        }
+    }
+
     private function finish(Task $task, bool $merged, Carbon $at, ?string $by): void
     {
         $finished = DB::transaction(function () use ($task, $merged, $at, $by): bool {
@@ -99,15 +128,17 @@ class PullRequestSync
             ]);
 
             $who = $by ? " by @{$by}" : '';
-            $closesIssue = $merged && $fresh->source === Task::SOURCE_GITHUB_ISSUE && $fresh->repository?->close_issue_on_merge;
+            $gitlab = $fresh->repository?->isGitLab() ?? false;
+            $name = $gitlab ? "Merge request !{$fresh->pull_request_number}" : "Pull request #{$fresh->pull_request_number}";
+            $closesIssue = $merged && in_array($fresh->source, [Task::SOURCE_GITHUB_ISSUE, Task::SOURCE_GITLAB_ISSUE], true) && $fresh->repository?->close_issue_on_merge;
 
             $fresh->messages()->create([
                 'role' => TaskMessage::ROLE_ASSISTANT,
                 'status' => TaskMessage::STATUS_COMPLETE,
                 'body' => $merged
-                    ? "Pull request #{$fresh->pull_request_number} was merged{$who}. This task is done."
-                        .($closesIssue ? " GitHub closes {$fresh->external_id} because the pull request said so." : '')
-                    : "Pull request #{$fresh->pull_request_number} was closed without merging{$who}. Reopen it on GitHub, or carry on in the chat to try a different approach.",
+                    ? "{$name} was merged{$who}. This task is done."
+                        .($closesIssue ? ($gitlab ? " GitLab closes {$fresh->external_id} because the merge request said so." : " GitHub closes {$fresh->external_id} because the pull request said so.") : '')
+                    : "{$name} was closed without merging{$who}. Reopen it on ".($gitlab ? 'GitLab' : 'GitHub').', or carry on in the chat to try a different approach.',
             ]);
 
             $this->audit->record($fresh->project->organisation, null, $merged ? 'task.merged' : 'task.pull_request_closed', $fresh, array_filter([

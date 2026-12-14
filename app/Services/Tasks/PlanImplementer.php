@@ -5,6 +5,7 @@ namespace App\Services\Tasks;
 use Anthropic\Beta\Messages\BetaMessage;
 use Anthropic\Core\Exceptions\AuthenticationException;
 use App\Models\AiCredential;
+use App\Models\GitLabConnection;
 use App\Models\JiraProjectLink;
 use App\Models\ProjectRepository;
 use App\Models\Task;
@@ -12,10 +13,13 @@ use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Services\AI\AnthropicChat;
 use App\Services\GitHub\GitHubApp;
+use App\Services\GitLab\GitLabClient;
+use App\Services\GitLab\GitLabProvider;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Reports\BudgetGuard;
 use App\Services\Repositories\BranchNamer;
 use App\Services\Repositories\RepositoryPaths;
+use App\Services\Repositories\RepositoryUnavailable;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -23,10 +27,11 @@ use RuntimeException;
 use Throwable;
 
 /**
- * Carries out an approved plan as file edits through the GitHub API (decision A12): Claude writes
- * the full contents of the planned files, and Pilot commits them to a new branch and opens a draft
- * pull request. While that pull request is open, a later approved plan is a follow-up (A17): its
- * commit goes on top of the same branch. No repository code runs anywhere, and nothing is merged.
+ * Carries out an approved plan as file edits through the GitHub or GitLab API (decision A12): Claude
+ * writes the full contents of the planned files, and Pilot commits them to a new branch and opens a
+ * draft pull request, or on GitLab a draft merge request as the person whose token linked the
+ * repository (A28). While it is open, a later approved plan is a follow-up (A17): its commit goes on
+ * top of the same branch. No repository code runs anywhere, and nothing is merged.
  */
 class PlanImplementer
 {
@@ -72,6 +77,8 @@ class PlanImplementer
         private readonly BudgetGuard $budget,
         private readonly RepositoryTools $tools,
         private readonly JiraFollowThrough $followThrough,
+        private readonly GitLabClient $gitlab,
+        private readonly GitLabProvider $gitlabRepositories,
     ) {}
 
     public function run(TaskPlan $plan, TaskMessage $progress): void
@@ -105,12 +112,8 @@ class PlanImplementer
             throw new PlanImplementationFailed($reason);
         }
 
-        // Stage 1 of GitLab support only reads; merge requests need their own approval rules first (docs/gitlab.md).
-        if ($repository->isGitLab()) {
-            throw new PlanImplementationFailed("Pilot can't open merge requests on GitLab yet, so this plan wasn't applied. Make the change from the plan yourself on {$repository->gitlab_host}.");
-        }
-
-        $installationId = (int) $repository->installation->installation_id;
+        $gitlab = $repository->isGitLab() ? $this->gitlabWriter($repository) : null;
+        $installationId = $gitlab ? 0 : (int) $repository->installation->installation_id;
         $system = [
             ['text' => self::INSTRUCTIONS],
             ['text' => "<repository_context>\n".($this->context->overview($repository) ?? 'Not available.')."\n</repository_context>", 'cache' => true],
@@ -124,15 +127,21 @@ class PlanImplementer
             $planText .= "\n\nThis is a follow-up to pull request #{$task->pull_request_number}. The files below are as they are on its branch, {$base}, and your changes become a new commit on that branch.";
         }
 
-        try {
-            $baseSha = $this->github->branchHead($installationId, $repository->full_name, $base);
-        } catch (RequestException $e) {
-            if ($e->response->status() === 404) {
-                throw new PlanImplementationFailed($followUp
-                    ? "The branch {$base} no longer exists in {$repository->full_name}, so there is nothing to add to."
-                    : "The base branch {$base} doesn't exist in {$repository->full_name}. An owner or admin can change it in the repository settings.");
+        $noBase = fn () => new PlanImplementationFailed($followUp
+            ? "The branch {$base} no longer exists in {$repository->full_name}, so there is nothing to add to."
+            : "The base branch {$base} doesn't exist in {$repository->full_name}. An owner or admin can change it in the repository settings.");
+
+        if ($gitlab) {
+            $baseSha = $this->gitlab->branchHead($gitlab, $repository->gitlab_project_id, $base) ?? throw $noBase();
+        } else {
+            try {
+                $baseSha = $this->github->branchHead($installationId, $repository->full_name, $base);
+            } catch (RequestException $e) {
+                if ($e->response->status() === 404) {
+                    throw $noBase();
+                }
+                throw $e;
             }
-            throw $e;
         }
 
         // Step 1: look around the repository, then say which files to read and which to write.
@@ -151,7 +160,9 @@ class PlanImplementer
         $missing = [];
         $writeBytes = 0;
         foreach ($toRead as $path) {
-            $content = $this->github->fileContent($installationId, $repository->full_name, $path, $baseSha);
+            $content = $gitlab
+                ? $this->gitlab->fileContent($gitlab, $repository->gitlab_project_id, $path, $baseSha)
+                : $this->github->fileContent($installationId, $repository->full_name, $path, $baseSha);
             if ($content !== null) {
                 $sources[] = "<file path=\"{$path}\">\n".mb_strcut($content, 0, self::MAX_READ_BYTES)."\n</file>";
                 $writeBytes += in_array($path, $write, true) ? strlen($content) : 0;
@@ -184,6 +195,12 @@ class PlanImplementer
 
         if ($files === []) {
             throw new PlanImplementationFailed('The agent made no file changes. Reply in the chat to adjust the plan, or try again.', $this->explanation((string) ($result['note'] ?? '')));
+        }
+
+        if ($gitlab) {
+            return $followUp
+                ? $this->pushGitLabFollowUp($gitlab, $task, $plan, $baseSha, $files, $missing, $result, $tools)
+                : $this->openMergeRequest($gitlab, $task, $plan, $base, $baseSha, $files, $missing, $result, $tools);
         }
 
         if ($followUp) {
@@ -263,6 +280,129 @@ class PlanImplementer
             .collect(array_keys($files))->map(fn ($p) => "- `{$p}`")->implode("\n")
             ."\n\nNo code or tests were run here. Any checks on GitHub run again on the new commit."
             .(($lookedAt = $tools->summary()) ? "\n\n{$lookedAt}" : '');
+    }
+
+    /**
+     * The token Pilot writes with on GitLab: the one that linked the repository, whose owner must
+     * still be on the team. A token known to be read-only is refused before Claude is asked anything.
+     */
+    private function gitlabWriter(ProjectRepository $repository): GitLabConnection
+    {
+        try {
+            $connection = $this->gitlabRepositories->connection($repository);
+        } catch (RepositoryUnavailable $e) {
+            throw new PlanImplementationFailed($e->getMessage());
+        }
+
+        if ($connection->scopes !== null && ! in_array('api', $connection->scopes, true)) {
+            throw new PlanImplementationFailed("The GitLab token linked to {$repository->full_name} can only read. To let Pilot open merge requests, {$connection->user->name} can replace it with a token that has the api scope on the Add repository page.");
+        }
+
+        return $connection;
+    }
+
+    /**
+     * @param  array<string, string>  $files
+     * @param  list<string>  $create
+     * @param  array<string, mixed>  $result
+     */
+    private function openMergeRequest(GitLabConnection $connection, Task $task, TaskPlan $plan, string $base, string $baseSha, array $files, array $create, array $result, RepositoryTools $tools): string
+    {
+        $repository = $task->repository;
+        $branch = $this->branches->branch($repository, $task);
+        $title = $this->branches->title($repository, $task, Str::limit(trim((string) $result['pull_request_title']) ?: $task->title, 200));
+        $approver = $plan->decider?->name ?? 'a team member';
+        // Drupal.org's AI policy asks for AI-written work to be disclosed, so every merge request says so.
+        $body = trim((string) $result['pull_request_body'])
+            .$this->issueReference($task, $repository)
+            ."\n\n---\nAI-assisted: Lifna Pilot used Claude to write these changes for the task \"{$task->title}\", following plan v{$plan->version}, which {$approver} approved. "
+            .'No code or tests were run, so please review and test before merging.';
+        $message = Str::limit(trim((string) $result['commit_message']) ?: $title, 200);
+
+        $branch = $this->commitToNewGitLabBranch($connection, $repository, $baseSha, $branch, $files, $create, $message);
+
+        try {
+            $mergeRequest = $this->gitlab->openMergeRequest($connection, $repository->gitlab_project_id, $branch, $base, $title, $body, $repository->open_as_draft);
+        } catch (RequestException $e) {
+            throw $this->gitlabRefusal($e, $connection) ?? $e;
+        }
+
+        $task->update(['status' => Task::STATUS_PR_OPEN, 'branch' => $branch, 'pull_request_number' => $mergeRequest['number'], 'pull_request_url' => $mergeRequest['url']]);
+        $this->followThrough->reached($task, JiraProjectLink::STAGE_PR_OPENED);
+
+        return "I've opened [merge request !{$mergeRequest['number']}]({$mergeRequest['url']}) on `{$branch}` as {$connection->gitlab_username}, with these changes:\n\n"
+            .collect(array_keys($files))->map(fn ($p) => "- `{$p}`")->implode("\n")
+            ."\n\nNo code or tests were run. Please review it on GitLab."
+            .(($lookedAt = $tools->summary()) ? "\n\n{$lookedAt}" : '');
+    }
+
+    /**
+     * Pilot leaves no note on the merge request for a follow-up: on git.drupalcode.org every comment
+     * should come from a person (O8), and the commit message already says what changed.
+     *
+     * @param  array<string, string>  $files
+     * @param  list<string>  $create
+     * @param  array<string, mixed>  $result
+     */
+    private function pushGitLabFollowUp(GitLabConnection $connection, Task $task, TaskPlan $plan, string $parentSha, array $files, array $create, array $result, RepositoryTools $tools): string
+    {
+        $repository = $task->repository;
+        $message = Str::limit(trim((string) $result['commit_message']) ?: "Follow up on plan v{$plan->version}", 200)
+            ."\n\nAI-assisted: written by Lifna Pilot with Claude for follow-up plan v{$plan->version}, approved by {$plan->approverName()}.";
+
+        // GitLab's commits API adds to the branch's tip whatever it is, so a push made while Claude
+        // was writing would be built on without anyone seeing it. Checking first narrows that window.
+        if ($this->gitlab->branchHead($connection, $repository->gitlab_project_id, $task->branch) !== $parentSha) {
+            throw new PlanImplementationFailed("Someone pushed to {$task->branch} while Pilot was writing. Try again, and Pilot will start from the latest commit.");
+        }
+
+        $response = $this->gitlab->commit($connection, $repository->gitlab_project_id, $task->branch, null, $files, $create, $message);
+
+        if ($response->failed()) {
+            throw $this->gitlabRefusal(new RequestException($response), $connection) ?? new RequestException($response);
+        }
+
+        $short = substr((string) $response->json('id'), 0, 7);
+        $task->update(['status' => Task::STATUS_PR_OPEN]);
+
+        return "I've pushed `{$short}` to [merge request !{$task->pull_request_number}]({$task->pull_request_url}) with these changes:\n\n"
+            .collect(array_keys($files))->map(fn ($p) => "- `{$p}`")->implode("\n")
+            ."\n\nNo code or tests were run here. Any pipeline on GitLab runs again on the new commit."
+            .(($lookedAt = $tools->summary()) ? "\n\n{$lookedAt}" : '');
+    }
+
+    /**
+     * Like commit(), a taken branch name moves on to a numbered variant.
+     *
+     * @param  array<string, string>  $files
+     * @param  list<string>  $create
+     */
+    private function commitToNewGitLabBranch(GitLabConnection $connection, ProjectRepository $repository, string $baseSha, string $branch, array $files, array $create, string $message): string
+    {
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $candidate = $attempt === 1 ? $branch : "{$branch}-{$attempt}";
+            $response = $this->gitlab->commit($connection, $repository->gitlab_project_id, $candidate, $baseSha, $files, $create, $message);
+
+            if ($response->successful()) {
+                return $candidate;
+            }
+
+            if (! ($response->status() === 400 && str_contains($response->body(), 'already exists'))) {
+                throw $this->gitlabRefusal(new RequestException($response), $connection) ?? new RequestException($response);
+            }
+        }
+
+        throw new PlanImplementationFailed("Branches {$branch} to {$branch}-5 already exist. Delete old ones on GitLab and try again.");
+    }
+
+    private function gitlabRefusal(RequestException $e, GitLabConnection $connection): ?PlanImplementationFailed
+    {
+        return match (true) {
+            in_array($e->response->status(), [401, 403], true) => new PlanImplementationFailed("GitLab refused the change. {$connection->gitlab_username}'s token needs the api scope, and they need at least the Developer role on this project."),
+            // git.drupalcode.org answers the API calls it blocks with a redirect, which Pilot never follows.
+            $e->response->redirect() => new PlanImplementationFailed("{$connection->host} doesn't allow this change through its API, so Pilot can't open the merge request there."),
+            default => null,
+        };
     }
 
     /**
@@ -539,8 +679,8 @@ class PlanImplementer
     }
 
     /**
-     * Mentioning the issue makes GitHub link the pull request from the issue. Whether merging also
-     * closes it is a repository setting, so it never happens by surprise.
+     * Mentioning the issue makes GitHub or GitLab link the pull request from the issue. Whether merging
+     * also closes it is a repository setting, so it never happens by surprise.
      */
     private function issueReference(Task $task, ProjectRepository $repository): string
     {
@@ -549,13 +689,13 @@ class PlanImplementer
             return "\n\nJira: [{$task->external_id}]({$task->external_url})";
         }
 
-        if ($task->source !== Task::SOURCE_GITHUB_ISSUE || ! $task->external_id) {
+        if (! in_array($task->source, [Task::SOURCE_GITHUB_ISSUE, Task::SOURCE_GITLAB_ISSUE], true) || ! $task->external_id) {
             return '';
         }
 
         [$fullName, $number] = explode('#', $task->external_id, 2) + [1 => ''];
 
-        // "Closes" lets GitHub close the issue when a person merges, with no extra permission for Pilot.
+        // "Closes" lets GitHub or GitLab close the issue when a person merges, with no extra permission for Pilot.
         $keyword = $repository->close_issue_on_merge ? 'Closes' : 'Refs';
 
         return "\n\n{$keyword} ".($fullName === $repository->full_name ? '#'.$number : $task->external_id);

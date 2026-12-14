@@ -59,6 +59,12 @@ class Organisation extends Model
         return $this->jira_cloud_id !== null;
     }
 
+    /** @return HasMany<Workflow, $this> */
+    public function workflows(): HasMany
+    {
+        return $this->hasMany(Workflow::class);
+    }
+
     /** @return HasMany<HostingConnection, $this> */
     public function hostingConnections(): HasMany
     {

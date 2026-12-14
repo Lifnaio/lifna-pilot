@@ -19,14 +19,15 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 
 /** A team with a Jira site, a linked SHOP project and a task picked up from SHOP-12 by Sam. */
-function planCommentsTeam(array $link = [], bool $uatBeforeMerge = true): array
+function planCommentsTeam(array $link = [], bool $uatBeforeMerge = true, bool $uat = true): array
 {
     $user = User::factory()->create(['name' => 'Sam Picker']);
     $organisation = Organisation::factory()->create(['jira_cloud_id' => 'cloud-1', 'jira_site_url' => 'https://acme.atlassian.net', 'jira_site_name' => 'Acme']);
     $organisation->members()->attach($user->id, ['role' => OrganisationRole::Owner]);
     $organisation->jiraConnections()->create(['user_id' => $user->id, 'access_token' => 'at-live', 'refresh_token' => 'rt-1', 'expires_at' => now()->addHour()]);
     $project = Project::factory()->for($organisation)->create();
-    $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop', 'github_repository_id' => 555, 'uat_before_merge' => $uatBeforeMerge]);
+    $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop', 'github_repository_id' => 555]);
+    changeWorkflow($repository, $user, ['uat' => ['enabled' => $uat, 'before_merge' => $uatBeforeMerge]]);
     $link = $project->jiraLinks()->create(['jira_project_key' => 'SHOP', 'purpose' => JiraProjectLink::PURPOSE_WORK, ...$link]);
     $task = Task::factory()->for($project)->create([
         'project_repository_id' => $repository->id, 'created_by' => $user->id, 'title' => 'Fix VAT',
@@ -166,7 +167,7 @@ test('test steps are posted once when the pull request opens, for teams that tes
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Posted to SHOP-12 for testers');
 });
 
-test('test steps wait for the merge when the repository tests after merging', function () {
+test('test steps wait for the merge when the workflow tests after merging', function () {
     [, , , $task] = planCommentsTeam(['comment_test_steps' => true], uatBeforeMerge: false);
     approvedPlan($task);
     fakeJiraComments();
@@ -176,6 +177,17 @@ test('test steps wait for the merge when the repository tests after merging', fu
 
     app(JiraFollowThrough::class)->move($task, 'merged');
     expect(jiraCommentsSent())->toHaveCount(1);
+});
+
+test('no test steps are posted when the workflow has no UAT', function () {
+    [, , , $task] = planCommentsTeam(['comment_test_steps' => true], uat: false);
+    approvedPlan($task);
+    fakeJiraComments();
+
+    app(JiraFollowThrough::class)->move($task, 'pr_opened');
+    app(JiraFollowThrough::class)->move($task, 'merged');
+
+    expect(jiraCommentsSent())->toBe([]);
 });
 
 test('the latest approved plan with test steps is used, and nothing is posted without steps or the setting', function () {

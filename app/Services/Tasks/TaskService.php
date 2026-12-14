@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Billing\Billing;
 use App\Services\Reports\BudgetGuard;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -26,6 +27,7 @@ class TaskService
         private readonly AuditLogger $audit,
         private readonly BudgetGuard $budget,
         private readonly Billing $billing,
+        private readonly WorkflowService $workflows,
     ) {}
 
     public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false): Task
@@ -92,7 +94,12 @@ class TaskService
         $this->billing->assertCanStartTask($project->organisation);
 
         $task = DB::transaction(function () use ($project, $actor, $attributes): Task {
-            $task = $project->tasks()->create([...$attributes, 'created_by' => $actor->id]);
+            $repository = isset($attributes['project_repository_id']) ? $project->repositories()->find($attributes['project_repository_id']) : null;
+            $task = $project->tasks()->create([
+                ...$attributes,
+                'workflow_version_id' => $repository ? $this->workflows->currentVersionFor($repository)->id : null,
+                'created_by' => $actor->id,
+            ]);
 
             $this->audit->record($project->organisation, $actor, 'task.created', $task, array_filter([
                 'source' => $task->source,

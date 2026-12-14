@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'created_by', 'title', 'description', 'source', 'mode', 'external_id', 'external_url', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'merged_at'])]
+#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'title', 'description', 'source', 'mode', 'external_id', 'external_url', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'merged_at'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -150,6 +150,16 @@ class Task extends Model
     public function repository(): BelongsTo
     {
         return $this->belongsTo(ProjectRepository::class, 'project_repository_id');
+    }
+
+    /**
+     * The workflow version current when the task started, so later edits never change the rules mid-task.
+     *
+     * @return BelongsTo<WorkflowVersion, $this>
+     */
+    public function workflowVersion(): BelongsTo
+    {
+        return $this->belongsTo(WorkflowVersion::class);
     }
 
     /** @return BelongsTo<User, $this> */

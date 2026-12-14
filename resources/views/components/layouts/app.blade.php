@@ -136,6 +136,7 @@
                         @can('viewReports', $currentOrganisation)
                             <x-sidebar.link :href="route('reports.spend')" icon="lucide:chart-column" :active="request()->routeIs('reports.spend*')">Usage and spend</x-sidebar.link>
                         @endcan
+                        <x-sidebar.link :href="route('settings.workflows')" icon="lucide:workflow" :active="request()->routeIs('settings.workflows*')">Workflows</x-sidebar.link>
                         <x-sidebar.link :href="route('settings.jira')" icon="lucide:ticket" :active="request()->routeIs('settings.jira*')">Jira</x-sidebar.link>
                         @can('manageIntegrations', $currentOrganisation)
                             <x-sidebar.link :href="route('settings.ai')" icon="lucide:bot" :active="request()->routeIs('settings.ai*')">AI providers</x-sidebar.link>

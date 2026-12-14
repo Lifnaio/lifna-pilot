@@ -6,6 +6,7 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Services\AuditLogger;
 use App\Services\GitHub\GitHubApp;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -38,6 +39,7 @@ class PullRequestFeedback
         private readonly TaskService $tasks,
         private readonly AuditLogger $audit,
         private readonly ConflictResolver $conflicts,
+        private readonly WorkflowService $workflows,
     ) {}
 
     /** @param array<string, mixed> $payload a pull_request_review webhook */
@@ -88,7 +90,7 @@ class PullRequestFeedback
             $text .= "\n\n**{$where}:**\n".$this->quote($comment['body']);
         }
 
-        return $this->record($task, 'review:'.$review['id'], $text);
+        return $this->record($task, 'review:'.$review['id'], $this->unanswered($text, $task), ask: $this->workflows->settingsFor($task)->answerReviews);
     }
 
     /** @param array<string, mixed> $payload an issue_comment webhook */
@@ -110,7 +112,9 @@ class PullRequestFeedback
 
         $who = '@'.data_get($comment, 'user.login', 'someone');
 
-        return $this->record($task, 'comment:'.$comment['id'], "**{$who} commented** on [pull request #{$task->pull_request_number}]({$task->pull_request_url}).\n\n".$this->quote($body));
+        $text = "**{$who} commented** on [pull request #{$task->pull_request_number}]({$task->pull_request_url}).\n\n".$this->quote($body);
+
+        return $this->record($task, 'comment:'.$comment['id'], $this->unanswered($text, $task), ask: $this->workflows->settingsFor($task)->answerReviews);
     }
 
     /** @param array<string, mixed> $payload a check_suite webhook */
@@ -157,6 +161,10 @@ class PullRequestFeedback
             $text .= "\n\n".$this->describeRun($installationId, $repository->full_name, $run);
         }
 
+        if (! $this->workflows->settingsFor($task)->fixFailedChecks) {
+            return $this->record($task, 'checks:'.$suite['id'], $text."\n\n_This task's workflow doesn't let Pilot fix failed checks on its own. Ask in the chat if you want it to try._", ask: false);
+        }
+
         $attempts = $task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->where('external_id', 'like', 'checks:%')->count();
         $giveUp = $attempts >= self::MAX_CI_ATTEMPTS;
 
@@ -176,11 +184,13 @@ class PullRequestFeedback
     public function conflicts(Task $task, string $headSha, string $base): ?TaskMessage
     {
         $task->loadMissing('project.organisation');
+        $automatic = $this->workflows->settingsFor($task)->resolveConflicts;
 
-        $notice = $this->record($task, 'conflicts:'.$headSha, "**Pull request #{$task->pull_request_number} has merge conflicts** with `{$base}`. "
-            .'Pilot brings the latest changes into the branch and resolves them, or you can resolve them on GitHub.', ask: false);
+        $notice = $this->record($task, 'conflicts:'.$headSha, "**Pull request #{$task->pull_request_number} has merge conflicts** with `{$base}`. ".($automatic
+            ? 'Pilot brings the latest changes into the branch and resolves them, or you can resolve them on GitHub.'
+            : 'Resolve them on GitHub, or ask Pilot to resolve them here.'), ask: false);
 
-        if ($notice && ! $this->busy($task)) {
+        if ($notice && $automatic && ! $this->busy($task)) {
             try {
                 $this->conflicts->start($task->fresh(), null);
             } catch (InvalidArgumentException) {
@@ -205,6 +215,13 @@ class PullRequestFeedback
         }
 
         if (str_starts_with((string) $last->external_id, 'conflicts:') || $this->ciLimitReached($task, $last)) {
+            return;
+        }
+
+        $workflow = $this->workflows->settingsFor($task);
+        $answers = str_starts_with((string) $last->external_id, 'checks:') ? $workflow->fixFailedChecks : $workflow->answerReviews;
+
+        if (! $answers) {
             return;
         }
 
@@ -238,6 +255,14 @@ class PullRequestFeedback
         }
 
         return $message;
+    }
+
+    /** When the workflow says people answer reviews themselves, the chat says so under the review. */
+    private function unanswered(string $text, Task $task): string
+    {
+        return $this->workflows->settingsFor($task)->answerReviews
+            ? $text
+            : $text."\n\n_This task's workflow doesn't let Pilot answer reviews and comments on its own. Ask in the chat if you want a follow-up._";
     }
 
     private function busy(Task $task): bool

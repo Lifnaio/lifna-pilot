@@ -43,14 +43,20 @@
                 <x-lifna::field-error :messages="$errors->get('pr_title_format')" />
             </div>
 
-            <fieldset>
-                <legend class="mb-1 block text-sm font-medium text-slate-700">UAT sign-off happens</legend>
-                <div class="flex flex-wrap gap-4 text-sm text-slate-700">
-                    <label class="inline-flex items-center gap-2"><input type="radio" name="uat_before_merge" value="1" @checked((string) old('uat_before_merge', (int) $repository->uat_before_merge) === '1') class="text-purple-700 focus:ring-purple-700"> Before the pull request is merged</label>
-                    <label class="inline-flex items-center gap-2"><input type="radio" name="uat_before_merge" value="0" @checked((string) old('uat_before_merge', (int) $repository->uat_before_merge) === '0') class="text-purple-700 focus:ring-purple-700"> After it's merged</label>
-                </div>
-                <p class="mt-1 text-xs text-slate-500">Most teams test a preview of the pull request first. Choose after if UAT happens on a shared test site once changes are merged.</p>
-            </fieldset>
+            <div>
+                <x-lifna::label for="workflow_id">Workflow</x-lifna::label>
+                <select id="workflow_id" name="workflow_id" class="block w-full max-w-sm rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                    <option value="">Team default ({{ $defaultWorkflow->name }})</option>
+                    @foreach ($workflows->where('is_default', false) as $workflow)
+                        <option value="{{ $workflow->id }}" @selected((string) old('workflow_id', $repository->workflow_id) === (string) $workflow->id)>{{ $workflow->name }}</option>
+                    @endforeach
+                </select>
+                <p class="mt-1 text-xs text-slate-500">
+                    Sets UAT and what Pilot does on its own once a pull request is open. New tasks follow it; tasks already under way keep the rules they started with.
+                    <a href="{{ route('settings.workflows') }}" class="font-medium text-purple-700 hover:underline">Manage workflows</a>
+                </p>
+                <x-lifna::field-error :messages="$errors->get('workflow_id')" />
+            </div>
 
             <fieldset>
                 <legend class="mb-1 block text-sm font-medium text-slate-700">When a pull request is merged</legend>

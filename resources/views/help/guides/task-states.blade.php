@@ -25,7 +25,7 @@
 
 <h2>Progress steps</h2>
 <p>At the top of a task, Pilot shows each step: planning, plan review, building the change, the pull request, UAT sign-off and the merge. Each step shows who did it and when. A step marked <strong>Waiting on you</strong> has a button to take you straight to what needs doing, such as <strong>Answer the questions</strong>.</p>
-<p>UAT sign-off comes before or after the merge, depending on the repository's settings. Recording sign-off in Pilot is coming soon.</p>
+<p>UAT sign-off comes before or after the merge, or is left out, depending on the workflow the repository follows. A task keeps the workflow it started with, even if someone changes it later. Recording sign-off in Pilot is coming soon.</p>
 
 <h2>What's waiting on me?</h2>
 <p>The <strong>Waiting on you</strong> card on the Overview lists every task with questions to answer, plans to approve or Jira comments to post, across all your projects.</p>

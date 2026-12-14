@@ -58,18 +58,22 @@ class TaskProgress
 
         $steps[] = $this->buildStep($task, $approved);
 
+        $gitlab = $task->repository?->isGitLab() ?? false;
+        $kind = $gitlab ? 'Merge request' : 'Pull request';
+        $number = ($gitlab ? '!' : '#').$task->pull_request_number;
+
         $steps[] = match (true) {
             // A follow-up plan moves the task's status on, but the pull request is still open.
-            $task->hasOpenPullRequest() => $this->step('pull_request', 'Pull request open', self::CURRENT, "#{$task->pull_request_number}, ".match ($task->status) {
+            $task->hasOpenPullRequest() => $this->step('pull_request', "{$kind} open", self::CURRENT, "{$number}, ".match ($task->status) {
                 Task::STATUS_PLANNING => 'the agent is looking at the latest activity',
                 Task::STATUS_PLAN_READY => 'a follow-up plan is waiting for approval',
                 Task::STATUS_IMPLEMENTING => 'Pilot is adding a commit',
                 Task::STATUS_APPROVED => 'the follow-up commit needs a retry',
-                default => 'waiting for review in GitHub',
+                default => $gitlab ? 'waiting for review in GitLab' : 'waiting for review in GitHub',
             }, null),
-            $task->status === Task::STATUS_MERGED => $this->step('pull_request', 'Pull request reviewed', self::DONE, "#{$task->pull_request_number}", null),
-            $task->status === Task::STATUS_PR_CLOSED => $this->step('pull_request', 'Pull request closed', self::FAILED, "#{$task->pull_request_number} was closed without merging", null),
-            default => $this->step('pull_request', 'Pull request', self::UPCOMING, null, null),
+            $task->status === Task::STATUS_MERGED => $this->step('pull_request', "{$kind} reviewed", self::DONE, $number, null),
+            $task->status === Task::STATUS_PR_CLOSED => $this->step('pull_request', "{$kind} closed", self::FAILED, "{$number} was closed without merging", null),
+            default => $this->step('pull_request', $kind, self::UPCOMING, null, null),
         };
 
         $uat = $this->step('uat', 'UAT sign-off', self::UPCOMING, 'Coming soon to Pilot', null);

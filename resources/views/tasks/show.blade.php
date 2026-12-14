@@ -31,7 +31,7 @@
             <x-lifna::card title="Details">
                 <dl class="space-y-3 text-sm">
                     @if ($task->pull_request_url)
-                        <div><dt class="text-xs text-slate-500">Pull request</dt><dd><a href="{{ $task->pull_request_url }}" class="inline-flex items-center gap-1 font-medium text-purple-700 hover:underline" target="_blank" rel="noopener"><iconify-icon icon="lucide:git-pull-request"></iconify-icon> #{{ $task->pull_request_number }}</a></dd></div>
+                        <div><dt class="text-xs text-slate-500">{{ $task->repository?->isGitLab() ? 'Merge request' : 'Pull request' }}</dt><dd><a href="{{ $task->pull_request_url }}" class="inline-flex items-center gap-1 font-medium text-purple-700 hover:underline" target="_blank" rel="noopener"><iconify-icon icon="lucide:git-pull-request"></iconify-icon> {{ $task->repository?->isGitLab() ? '!' : '#' }}{{ $task->pull_request_number }}</a></dd></div>
                     @endif
                     <div><dt class="text-xs text-slate-500">Source</dt><dd class="text-slate-800">
                         @if ($task->external_url)

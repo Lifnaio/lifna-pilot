@@ -191,6 +191,8 @@ class JiraConnectionController extends Controller
             'links.*.*.moves' => ['sometimes', 'array:'.implode(',', array_keys(JiraProjectLink::STAGES))],
             'links.*.*.moves.*' => ['nullable', 'string', 'regex:'.JiraIssueImporter::STATUS_NUMBER_PATTERN],
             'links.*.*.comment_on_pr' => ['sometimes', 'boolean'],
+            'links.*.*.comment_on_plan' => ['sometimes', 'boolean'],
+            'links.*.*.comment_test_steps' => ['sometimes', 'boolean'],
             'routes' => ['sometimes', 'array', 'max:500'],
             'routes.*' => ['array', 'max:100'],
             'routes.*.*' => ['nullable', 'string', 'max:1000', 'regex:/^[A-Za-z0-9_.,\s-]*$/'],
@@ -215,6 +217,8 @@ class JiraConnectionController extends Controller
                     'pickup_statuses' => array_values($link['pickup_statuses'] ?? []),
                     'moves' => $link['moves'] ?? [],
                     'comment_on_pr' => (bool) ($link['comment_on_pr'] ?? false),
+                    'comment_on_plan' => (bool) ($link['comment_on_plan'] ?? false),
+                    'comment_test_steps' => (bool) ($link['comment_test_steps'] ?? false),
                 ], array_values($data['links'][$project->id])));
 
                 if (isset($data['routes'][$project->id]) || isset($data['default_repository'][$project->id])) {

@@ -30,6 +30,16 @@
         [&_li]:my-0.5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-slate-900 [&_pre]:p-3 [&_pre]:text-slate-100 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
         {!! \Illuminate\Support\Str::markdown($plan->body, ['html_input' => 'escape', 'allow_unsafe_links' => false]) !!}
     </div>
+    @if ($plan->test_steps)
+        <div class="border-t border-slate-100 bg-white px-4 py-3 text-sm leading-relaxed text-slate-800
+            [&_li]:my-0.5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+            <p class="flex items-center gap-1.5 font-semibold text-slate-900"><iconify-icon icon="lucide:list-checks"></iconify-icon> How to test it</p>
+            {!! \Illuminate\Support\Str::markdown($plan->test_steps, ['html_input' => 'escape', 'allow_unsafe_links' => false]) !!}
+            @if ($plan->test_steps_posted_at)
+                <p class="text-xs text-slate-500">Posted to {{ $task->external_id }} for testers {{ $plan->test_steps_posted_at->diffForHumans() }}.</p>
+            @endif
+        </div>
+    @endif
 
     @if ($status === 'proposed' && $isLatest)
         <div class="border-t border-slate-100 bg-slate-50 px-4 py-3">

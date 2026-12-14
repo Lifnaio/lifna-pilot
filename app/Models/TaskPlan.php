@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['task_id', 'task_message_id', 'version', 'body', 'status', 'decided_by', 'decided_at', 'decision_note'])]
+#[Fillable(['task_id', 'task_message_id', 'version', 'body', 'test_steps', 'test_steps_posted_at', 'status', 'decided_by', 'decided_at', 'decision_note'])]
 class TaskPlan extends Model
 {
     public const STATUS_PROPOSED = 'proposed';
@@ -22,7 +22,7 @@ class TaskPlan extends Model
 
     protected function casts(): array
     {
-        return ['decided_at' => 'datetime', 'version' => 'integer'];
+        return ['decided_at' => 'datetime', 'test_steps_posted_at' => 'datetime', 'version' => 'integer'];
     }
 
     public function wasApprovedAutomatically(): bool

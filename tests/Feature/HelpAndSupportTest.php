@@ -62,7 +62,7 @@ test('guides show live settings such as roles and the pickup label', function ()
     [$user] = supportMember();
     config(['pilot.jira.pickup_label' => 'ready-for-pilot']);
 
-    $this->actingAs($user)->get(route('help.show', 'getting-started'))->assertSee('Create tasks, chat with the agent');
+    $this->actingAs($user)->get(route('help.show', 'getting-started'))->assertSee('Create tasks and chat with the agent');
     $this->actingAs($user)->get(route('help.show', 'jira'))->assertSee('ready-for-pilot')->assertSee('Triage support');
 });
 

@@ -85,7 +85,6 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/settings/members', [MemberController::class, 'index'])->name('members.index');
     Route::patch('/settings/members/{member}', [MemberController::class, 'update'])->name('members.update');
-    Route::put('/settings/members/{member}/approver', [MemberController::class, 'approver'])->name('members.approver');
     Route::delete('/settings/members/{member}', [MemberController::class, 'destroy'])->name('members.destroy');
     Route::put('/settings/approvals', ApprovalSettingsController::class)->name('settings.approvals');
     Route::post('/settings/invitations', [InvitationController::class, 'store'])->name('member-invitations.store');

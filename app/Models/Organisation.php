@@ -6,14 +6,16 @@ use App\Enums\OrganisationRole;
 use App\Enums\PlanDetail;
 use Database\Factories\OrganisationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Arr;
 use Laravel\Cashier\Billable;
 
-#[Fillable(['name', 'slug', 'personal', 'approver_role', 'plan_detail', 'monthly_ai_budget', 'pause_at_budget', 'jira_cloud_id', 'jira_site_url', 'jira_site_name'])]
+#[Fillable(['name', 'slug', 'personal', 'plan_detail', 'monthly_ai_budget', 'pause_at_budget', 'jira_cloud_id', 'jira_site_url', 'jira_site_name'])]
 class Organisation extends Model
 {
     /** @use HasFactory<OrganisationFactory> */
@@ -87,32 +89,33 @@ class Organisation extends Model
         return $this->hasMany(AuditEvent::class);
     }
 
-    public function approverRole(): OrganisationRole
-    {
-        return OrganisationRole::tryFrom((string) $this->approver_role) ?? OrganisationRole::Reviewer;
-    }
-
+    /** Owners and admins always approve; developers and reviewers only when an owner or admin chose them. */
     public function canApprovePlans(User $user): bool
     {
         $membership = $this->members()->whereKey($user->id)->first()?->membership;
         $role = $membership?->role;
 
-        return $role !== null && $role->canReview()
-            && ($role->isAtLeast($this->approverRole()) || $membership->approves_plans);
+        return $role !== null && ($role->canManageMembers() || ($role->canReview() && $membership->approves_plans));
+    }
+
+    /** @return Collection<int, User> Members an owner or admin can choose as approvers. */
+    public function approverCandidates(): Collection
+    {
+        return $this->members()
+            ->wherePivotIn('role', [OrganisationRole::Developer->value, OrganisationRole::Reviewer->value])
+            ->orderBy('name')
+            ->get();
     }
 
     public function approversLabel(): string
     {
-        $label = $this->approverRole()->approverChoiceLabel();
-        $named = $this->members()
-            ->wherePivot('approves_plans', true)
-            ->wherePivotIn('role', array_map(fn ($r) => $r->value, array_filter(
-                OrganisationRole::cases(),
-                fn ($r) => $r->canReview() && ! $r->isAtLeast($this->approverRole()),
-            )))
-            ->exists();
+        $chosen = $this->approverCandidates()->filter(fn (User $member) => $member->membership->approves_plans)->pluck('name');
 
-        return $named ? "{$label}, plus plan approvers" : $label;
+        return match (true) {
+            $chosen->isEmpty() => 'Owners and admins',
+            $chosen->count() > 3 => "Owners, admins and {$chosen->count()} chosen approvers",
+            default => 'Owners, admins and '.Arr::join($chosen->all(), ', ', ' and '),
+        };
     }
 
     public function planDetail(): PlanDetail

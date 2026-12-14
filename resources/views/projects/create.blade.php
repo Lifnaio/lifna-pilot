@@ -2,6 +2,10 @@
     <x-lifna::page-header title="New project" :subtitle="$organisation->name"
         :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => 'New project']]" />
 
+    @if ($planLimit && ! session('plan_limit'))
+        <x-plan-limit :message="$planLimit" :organisation="$organisation" class="mb-6 max-w-2xl" />
+    @endif
+
     <x-lifna::card class="max-w-2xl">
         <form method="POST" action="{{ route('projects.store') }}" class="space-y-5">
             @csrf

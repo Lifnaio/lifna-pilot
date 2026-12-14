@@ -11,13 +11,13 @@ Paid plans are for Lifna-managed Pilot. A self-hosted install leaves `PILOT_BILL
 
 Owners, admins and developers are seats. Reviewers and viewers are free and never count against Starter. AI usage is not part of the plan: each team uses its own Anthropic key.
 
-The limits apply to starting new things: projects, paid members and tasks. Work on existing tasks carries on. Tasks a team deleted still count for that month. If a plan ends, the team's data is kept and the Starter limits apply again.
+The limits apply to starting new things: projects, paid members and tasks. Work on existing tasks carries on. A team that already has more than Starter allows, for example projects created before billing was turned on, keeps all of it; the billing page explains that only adding more is refused. Tasks a team deleted still count for that month. If a plan ends, the team's data is kept and the Starter limits apply again.
 
 A failed payment keeps the Team plan while Stripe retries (`Cashier::keepPastDueSubscriptionsActive()`), and the billing page asks the owner to update their card.
 
 ## How it fits together
 
-- `App\Services\Billing\Billing` holds the plan checks, seat count and the Stripe calls. Services call its `assert…` methods, which throw `PlanLimitReached`; the exception renders as an error message on the page the person came from.
+- `App\Services\Billing\Billing` holds the plan checks, seat count and the Stripe calls. Services call its `assert…` methods, which throw `PlanLimitReached`. It is never reported as an error: it renders as a "This needs the Team plan" message on the page the person came from, with a link to Billing for owners and "ask an owner" for everyone else. The new project and new task pages show it before the form when the team is already at the limit.
 - The `Organisation` is Cashier's billable model. Stripe's receipts go to the team's first owner.
 - Only owners can open the billing page, start a checkout or open Stripe's customer portal. Card changes, invoices, VAT numbers, switching between monthly and yearly, and cancelling all happen in the portal.
 - Adding, removing or changing the role of a member updates the subscription quantity after the response (`SyncBillingSeats`). Stripe prorates the change on the next invoice.

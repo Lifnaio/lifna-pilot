@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreTaskRequest;
 use App\Models\Project;
 use App\Models\Task;
+use App\Services\Billing\Billing;
 use App\Services\Hosting\PreviewFinder;
 use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\OvernightPlanner;
@@ -24,6 +25,7 @@ class TaskController extends Controller
         private readonly ConflictResolver $conflicts,
         private readonly OvernightPlanner $overnight,
         private readonly PreviewFinder $previews,
+        private readonly Billing $billing,
     ) {}
 
     public function create(Request $request, Project $project): View|RedirectResponse
@@ -42,6 +44,7 @@ class TaskController extends Controller
             'project' => $project,
             'repositories' => $repositories,
             'hasKey' => $project->organisation->aiCredentials()->exists(),
+            'planLimit' => $this->billing->taskBlockReason($project->organisation),
         ]);
     }
 

@@ -60,12 +60,12 @@ class Billing
 
     public function assertCanAddProject(Organisation $organisation): void
     {
-        $this->assertWithin($organisation, 'projects', 'Starter includes '.$this->limit('projects').' project. Move to the Team plan to add more.');
+        $this->assertWithin($organisation, 'projects', 'Starter includes '.trans_choice(':count project|:count projects', $this->limit('projects')).'.');
     }
 
     public function assertCanStartTask(Organisation $organisation): void
     {
-        $this->assertWithin($organisation, 'tasks', 'This team has used its '.$this->limit('tasks_per_month').' Starter tasks this month. An owner can move to the Team plan under Billing.');
+        $this->assertWithin($organisation, 'tasks', 'This team has used its '.$this->limit('tasks_per_month').' Starter tasks this month. More are available on '.now()->addMonthNoOverflow()->startOfMonth()->format('j F').'.');
     }
 
     /** Only owners, admins and developers take a seat, so reviewers and viewers can always be added. */
@@ -75,19 +75,41 @@ class Billing
             return;
         }
 
-        $this->assertWithin($organisation, 'paid_seats', 'Starter includes '.$this->limit('paid_seats').' owners, admins and developers. Add them as reviewers or viewers, or move to the Team plan.');
+        $this->assertWithin($organisation, 'paid_seats', 'Starter includes '.$this->limit('paid_seats').' owners, admins and developers. Reviewers and viewers are free, so you can still add people in those roles.');
     }
 
     /** The reason a team can't start new tasks right now, for screens that start them without a click. */
     public function taskBlockReason(Organisation $organisation): ?string
     {
-        try {
-            $this->assertCanStartTask($organisation);
-        } catch (PlanLimitReached $e) {
-            return $e->getMessage();
+        return $this->reason(fn () => $this->assertCanStartTask($organisation));
+    }
+
+    /** Shown on the new project page, so nobody fills in the form only to be refused. */
+    public function projectBlockReason(Organisation $organisation): ?string
+    {
+        return $this->reason(fn () => $this->assertCanAddProject($organisation));
+    }
+
+    /**
+     * Limits that a team already exceeds, typically because it was set up before paid plans started.
+     * What it has keeps working; only adding more is refused.
+     *
+     * @return list<string>
+     */
+    public function overLimits(Organisation $organisation): array
+    {
+        if (! $this->limited($organisation)) {
+            return [];
         }
 
-        return null;
+        $labels = ['projects' => 'projects', 'paid_seats' => 'owners, admins and developers'];
+
+        return collect($this->starterUsage($organisation))
+            ->only(array_keys($labels))
+            ->filter(fn (array $usage) => $usage['used'] > $usage['limit'])
+            ->map(fn (array $usage, string $key) => "{$usage['used']} {$labels[$key]} (Starter includes {$usage['limit']})")
+            ->values()
+            ->all();
     }
 
     public function checkoutUrl(Organisation $organisation, User $actor, string $interval): string
@@ -135,6 +157,17 @@ class Billing
         if ($used >= $limit) {
             throw new PlanLimitReached($message);
         }
+    }
+
+    private function reason(callable $check): ?string
+    {
+        try {
+            $check();
+        } catch (PlanLimitReached $e) {
+            return $e->getMessage();
+        }
+
+        return null;
     }
 
     private function limit(string $key): int

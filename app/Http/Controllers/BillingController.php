@@ -33,6 +33,7 @@ class BillingController extends Controller
             'yearly' => $subscription?->hasPrice((string) config('pilot.billing.prices.yearly')) ?? false,
             'paidSeats' => $this->billing->paidSeats($organisation),
             'usage' => $this->billing->starterUsage($organisation),
+            'overLimits' => $this->billing->overLimits($organisation),
             'seatPrice' => config('pilot.billing.seat_price'),
             'justSubscribed' => $request->query('checkout') === 'done',
         ]);

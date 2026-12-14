@@ -14,6 +14,7 @@ use App\Services\OrganisationService;
 use App\Services\Tasks\TaskService;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route;
 use Laravel\Cashier\Subscription;
@@ -125,7 +126,8 @@ test('Starter allows one project', function () {
 
     $this->actingAs($owner)->from('/projects/create')->post('/projects', ['name' => 'Another'])
         ->assertRedirect('/projects/create')
-        ->assertSessionHas('error', fn ($message) => str_contains($message, 'Team plan'));
+        ->assertSessionHas('error', 'Starter includes 1 project.')
+        ->assertSessionHas('plan_limit', true);
 
     expect($team->projects()->count())->toBe(1);
 });
@@ -156,7 +158,8 @@ test('Starter allows three paid seats, counting invitations, but reviewers and v
 
     $this->actingAs($owner)->post('/settings/invitations', ['email' => 'third@example.com', 'role' => 'developer'])->assertSessionHas('status');
     $this->post('/settings/invitations', ['email' => 'fourth@example.com', 'role' => 'developer'])
-        ->assertSessionHasErrors(['email' => 'Starter includes 3 owners, admins and developers. Add them as reviewers or viewers, or move to the Team plan.']);
+        ->assertSessionHas('error', 'Starter includes 3 owners, admins and developers. Reviewers and viewers are free, so you can still add people in those roles.')
+        ->assertSessionHas('plan_limit', true);
     $this->post('/settings/invitations', ['email' => 'client@example.com', 'role' => 'reviewer'])->assertSessionHas('status');
     $this->post('/settings/invitations', ['email' => 'watcher@example.com', 'role' => 'viewer'])->assertSessionHas('status');
 
@@ -337,4 +340,75 @@ test('a signed subscription webhook starts the Team plan and is recorded for tha
         ->and(app(Billing::class)->onTeamPlan($other->fresh()))->toBeFalse()
         ->and($team->auditEvents()->where('action', 'billing.subscription_started')->sole()->metadata)->toEqual(['status' => 'active', 'seats' => 2, 'price' => 'price_monthly'])
         ->and(AuditEvent::where('organisation_id', $other->id)->where('action', 'like', 'billing.%')->exists())->toBeFalse();
+});
+
+test('a plan limit is shown as a next step, not reported as an error', function () {
+    Exceptions::fake();
+    billingOn();
+    [$team, $owner] = billingTeam();
+    Project::factory()->for($team)->create();
+
+    $this->actingAs($owner)->from('/projects/create')->post('/projects', ['name' => 'Another'])->assertRedirect('/projects/create');
+    $this->get('/projects/create')
+        ->assertSee('This needs the Team plan')
+        ->assertSee('Starter includes 1 project.')
+        ->assertSee(route('settings.billing'));
+
+    $this->postJson('/projects', ['name' => 'Another'])
+        ->assertStatus(422)
+        ->assertJson(['message' => 'Starter includes 1 project.', 'plan_limit' => true]);
+
+    Exceptions::assertNothingReported();
+});
+
+test('people who cannot manage billing are told to ask an owner', function () {
+    Bus::fake();
+    billingOn(['tasks_per_month' => 1]);
+    [$team, $admin] = billingTeam(OrganisationRole::Admin);
+    $project = Project::factory()->for($team)->create();
+    Task::factory()->for($project)->create();
+
+    $this->actingAs($admin)->get(route('projects.tasks.create', [$project, 'write' => 1]))
+        ->assertSee('used its 1 Starter tasks this month')
+        ->assertSee('Ask an owner of '.$team->name)
+        ->assertDontSee(route('settings.billing'));
+});
+
+test('the new project page warns before the form when Starter is full, and not otherwise', function () {
+    billingOn();
+    [$team, $owner] = billingTeam();
+
+    $this->actingAs($owner)->get('/projects/create')->assertDontSee('This needs the Team plan');
+
+    Project::factory()->for($team)->create();
+    $this->get('/projects/create')->assertSee('This needs the Team plan');
+});
+
+test('promoting someone past the seat limit shows the plan message on the members page', function () {
+    billingOn(['paid_seats' => 1]);
+    [$team, $owner] = billingTeam();
+    $reviewer = User::factory()->create();
+    $team->members()->attach($reviewer->id, ['role' => OrganisationRole::Reviewer]);
+
+    $this->actingAs($owner)->from('/settings/members')->patch("/settings/members/{$reviewer->id}", ['role' => 'developer'])
+        ->assertRedirect('/settings/members')
+        ->assertSessionHas('plan_limit', true);
+
+    expect($team->roleOf($reviewer))->toBe(OrganisationRole::Reviewer);
+});
+
+test('a team already over a limit keeps what it has and is told so on the billing page', function () {
+    billingOn();
+    [$team, $owner] = billingTeam();
+    $projects = Project::factory()->for($team)->count(2)->create();
+
+    expect(app(Billing::class)->overLimits($team))->toBe(['2 projects (Starter includes 1)']);
+
+    $this->actingAs($owner)->get('/settings/billing')
+        ->assertSee('Everything you already have keeps working')
+        ->assertSee('2 projects (Starter includes 1)');
+    $this->get(route('projects.show', $projects->first()))->assertOk();
+
+    billingSubscribe($team);
+    expect(app(Billing::class)->overLimits($team->fresh()))->toBe([]);
 });

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreProjectRequest;
 use App\Models\Project;
+use App\Services\Billing\Billing;
 use App\Services\CurrentOrganisation;
 use App\Services\ProjectService;
 use Illuminate\Http\RedirectResponse;
@@ -15,6 +16,7 @@ class ProjectController extends Controller
     public function __construct(
         private readonly CurrentOrganisation $current,
         private readonly ProjectService $projects,
+        private readonly Billing $billing,
     ) {}
 
     public function index(Request $request): View
@@ -35,7 +37,10 @@ class ProjectController extends Controller
         abort_unless($organisation, 404);
         $this->authorize('createProject', $organisation);
 
-        return view('projects.create', ['organisation' => $organisation]);
+        return view('projects.create', [
+            'organisation' => $organisation,
+            'planLimit' => $this->billing->projectBlockReason($organisation),
+        ]);
     }
 
     public function store(StoreProjectRequest $request): RedirectResponse

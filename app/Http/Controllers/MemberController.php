@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\OrganisationRole;
 use App\Models\Organisation;
 use App\Models\User;
+use App\Services\Billing\PlanLimitReached;
 use App\Services\CurrentOrganisation;
 use App\Services\OrganisationService;
 use Illuminate\Http\RedirectResponse;
@@ -44,6 +45,8 @@ class MemberController extends Controller
 
         try {
             $this->organisations->changeRole($organisation, $request->user(), $member, OrganisationRole::from($data['role']));
+        } catch (PlanLimitReached $e) {
+            throw $e;
         } catch (InvalidArgumentException $e) {
             return back()->with('error', $e->getMessage());
         }

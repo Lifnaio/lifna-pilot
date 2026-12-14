@@ -11,6 +11,7 @@ use App\Services\Jira\JiraNeedsReconnect;
 use App\Services\Jira\JiraProjectLinks;
 use App\Services\Tasks\JiraIssueImporter;
 use App\Services\Tasks\JiraPickup;
+use App\Services\Tasks\PlanAhead;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
@@ -33,6 +34,7 @@ class JiraConnectionController extends Controller
         private readonly JiraIssueImporter $importer,
         private readonly JiraProjectLinks $links,
         private readonly JiraPickup $pickup,
+        private readonly PlanAhead $planAhead,
     ) {}
 
     public function show(Request $request): View
@@ -54,7 +56,7 @@ class JiraConnectionController extends Controller
             }
         }
 
-        $projects = $organisation->hasJiraSite() ? $organisation->projects()->with(['jiraLinks.pickupUser', 'repositories' => fn ($query) => $query->orderBy('full_name')])->orderBy('name')->get()->filter(fn ($project) => $request->user()->can('update', $project))->values() : collect();
+        $projects = $organisation->hasJiraSite() ? $organisation->projects()->with(['jiraLinks.pickupUser', 'jiraLinks.planAheadUser', 'repositories' => fn ($query) => $query->orderBy('full_name')])->orderBy('name')->get()->filter(fn ($project) => $request->user()->can('update', $project))->values() : collect();
         $jiraProjects = [];
         $linkStatuses = [];
 
@@ -84,6 +86,7 @@ class JiraConnectionController extends Controller
             'jiraProjects' => $jiraProjects,
             'linkStatuses' => $linkStatuses,
             'pickupBlockers' => $projects->flatMap->jiraLinks->mapWithKeys(fn ($link) => [$link->id => $this->pickup->blocker($link)]),
+            'planAheadBlockers' => $projects->flatMap->jiraLinks->mapWithKeys(fn ($link) => [$link->id => $this->planAhead->blocker($link)]),
             'pickupLabel' => config('pilot.jira.pickup_label'),
             'linkedCount' => $organisation->jiraConnections()->count(),
             'error' => $error,
@@ -193,6 +196,9 @@ class JiraConnectionController extends Controller
             'links.*.*.comment_on_pr' => ['sometimes', 'boolean'],
             'links.*.*.comment_on_plan' => ['sometimes', 'boolean'],
             'links.*.*.comment_test_steps' => ['sometimes', 'boolean'],
+            'links.*.*.plan_ahead' => ['sometimes', 'boolean'],
+            'links.*.*.plan_ahead_per_night' => ['sometimes', 'integer', 'min:1', 'max:'.JiraProjectLink::MAX_PLAN_AHEAD_PER_NIGHT],
+            'links.*.*.plan_ahead_comment' => ['sometimes', 'boolean'],
             'routes' => ['sometimes', 'array', 'max:500'],
             'routes.*' => ['array', 'max:100'],
             'routes.*.*' => ['nullable', 'string', 'max:1000', 'regex:/^[A-Za-z0-9_.,\s-]*$/'],
@@ -219,6 +225,9 @@ class JiraConnectionController extends Controller
                     'comment_on_pr' => (bool) ($link['comment_on_pr'] ?? false),
                     'comment_on_plan' => (bool) ($link['comment_on_plan'] ?? false),
                     'comment_test_steps' => (bool) ($link['comment_test_steps'] ?? false),
+                    'plan_ahead' => (bool) ($link['plan_ahead'] ?? false),
+                    'plan_ahead_per_night' => (int) ($link['plan_ahead_per_night'] ?? 10),
+                    'plan_ahead_comment' => (bool) ($link['plan_ahead_comment'] ?? false),
                 ], array_values($data['links'][$project->id])));
 
                 if (isset($data['routes'][$project->id]) || isset($data['default_repository'][$project->id])) {

@@ -21,7 +21,7 @@
             <p class="mt-6 text-sm text-slate-600">You already have a Pilot account with this address. Sign in and you'll come straight back here to accept.</p>
             <x-lifna::button class="mt-4 w-full" :href="route('login')" icon="lucide:log-in">Sign in to accept</x-lifna::button>
         @else
-            <p class="mt-6 text-sm text-slate-600">Create your account to join. You'll also get a personal workspace of your own.</p>
+            <p class="mt-6 text-sm text-slate-600">Create your account to join.</p>
             <form method="POST" action="{{ route('invitations.register', $token) }}" class="mt-4 space-y-4">
                 @csrf
                 <div>

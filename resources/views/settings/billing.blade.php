@@ -1,0 +1,85 @@
+<x-layouts.app title="Billing">
+    <x-lifna::page-header title="Billing" :subtitle="$organisation->name" icon="lucide:credit-card" />
+
+    @php
+        $money = fn (int|float $pounds) => '£'.number_format($pounds, floor($pounds) == $pounds ? 0 : 2);
+        $seats = max(1, $paidSeats);
+    @endphp
+
+    <div class="max-w-3xl space-y-6">
+        @if ($justSubscribed && ! $onTeamPlan)
+            <x-lifna::alert tone="info" title="Payment received">Stripe is confirming your plan. Refresh in a few seconds and the Team plan will show here.</x-lifna::alert>
+        @endif
+
+        @if ($subscription?->pastDue())
+            <x-lifna::alert tone="warning" title="Your last payment failed">
+                Stripe will try again over the next few days and your team keeps the Team plan meanwhile. Update your card to avoid moving back to Starter.
+            </x-lifna::alert>
+        @endif
+
+        @if ($onTeamPlan)
+            <x-lifna::card title="Team plan" subtitle="Unlimited projects and tasks, Jira and GitHub pickup, and pull request follow-ups.">
+                <div class="flex flex-wrap items-center gap-3">
+                    <x-lifna::badge tone="success" icon="lucide:check">Active</x-lifna::badge>
+                    <p class="text-sm text-slate-700" data-plan-summary>
+                        {{ $subscription->quantity }} {{ \Illuminate\Support\Str::plural('seat', $subscription->quantity) }}
+                        at {{ $money($yearly ? $seatPrice['yearly'] : $seatPrice['monthly']) }} a seat a month, paid {{ $yearly ? 'yearly' : 'monthly' }}.
+                    </p>
+                </div>
+                @if ($subscription->onGracePeriod())
+                    <p class="mt-3 text-sm text-amber-800">Cancelled. The Team plan ends on {{ $subscription->ends_at->format('j F Y') }}, then this team moves to Starter. Nothing is deleted.</p>
+                @endif
+                @if ($subscription->quantity !== $seats)
+                    <p class="mt-3 text-sm text-slate-500">Seats are updating to {{ $seats }} to match your members.</p>
+                @endif
+                <form method="POST" action="{{ route('settings.billing.portal') }}" class="mt-5">
+                    @csrf
+                    <x-lifna::button variant="secondary" icon="lucide:external-link">Manage cards, invoices and plan</x-lifna::button>
+                </form>
+                <p class="mt-2 text-xs text-slate-500">Opens Stripe, where you can change your card, download invoices, add a VAT number, switch between monthly and yearly, or cancel.</p>
+            </x-lifna::card>
+        @else
+            <x-lifna::card title="Starter" subtitle="The free plan. Choose a Team plan below to remove these limits. Nothing is lost either way.">
+                <div class="space-y-4">
+                    <x-lifna::usage-meter label="Projects" :used="$usage['projects']['used']" :quota="$usage['projects']['limit']" unit="" :decimals="0" />
+                    <x-lifna::usage-meter label="Owners, admins and developers (including invitations)" :used="$usage['paid_seats']['used']" :quota="$usage['paid_seats']['limit']" unit="" :decimals="0" />
+                    <x-lifna::usage-meter label="Tasks this month" :used="$usage['tasks']['used']" :quota="$usage['tasks']['limit']" unit="" :decimals="0" />
+                </div>
+            </x-lifna::card>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+                @foreach (['monthly' => 'Monthly', 'yearly' => 'Yearly'] as $interval => $label)
+                    <x-lifna::card padding="p-0">
+                        <div class="flex h-full flex-col p-5">
+                            <div class="flex items-center justify-between">
+                                <h2 class="text-base font-semibold text-slate-900">Team, paid {{ strtolower($label) }}</h2>
+                                @if ($interval === 'yearly')
+                                    <x-lifna::badge tone="purple">Save 20%</x-lifna::badge>
+                                @endif
+                            </div>
+                            <p class="mt-2 text-3xl font-semibold tabular-nums text-slate-900">{{ $money($seatPrice[$interval]) }}<span class="text-sm font-normal text-slate-500"> a seat a month</span></p>
+                            <p class="mt-1 text-sm text-slate-600" data-estimate="{{ $interval }}">
+                                For your {{ $seats }} {{ \Illuminate\Support\Str::plural('seat', $seats) }}:
+                                {{ $interval === 'yearly' ? $money($seatPrice['yearly'] * 12 * $seats).' a year' : $money($seatPrice['monthly'] * $seats).' a month' }}, plus VAT where it applies.
+                            </p>
+                            <form method="POST" action="{{ route('settings.billing.checkout') }}" class="mt-auto pt-5">
+                                @csrf
+                                <input type="hidden" name="interval" value="{{ $interval }}">
+                                <x-lifna::button :variant="$interval === 'yearly' ? 'primary' : 'secondary'" icon="lucide:credit-card" class="w-full justify-center">Choose {{ strtolower($label) }}</x-lifna::button>
+                            </form>
+                        </div>
+                    </x-lifna::card>
+                @endforeach
+            </div>
+        @endif
+
+        <x-lifna::card title="How billing works">
+            <ul class="space-y-3 text-sm text-slate-700">
+                <li class="flex gap-3"><iconify-icon icon="lucide:users" class="mt-0.5 text-base text-purple-700"></iconify-icon><span><strong class="font-semibold text-slate-900">You pay for the people who do the work.</strong> Owners, admins and developers are seats. Reviewers and viewers are free, so clients can approve plans and sign off UAT at no cost.</span></li>
+                <li class="flex gap-3"><iconify-icon icon="lucide:refresh-cw" class="mt-0.5 text-base text-purple-700"></iconify-icon><span><strong class="font-semibold text-slate-900">Seats follow your members.</strong> Adding or removing someone changes the seat count straight away, and Stripe adjusts your next invoice for the part of the month used.</span></li>
+                <li class="flex gap-3"><iconify-icon icon="lucide:bot" class="mt-0.5 text-base text-purple-700"></iconify-icon><span><strong class="font-semibold text-slate-900">AI is billed by Anthropic, not by Pilot.</strong> Your team uses its own Anthropic key, so you pay Anthropic's prices with no mark-up. A simple ticket usually costs well under £1. See every task's cost under <a href="{{ route('reports.spend') }}" class="font-medium text-purple-700 hover:underline">Usage and spend</a>.</span></li>
+                <li class="flex gap-3"><iconify-icon icon="lucide:shield-check" class="mt-0.5 text-base text-purple-700"></iconify-icon><span><strong class="font-semibold text-slate-900">Card details stay with Stripe.</strong> Pilot never sees or stores them. If a plan ends, your projects and tasks are kept and the Starter limits apply to new work.</span></li>
+            </ul>
+        </x-lifna::card>
+    </div>
+</x-layouts.app>

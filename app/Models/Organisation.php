@@ -11,16 +11,17 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Laravel\Cashier\Billable;
 
 #[Fillable(['name', 'slug', 'personal', 'approver_role', 'plan_detail', 'monthly_ai_budget', 'pause_at_budget', 'jira_cloud_id', 'jira_site_url', 'jira_site_name'])]
 class Organisation extends Model
 {
     /** @use HasFactory<OrganisationFactory> */
-    use HasFactory, SoftDeletes;
+    use Billable, HasFactory, SoftDeletes;
 
     protected function casts(): array
     {
-        return ['personal' => 'boolean', 'monthly_ai_budget' => 'decimal:2', 'pause_at_budget' => 'boolean'];
+        return ['personal' => 'boolean', 'monthly_ai_budget' => 'decimal:2', 'pause_at_budget' => 'boolean', 'trial_ends_at' => 'datetime'];
     }
 
     /** @return BelongsToMany<User, $this, Membership, 'membership'> */
@@ -111,6 +112,17 @@ class Organisation extends Model
     public function planDetail(): PlanDetail
     {
         return PlanDetail::tryFrom((string) $this->plan_detail) ?? PlanDetail::Standard;
+    }
+
+    /** Stripe sends receipts and invoices to the team's first owner. */
+    public function stripeEmail(): ?string
+    {
+        return $this->members()->wherePivot('role', OrganisationRole::Owner->value)->orderBy('organisation_user.id')->value('email');
+    }
+
+    public function stripeName(): ?string
+    {
+        return $this->name;
     }
 
     public function roleOf(User $user): ?OrganisationRole

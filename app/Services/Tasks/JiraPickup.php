@@ -8,6 +8,7 @@ use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Billing\Billing;
 use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraNeedsReconnect;
@@ -27,6 +28,7 @@ class JiraPickup
         private readonly JiraConnectionService $connections,
         private readonly JiraIssueImporter $importer,
         private readonly AuditLogger $audit,
+        private readonly Billing $billing,
     ) {}
 
     /** Why pickup isn't running for this link right now, or null when it is (or when it is off). */
@@ -38,6 +40,7 @@ class JiraPickup
 
         $project = $link->project;
         $user = $link->pickupUser;
+        $planLimit = $this->billing->taskBlockReason($project->organisation);
 
         return match (true) {
             ! $project->organisation->hasJiraSite() => 'No Jira site is connected.',
@@ -45,6 +48,7 @@ class JiraPickup
             ! $this->connections->connectionFor($project->organisation, $user) => "{$user->name} needs to link their Atlassian account again.",
             ! $project->repositories()->exists() => 'Add a repository to this project first.',
             $link->triggersOnStatus() && $link->pickupStatusIds() === [] => 'Choose at least one status to pick up from.',
+            $planLimit !== null => $planLimit,
             default => null,
         };
     }

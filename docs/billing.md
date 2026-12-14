@@ -1,0 +1,33 @@
+# Billing
+
+Paid plans are for Lifna-managed Pilot. A self-hosted install leaves `PILOT_BILLING` off: there is no billing page, no Stripe webhook and no plan limits. See decisions A21 and A22.
+
+## Plans
+
+| Plan | Price | Limits |
+| --- | --- | --- |
+| Starter | Free | 1 project, 3 seats (including pending invitations), 25 new tasks a month |
+| Team | £15 a seat a month, or £12 a seat a month paid yearly | None |
+
+Owners, admins and developers are seats. Reviewers and viewers are free and never count against Starter. AI usage is not part of the plan: each team uses its own Anthropic key.
+
+The limits apply to starting new things: projects, paid members and tasks. Work on existing tasks carries on. Tasks a team deleted still count for that month. If a plan ends, the team's data is kept and the Starter limits apply again.
+
+A failed payment keeps the Team plan while Stripe retries (`Cashier::keepPastDueSubscriptionsActive()`), and the billing page asks the owner to update their card.
+
+## How it fits together
+
+- `App\Services\Billing\Billing` holds the plan checks, seat count and the Stripe calls. Services call its `assert…` methods, which throw `PlanLimitReached`; the exception renders as an error message on the page the person came from.
+- The `Organisation` is Cashier's billable model. Stripe's receipts go to the team's first owner.
+- Only owners can open the billing page, start a checkout or open Stripe's customer portal. Card changes, invoices, VAT numbers, switching between monthly and yearly, and cancelling all happen in the portal.
+- Adding, removing or changing the role of a member updates the subscription quantity after the response (`SyncBillingSeats`). Stripe prorates the change on the next invoice.
+- Stripe's subscription webhooks keep Cashier's `subscriptions` table in step and are written to the audit log as `billing.subscription_started`, `…_updated` and `…_ended`.
+
+## Setting it up
+
+1. In Stripe, create a product "Pilot Team" with two recurring prices in GBP, per unit: £15 monthly and £144 yearly. Turn on Stripe Tax and register for UK VAT.
+2. In the customer portal settings, allow updating payment methods, viewing invoices, updating tax ids, cancelling at the end of the period and switching between the two prices, with quantity changes off (seats follow members).
+3. Add a webhook endpoint at `https://<your host>/stripe/webhook` for `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.updated`, `customer.deleted`, `payment_method.automatically_updated`, `invoice.payment_action_required` and `invoice.payment_succeeded`.
+4. Set `PILOT_BILLING=true`, `STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET`, `PILOT_STRIPE_PRICE_MONTHLY`, `PILOT_STRIPE_PRICE_YEARLY`, `CASHIER_CURRENCY=gbp` and `CASHIER_CURRENCY_LOCALE=en_GB`, then run the migrations.
+
+Without `STRIPE_WEBHOOK_SECRET` the webhook route is not registered at all, because an empty secret would let anyone sign a forged event.

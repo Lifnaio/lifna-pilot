@@ -38,6 +38,11 @@ class OrganisationPolicy
         return (bool) $organisation->roleOf($user)?->canManageMembers();
     }
 
+    public function manageBilling(User $user, Organisation $organisation): bool
+    {
+        return $organisation->roleOf($user) === OrganisationRole::Owner;
+    }
+
     public function delete(User $user, Organisation $organisation): bool
     {
         return $organisation->roleOf($user) === OrganisationRole::Owner;

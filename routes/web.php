@@ -6,6 +6,7 @@ use App\Http\Controllers\AccountGitHubController;
 use App\Http\Controllers\Admin\PlatformController;
 use App\Http\Controllers\AiSettingsController;
 use App\Http\Controllers\ApprovalSettingsController;
+use App\Http\Controllers\BillingController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GitHubConnectionController;
 use App\Http\Controllers\GitHubIssueController;
@@ -36,6 +37,8 @@ use App\Http\Controllers\TicketController;
 use App\Http\Middleware\EnsureSuperAdmin;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
+use Laravel\Cashier\Http\Controllers\WebhookController as StripeWebhookController;
+use Laravel\Cashier\Http\Middleware\VerifyWebhookSignature;
 
 Route::redirect('/', '/dashboard');
 Route::view('/privacy', 'privacy')->name('privacy');
@@ -45,6 +48,15 @@ Route::post('/github/webhook', GitHubWebhookController::class)
     ->withoutMiddleware([PreventRequestForgery::class])
     ->middleware('throttle:120,1')
     ->name('github.webhook');
+
+// Stripe signs every delivery. Without a secret anyone could sign one, so there is no webhook at all until it is set,
+// and the check is added here as well as by Cashier, which skips it when no secret is set.
+if (config('pilot.billing.enabled') && filled(config('cashier.webhook.secret'))) {
+    Route::post('/stripe/webhook', [StripeWebhookController::class, 'handleWebhook'])
+        ->withoutMiddleware([PreventRequestForgery::class])
+        ->middleware([VerifyWebhookSignature::class, 'throttle:120,1'])
+        ->name('stripe.webhook');
+}
 
 // Invitation links work signed in or out, so a new person can join even when public sign-up is off.
 Route::middleware('throttle:30,1')->group(function () {
@@ -107,6 +119,10 @@ Route::middleware('auth')->group(function () {
     Route::get('/help/{guide}', [HelpController::class, 'show'])->where('guide', '[a-z-]+')->name('help.show');
     Route::get('/support', [SupportRequestController::class, 'create'])->name('support.create');
     Route::post('/support', [SupportRequestController::class, 'store'])->middleware('throttle:5,10')->name('support.store');
+
+    Route::get('/settings/billing', [BillingController::class, 'show'])->name('settings.billing');
+    Route::post('/settings/billing/checkout', [BillingController::class, 'checkout'])->name('settings.billing.checkout');
+    Route::post('/settings/billing/portal', [BillingController::class, 'portal'])->name('settings.billing.portal');
 
     Route::get('/reports/spend', [SpendReportController::class, 'show'])->name('reports.spend');
     Route::put('/reports/spend/budget', [SpendReportController::class, 'updateBudget'])->name('reports.spend.budget');

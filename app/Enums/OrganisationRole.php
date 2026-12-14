@@ -41,6 +41,18 @@ enum OrganisationRole: string
         return in_array($this, [self::Owner, self::Admin, self::Developer], true);
     }
 
+    /** Owners, admins and developers are paid seats on the Team plan; reviewers and viewers are free, so clients can sign off work. */
+    public function isPaidSeat(): bool
+    {
+        return in_array($this, self::paidSeats(), true);
+    }
+
+    /** @return list<self> */
+    public static function paidSeats(): array
+    {
+        return [self::Owner, self::Admin, self::Developer];
+    }
+
     /** Lower is more senior. */
     public function rank(): int
     {

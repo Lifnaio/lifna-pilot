@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\Task;
 use App\Services\CurrentOrganisation;
@@ -10,11 +11,23 @@ use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Laravel\Cashier\Cashier;
 
 class AppServiceProvider extends ServiceProvider
 {
+    public function register(): void
+    {
+        // routes/web.php adds the webhook only when billing is on, and always checks Stripe's signature.
+        Cashier::ignoreRoutes();
+    }
+
     public function boot(): void
     {
+        // Teams pay, not people. Stripe retries a failed payment for a while, so the team keeps its plan meanwhile.
+        Cashier::useCustomerModel(Organisation::class);
+        Cashier::calculateTaxes();
+        Cashier::keepPastDueSubscriptionsActive();
+
         Password::defaults(fn () => Password::min(12)->max(255));
 
         ResetPassword::toMailUsing(fn (object $user, string $token) => (new MailMessage)

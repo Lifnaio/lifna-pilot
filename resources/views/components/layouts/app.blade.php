@@ -141,6 +141,11 @@
                             <x-sidebar.link :href="route('settings.ai')" icon="lucide:bot" :active="request()->routeIs('settings.ai*')">AI providers</x-sidebar.link>
                             <x-sidebar.link :href="route('settings.hosting')" icon="lucide:server" :active="request()->routeIs('settings.hosting*')">Hosting</x-sidebar.link>
                         @endcan
+                        @if (config('pilot.billing.enabled'))
+                            @can('manageBilling', $currentOrganisation)
+                                <x-sidebar.link :href="route('settings.billing')" icon="lucide:credit-card" :active="request()->routeIs('settings.billing*')">Billing</x-sidebar.link>
+                            @endcan
+                        @endif
                     </x-sidebar.section>
                 @endif
 
@@ -199,9 +204,6 @@
             <div class="mx-auto max-w-5xl">
                 @if (session('status'))
                     <x-lifna::alert tone="success" class="mb-6">{{ session('status') }}</x-lifna::alert>
-                @endif
-                @if (session('error'))
-                    <x-lifna::alert tone="danger" class="mb-6">{{ session('error') }}</x-lifna::alert>
                 @endif
                 @if (session('error'))
                     <x-lifna::alert tone="danger" class="mb-6">{{ session('error') }}</x-lifna::alert>

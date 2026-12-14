@@ -5,16 +5,22 @@ namespace App\Services;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\Billing\Billing;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class ProjectService
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly Billing $billing,
+    ) {}
 
     /** @param array{name: string, description?: string|null} $data */
     public function create(Organisation $organisation, User $actor, array $data): Project
     {
+        $this->billing->assertCanAddProject($organisation);
+
         return DB::transaction(function () use ($organisation, $actor, $data): Project {
             $project = $organisation->projects()->create([
                 'name' => $data['name'],

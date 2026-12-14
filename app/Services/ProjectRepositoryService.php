@@ -4,23 +4,26 @@ namespace App\Services;
 
 use App\Jobs\ScanRepository;
 use App\Models\GitHubInstallation;
+use App\Models\GitLabConnection;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\User;
 use App\Services\GitHub\GitHubApp;
+use App\Services\GitLab\GitLabClient;
 use Illuminate\Validation\ValidationException;
 
 class ProjectRepositoryService
 {
     public function __construct(
         private readonly GitHubApp $github,
+        private readonly GitLabClient $gitlab,
         private readonly AuditLogger $audit,
     ) {}
 
     /** @return list<array{installation: GitHubInstallation, repositories: list<array{id: int, full_name: string, default_branch: string, private: bool}>}> */
     public function available(Project $project): array
     {
-        $linked = $project->repositories()->pluck('github_repository_id')->all();
+        $linked = $project->repositories()->whereNotNull('github_repository_id')->pluck('github_repository_id')->all();
 
         return $project->organisation->githubInstallations()->orderBy('account_login')->get()
             ->map(fn (GitHubInstallation $installation) => [
@@ -58,6 +61,49 @@ class ProjectRepositoryService
         ]);
 
         $this->audit->record($project->organisation, $actor, 'project.repository.added', $repository, ['full_name' => $repo['full_name']]);
+        ScanRepository::dispatchAfterResponse($repository);
+
+        return $repository;
+    }
+
+    /** @return list<array{id: int, full_name: string, default_branch: string, private: bool}> */
+    public function availableOnGitLab(Project $project, GitLabConnection $connection): array
+    {
+        $linked = $project->repositories()->where('gitlab_host', $connection->host)->pluck('gitlab_project_id')->all();
+
+        return array_values(array_filter(
+            $this->gitlab->projects($connection),
+            fn (array $repo) => ! in_array($repo['id'], $linked, true),
+        ));
+    }
+
+    public function addFromGitLab(Project $project, User $actor, GitLabConnection $connection, int $projectId): ProjectRepository
+    {
+        // Callers resolve the connection as the actor's own on the project's team; this is the backstop.
+        abort_unless($connection->organisation_id === $project->organisation_id && $connection->user_id === $actor->id, 404);
+
+        // Re-read from GitLab rather than trusting the submitted id, and only accept projects the token can push to.
+        $repo = collect($this->gitlab->projects($connection))->firstWhere('id', $projectId);
+
+        if ($repo === null) {
+            throw ValidationException::withMessages(['gitlab_project_id' => 'Your GitLab token can\'t see that project, or you aren\'t a maintainer of it.']);
+        }
+
+        if ($project->repositories()->where('gitlab_host', $connection->host)->where('gitlab_project_id', $projectId)->exists()) {
+            throw ValidationException::withMessages(['gitlab_project_id' => 'That repository is already in this project.']);
+        }
+
+        $repository = $project->repositories()->create([
+            'provider' => ProjectRepository::PROVIDER_GITLAB,
+            'gitlab_connection_id' => $connection->id,
+            'gitlab_host' => $connection->host,
+            'gitlab_project_id' => $repo['id'],
+            'full_name' => $repo['full_name'],
+            'default_branch' => $repo['default_branch'],
+            'private' => $repo['private'],
+        ]);
+
+        $this->audit->record($project->organisation, $actor, 'project.repository.added', $repository, ['full_name' => $repo['full_name'], 'host' => $connection->host]);
         ScanRepository::dispatchAfterResponse($repository);
 
         return $repository;

@@ -5,7 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Services\GitHub\GitHubApp;
+use App\Services\GitLab\GitLabClient;
+use App\Services\GitLab\GitLabConnectionService;
 use App\Services\ProjectRepositoryService;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,7 +18,7 @@ class ProjectRepositoryController extends Controller
 {
     public function __construct(private readonly ProjectRepositoryService $repositories) {}
 
-    public function create(Project $project, GitHubApp $github): View
+    public function create(Request $request, Project $project, GitHubApp $github, GitLabClient $gitlab, GitLabConnectionService $connections): View
     {
         $this->authorize('update', $project);
 
@@ -27,8 +30,29 @@ class ProjectRepositoryController extends Controller
             $error = 'GitHub could not be reached. Please try again.';
         }
 
+        $gitlabSites = collect($gitlab->hosts())->map(function (string $host) use ($request, $project, $connections) {
+            $connection = $connections->connectionFor($project->organisation, $request->user(), $host);
+            $projects = [];
+            $error = null;
+
+            if ($connection) {
+                try {
+                    $projects = $this->repositories->availableOnGitLab($project, $connection);
+                } catch (RequestException $e) {
+                    $error = in_array($e->response->status(), [401, 403], true)
+                        ? "{$host} no longer accepts your token. It may have expired: save a new one below."
+                        : "{$host} could not be reached. Please try again.";
+                } catch (ConnectionException) {
+                    $error = "{$host} could not be reached. Please try again.";
+                }
+            }
+
+            return ['host' => $host, 'connection' => $connection, 'projects' => $projects, 'error' => $error];
+        })->all();
+
         return view('projects.repositories.create', [
             'project' => $project,
+            'gitlabSites' => $gitlabSites,
             'available' => $available,
             'githubConfigured' => $github->isConfigured(),
             'loadError' => $error,

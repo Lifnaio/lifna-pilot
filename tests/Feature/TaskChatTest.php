@@ -714,6 +714,26 @@ test('the agent cannot write files outside its own list, secrets or workflows', 
     'path traversal' => [['../x'], '../x'],
 ]);
 
+test('approving a plan on a GitLab repository says merge requests are not available yet, and writes nothing', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $connection = $project->organisation->gitlabConnections()->create([
+        'user_id' => $user->id, 'host' => 'git.drupalcode.org', 'token' => 'glpat-abcdefghijklmnop', 'token_hint' => 'mnop',
+        'gitlab_user_id' => 1, 'gitlab_username' => 'sam', 'verified_at' => now(),
+    ]);
+    $task->repository->update(['provider' => 'gitlab', 'github_installation_id' => null, 'github_repository_id' => null, 'gitlab_connection_id' => $connection->id, 'gitlab_host' => 'git.drupalcode.org', 'gitlab_project_id' => 77]);
+    Http::fake();
+    $sent = fakeClaude();
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]))->assertRedirect();
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe('failed')
+        ->and($last->error)->toContain("Pilot can't open merge requests on GitLab yet")
+        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED)
+        ->and($sent)->toHaveCount(0);
+    Http::assertNothingSent();
+});
+
 test('secret files are never read into the prompt', function () {
     [$user, $project, $task] = taskWithPlan();
     fakeGitHubWrites();

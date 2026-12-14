@@ -21,7 +21,7 @@ class GitHubIssueController extends Controller
         $this->authorize('view', $project);
         $this->authorize('createTask', $project);
 
-        $repositories = $project->repositories()->with('installation', 'project')->orderBy('full_name')->get();
+        $repositories = $project->repositories()->onGitHub()->with('installation', 'project')->orderBy('full_name')->get();
         $repository = $repositories->firstWhere('id', (int) $request->query('repository')) ?? $repositories->first();
         $page = max(1, min(20, (int) $request->query('page', 1)));
         $result = ['issues' => [], 'more' => false];
@@ -59,7 +59,7 @@ class GitHubIssueController extends Controller
             'overnight' => ['sometimes', 'boolean'],
         ]);
 
-        $repository = $project->repositories()->with('installation', 'project')->findOrFail($data['repository_id']);
+        $repository = $project->repositories()->onGitHub()->with('installation', 'project')->findOrFail($data['repository_id']);
 
         try {
             $task = $this->importer->import($project, $request->user(), $repository, (int) $data['number'], $request->boolean('overnight'));

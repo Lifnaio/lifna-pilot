@@ -4,20 +4,26 @@ namespace App\Models;
 
 use Database\Factories\ProjectRepositoryFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['project_id', 'github_installation_id', 'github_repository_id', 'full_name', 'default_branch', 'branch_pattern', 'base_branch', 'open_as_draft', 'pr_title_format', 'close_issue_on_merge', 'uat_before_merge', 'private', 'health_report', 'scanned_at', 'jira_labels', 'jira_default', 'hosting_provider', 'hosting_site_id', 'hosting_site_name'])]
+#[Fillable(['project_id', 'provider', 'github_installation_id', 'github_repository_id', 'gitlab_connection_id', 'gitlab_host', 'gitlab_project_id', 'full_name', 'default_branch', 'branch_pattern', 'base_branch', 'open_as_draft', 'pr_title_format', 'close_issue_on_merge', 'uat_before_merge', 'private', 'health_report', 'scanned_at', 'jira_labels', 'jira_default', 'hosting_provider', 'hosting_site_id', 'hosting_site_name'])]
 class ProjectRepository extends Model
 {
     /** @use HasFactory<ProjectRepositoryFactory> */
     use HasFactory;
 
+    public const PROVIDER_GITHUB = 'github';
+
+    public const PROVIDER_GITLAB = 'gitlab';
+
     protected function casts(): array
     {
         return [
             'github_repository_id' => 'integer',
+            'gitlab_project_id' => 'integer',
             'private' => 'boolean',
             'open_as_draft' => 'boolean',
             'close_issue_on_merge' => 'boolean',
@@ -35,6 +41,27 @@ class ProjectRepository extends Model
         return array_values(array_map('strval', $this->jira_labels ?? []));
     }
 
+    /** @param Builder<ProjectRepository> $query */
+    public function scopeOnGitHub(Builder $query): void
+    {
+        $query->where('provider', self::PROVIDER_GITHUB);
+    }
+
+    public function isGitLab(): bool
+    {
+        return $this->provider === self::PROVIDER_GITLAB;
+    }
+
+    public function providerName(): string
+    {
+        return $this->isGitLab() ? 'GitLab' : 'GitHub';
+    }
+
+    public function webUrl(): string
+    {
+        return 'https://'.($this->isGitLab() ? $this->gitlab_host : 'github.com').'/'.$this->full_name;
+    }
+
     public function pullRequestBase(): string
     {
         return $this->base_branch ?: $this->default_branch;
@@ -44,6 +71,12 @@ class ProjectRepository extends Model
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);
+    }
+
+    /** @return BelongsTo<GitLabConnection, $this> */
+    public function gitlabConnection(): BelongsTo
+    {
+        return $this->belongsTo(GitLabConnection::class);
     }
 
     /** @return BelongsTo<GitHubInstallation, $this> */

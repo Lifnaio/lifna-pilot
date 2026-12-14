@@ -3,7 +3,7 @@
 namespace App\Services\Tasks;
 
 use App\Models\ProjectRepository;
-use App\Services\GitHub\GitHubApp;
+use App\Services\Repositories\GitProviders;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -32,7 +32,7 @@ class RepositoryContext
 
     private const MAX_OVERVIEW_DEPTH = 3;
 
-    public function __construct(private readonly GitHubApp $github) {}
+    public function __construct(private readonly GitProviders $providers) {}
 
     /**
      * The full file list (up to 1,500 paths) for callers that can't look files up, such as an
@@ -69,11 +69,11 @@ class RepositoryContext
     /** @return array{tree: array{paths: list<string>, truncated: bool}, readme: ?string} */
     private function fetch(ProjectRepository $repository): array
     {
-        $installationId = (int) $repository->installation->installation_id;
+        $provider = $this->providers->for($repository);
 
         return [
-            'tree' => $this->github->repositoryTree($installationId, $repository->full_name, $repository->default_branch),
-            'readme' => $this->github->readme($installationId, $repository->full_name),
+            'tree' => $provider->tree($repository, $repository->default_branch),
+            'readme' => $provider->readme($repository),
         ];
     }
 
@@ -103,7 +103,7 @@ class RepositoryContext
         }
 
         if ($tree['truncated']) {
-            $lines[] = '(GitHub returned only part of the file tree because the repository is very large, so more files exist than are listed.)';
+            $lines[] = '('.$repository->providerName().' returned only part of the file tree because the repository is very large, so more files exist than are listed.)';
         }
 
         return $this->withReadme($lines, $readme);
@@ -155,7 +155,7 @@ class RepositoryContext
         }
 
         if ($tree['truncated']) {
-            $lines[] = '(GitHub returned only part of the file tree because the repository is very large, so the counts are incomplete.)';
+            $lines[] = '('.$repository->providerName().' returned only part of the file tree because the repository is very large, so the counts are incomplete.)';
         }
 
         // Said plainly, so the agent looks files up instead of asking the team for them.

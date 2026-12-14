@@ -3,7 +3,6 @@
 namespace App\Services\Repositories;
 
 use App\Models\ProjectRepository;
-use App\Services\GitHub\GitHubApp;
 
 /**
  * Checks a repository's file list against common good practice. It reads no file contents
@@ -18,15 +17,11 @@ class RepositoryHealthScanner
 
     public const STATUS_RISK = 'risk';
 
-    public function __construct(private readonly GitHubApp $github) {}
+    public function __construct(private readonly GitProviders $providers) {}
 
     public function scan(ProjectRepository $repository): ProjectRepository
     {
-        $tree = $this->github->repositoryTree(
-            (int) $repository->installation->installation_id,
-            $repository->full_name,
-            $repository->default_branch,
-        );
+        $tree = $this->providers->for($repository)->tree($repository, $repository->default_branch);
 
         $repository->update([
             'health_report' => ['checks' => $this->evaluate($tree['paths']), 'file_count' => count($tree['paths'])],
@@ -111,7 +106,7 @@ class RepositoryHealthScanner
             'label' => 'CI workflow',
             'why' => 'CI runs the tests on every pull request, so problems are caught before merge.',
             'task_title' => 'Add a CI workflow',
-            'task_description' => 'Add a GitHub Actions workflow that installs dependencies and runs the linters and tests on every pull request and push to the default branch. Pin action versions.',
+            'task_description' => 'Add a CI workflow that installs dependencies and runs the linters and tests on every pull request (or merge request) and push to the default branch: GitHub Actions on GitHub, a .gitlab-ci.yml on GitLab (Drupal.org projects can include the Drupal Association\'s GitLab CI templates). Pin versions.',
         ],
         'lint' => [
             'label' => 'Lint and format config',

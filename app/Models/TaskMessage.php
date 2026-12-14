@@ -6,6 +6,7 @@ use App\Services\Reports\AiCurrency;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable(['task_id', 'user_id', 'role', 'source', 'external_id', 'body', 'questions', 'status', 'batch_id', 'error', 'error_detail', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cache_write_1h_tokens', 'stage'])]
 class TaskMessage extends Model
@@ -41,6 +42,12 @@ class TaskMessage extends Model
     public function task(): BelongsTo
     {
         return $this->belongsTo(Task::class);
+    }
+
+    /** @return HasMany<TaskHelperRun, $this> */
+    public function helperRuns(): HasMany
+    {
+        return $this->hasMany(TaskHelperRun::class);
     }
 
     /** @return BelongsTo<User, $this> */

@@ -5,6 +5,7 @@ use App\Models\AuditEvent;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\Task;
+use App\Models\TaskHelperRun;
 use App\Models\TaskMessage;
 use App\Models\User;
 use App\Services\Reports\BudgetGuard;
@@ -193,4 +194,24 @@ test('AI costs stay in US dollars unless the operator picks another currency', f
     expect(app(SpendReport::class)->monthToDate($organisation))->toBe(3.0);
 
     $this->actingAs($user)->get(route('reports.spend'))->assertOk()->assertSee('$3.00')->assertSee('in US dollars');
+});
+
+test('helpers the agent sent are priced as their own model, without counting as replies, and stay in their team', function () {
+    [, $organisation, $project] = spendTeam();
+    $task = Task::factory()->for($project)->create();
+    $reply = spendReply($task, 'claude-opus-5-5', 1_000_000, 0);
+    $task->helperRuns()->create(['task_message_id' => $reply->id, 'stage' => TaskHelperRun::STAGE_EXPLORE, 'question' => 'Where is stock synced?', 'model' => 'claude-haiku-5-5', 'input_tokens' => 1_000_000, 'output_tokens' => 1_000_000]);
+
+    [, $otherTeam, $otherProject] = spendTeam();
+    Task::factory()->for($otherProject)->create()->helperRuns()->create(['stage' => TaskHelperRun::STAGE_EXPLORE, 'question' => 'x', 'model' => 'claude-opus-5-5', 'input_tokens' => 5_000_000]);
+
+    $report = app(SpendReport::class)->for($organisation, now()->subDay(), now()->addDay());
+
+    // $4 for the Opus reply, plus $0.10 + $0.50 for the Haiku helper.
+    expect($report['total']['cost'])->toBe(4.6)
+        ->and($report['total']['replies'])->toBe(1)
+        ->and($report['models']->pluck('cost', 'label')->all())->toBe(['claude-opus-5-5' => 4.0, 'claude-haiku-5-5' => 0.6])
+        ->and(app(SpendReport::class)->monthToDate($otherTeam))->toBe(20.0)
+        ->and($task->tokensUsed())->toBe(3_000_000)
+        ->and(round($task->estimatedCost(), 2))->toBe(4.6);
 });

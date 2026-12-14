@@ -329,16 +329,24 @@ class Task extends Model
         return $this->hasMany(TaskMessage::class)->orderBy('id');
     }
 
+    /** @return HasMany<TaskHelperRun, $this> */
+    public function helperRuns(): HasMany
+    {
+        return $this->hasMany(TaskHelperRun::class);
+    }
+
     public function tokensUsed(): int
     {
-        return (int) $this->messages()->toBase()
-            ->selectRaw('coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens), 0) as total')
-            ->value('total');
+        $sum = 'coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens), 0) as total';
+
+        return (int) $this->messages()->toBase()->selectRaw($sum)->value('total')
+            + (int) $this->helperRuns()->toBase()->selectRaw($sum)->value('total');
     }
 
     public function estimatedCost(): float
     {
-        return $this->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->get()->sum(fn (TaskMessage $m) => $m->estimatedCost());
+        return $this->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->get()->sum(fn (TaskMessage $m) => $m->estimatedCost())
+            + $this->helperRuns()->get()->sum(fn (TaskHelperRun $run) => $run->estimatedCost());
     }
 
     /**
@@ -352,23 +360,27 @@ class Task extends Model
         $calls = $this->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->whereNotNull('model')->get();
         $labels = [
             TaskMessage::STAGE_REPLY => $this->isTriage() ? 'Support chat' : 'Planning chat',
+            TaskHelperRun::STAGE_EXPLORE => 'Exploring the code',
             TaskMessage::STAGE_BUILD => 'Building the change',
             TaskMessage::STAGE_CONFLICTS => 'Resolving conflicts',
             '' => 'Earlier, not split',
         ];
 
-        $stages = $calls->groupBy(fn (TaskMessage $m) => $m->stage ?? '')
+        // Helpers are priced as their own model, so they join the calls as a stage of their own.
+        $calls = $calls->toBase()->merge($this->helperRuns()->get());
+
+        $stages = $calls->groupBy(fn (TaskMessage|TaskHelperRun $m) => $m->stage ?? '')
             ->sortBy(fn ($group, $stage) => array_search($stage, array_keys($labels), true))
             ->map(fn ($group, $stage) => [
                 'label' => $labels[$stage] ?? ucfirst($stage),
                 'calls' => $group->count(),
-                'tokens' => (int) $group->sum(fn (TaskMessage $m) => $m->input_tokens + $m->output_tokens + $m->cache_read_tokens + $m->cache_write_tokens),
-                'cost' => $group->sum(fn (TaskMessage $m) => $m->estimatedCost()),
+                'tokens' => (int) $group->sum(fn (TaskMessage|TaskHelperRun $m) => $m->input_tokens + $m->output_tokens + $m->cache_read_tokens + $m->cache_write_tokens),
+                'cost' => $group->sum(fn (TaskMessage|TaskHelperRun $m) => $m->estimatedCost()),
             ])
             ->values()
             ->all();
 
-        $prompt = $calls->sum(fn (TaskMessage $m) => $m->input_tokens + $m->cache_read_tokens + $m->cache_write_tokens);
+        $prompt = $calls->sum(fn (TaskMessage|TaskHelperRun $m) => $m->input_tokens + $m->cache_read_tokens + $m->cache_write_tokens);
 
         return ['stages' => $stages, 'cache_rate' => $prompt > 0 ? $calls->sum('cache_read_tokens') / $prompt : 0.0];
     }

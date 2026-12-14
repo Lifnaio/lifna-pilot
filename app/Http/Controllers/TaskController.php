@@ -114,7 +114,7 @@ class TaskController extends Controller
         $this->pullRequests->refresh($task);
         $this->overnight->pollTask($task);
 
-        $messages = $task->messages()->with('user:id,name')->get();
+        $messages = $task->messages()->with('user:id,name', 'helperRuns')->get();
         $notes = $task->notes()->with('author:id,name')->get();
 
         return [

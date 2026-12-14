@@ -73,18 +73,37 @@ class OrganisationService
         SyncBillingSeats::dispatchAfterResponse($organisation);
     }
 
-    public function setPlanApprover(Organisation $organisation, User $actor, User $member, bool $approves): void
+    /**
+     * Owners and admins always approve, so only developers and reviewers are chosen.
+     *
+     * @param  list<int>  $approverIds
+     */
+    public function setApprovers(Organisation $organisation, User $actor, array $approverIds): void
     {
-        DB::transaction(function () use ($organisation, $actor, $member, $approves): void {
-            $current = $this->lockedRole($organisation, $member);
-            $this->assertCanAssign($organisation, $actor, $current, $current);
+        if (! $organisation->roleOf($actor)?->canManageMembers()) {
+            throw new AuthorizationException('You cannot manage members of this organisation.');
+        }
 
-            if ($approves && ! $current->canReview()) {
-                throw new InvalidArgumentException('Viewers cannot approve plans. Change their role first.');
+        DB::transaction(function () use ($organisation, $actor, $approverIds): void {
+            $candidates = $organisation->approverCandidates();
+            $unknown = array_diff($approverIds, $candidates->modelKeys());
+
+            if ($unknown !== []) {
+                throw new InvalidArgumentException('Only developers and reviewers in this team can be chosen as approvers.');
             }
 
-            $organisation->members()->updateExistingPivot($member->id, ['approves_plans' => $approves]);
-            $this->audit->record($organisation, $actor, 'member.plan_approver_changed', $member, ['approves_plans' => $approves]);
+            $before = $candidates->filter(fn (User $member) => $member->membership->approves_plans)->modelKeys();
+
+            foreach ($candidates as $member) {
+                $organisation->members()->updateExistingPivot($member->id, ['approves_plans' => in_array($member->id, $approverIds, true)]);
+            }
+
+            $added = array_values(array_diff($approverIds, $before));
+            $removed = array_values(array_diff($before, $approverIds));
+
+            if ($added !== [] || $removed !== []) {
+                $this->audit->record($organisation, $actor, 'organisation.approvers_changed', $organisation, ['added' => $added, 'removed' => $removed]);
+            }
         });
     }
 

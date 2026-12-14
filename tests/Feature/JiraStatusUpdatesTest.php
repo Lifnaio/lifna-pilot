@@ -112,7 +112,7 @@ test('an owner of one team cannot set status updates on another team\'s Jira pro
 test('approving a plan moves the ticket as the person who picked it up', function () {
     [$picker, $organisation, $project, $task] = movesTeam(['plan_approved' => '10002']);
     $approver = User::factory()->create();
-    $organisation->members()->attach($approver->id, ['role' => OrganisationRole::Developer]);
+    $organisation->members()->attach($approver->id, ['role' => OrganisationRole::Developer, 'approves_plans' => true]);
     $plan = $task->plans()->create(['version' => 1, 'body' => 'Plan']);
     $task->update(['status' => Task::STATUS_PLAN_READY]);
     Bus::fake([ImplementApprovedPlan::class, MoveJiraTicket::class]);

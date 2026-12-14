@@ -118,7 +118,7 @@ test('the agent\'s test steps are kept apart from the plan and shown with it for
 test('approving a plan posts it to the ticket as the person who picked the ticket up', function () {
     [$picker, $organisation, $project, $task] = planCommentsTeam(['comment_on_plan_approved' => true]);
     $approver = User::factory()->create(['name' => 'Alex Approver']);
-    $organisation->members()->attach($approver->id, ['role' => OrganisationRole::Developer]);
+    $organisation->members()->attach($approver->id, ['role' => OrganisationRole::Developer, 'approves_plans' => true]);
     $plan = $task->plans()->create(['version' => 1, 'body' => 'Change the VAT rate in the basket.', 'test_steps' => '1. Open the basket.']);
     $task->update(['status' => Task::STATUS_PLAN_READY]);
     Bus::fake([ImplementApprovedPlan::class, MoveJiraTicket::class]);

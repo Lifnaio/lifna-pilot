@@ -20,7 +20,7 @@ function issueTeam(OrganisationRole $role = OrganisationRole::Developer): array
 {
     $user = User::factory()->create(['name' => 'Sam']);
     $organisation = Organisation::factory()->create();
-    $organisation->members()->attach($user->id, ['role' => $role]);
+    $organisation->members()->attach($user->id, ['role' => $role, 'approves_plans' => true]);
     $organisation->aiCredentials()->create(['provider' => AiCredential::ANTHROPIC, 'api_key' => 'sk-ant-test-key', 'key_hint' => '-key']);
     $project = Project::factory()->for($organisation)->create(['name' => 'Shop']);
     $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']);
@@ -208,7 +208,7 @@ test('the pull request for an imported issue closes it on merge, or only refers 
     $this->actingAs($user)->post(route('projects.issues.store', $project), ['repository_id' => $repository->id, 'number' => 12]);
     $task = Task::sole();
     $reviewer = User::factory()->create();
-    $project->organisation->members()->attach($reviewer->id, ['role' => OrganisationRole::Reviewer]);
+    $project->organisation->members()->attach($reviewer->id, ['role' => OrganisationRole::Reviewer, 'approves_plans' => true]);
     $this->actingAs($reviewer)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
 
     expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);

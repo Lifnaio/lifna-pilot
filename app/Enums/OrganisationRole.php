@@ -19,9 +19,9 @@ enum OrganisationRole: string
     {
         return match ($this) {
             self::Owner => 'Everything, including owners and billing',
-            self::Admin => 'Members, projects and integrations',
-            self::Developer => 'Create tasks, chat with the agent, approve plans and sign off UAT',
-            self::Reviewer => 'Comment, approve plans and sign off UAT',
+            self::Admin => 'Members, projects and integrations. Always approves plans',
+            self::Developer => 'Create tasks and chat with the agent. Approve plans and sign off UAT if chosen as an approver',
+            self::Reviewer => 'Comment. Approve plans and sign off UAT if chosen as an approver',
             self::Viewer => 'Read only',
         };
     }
@@ -62,21 +62,6 @@ enum OrganisationRole: string
     public function isAtLeast(self $role): bool
     {
         return $this->rank() <= $role->rank();
-    }
-
-    /** @return list<self> The settings a team can choose for who approves plans and signs off UAT. */
-    public static function approverChoices(): array
-    {
-        return [self::Admin, self::Developer, self::Reviewer];
-    }
-
-    public function approverChoiceLabel(): string
-    {
-        return match ($this) {
-            self::Admin => 'Owners and admins',
-            self::Developer => 'Owners, admins and developers',
-            default => 'Everyone except viewers',
-        };
     }
 
     public function canReview(): bool

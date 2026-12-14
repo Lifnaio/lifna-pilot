@@ -56,7 +56,8 @@ function taskTeam(OrganisationRole $role = OrganisationRole::Developer, bool $wi
 {
     $user = User::factory()->create(['name' => 'Sam']);
     $organisation = Organisation::factory()->create();
-    $organisation->members()->attach($user->id, ['role' => $role]);
+    // Sam is a chosen approver, so tests can approve as Sam whatever their role.
+    $organisation->members()->attach($user->id, ['role' => $role, 'approves_plans' => $role !== OrganisationRole::Viewer]);
     $project = Project::factory()->for($organisation)->create(['name' => 'Shop']);
     $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']);
 
@@ -487,88 +488,93 @@ test('a plan tag in a person\'s message is not treated as a plan', function () {
     expect($task->plans()->count())->toBe(0);
 });
 
-test('reviewers can approve by default, viewers never', function () {
+test('chosen reviewers can approve, viewers never', function () {
     [$reviewer, $project, $task] = taskWithPlan(OrganisationRole::Reviewer);
     $plan = $task->plans()->sole();
     $viewer = User::factory()->create();
-    $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+    $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer, 'approves_plans' => true]);
 
     $this->actingAs($viewer)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertForbidden();
-    $this->actingAs($viewer)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('Approve plan')->assertSee('Everyone except viewers can approve');
+    $this->actingAs($viewer)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('Approve plan')->assertSee('Owners, admins and Sam can approve');
 
     $this->actingAs($reviewer)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
     expect($plan->fresh()->status)->toBe('approved');
 });
 
-test('a team can limit approval to owners and admins', function () {
+test('owners and admins pick approvers one person at a time', function () {
+    [$dev, $project, $task] = taskWithPlan();
+    $plan = $task->plans()->sole();
+    $organisation = $project->organisation;
+    $starter = $task->creator;
+    $admin = User::factory()->create();
+    $otherDev = User::factory()->create(['name' => 'Ana']);
+    $organisation->members()->attach($admin->id, ['role' => OrganisationRole::Admin]);
+    $organisation->members()->attach($otherDev->id, ['role' => OrganisationRole::Developer]);
+
+    $this->actingAs($dev)->put(route('settings.approvals'), ['approvers' => [$dev->id]])->assertForbidden();
+    $this->actingAs($admin)->get('/settings/members')->assertSee('Approvers')->assertSee('Ana');
+
+    $this->actingAs($admin)->put(route('settings.approvals'), ['approvers' => [$otherDev->id]])->assertRedirect();
+
+    expect(AuditEvent::where('action', 'organisation.approvers_changed')->latest('id')->first()->metadata)
+        ->toMatchArray(['added' => [$otherDev->id], 'removed' => [$dev->id]]);
+    $this->actingAs($dev)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertForbidden();
+    $this->actingAs($starter)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertForbidden();
+    $this->actingAs($dev)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Owners, admins and Ana can approve this plan.');
+
+    $this->actingAs($otherDev)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
+    expect($plan->fresh()->status)->toBe('approved');
+});
+
+test('owners and admins always approve, even with nobody chosen', function () {
     [$dev, $project, $task] = taskWithPlan();
     $plan = $task->plans()->sole();
     $admin = User::factory()->create();
     $project->organisation->members()->attach($admin->id, ['role' => OrganisationRole::Admin]);
 
-    $this->actingAs($dev)->put(route('settings.approvals'), ['approver_role' => 'admin'])->assertForbidden();
-    $this->actingAs($admin)->put(route('settings.approvals'), ['approver_role' => 'viewer'])->assertSessionHasErrors('approver_role');
-    $this->actingAs($admin)->put(route('settings.approvals'), ['approver_role' => 'admin'])->assertRedirect();
-
-    expect(AuditEvent::where('action', 'organisation.approvers_changed')->exists())->toBeTrue();
+    $this->actingAs($admin)->put(route('settings.approvals'), [])->assertRedirect();
 
     $this->actingAs($dev)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertForbidden();
-    $this->actingAs($admin)->get('/settings/members')->assertSee('Owners and admins');
+    $this->actingAs($admin)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Approve plan');
     $this->actingAs($admin)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
 });
 
-test('a developer marked as plan approver can approve plans when the team limits approval to admins', function () {
-    [$dev, $project, $task] = taskWithPlan();
-    $plan = $task->plans()->sole();
+test('only developers and reviewers in the team can be chosen as approvers', function () {
+    [$dev, $project] = taskWithPlan();
     $organisation = $project->organisation;
-    $admin = User::factory()->create();
-    $organisation->members()->attach($admin->id, ['role' => OrganisationRole::Admin]);
-    $organisation->update(['approver_role' => 'admin']);
-
-    $this->actingAs($dev)->put(route('members.approver', $dev), ['approves_plans' => '1'])->assertForbidden();
-    $this->actingAs($dev)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertForbidden();
-
-    $this->actingAs($admin)->put(route('members.approver', $dev), ['approves_plans' => '1'])->assertRedirect();
-
-    expect($organisation->members()->whereKey($dev->id)->first()->membership->approves_plans)->toBeTrue()
-        ->and(AuditEvent::where('action', 'member.plan_approver_changed')->exists())->toBeTrue();
-    $this->actingAs($admin)->get('/settings/members')->assertSee('Plan approver');
-    $this->actingAs($dev)->get(route('projects.tasks.show', [$project, $task]))->assertSee('approved by owners and admins, plus plan approvers');
-
-    $this->actingAs($dev)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
-    expect($plan->fresh()->status)->toBe('approved');
-});
-
-test('the plan approver switch can be taken away and never lets a viewer approve', function () {
-    [$dev, $project, $task] = taskWithPlan();
-    $plan = $task->plans()->sole();
-    $organisation = $project->organisation;
-    $organisation->update(['approver_role' => 'admin']);
     $admin = User::factory()->create();
     $viewer = User::factory()->create();
     $organisation->members()->attach($admin->id, ['role' => OrganisationRole::Admin]);
     $organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+    [$outsider] = taskTeam(OrganisationRole::Developer);
 
-    $this->actingAs($admin)->put(route('members.approver', $viewer), ['approves_plans' => '1'])->assertSessionHas('error');
-    expect($organisation->members()->whereKey($viewer->id)->first()->membership->approves_plans)->toBeFalse();
+    $this->actingAs($admin)->put(route('settings.approvals'), ['approvers' => [$viewer->id]])->assertSessionHas('error');
+    $this->actingAs($admin)->put(route('settings.approvals'), ['approvers' => [$outsider->id]])->assertSessionHas('error');
 
-    $this->actingAs($admin)->put(route('members.approver', $dev), ['approves_plans' => '1']);
-    $this->actingAs($admin)->put(route('members.approver', $dev), ['approves_plans' => '0']);
-    $this->actingAs($dev)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertForbidden();
+    expect(DB::table('organisation_user')->where('user_id', $viewer->id)->value('approves_plans'))->toBeFalsy()
+        ->and(DB::table('organisation_user')->where('user_id', $outsider->id)->value('approves_plans'))->toBeTruthy()
+        ->and(DB::table('organisation_user')->where('user_id', $dev->id)->value('approves_plans'))->toBeTruthy();
+});
 
-    // A plan approver who is later made a viewer loses approval with the rest of their access.
-    $this->actingAs($admin)->put(route('members.approver', $dev), ['approves_plans' => '1']);
+test('an approver made a viewer loses approval with the rest of their access', function () {
+    [$dev, $project, $task] = taskWithPlan();
+    $plan = $task->plans()->sole();
+    $admin = User::factory()->create();
+    $project->organisation->members()->attach($admin->id, ['role' => OrganisationRole::Admin]);
+
     $this->actingAs($admin)->patch(route('members.update', $dev), ['role' => 'viewer']);
+
     $this->actingAs($dev)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertForbidden();
 });
 
-test('admins cannot mark members of another team as plan approvers', function () {
+test('choosing approvers in one team never touches another team', function () {
     [$dev] = taskWithPlan();
-    [$outsider] = taskTeam(OrganisationRole::Owner);
+    [$outsider, $otherProject] = taskTeam(OrganisationRole::Owner);
+    $this->actingAs($outsider)->post(route('organisations.switch', $otherProject->organisation));
 
-    $this->actingAs($outsider)->put(route('members.approver', $dev), ['approves_plans' => '1'])->assertNotFound();
+    $this->actingAs($outsider)->put(route('settings.approvals'), ['approvers' => []]);
 
-    expect(DB::table('organisation_user')->where('user_id', $dev->id)->value('approves_plans'))->toBeFalsy();
+    expect(DB::table('organisation_user')->where('user_id', $dev->id)->value('approves_plans'))->toBeTruthy();
 });
 
 test('plans cannot be approved through another task or team', function () {
@@ -1446,4 +1452,33 @@ test('a long build shows which file it is writing and is not mistaken for a stal
 
     expect($progress->fresh()->status)->toBe(TaskMessage::STATUS_PENDING)
         ->and($task->fresh()->status)->toBe(Task::STATUS_IMPLEMENTING);
+});
+
+test('existing teams keep the same approvers when role settings become ticks', function () {
+    $migration = require database_path('migrations/2026_12_14_000010_replace_approver_role_with_chosen_approvers.php');
+    $teams = [];
+
+    foreach (['admin', 'developer', 'reviewer'] as $setting) {
+        $organisation = Organisation::factory()->create();
+
+        foreach (OrganisationRole::cases() as $role) {
+            $organisation->members()->attach(User::factory()->create()->id, ['role' => $role]);
+        }
+
+        $teams[$setting] = $organisation;
+    }
+
+    $migration->down();
+    foreach ($teams as $setting => $organisation) {
+        DB::table('organisations')->where('id', $organisation->id)->update(['approver_role' => $setting]);
+    }
+    $migration->up();
+
+    $approving = fn (Organisation $organisation) => $organisation->members()->get()
+        ->filter(fn (User $member) => $organisation->canApprovePlans($member))
+        ->map(fn (User $member) => $member->membership->role->value)->sort()->values()->all();
+
+    expect($approving($teams['admin']))->toBe(['admin', 'owner'])
+        ->and($approving($teams['developer']))->toBe(['admin', 'developer', 'owner'])
+        ->and($approving($teams['reviewer']))->toBe(['admin', 'developer', 'owner', 'reviewer']);
 });

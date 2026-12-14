@@ -8,7 +8,7 @@
         <div><dt>{{ $role->label() }}</dt><dd>{{ $role->description() }}.</dd></div>
     @endforeach
 </dl>
-<p>On the same page, <strong>Who can approve</strong> sets who may approve the agent's plans. Agencies often invite client contacts as reviewers so they can approve their own projects.</p>
+<p>On the same page, <strong>Approvers</strong> sets which developers and reviewers may approve the agent's plans, alongside owners and admins. Agencies often invite client contacts as reviewers and tick them there, so they can approve their own projects.</p>
 
 <h2>Set up a team</h2>
 <ol>

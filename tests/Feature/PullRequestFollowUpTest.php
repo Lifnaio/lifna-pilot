@@ -64,7 +64,7 @@ function followUpTeam(OrganisationRole $role = OrganisationRole::Developer, stri
 {
     $user = User::factory()->create(['name' => 'Sam']);
     $organisation = Organisation::factory()->create();
-    $organisation->members()->attach($user->id, ['role' => $role]);
+    $organisation->members()->attach($user->id, ['role' => $role, 'approves_plans' => true]);
     $organisation->aiCredentials()->create(['provider' => AiCredential::ANTHROPIC, 'api_key' => 'sk-ant-test-key', 'key_hint' => '-key']);
     $project = Project::factory()->for($organisation)->create(['name' => 'Shop']);
     $repository = ProjectRepository::factory()->for($project)->create(['full_name' => $fullName, 'github_repository_id' => $repositoryId]);

@@ -8,12 +8,13 @@ use Database\Factories\OrganisationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Laravel\Cashier\Billable;
 
-#[Fillable(['name', 'slug', 'personal', 'approver_role', 'plan_detail', 'monthly_ai_budget', 'pause_at_budget', 'jira_cloud_id', 'jira_site_url', 'jira_site_name'])]
+#[Fillable(['name', 'slug', 'personal', 'approver_role', 'plan_detail', 'monthly_ai_budget', 'pause_at_budget', 'jira_cloud_id', 'jira_site_url', 'jira_site_name', 'jira_app_enabled_by', 'jira_app_enabled_at'])]
 class Organisation extends Model
 {
     /** @use HasFactory<OrganisationFactory> */
@@ -21,7 +22,7 @@ class Organisation extends Model
 
     protected function casts(): array
     {
-        return ['personal' => 'boolean', 'monthly_ai_budget' => 'decimal:2', 'pause_at_budget' => 'boolean', 'trial_ends_at' => 'datetime'];
+        return ['personal' => 'boolean', 'monthly_ai_budget' => 'decimal:2', 'pause_at_budget' => 'boolean', 'trial_ends_at' => 'datetime', 'jira_app_enabled_at' => 'datetime'];
     }
 
     /** @return BelongsToMany<User, $this, Membership, 'membership'> */
@@ -50,6 +51,18 @@ class Organisation extends Model
     public function jiraConnections(): HasMany
     {
         return $this->hasMany(JiraConnection::class);
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function jiraAppEnabler(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'jira_app_enabled_by');
+    }
+
+    /** True when this team chose to have Pilot act in Jira as the Pilot app rather than as a person. */
+    public function usesJiraApp(): bool
+    {
+        return $this->jira_app_enabled_at !== null && $this->jira_cloud_id !== null;
     }
 
     public function hasJiraSite(): bool

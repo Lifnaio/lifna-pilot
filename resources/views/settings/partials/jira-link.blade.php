@@ -78,7 +78,7 @@
 
     @php($moves = $link?->statusMoves() ?? [])
     <fieldset class="space-y-2" data-status-moves>
-        <legend class="mb-1.5 text-xs font-medium text-slate-500">Update the Jira ticket as the task moves on <span class="font-normal">(as whoever picked the ticket up)</span></legend>
+        <legend class="mb-1.5 text-xs font-medium text-slate-500">Update the Jira ticket as the task moves on <span class="font-normal">({{ $organisation->usesJiraApp() ? 'as the Pilot app' : 'as whoever picked the ticket up' }})</span></legend>
         @if ($statuses)
             {{-- Both sets are on the page so switching "What Pilot does" shows the right stages before saving. --}}
             <div class="space-y-2">
@@ -173,7 +173,7 @@
         @if ($link && ($blocker = $pickupBlockers[$link->id] ?? null))
             <p class="ml-6 flex items-center gap-1.5 text-xs text-amber-700"><iconify-icon icon="lucide:pause-circle"></iconify-icon> Pickup is paused. {{ $blocker }}</p>
         @elseif ($link?->picksUp())
-            <p class="ml-6 flex items-center gap-1.5 text-xs text-slate-500"><iconify-icon icon="lucide:radar"></iconify-icon> Checks every 5 minutes as {{ $link->pickupUser->name }}, up to {{ config('pilot.jira.pickup_per_run') }} tickets at a time.</p>
+            <p class="ml-6 flex items-center gap-1.5 text-xs text-slate-500"><iconify-icon icon="lucide:radar"></iconify-icon> Checks every 5 minutes as {{ $organisation->usesJiraApp() ? 'the Pilot app' : $link->pickupUser->name }}, up to {{ config('pilot.jira.pickup_per_run') }} tickets at a time.</p>
         @else
             <p class="ml-6 text-xs text-slate-500">When this is on, Pilot checks every 5 minutes and starts a task for each new ticket that matches.</p>
         @endif

@@ -1,0 +1,119 @@
+<?php
+
+namespace App\Services\Tasks;
+
+use App\Models\Project;
+use App\Models\Task;
+use App\Models\TaskMessage;
+use App\Models\User;
+use Illuminate\Support\Collection;
+
+/**
+ * Sorts a task into one of four plain states for the sidebar, the Overview and emails, with the
+ * reason a person needs to step in. Derived from the task and its latest message only, so long
+ * lists stay at one query (eager load `latestMessage`).
+ */
+class TaskAttention
+{
+    public const NEEDS_YOU = 'needs_you';
+
+    public const WORKING = 'working';
+
+    public const IN_REVIEW = 'in_review';
+
+    public const DONE = 'done';
+
+    private const ORDER = [self::NEEDS_YOU, self::WORKING, self::IN_REVIEW, self::DONE];
+
+    /**
+     * Reasons that need one of the team's chosen approvers; the rest need anyone who can chat on the
+     * task, including a reviewer added to it. Merging happens on GitHub, so it isn't limited to approvers.
+     */
+    public const APPROVALS = ['plan', 'comment'];
+
+    /**
+     * @return array{group: string, reason: string, label: string, icon: string, key: ?string}
+     */
+    public function of(Task $task): array
+    {
+        $last = $task->latestMessage;
+        $followUp = $task->hasOpenPullRequest();
+
+        return match (true) {
+            $task->status === Task::STATUS_MERGED => $this->state(self::DONE, 'merged', 'Merged', 'lucide:git-merge'),
+            $task->status === Task::STATUS_PR_CLOSED => $this->state(self::DONE, 'closed', 'Closed without merging', 'lucide:git-pull-request-closed'),
+            $task->status === Task::STATUS_COMMENT_POSTED => $this->state(self::DONE, 'posted', 'Comment posted', 'lucide:circle-check'),
+
+            $task->status === Task::STATUS_IMPLEMENTING => $this->state(self::WORKING, 'building', $followUp ? 'Updating the pull request' : 'Writing the change', 'lucide:loader-circle'),
+            $last?->status === TaskMessage::STATUS_QUEUED => $this->state(self::WORKING, 'overnight', $task->isTriage() ? 'Triaging overnight' : 'Planning overnight', 'lucide:moon'),
+
+            $task->status === Task::STATUS_PLAN_READY => $this->state(self::NEEDS_YOU, 'plan', $followUp ? 'Follow-up plan to review' : 'Plan to review', 'lucide:clipboard-check', $last),
+            $task->status === Task::STATUS_COMMENT_READY => $this->state(self::NEEDS_YOU, 'comment', 'Jira comment to post', 'lucide:message-square-quote', $last),
+            // Approval moves straight to building, so resting here means the build failed.
+            $task->status === Task::STATUS_APPROVED => $this->state(self::NEEDS_YOU, 'failed', 'Build failed, try again', 'lucide:triangle-alert', $last),
+
+            $task->status === Task::STATUS_PLANNING && $last?->role === TaskMessage::ROLE_ASSISTANT && $last->status === TaskMessage::STATUS_FAILED => $this->state(self::NEEDS_YOU, 'failed', 'Reply failed, try again', 'lucide:triangle-alert', $last),
+            $task->status === Task::STATUS_PLANNING && $last?->role === TaskMessage::ROLE_ASSISTANT && $last->status === TaskMessage::STATUS_COMPLETE => $this->state(self::NEEDS_YOU, 'questions', 'Questions to answer', 'lucide:message-circle-question', $last),
+            $task->status === Task::STATUS_PLANNING => $this->state(self::WORKING, 'planning', $task->isTriage() ? 'Triaging' : 'Planning', 'lucide:loader-circle'),
+
+            $task->status === Task::STATUS_PR_OPEN => match ($task->reviewState()) {
+                Task::REVIEW_APPROVED => [...$this->state(self::NEEDS_YOU, 'merge', 'Approved, ready to merge', 'lucide:git-merge'),
+                    'key' => 'merge:'.$task->pull_request_number.':'.implode(',', $task->reviewers(Task::REVIEW_APPROVED))],
+                Task::REVIEW_CHANGES_REQUESTED => $this->state(self::IN_REVIEW, 'changes', 'Changes requested on GitHub', 'lucide:git-pull-request-arrow'),
+                default => $this->state(self::IN_REVIEW, 'review', "In review, #{$task->pull_request_number}", 'lucide:git-pull-request'),
+            },
+
+            default => $this->state(self::WORKING, 'planning', 'Planning', 'lucide:loader-circle'),
+        };
+    }
+
+    /**
+     * Each task with its state, whether it needs this person (they may act on that reason in its
+     * project), and the ones that need them first. A task that needs someone with more rights
+     * still shows its reason but isn't counted against this person.
+     *
+     * @param  Collection<int, Task>  $tasks  with `project` and `latestMessage` loaded
+     * @return Collection<int, array{task: Task, state: array{group: string, reason: string, label: string, icon: string, key: ?string}, mine: bool}>
+     */
+    public function forUser(User $user, Collection $tasks): Collection
+    {
+        $abilities = [];
+
+        return $tasks->map(function (Task $task) use ($user, &$abilities) {
+            $state = $this->of($task);
+            $mine = $state['group'] === self::NEEDS_YOU && $this->canAct($user, $task, $state['reason'], $abilities);
+
+            return ['task' => $task, 'state' => $state, 'mine' => $mine];
+        })->sortBy([
+            fn ($a, $b) => $b['mine'] <=> $a['mine'],
+            fn ($a, $b) => array_search($a['state']['group'], self::ORDER, true) <=> array_search($b['state']['group'], self::ORDER, true),
+            fn ($a, $b) => $b['task']->updated_at <=> $a['task']->updated_at,
+        ])->values();
+    }
+
+    /**
+     * Whether this person can deal with the reason a task is waiting. Project abilities are cached
+     * per project; only a reviewer added to a task needs the per-task check.
+     *
+     * @param  array<int, array<string, bool>>  $abilities
+     */
+    public function canAct(User $user, Task $task, string $reason, array &$abilities = []): bool
+    {
+        $project = $task->project ?? Project::find($task->project_id);
+
+        if (in_array($reason, self::APPROVALS, true)) {
+            return $abilities[$task->project_id]['approvePlan'] ??= $user->can('approvePlan', $project);
+        }
+
+        return ($abilities[$task->project_id]['createTask'] ??= $user->can('createTask', $project)) || $user->can('chat', $task);
+    }
+
+    /** @return array{group: string, reason: string, label: string, icon: string, key: ?string} */
+    private function state(string $group, string $reason, string $label, string $icon, ?TaskMessage $last = null): array
+    {
+        // A new message means a new thing to look at, so each one gets its own key (and at most one email).
+        $key = $group === self::NEEDS_YOU ? $reason.':'.($last?->id ?? 0) : null;
+
+        return compact('group', 'reason', 'label', 'icon', 'key');
+    }
+}

@@ -66,6 +66,10 @@ class TaskProgress
         $number = ($gitlab ? '!' : '#').$task->pull_request_number;
 
         $steps[] = match (true) {
+            $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_APPROVED => $this->step('pull_request', 'Approved, ready to merge', self::WAITING,
+                "#{$task->pull_request_number}, approved by ".$this->logins($task->reviewers(Task::REVIEW_APPROVED)).'. Merge it on GitHub when you\'re happy.', $this->reviewedAt($task)),
+            $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_CHANGES_REQUESTED => $this->step('pull_request', 'Changes requested', self::CURRENT,
+                "#{$task->pull_request_number}, ".$this->logins($task->reviewers(Task::REVIEW_CHANGES_REQUESTED)).' asked for changes on GitHub', $this->reviewedAt($task)),
             // A follow-up plan moves the task's status on, but the pull request is still open.
             $task->hasOpenPullRequest() => $this->step('pull_request', "{$kind} open", self::CURRENT, "{$number}, ".match ($task->status) {
                 Task::STATUS_PLANNING => 'the agent is looking at the latest activity',
@@ -170,6 +174,21 @@ class TaskProgress
         }
 
         return $this->step('build', 'Building', self::UPCOMING, null, null);
+    }
+
+    /** @param list<string> $logins */
+    private function logins(array $logins): string
+    {
+        $named = array_map(fn (string $login) => '@'.$login, $logins);
+
+        return count($named) > 1 ? implode(', ', array_slice($named, 0, -1)).' and '.end($named) : ($named[0] ?? 'a reviewer');
+    }
+
+    private function reviewedAt(Task $task): ?Carbon
+    {
+        $latest = collect($task->pull_request_reviews ?? [])->pluck('at')->filter()->max();
+
+        return $latest ? Carbon::parse($latest) : null;
     }
 
     /** @return array{key: string, label: string, state: string, detail: ?string, at: ?Carbon} */

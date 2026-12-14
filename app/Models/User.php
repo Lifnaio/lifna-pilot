@@ -11,12 +11,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'password', 'github_username'])]
+#[Fillable(['name', 'email', 'password', 'github_username', 'email_when_needed'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
+
+    /** @var array<string, mixed> */
+    protected $attributes = ['email_when_needed' => true];
 
     /**
      * Get the attributes that should be cast.
@@ -31,6 +34,7 @@ class User extends Authenticatable
             'github_user_id' => 'integer',
             'github_linked_at' => 'datetime',
             'super_admin_at' => 'datetime',
+            'email_when_needed' => 'boolean',
         ];
     }
 

@@ -275,6 +275,7 @@ class PlanImplementer
         }
 
         $task->update(['status' => Task::STATUS_PR_OPEN]);
+        $task->setApprovalsAside();
 
         return "I've pushed `{$short}` to [pull request #{$task->pull_request_number}]({$task->pull_request_url}) with these changes:\n\n"
             .collect(array_keys($files))->map(fn ($p) => "- `{$p}`")->implode("\n")

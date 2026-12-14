@@ -8,8 +8,9 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['project_id', 'provider', 'github_installation_id', 'github_repository_id', 'gitlab_connection_id', 'gitlab_host', 'gitlab_project_id', 'full_name', 'default_branch', 'branch_pattern', 'base_branch', 'open_as_draft', 'pr_title_format', 'close_issue_on_merge', 'show_issues', 'issue_labels', 'workflow_id', 'private', 'health_report', 'scanned_at', 'jira_labels', 'jira_default', 'hosting_provider', 'hosting_site_id', 'hosting_site_name'])]
+#[Fillable(['project_id', 'provider', 'github_installation_id', 'github_repository_id', 'gitlab_connection_id', 'gitlab_host', 'gitlab_project_id', 'full_name', 'default_branch', 'branch_pattern', 'base_branch', 'open_as_draft', 'pr_title_format', 'close_issue_on_merge', 'show_issues', 'issue_labels', 'workflow_id', 'private', 'health_report', 'scanned_at', 'jira_labels', 'jira_default', 'hosting_provider', 'hosting_site_id', 'hosting_site_name', 'watch_site', 'watch_log_level', 'watch_sensitivity', 'watch_checked_at', 'watch_error'])]
 class ProjectRepository extends Model
 {
     /** @use HasFactory<ProjectRepositoryFactory> */
@@ -33,6 +34,8 @@ class ProjectRepository extends Model
             'scanned_at' => 'datetime',
             'jira_labels' => 'array',
             'jira_default' => 'boolean',
+            'watch_site' => 'boolean',
+            'watch_checked_at' => 'datetime',
         ];
     }
 
@@ -72,6 +75,12 @@ class ProjectRepository extends Model
     public function pullRequestBase(): string
     {
         return $this->base_branch ?: $this->default_branch;
+    }
+
+    /** @return HasMany<SiteFinding, $this> */
+    public function siteFindings(): HasMany
+    {
+        return $this->hasMany(SiteFinding::class);
     }
 
     /** @return BelongsTo<Project, $this> */

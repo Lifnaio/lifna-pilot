@@ -93,6 +93,57 @@
         </x-lifna::card>
     </div>
 
+    @foreach ($repositories->where('watch_site', true) as $repository)
+        <x-lifna::card class="mt-6" :title="'Live site · '.($repository->hosting_site_name ?: $repository->full_name)" data-site-findings
+            :subtitle="$repository->watch_checked_at ? 'Checked '.$repository->watch_checked_at->diffForHumans().' · every 15 minutes' : 'Waiting for the first check.'">
+            @if ($canCreateTask)
+                <x-slot:actions>
+                    <form method="POST" action="{{ route('projects.repositories.watch.check', [$project, $repository]) }}">
+                        @csrf
+                        <x-lifna::button variant="secondary" size="sm" icon="lucide:activity">Check now</x-lifna::button>
+                    </form>
+                </x-slot:actions>
+            @endif
+
+            @if ($repository->watch_error)
+                <p class="mb-3 text-sm text-red-700">{{ $repository->watch_error }}</p>
+            @endif
+
+            @if ($repository->siteFindings->isEmpty())
+                <p class="text-sm text-emerald-700">No problems on the live site right now.</p>
+            @else
+                <ul class="-my-2 divide-y divide-slate-100">
+                    @foreach ($repository->siteFindings as $finding)
+                        <li class="flex flex-wrap items-start gap-3 py-3">
+                            <iconify-icon icon="lucide:triangle-alert" class="mt-0.5 text-lg text-amber-500"></iconify-icon>
+                            <div class="min-w-0 flex-1">
+                                <p class="text-sm font-medium text-slate-900">{{ $finding->title }}</p>
+                                <p class="text-sm text-slate-500">{{ $finding->summary }}</p>
+                                <p class="mt-1 text-xs text-slate-400">Since {{ $finding->opened_at->diffForHumans() }} on {{ $finding->environment }}</p>
+                            </div>
+                            @if ($canCreateTask)
+                                <div class="flex items-center gap-1">
+                                    @if ($finding->task_id)
+                                        <x-lifna::button size="sm" variant="ghost" icon="lucide:arrow-right" :href="route('projects.tasks.show', [$project, $finding->task_id])">Open task</x-lifna::button>
+                                    @else
+                                        <form method="POST" action="{{ route('projects.findings.task', [$project, $finding]) }}">
+                                            @csrf
+                                            <x-lifna::button size="sm" variant="ghost" icon="lucide:sparkles">Start a task</x-lifna::button>
+                                        </form>
+                                    @endif
+                                    <form method="POST" action="{{ route('projects.findings.dismiss', [$project, $finding]) }}">
+                                        @csrf
+                                        <x-lifna::button size="sm" variant="ghost" icon="lucide:x">Dismiss</x-lifna::button>
+                                    </form>
+                                </div>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+        </x-lifna::card>
+    @endforeach
+
     @foreach ($repositories as $repository)
         @php($checks = collect($repository->health_report['checks'] ?? []))
         @php($gaps = $checks->where('status', '!=', \App\Services\Repositories\RepositoryHealthScanner::STATUS_PASS))

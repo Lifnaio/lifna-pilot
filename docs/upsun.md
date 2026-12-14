@@ -32,8 +32,23 @@ Owners, admins and developers can open **Deploy activity and logs** from a task'
 
 Upsun's REST API doesn't offer application or PHP logs: those need SSH, so they're not shown.
 
+## Watching the live site
+
+An owner or admin can turn on **Watch the live site** in a linked repository's settings. Every 15 minutes Pilot reads these numbers for the project's production environment from Upsun's observability API, with the same token:
+
+- CPU and memory per container, against their limits (`/observability/resources/summary`)
+- disk use per mount, and how much it grew over the last day
+- requests, 5xx responses and response times per page (`/observability/http/breakdown/urls`)
+- how many log entries there were at each level (`/observability/logs/overview`). Pilot reads the counts only, never the log lines
+
+Simple rules compare the last hour with the day before. Normal sensitivity raises a problem when memory or CPU is above 85 to 90% of its limit, a disk is 80% full or will fill within 14 days, more than 2% of requests fail with server errors, there are three times the usual log entries at or above the chosen level, or pages are twice as slow as usual and take over a second. Low and high sensitivity move those lines. No AI is used for the check.
+
+A problem shows on the project page until it has been quiet for a day. Owners, admins and developers can start a task from it, which writes the numbers and the slowest page paths into the task for Claude to plan a fix, or dismiss it. Page paths are kept without their query strings, which can hold personal data.
+
+If a check says Upsun refused, make sure the token's user can see the production environment.
+
 ## What Pilot sends where
 
-Only the token goes to `auth.upsun.com`, to get a 15-minute access token, and Pilot only sends GET requests to `api.upsun.com`. Nothing from Upsun is sent to an AI provider yet. If a preview has HTTP access passwords, Pilot only shows that it's password protected and never stores or shows the passwords.
+Only the token goes to `auth.upsun.com`, to get a 15-minute access token, and Pilot only sends GET requests to `api.upsun.com`. Nothing from Upsun is sent to an AI provider on its own. When a person starts a task from a site watching problem, the task text holds that problem's numbers and page paths, and goes to Claude like any task. If a preview has HTTP access passwords, Pilot only shows that it's password protected and never stores or shows the passwords.
 
 No environment variables or operator settings are needed.

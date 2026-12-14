@@ -131,4 +131,47 @@
             @endif
         </x-lifna::card>
     @endforeach
+
+    <x-lifna::card class="mt-6 max-w-3xl" title="Watch the live site" subtitle="Pilot checks the production site every 15 minutes and raises problems early, such as memory or disk filling up, more errors, or slower pages." data-site-watch>
+        @if (! $canWatchSite)
+            <p class="text-sm text-slate-600">Link this repository to an Upsun project above first. Pilot reads the site's numbers with the same read-only token.</p>
+        @else
+            <form method="POST" action="{{ route('projects.repositories.watch', [$project, $repository]) }}" class="space-y-5">
+                @csrf
+                @method('PUT')
+                <fieldset>
+                    <legend class="mb-1 block text-sm font-medium text-slate-700">Site watching</legend>
+                    <div class="flex flex-wrap gap-4 text-sm text-slate-700">
+                        <label class="inline-flex items-center gap-2"><input type="radio" name="watch_site" value="1" @checked((string) old('watch_site', (int) $repository->watch_site) === '1') class="text-purple-700 focus:ring-purple-700"> On</label>
+                        <label class="inline-flex items-center gap-2"><input type="radio" name="watch_site" value="0" @checked((string) old('watch_site', (int) $repository->watch_site) === '0') class="text-purple-700 focus:ring-purple-700"> Off</label>
+                    </div>
+                    <x-lifna::field-error :messages="$errors->get('watch_site')" />
+                </fieldset>
+                <div>
+                    <x-lifna::label for="watch_log_level">Log entries that count</x-lifna::label>
+                    <select id="watch_log_level" name="watch_log_level" class="block w-full max-w-sm rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                        <option value="warning" @selected(old('watch_log_level', $repository->watch_log_level) === 'warning')>Warnings and above</option>
+                        <option value="error" @selected(old('watch_log_level', $repository->watch_log_level) === 'error')>Errors and above</option>
+                        <option value="critical" @selected(old('watch_log_level', $repository->watch_log_level) === 'critical')>Critical only</option>
+                    </select>
+                    <p class="mt-1 text-xs text-slate-500">Pilot only counts log entries; it doesn't read or keep what they say.</p>
+                </div>
+                <div>
+                    <x-lifna::label for="watch_sensitivity">Sensitivity</x-lifna::label>
+                    <select id="watch_sensitivity" name="watch_sensitivity" class="block w-full max-w-sm rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                        <option value="low" @selected(old('watch_sensitivity', $repository->watch_sensitivity) === 'low')>Low: only clear problems</option>
+                        <option value="normal" @selected(old('watch_sensitivity', $repository->watch_sensitivity) === 'normal')>Normal</option>
+                        <option value="high" @selected(old('watch_sensitivity', $repository->watch_sensitivity) === 'high')>High: raise problems earlier</option>
+                    </select>
+                    <p class="mt-1 text-xs text-slate-500">Normal raises memory or CPU above 85 to 90% of the limit, disk 80% full or full within 14 days, 2% of requests failing, errors at three times the usual rate, and pages twice as slow as usual and over a second.</p>
+                </div>
+                @if ($repository->watch_checked_at)
+                    <p @class(['text-xs', 'text-red-700' => $repository->watch_error, 'text-slate-500' => ! $repository->watch_error])>
+                        Last checked {{ $repository->watch_checked_at->diffForHumans() }}{{ $repository->watch_error ? ': '.$repository->watch_error : '.' }}
+                    </p>
+                @endif
+                <x-lifna::button icon="lucide:check">Save site watching</x-lifna::button>
+            </form>
+        @endif
+    </x-lifna::card>
 </x-layouts.app>

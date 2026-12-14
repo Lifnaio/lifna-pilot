@@ -1215,7 +1215,7 @@ test('a GitHub failure during a lookup is reported to the agent instead of faili
         ->and(Task::sole()->messages()->sole()->status)->toBe(TaskMessage::STATUS_COMPLETE);
 });
 
-test('a reply that reaches the task token limit must answer instead of looking further', function () {
+test('a reply that reaches the task token limit is told to answer, and can still ask its questions', function () {
     config(['pilot.ai.task_token_limit' => 3000]);
     [$user, $project, $repository] = taskTeam();
     fakeRepositoryFiles($repository);
@@ -1226,9 +1226,88 @@ test('a reply that reaches the task token limit must answer instead of looking f
 
     $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
 
+    $results = toolResults($sent, 1);
     expect($sent)->toHaveCount(2)
-        ->and(sentBody($sent, 1)['tool_choice'])->toBe(['type' => 'none'])
-        ->and(Task::sole()->messages()->sole()->body)->toBe('Here is what I found so far.');
+        ->and(sentBody($sent, 1))->not->toHaveKey('tool_choice')
+        ->and($results[0]['type'])->toBe('tool_result')
+        ->and(end($results))->toMatchArray(['type' => 'text'])
+        ->and(end($results)['text'])->toContain('last lookup this reply allows')->toContain('ask_questions')
+        ->and(Task::sole()->messages()->sole()->body)->toStartWith('Here is what I found so far.');
+});
+
+test('an agent that keeps looking after it is told to answer has its lookups refused and must answer', function () {
+    config(['pilot.ai.task_token_limit' => 3000]);
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    $sent = fakeClaude(
+        claudeToolUse([['find_files', ['pattern' => '*.yml']]], ['input_tokens' => 3000]),
+        claudeToolUse([['read_file', ['path' => 'config/sync/system.site.yml']]]),
+        claudeReply('Which roles should see the button?'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    expect($sent)->toHaveCount(3)
+        ->and(toolResults($sent, 2)[0])->toMatchArray(['tool_use_id' => 'toolu_0', 'is_error' => true])
+        ->and(toolResults($sent, 2)[0]['content'])->toContain('No lookups are left')
+        ->and(sentBody($sent, 2)['tool_choice'])->toBe(['type' => 'none'])
+        ->and(Task::sole()->messages()->sole()->body)->toStartWith('Which roles should see the button?');
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), 'system.site.yml'));
+});
+
+test('an agent that stops after its lookups without a word for the team is asked to write its reply', function () {
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    $thinking = ['type' => 'thinking', 'thinking' => '', 'signature' => 'sig-1'];
+    $sent = fakeClaude(
+        claudeReply('', ['content' => [$thinking, ['type' => 'tool_use', 'id' => 'toolu_0', 'name' => 'find_files', 'input' => ['pattern' => '*.yml']]], 'stop_reason' => 'tool_use']),
+        claudeReply('', ['content' => [['type' => 'thinking', 'thinking' => '', 'signature' => 'sig-2']]]),
+        claudeReply('<plan>Add the permission to the finance role.</plan>'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    $nudged = sentBody($sent, 2)['messages'];
+    expect($sent)->toHaveCount(3)
+        // Thinking goes back exactly as it came, so the agent keeps its own working.
+        ->and(sentBody($sent, 1)['messages'][1]['content'][0])->toBe($thinking)
+        ->and($nudged)->toHaveCount(4)
+        ->and($nudged[3]['role'])->toBe('user')
+        ->and($nudged[3]['content'][0]['text'])->toContain('ended without a reply the team can see');
+
+    $task = Task::sole();
+    expect($task->messages()->sole()->status)->toBe(TaskMessage::STATUS_COMPLETE)
+        ->and($task->plans()->sole()->body)->toContain('Add the permission to the finance role.');
+});
+
+test('a reply that still has nothing for the team fails visibly instead of waiting on questions that were never asked', function () {
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    $sent = fakeClaude(
+        claudeToolUse([['find_files', ['pattern' => '*.yml']]]),
+        claudeReply('', ['content' => []]),
+        claudeReply('', ['content' => []]),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    $task = Task::sole();
+    $reply = $task->messages()->sole();
+    expect($sent)->toHaveCount(3)
+        ->and($reply->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($reply->error)->toBe('The agent looked through the code but did not write a reply. Try again in a moment.')
+        ->and($reply->input_tokens)->toBe(340);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('Waiting on you');
+});
+
+test('the progress panel only says the agent has questions when it asked some', function () {
+    [$user, $project, $repository] = taskTeam();
+    $task = Task::factory()->for($project)->create(['created_by' => $user->id]);
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'I read the checkout code. See https://example.com/a?b=1 for the spec.']);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Waiting on you')->assertSee('The agent has replied. Reply to carry on.')->assertDontSee('The agent has questions');
 });
 
 test('a failure part way through a lookup still records the tokens spent', function () {

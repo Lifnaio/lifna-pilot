@@ -58,8 +58,17 @@ class AgentReplier
         When you need the team to decide something, ask with the ask_questions tool rather than listing questions in your text: Pilot shows them as a card with clickable options, which people answer far more readily. Give each question two to four likely answers and recommend one where you can. Put your findings first as normal text, then call ask_questions as the last step of the reply. Don't call it in the same reply as a tagged plan or comment.
         TXT;
 
+    private const PLAN_AHEAD_INSTRUCTIONS = <<<'TXT'
+        Nobody has picked this ticket up yet. Pilot is planning it ahead, overnight, so a plan and any context the team needs are ready when someone does, and nobody can answer questions before then. Write the best plan you can between the plan tags anyway: put any open questions and the assumptions you made at the top of the plan, so whoever picks it up can answer them or request changes.
+        If the ticket can't be built until someone designs it, for example new screens, layouts or user journeys that nobody has decided on yet, don't write a plan. Instead say briefly what needs designing and why, between <needs_design> and </needs_design> tags, once. Pilot flags the ticket "Needs design". Small changes to existing screens, copy changes and bugs don't need design.
+        TXT;
+
     // Rounds of tool use in one reply before the agent must answer with what it has.
     private const MAX_TOOL_ROUNDS = 12;
+
+    private const WRAP_UP_NOTE = 'Pilot: that was the last lookup this reply allows. Reply to the team now with what you found: write the plan if you have enough, or ask your questions with ask_questions. Don\'t call the repository tools again in this reply.';
+
+    private const EMPTY_REPLY_NOTE = 'Pilot: your last turn ended without a reply the team can see. Write your reply now with what you found so far: the plan if you have enough, or your questions with ask_questions.';
 
     private const TRIAGE_INSTRUCTIONS = <<<'TXT'
         You are Pilot's support agent. You work with a software team on one support ticket from Jira, in one project.
@@ -82,6 +91,7 @@ class AgentReplier
         private readonly JiraCommentService $comments,
         private readonly RepositoryTools $tools,
         private readonly TicketAttachments $attachments,
+        private readonly PlanAhead $planAhead,
     ) {}
 
     public function reply(TaskMessage $reply): void
@@ -102,23 +112,55 @@ class AgentReplier
         $messages = $request['messages'];
         $usage = ['input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'cache_write_1h_tokens' => 0];
 
+        // Once told to answer, the agent gets one more chance to do so; after that it may no longer use tools.
+        $wrappingUp = false;
+        $forced = false;
+
         try {
             for ($round = 1; ; $round++) {
-                // On the last round the agent may still see its earlier tool calls but must now answer.
-                $last = $round > self::MAX_TOOL_ROUNDS || $this->atTokenLimit($task, $usage);
-
                 $response = $this->chat->send($request['api_key'], $request['model'], $request['system'], $messages, $request['max_tokens'],
                     outputConfig: ['effort' => config('pilot.ai.agent_effort')],
-                    tools: $definitions, toolChoice: $last ? ['type' => 'none'] : null);
+                    tools: $definitions, toolChoice: $forced ? ['type' => 'none'] : null);
                 $this->addUsage($usage, $response);
 
                 // Asking the team ends the reply: the answers arrive later, as the next message.
-                if ($last || $response->stopReason !== 'tool_use' || $this->questionsIn($response) !== null) {
+                if ($forced || $this->questionsIn($response) !== null || in_array($response->stopReason, ['refusal', 'max_tokens'], true)) {
                     break;
                 }
 
+                if ($response->stopReason !== 'tool_use') {
+                    if ($this->textOf($response) !== '' || $wrappingUp) {
+                        break;
+                    }
+
+                    // The agent stopped without a word for the team, so ask it once to write its reply. The empty
+                    // turn is left out: it holds nothing but thinking, and dropping a whole last turn keeps the history valid.
+                    $wrappingUp = true;
+                    $messages[] = ['role' => 'user', 'content' => [['type' => 'text', 'text' => self::EMPTY_REPLY_NOTE]]];
+
+                    continue;
+                }
+
                 $messages[] = ['role' => 'assistant', 'content' => $this->assistantBlocks($response)];
-                $messages[] = ['role' => 'user', 'content' => $this->runTools($tools, $files, $response)];
+
+                if ($wrappingUp) {
+                    // Told to answer but still looking: refuse the lookups and make the next round answer in text.
+                    $messages[] = ['role' => 'user', 'content' => $this->refuseTools($response)];
+                    $forced = true;
+
+                    continue;
+                }
+
+                $results = $this->runTools($tools, $files, $response);
+
+                // Out of lookups: say so with the results, rather than silently taking the tools away,
+                // so the agent still writes its plan or asks its questions with what it found.
+                if ($round >= self::MAX_TOOL_ROUNDS || $this->atTokenLimit($task, $usage)) {
+                    $wrappingUp = true;
+                    $results[] = ['type' => 'text', 'text' => self::WRAP_UP_NOTE];
+                }
+
+                $messages[] = ['role' => 'user', 'content' => $results];
             }
         } catch (AuthenticationException) {
             $reply->fill($usage);
@@ -129,6 +171,15 @@ class AgentReplier
             Log::warning('Agent reply failed', ['task_id' => $reply->task_id, 'error' => $e->getMessage()]);
             $reply->fill($usage);
             $this->fail($reply, 'The agent could not reply just now. Try again in a moment.');
+
+            return;
+        }
+
+        // Never leave the team "waiting" on a reply that only lists the files the agent read.
+        if ($this->textOf($response) === '' && $this->questionsIn($response) === null && $response->stopReason !== 'refusal') {
+            Log::warning('Agent reply had no text', ['task_id' => $reply->task_id, 'stop_reason' => $response->stopReason, 'rounds' => $round]);
+            $reply->fill(['model' => $response->model, ...$usage]);
+            $this->fail($reply, 'The agent looked through the code but did not write a reply. Try again in a moment.');
 
             return;
         }
@@ -183,10 +234,7 @@ class AgentReplier
      */
     public function apply(TaskMessage $reply, BetaMessage $response, ?array $usage = null, ?string $lookedAt = null): void
     {
-        $text = collect($response->content)
-            ->filter(fn ($block) => ($block->type ?? null) === 'text')
-            ->map(fn ($block) => $block->text)
-            ->implode("\n\n");
+        $text = $this->textOf($response);
 
         if ($usage === null) {
             $usage = ['input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'cache_write_1h_tokens' => 0];
@@ -212,7 +260,16 @@ class AgentReplier
         $reply->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => trim($text), 'questions' => $this->questionsIn($response)])->save();
         $task = $reply->task;
         $task->isTriage() ? $this->comments->recordFromReply($task, $reply) : $this->plans->recordFromReply($task, $reply);
+        $this->planAhead->replied($task, $reply);
         $task->touch();
+    }
+
+    private function textOf(BetaMessage $response): string
+    {
+        return trim(collect($response->content)
+            ->filter(fn ($block) => ($block->type ?? null) === 'text')
+            ->map(fn ($block) => $block->text)
+            ->implode("\n\n"));
     }
 
     /** The questions from an ask_questions call in this response, if it made a usable one. */
@@ -256,12 +313,26 @@ class AgentReplier
     {
         return collect($response->content)
             ->map(fn ($block) => match ($block->type ?? null) {
+                // Opus 5.5 and Sonnet 5.5 keep their reasoning, and notes between lookups, in thinking
+                // blocks that must go back unchanged; dropping them left the agent without its own working.
+                'thinking' => ['type' => 'thinking', 'thinking' => $block->thinking, 'signature' => $block->signature],
+                'redacted_thinking' => ['type' => 'redacted_thinking', 'data' => $block->data],
                 'text' => ['type' => 'text', 'text' => $block->text],
                 // An empty input must still serialise as a JSON object.
                 'tool_use' => ['type' => 'tool_use', 'id' => $block->id, 'name' => $block->name, 'input' => $block->input ?: new \stdClass],
                 default => null,
             })
             ->filter()
+            ->values()
+            ->all();
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function refuseTools(BetaMessage $response): array
+    {
+        return collect($response->content)
+            ->filter(fn ($block) => ($block->type ?? null) === 'tool_use')
+            ->map(fn ($block) => ['type' => 'tool_result', 'toolUseID' => $block->id, 'content' => 'No lookups are left in this reply. Write your reply to the team now.', 'isError' => true])
             ->values()
             ->all();
     }
@@ -314,6 +385,10 @@ class AgentReplier
 
         if (! $task->isTriage() && $task->hasOpenPullRequest()) {
             $instructions .= "\n\n".sprintf($task->repository?->isGitLab() ? self::MERGE_REQUEST_INSTRUCTIONS : self::PULL_REQUEST_INSTRUCTIONS, $task->pull_request_number, $task->branch);
+        }
+
+        if (! $task->isTriage() && $task->isWaitingForPickup()) {
+            $instructions .= "\n\n".self::PLAN_AHEAD_INSTRUCTIONS;
         }
 
         // Overnight batch replies can't use tools, so they keep asking in their text.

@@ -124,7 +124,22 @@
                             </p>
                         </div>
                         <x-lifna::badge :tone="$ticket['tone']">{{ $ticket['status'] }}</x-lifna::badge>
-                        @if ($ticket['task'])
+                        @if ($ticket['task']?->isWaitingForPickup())
+                            <a href="{{ route('projects.tasks.show', [$project, $ticket['task_id']]) }}" @class([
+                                'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium',
+                                'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100' => $ticket['task']->needs_design !== null,
+                                'border-purple-200 bg-purple-50 text-purple-800 hover:bg-purple-100' => $ticket['task']->needs_design === null,
+                            ]) data-planned-ahead>
+                                <iconify-icon icon="{{ $ticket['task']->needs_design !== null ? 'lucide:pen-tool' : 'lucide:moon' }}"></iconify-icon>
+                                {{ $ticket['task']->needs_design !== null ? 'Needs design' : ($ticket['task']->status === \App\Models\Task::STATUS_PLAN_READY ? 'Plan ready' : 'Planning overnight') }}
+                            </a>
+                            <form method="POST" action="{{ route('projects.jira.store', $project) }}">
+                                @csrf
+                                <input type="hidden" name="repository_id" value="{{ $repository->id }}">
+                                <input type="hidden" name="key" value="{{ $ticket['key'] }}">
+                                <x-lifna::button size="sm" icon="lucide:hand">Pick up</x-lifna::button>
+                            </form>
+                        @elseif ($ticket['task'])
                             <a href="{{ route('projects.tasks.show', [$project, $ticket['task_id']]) }}" class="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-medium text-purple-800 hover:bg-purple-100" title="Already a task">
                                 <iconify-icon icon="lucide:message-square-text"></iconify-icon> Task · {{ $ticket['task']->statusLabel() }}
                             </a>

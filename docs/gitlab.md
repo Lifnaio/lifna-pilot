@@ -4,7 +4,7 @@ Pilot can link GitLab projects, read them, plan against their code, pick up thei
 
 ## Hosts
 
-Pilot calls only the GitLab sites in `PILOT_GITLAB_HOSTS` (default `git.drupalcode.org,gitlab.com`), over HTTPS, and never follows redirects. Self-managed instances are not supported yet because a host typed by a team would let Pilot be pointed at internal addresses (A23).
+Pilot calls only the GitLab sites in `PILOT_GITLAB_HOSTS` (default `git.drupalcode.org,gitlab.com`), over HTTPS, and never follows redirects. Self-managed instances are not supported yet because a host typed by a team would let Pilot be pointed at internal addresses (A28).
 
 ## Tokens
 
@@ -19,7 +19,7 @@ Each person connects their own personal access token, per team and per host, on 
 
 Drupal.org's GitLab has rules that shape what Pilot does there:
 
-- [Token policy](https://www.drupal.org/docs/develop/git/using-gitlab-to-contribute-to-drupal/policy-for-use-of-personal-access-tokens-pats-and-other-automation): a token may do what its person can do in the browser, but building automation or bots on tokens needs prior approval from the Drupal Association engineering team. The project owner chose not to wait for that (A24), because Pilot only acts as a person, on a plan that person's team approved.
+- [Token policy](https://www.drupal.org/docs/develop/git/using-gitlab-to-contribute-to-drupal/policy-for-use-of-personal-access-tokens-pats-and-other-automation): a token may do what its person can do in the browser, but building automation or bots on tokens needs prior approval from the Drupal Association engineering team. The project owner chose not to wait for that (A29), because Pilot only acts as a person, on a plan that person's team approved.
 - [GitLab operations](https://project.pages.drupalcode.org/groupsdrupalorg/gitlab-operations/): reads work over the API; triggering pipelines and changing project settings are blocked; git pushes are SSH only.
 - [AI policy](https://www.drupal.org/docs/develop/issues/issue-procedures-and-etiquette/policy-on-the-use-of-ai-when-contributing-to-drupal): AI-written work must be disclosed by a person, posters are responsible for everything they post, and unreviewed AI comments, abandoned failing merge requests and AI code added to someone else's merge request can lead to a ban (O8).
 
@@ -31,7 +31,7 @@ Drupal.org is moving every project's issues to GitLab issues, so there is no sep
 
 ## Merge requests
 
-When a plan on a GitLab repository is approved, Pilot writes the files with Claude and commits them to a new `pilot/…` branch through GitLab's commits API, then opens a merge request against the repository's base branch (a draft unless the repository's settings say otherwise). Both use the token that linked the repository, so they appear as that person's work (A23).
+When a plan on a GitLab repository is approved, Pilot writes the files with Claude and commits them to a new `pilot/…` branch through GitLab's commits API, then opens a merge request against the repository's base branch (a draft unless the repository's settings say otherwise). Both use the token that linked the repository, so they appear as that person's work (A28).
 
 - The description ends with an AI-assisted note naming the task, the plan version and who approved it. Follow-up commits carry the same note in their message.
 - A later approved plan while the merge request is open adds a commit to the same branch. Pilot checks the branch hasn't moved since it started, and stops if it has.

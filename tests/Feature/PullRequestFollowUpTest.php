@@ -13,6 +13,7 @@ use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AI\AnthropicChat;
 use App\Services\Tasks\ConflictResolver;
+use App\Services\Tasks\PlanService;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -298,6 +299,51 @@ test('failed checks on the latest commit are fixed on the same pull request with
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Approved by Pilot, to fix failing checks');
 });
 
+test('when the workflow leaves reviews to people, Pilot shows them but doesn\'t answer', function () {
+    [$user, , $task] = followUpTeam();
+    changeWorkflow($task->repository, $user, ['code_review' => ['answer_reviews' => false]]);
+    $sent = followUpFakeClaude();
+
+    followUpWebhook('pull_request_review', reviewPayload())->assertNoContent();
+    followUpWebhook('issue_comment', [
+        'action' => 'created', 'repository' => ['id' => 555],
+        'issue' => ['number' => 7, 'pull_request' => ['url' => 'https://api.github.com/repos/acme/shop/pulls/7']],
+        'comment' => ['id' => 44, 'body' => 'Does this cover the test command?', 'author_association' => 'COLLABORATOR', 'user' => ['login' => 'alex', 'type' => 'User']],
+    ])->assertNoContent();
+
+    expect($sent)->toHaveCount(0)
+        ->and($task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->count())->toBe(2)
+        ->and($task->messages()->where('external_id', 'review:9001')->sole()->body)->toContain("doesn't let Pilot answer reviews and comments on its own")
+        ->and($task->plans()->count())->toBe(0);
+});
+
+test('when the workflow leaves failed checks to people, Pilot reports them but drafts no fix', function () {
+    [$user, , $task] = followUpTeam();
+    changeWorkflow($task->repository, $user, ['code_review' => ['fix_failed_checks' => false]]);
+    $sent = followUpFakeClaude();
+
+    followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
+
+    expect($sent)->toHaveCount(0)
+        ->and($task->messages()->where('external_id', 'checks:3001')->sole()->body)->toContain('Checks failed')->toContain("doesn't let Pilot fix failed checks on its own")
+        ->and($task->plans()->count())->toBe(0)
+        ->and(AuditEvent::where('action', 'task.plan_approved_automatically')->exists())->toBeFalse();
+});
+
+test('a plan answering failed checks waits for approval when the workflow says so', function () {
+    [$user, , $task] = followUpTeam();
+    changeWorkflow($task->repository, $user, ['code_review' => ['fix_failed_checks' => false]]);
+    followUpFakeClaude();
+    followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
+
+    // Even a plan written straight after the checks report needs a person.
+    $reply = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => "<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"]);
+    app(PlanService::class)->recordFromReply($task->fresh(), $reply);
+
+    expect($task->plans()->sole()->status)->toBe(TaskPlan::STATUS_PROPOSED)
+        ->and(AuditEvent::where('action', 'task.plan_approved_automatically')->exists())->toBeFalse();
+});
+
 test('a plan answering a review still waits for approval', function () {
     [, , $task] = followUpTeam();
     followUpFakeClaude(followUpClaude("<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"));
@@ -529,6 +575,22 @@ test('Pilot resolves merge conflicts on its own as soon as it notices them', fun
     Cache::flush();
     $this->artisan('pilot:check-pull-requests')->expectsOutputToContain('1 open pull requests checked')->assertSuccessful();
     expect($task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->count())->toBe(1);
+});
+
+test('when the workflow leaves merge conflicts to people, Pilot offers to resolve them but doesn\'t start', function () {
+    [$user, $project, $task] = followUpTeam();
+    changeWorkflow($task->repository, $user, ['code_review' => ['resolve_conflicts' => false]]);
+    fakeConflict();
+    $sent = followUpFakeClaude();
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('has merge conflicts')
+        ->assertSee('data-resolve-conflicts', false);
+
+    expect($sent)->toHaveCount(0)
+        ->and($task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->sole()->body)->toContain('ask Pilot to resolve them here')
+        ->and(AuditEvent::where('action', 'task.conflicts_resolution_started')->exists())->toBeFalse();
+    Http::assertNotSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/git/commits'));
 });
 
 test('conflicts Pilot can\'t safely resolve are left to people, who can ask it to try again', function (array $mainFiles, ?Response $claude, string $error) {

@@ -7,14 +7,16 @@ use App\Models\ProjectRepository;
 use App\Services\AuditLogger;
 use App\Services\Hosting\HostingProviders;
 use App\Services\Repositories\BranchNamer;
+use App\Services\Workflows\WorkflowService;
 use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class RepositorySettingsController extends Controller
 {
-    public function edit(Project $project, ProjectRepository $repository, HostingProviders $providers): View
+    public function edit(Project $project, ProjectRepository $repository, HostingProviders $providers, WorkflowService $workflows): View
     {
         $this->authorize('view', $project);
         $this->authorize('update', $project);
@@ -22,6 +24,8 @@ class RepositorySettingsController extends Controller
         return view('projects.repositories.settings', [
             'project' => $project,
             'repository' => $repository,
+            'defaultWorkflow' => $workflows->defaultFor($project->organisation),
+            'workflows' => $project->organisation->workflows()->orderBy('name')->get(),
             'hostingProviders' => $providers->all(),
             'hostingConnections' => $project->organisation->hostingConnections()->get()->keyBy('provider'),
         ]);
@@ -46,7 +50,7 @@ class RepositorySettingsController extends Controller
             }],
             'open_as_draft' => ['required', 'boolean'],
             'close_issue_on_merge' => ['sometimes', 'boolean'],
-            'uat_before_merge' => ['sometimes', 'boolean'],
+            'workflow_id' => ['nullable', 'integer', Rule::exists('workflows', 'id')->where('organisation_id', $project->organisation_id)->where('is_default', false)],
             'pr_title_format' => ['nullable', 'string', 'max:120', $this->tokens(BranchNamer::TITLE_TOKENS), function (string $attribute, string $value, Closure $fail) {
                 if (! str_contains($value, '{title}')) {
                     $fail('Include {title} so the pull request says what it does.');
@@ -55,7 +59,7 @@ class RepositorySettingsController extends Controller
         ]);
 
         $data['close_issue_on_merge'] = $request->boolean('close_issue_on_merge');
-        $data['uat_before_merge'] = $request->boolean('uat_before_merge', $repository->uat_before_merge);
+        $data['workflow_id'] = $data['workflow_id'] ?? null;
         $before = $repository->only(array_keys($data));
         $repository->update($data);
 

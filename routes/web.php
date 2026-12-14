@@ -10,6 +10,7 @@ use App\Http\Controllers\GitHubConnectionController;
 use App\Http\Controllers\GitHubIssueController;
 use App\Http\Controllers\GitHubSignInController;
 use App\Http\Controllers\GitHubWebhookController;
+use App\Http\Controllers\HelpController;
 use App\Http\Controllers\HostingSettingsController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\JiraCommentController;
@@ -24,6 +25,7 @@ use App\Http\Controllers\RepositoryHealthController;
 use App\Http\Controllers\RepositoryHostingController;
 use App\Http\Controllers\RepositorySettingsController;
 use App\Http\Controllers\SpendReportController;
+use App\Http\Controllers\SupportRequestController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TaskDeployController;
 use App\Http\Controllers\TaskMessageController;
@@ -97,6 +99,11 @@ Route::middleware('auth')->group(function () {
     Route::put('/projects/{project}/repositories/{repository}/settings', [RepositorySettingsController::class, 'update'])->scopeBindings()->name('projects.repositories.settings.update');
     Route::put('/projects/{project}/repositories/{repository}/hosting', [RepositoryHostingController::class, 'update'])->scopeBindings()->name('projects.repositories.hosting');
     Route::resource('projects.repositories', ProjectRepositoryController::class)->only(['create', 'store', 'destroy'])->scoped();
+
+    Route::get('/help', [HelpController::class, 'index'])->name('help.index');
+    Route::get('/help/{guide}', [HelpController::class, 'show'])->where('guide', '[a-z-]+')->name('help.show');
+    Route::get('/support', [SupportRequestController::class, 'create'])->name('support.create');
+    Route::post('/support', [SupportRequestController::class, 'store'])->middleware('throttle:5,10')->name('support.store');
 
     Route::get('/reports/spend', [SpendReportController::class, 'show'])->name('reports.spend');
     Route::put('/reports/spend/budget', [SpendReportController::class, 'updateBudget'])->name('reports.spend.budget');

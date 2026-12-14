@@ -143,6 +143,10 @@
                         @endcan
                     </x-sidebar.section>
                 @endif
+
+                <div class="space-y-1">
+                    <x-sidebar.link :href="route('help.index')" icon="lucide:life-buoy" :active="request()->routeIs('help.*', 'support.*')">Help and support</x-sidebar.link>
+                </div>
             </nav>
 
             {{-- Account --}}

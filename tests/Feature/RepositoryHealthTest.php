@@ -85,7 +85,7 @@ test('adding a repository scans it straight away', function () {
         'api.github.com/repos/acme/blog/git/trees/*' => Http::response(['truncated' => false, 'tree' => [['path' => 'README.md', 'type' => 'blob']]]),
     ]);
 
-    $this->actingAs($owner)->post(route('projects.repositories.store', $project), ['installation_id' => $installation->id, 'repository_id' => 555])
+    $this->actingAs($owner)->post(route('projects.repositories.store', $project), ['source' => 'github:'.$installation->id.':555'])
         ->assertRedirect(route('projects.show', $project));
 
     $repository = $project->repositories()->where('full_name', 'acme/blog')->sole();

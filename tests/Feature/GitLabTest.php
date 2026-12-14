@@ -149,7 +149,7 @@ test('developers cannot connect GitLab or add repositories', function () {
     fakeGitLab();
 
     $this->actingAs($user)->put(route('projects.gitlab.connect', $project), ['host' => 'git.drupalcode.org', 'token' => GITLAB_TOKEN])->assertForbidden();
-    $this->post(route('projects.gitlab.repositories.store', $project), ['host' => 'git.drupalcode.org', 'gitlab_project_id' => 77])->assertForbidden();
+    $this->post(route('projects.repositories.store', $project), ['source' => 'gitlab:git.drupalcode.org:77'])->assertForbidden();
 });
 
 test('the add repository page lists GitLab projects you can push to, without issue forks', function () {
@@ -159,12 +159,14 @@ test('the add repository page lists GitLab projects you can push to, without iss
 
     $this->actingAs($user)->get(route('projects.repositories.create', $project))
         ->assertOk()
-        ->assertSee('GitLab · git.drupalcode.org')
+        ->assertSee('<optgroup label="GitLab · git.drupalcode.org">', false)
+        ->assertSee('value="gitlab:git.drupalcode.org:77"', false)
         ->assertSee('project/pathauto_extra')
         ->assertDontSee('issue/pathauto_extra-3456789')
         ->assertDontSee('project/empty_module')
-        ->assertSee('GitLab · gitlab.com')
-        ->assertSee('Your personal access token');
+        ->assertSee('chris · token ending')
+        ->assertSee('data-gitlab-site="gitlab.com"', false)
+        ->assertSee('Add your token');
 
     Http::assertSent(fn (Request $r) => str_starts_with($r->url(), GITLAB_API.'/projects?') && str_contains($r->url(), 'min_access_level=30') && str_contains($r->url(), 'membership=true'));
 });
@@ -174,7 +176,7 @@ test('adding a GitLab project links it to the Pilot project and scans it', funct
     $connection = connectGitLab($organisation, $user);
     fakeGitLab();
 
-    $this->actingAs($user)->post(route('projects.gitlab.repositories.store', $project), ['host' => 'git.drupalcode.org', 'gitlab_project_id' => 77])
+    $this->actingAs($user)->post(route('projects.repositories.store', $project), ['source' => 'gitlab:git.drupalcode.org:77'])
         ->assertRedirect(route('projects.show', $project));
 
     $repository = ProjectRepository::sole();
@@ -190,7 +192,7 @@ test('adding a GitLab project links it to the Pilot project and scans it', funct
 
     $this->get(route('projects.show', $project))->assertSee('project/pathauto_extra')->assertSee('lucide:gitlab', false);
 
-    $this->post(route('projects.gitlab.repositories.store', $project), ['host' => 'git.drupalcode.org', 'gitlab_project_id' => 77])
+    $this->post(route('projects.repositories.store', $project), ['source' => 'gitlab:git.drupalcode.org:77'])
         ->assertSessionHasErrors(['gitlab_project_id' => 'That repository is already in this project.']);
 });
 
@@ -199,7 +201,7 @@ test('a GitLab project your token cannot push to, or an issue fork, cannot be ad
     connectGitLab($organisation, $user);
     fakeGitLab();
 
-    $this->actingAs($user)->post(route('projects.gitlab.repositories.store', $project), ['host' => 'git.drupalcode.org', 'gitlab_project_id' => $projectId])
+    $this->actingAs($user)->post(route('projects.repositories.store', $project), ['source' => 'gitlab:git.drupalcode.org:'.$projectId])
         ->assertSessionHasErrors('gitlab_project_id');
 
     expect(ProjectRepository::count())->toBe(0);
@@ -215,9 +217,9 @@ test('GitLab tokens belong to one person in one team', function () {
     fakeGitLab();
 
     // Nobody can add through a colleague's token, or reach another team's project or token.
-    $this->actingAs($user)->post(route('projects.gitlab.repositories.store', $project), ['host' => 'git.drupalcode.org', 'gitlab_project_id' => 77])->assertNotFound();
+    $this->actingAs($user)->post(route('projects.repositories.store', $project), ['source' => 'gitlab:git.drupalcode.org:77'])->assertNotFound();
     $this->delete(route('projects.gitlab.disconnect', $project), ['host' => 'git.drupalcode.org'])->assertNotFound();
-    $this->post(route('projects.gitlab.repositories.store', $otherProject), ['host' => 'git.drupalcode.org', 'gitlab_project_id' => 77])->assertForbidden();
+    $this->post(route('projects.repositories.store', $otherProject), ['source' => 'gitlab:git.drupalcode.org:77'])->assertForbidden();
     $this->get(route('projects.repositories.create', $project))->assertDontSee('ending');
 
     expect(ProjectRepository::count())->toBe(0)
@@ -335,4 +337,28 @@ test('GitLab repositories are left out of GitHub issue lists', function () {
     $this->actingAs($user)->get(route('projects.issues.index', $project))->assertOk();
 
     Http::assertNothingSent();
+});
+
+test('the repository picker refuses a source it cannot parse', function (string $source) {
+    [$user, , $project] = gitlabTeam();
+    Http::preventStrayRequests();
+    Http::fake();
+
+    $this->actingAs($user)->post(route('projects.repositories.store', $project), ['source' => $source])
+        ->assertSessionHasErrors(['source' => 'Choose a repository.']);
+
+    Http::assertNothingSent();
+    expect(ProjectRepository::count())->toBe(0);
+})->with(['empty' => '', 'unknown forge' => 'bitbucket:x:1', 'host with a path' => 'gitlab:evil.example/x:1', 'no id' => 'gitlab:gitlab.com']);
+
+test('a GitLab token form opens again with its error after a rejected token', function () {
+    [$user, , $project] = gitlabTeam();
+    fakeGitLab(401);
+
+    $this->actingAs($user)->from(route('projects.repositories.create', $project))
+        ->followingRedirects()
+        ->put(route('projects.gitlab.connect', $project), ['host' => 'git.drupalcode.org', 'token' => GITLAB_TOKEN])
+        ->assertSee('GitLab rejected that token')
+        ->assertSee('<details class="group mt-2 ml-8"  open >', false)
+        ->assertDontSee(GITLAB_TOKEN);
 });

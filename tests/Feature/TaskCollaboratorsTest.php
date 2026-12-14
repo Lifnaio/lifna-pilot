@@ -215,3 +215,24 @@ test('someone who leaves the team drops off the task', function () {
     expect($task->involves($people['priya']))->toBeFalse();
     $this->actingAs($people['sam'])->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('Working on it too');
 });
+
+test('shared tasks are marked in the sidebar, on the project page and on the overview', function () {
+    [$project, $task, $people] = sharedTaskTeam();
+    $solo = Task::factory()->for($project)->create(['created_by' => $people['sam']->id, 'title' => 'Tidy the footer']);
+    $task->collaborators()->attach([$people['priya']->id, $people['rae']->id]);
+
+    expect(Task::withSharedCount()->find($task->id)->shared_with_count)->toBe(2)
+        ->and(Task::withSharedCount()->find($solo->id)->shared_with_count)->toBe(0);
+
+    $this->actingAs($people['sam'])->get(route('projects.show', $project))
+        ->assertSee('shared with 2 others')
+        ->assertSee('Shared task');
+    $this->actingAs($people['sam'])->get(route('dashboard'))->assertSee('shared with 2 others');
+
+    // Someone who left the team no longer makes the task look shared.
+    $project->organisation->members()->detach([$people['priya']->id, $people['rae']->id]);
+    expect(Task::withSharedCount()->find($task->id)->shared_with_count)->toBe(0);
+    $this->actingAs($people['sam'])->get(route('projects.show', $project))
+        ->assertDontSee('shared with')
+        ->assertDontSee('Shared task');
+});

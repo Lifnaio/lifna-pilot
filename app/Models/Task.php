@@ -206,6 +206,21 @@ class Task extends Model
         return $this->belongsToMany(User::class, 'task_collaborators')->withPivot('added_by')->withTimestamps();
     }
 
+    /**
+     * Adds `shared_with_count`: collaborators still in the task's team, so lists can mark shared tasks.
+     *
+     * @param  Builder<Task>  $query
+     */
+    public function scopeWithSharedCount(Builder $query): void
+    {
+        $query->withCount(['collaborators as shared_with_count' => fn ($collaborators) => $collaborators->whereExists(
+            fn ($membership) => $membership->from('organisation_user')
+                ->join('projects', 'projects.organisation_id', '=', 'organisation_user.organisation_id')
+                ->whereColumn('organisation_user.user_id', 'users.id')
+                ->whereColumn('projects.id', 'tasks.project_id')
+        )]);
+    }
+
     /** The owner (who started or picked it up) or a collaborator who is still in the team. */
     public function involves(User $user): bool
     {

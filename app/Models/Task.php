@@ -22,6 +22,8 @@ class Task extends Model
 
     public const SOURCE_JIRA = 'jira';
 
+    public const SOURCE_GITLAB_ISSUE = 'gitlab_issue';
+
     public const MODE_CHANGE = 'change';
 
     /** Support tickets: the agent investigates and drafts a Jira comment instead of planning a code change. */
@@ -92,6 +94,7 @@ class Task extends Model
     {
         return match ($this->source) {
             self::SOURCE_GITHUB_ISSUE => 'GitHub issue '.$this->external_id,
+            self::SOURCE_GITLAB_ISSUE => 'GitLab issue '.$this->external_id,
             self::SOURCE_JIRA => 'Jira '.$this->external_id,
             default => 'Created in Pilot',
         };

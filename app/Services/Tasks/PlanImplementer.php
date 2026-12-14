@@ -257,7 +257,8 @@ class PlanImplementer
             Log::info('Follow-up comment failed', ['task_id' => $task->id, 'error' => $e->getMessage()]);
         }
 
-        $task->update(['status' => Task::STATUS_PR_OPEN]);
+        // A new head commit: its checks start again.
+        $task->update(['status' => Task::STATUS_PR_OPEN, 'checks_state' => Task::CHECKS_PENDING, 'checks_sha' => $sha, 'checks_failing' => null]);
 
         return "I've pushed `{$short}` to [pull request #{$task->pull_request_number}]({$task->pull_request_url}) with these changes:\n\n"
             .collect(array_keys($files))->map(fn ($p) => "- `{$p}`")->implode("\n")

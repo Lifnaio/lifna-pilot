@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'created_by', 'title', 'description', 'source', 'mode', 'external_id', 'external_url', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'merged_at'])]
+#[Fillable(['project_id', 'project_repository_id', 'created_by', 'title', 'description', 'source', 'mode', 'external_id', 'external_url', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -51,6 +51,16 @@ class Task extends Model
     /** Finished tasks drop out of the sidebar but stay on the project page and in reports. */
     public const FINISHED = [self::STATUS_MERGED, self::STATUS_PR_CLOSED];
 
+    /** checks_state: the latest commit of the open pull request has checks that failed. */
+    public const CHECKS_FAILING = 'failing';
+
+    public const CHECKS_PENDING = 'pending';
+
+    public const CHECKS_PASSING = 'passing';
+
+    /** The GitHub App can't read checks, so Pilot can't tell whether they pass. */
+    public const CHECKS_UNREADABLE = 'unreadable';
+
     /**
      * Pilot opened a pull request for this task and nobody has merged or closed it yet. Follow-up
      * plans go on to the same branch while this is true, whatever the task's status.
@@ -77,15 +87,21 @@ class Task extends Model
         $query->where(fn (Builder $query) => $query->whereNull('planned_ahead_at')->orWhereNotNull('picked_up_at'));
     }
 
+    public function hasFailingChecks(): bool
+    {
+        return $this->hasOpenPullRequest() && $this->checks_state === self::CHECKS_FAILING;
+    }
+
     public function statusLabel(): string
     {
         if ($this->isWaitingForPickup()) {
             return $this->needs_design !== null ? 'Needs design' : 'Planned ahead';
         }
 
-        $followUp = $this->hasOpenPullRequest() ? match ($this->status) {
-            self::STATUS_PLAN_READY => 'Follow-up plan ready',
-            self::STATUS_IMPLEMENTING => 'Updating the pull request',
+        $followUp = $this->hasOpenPullRequest() ? match (true) {
+            $this->status === self::STATUS_PLAN_READY => 'Follow-up plan ready',
+            $this->status === self::STATUS_IMPLEMENTING => 'Updating the pull request',
+            $this->status === self::STATUS_PR_OPEN && $this->hasFailingChecks() => 'Checks failing',
             default => null,
         } : null;
 
@@ -153,6 +169,10 @@ class Task extends Model
     {
         if ($this->isWaitingForPickup()) {
             return $this->needs_design !== null ? 'warning' : 'purple';
+        }
+
+        if ($this->status === self::STATUS_PR_OPEN && $this->hasFailingChecks()) {
+            return 'danger';
         }
 
         return match ($this->status) {

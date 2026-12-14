@@ -126,10 +126,12 @@ class TaskProgress
 
     private function waitingDetail(Task $task): string
     {
-        $count = count($task->messages()->reorder('id', 'desc')->first()?->questions ?? []);
+        $last = $task->messages()->reorder('id', 'desc')->first();
+        $count = count($last?->questions ?? []);
 
         return match ($count) {
-            0 => 'The agent has questions. Reply to carry on.',
+            // Overnight replies ask in their text; anything else is an update, not a question.
+            0 => preg_match('/\?(\s|$)/', (string) $last?->body) ? 'The agent has questions. Reply to carry on.' : 'The agent has replied. Reply to carry on.',
             1 => 'The agent has a question. Answer it to carry on.',
             default => "The agent has {$count} questions. Answer them to carry on.",
         };

@@ -33,9 +33,7 @@ class ProjectPolicy
 
     public function approvePlan(User $user, Project $project): bool
     {
-        $role = $project->organisation->roleOf($user);
-
-        return $role !== null && $role->canReview() && $role->isAtLeast($project->organisation->approverRole());
+        return $project->organisation->canApprovePlans($user);
     }
 
     public function review(User $user, Project $project): bool

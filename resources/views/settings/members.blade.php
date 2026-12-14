@@ -77,6 +77,26 @@
                             <p class="truncate text-xs text-slate-500">{{ $member->email }}</p>
                         </div>
 
+                        @if ($role->canReview() && ! $role->canManageMembers())
+                            @php($coveredByRole = $role->isAtLeast($organisation->approverRole()))
+                            @if ($canManage && ! $organisation->personal)
+                                <form method="POST" action="{{ route('members.approver', $member) }}">
+                                    @csrf
+                                    @method('PUT')
+                                    <label class="flex items-center gap-2 text-sm text-slate-600" @if ($coveredByRole) title="Every {{ mb_strtolower($role->label()) }} in this team can already approve plans." @endif>
+                                        <input type="hidden" name="approves_plans" value="0">
+                                        <input type="checkbox" name="approves_plans" value="1" onchange="this.form.requestSubmit()"
+                                            @checked($coveredByRole || $member->membership->approves_plans) @disabled($coveredByRole)
+                                            class="rounded border-slate-300 text-purple-700 focus:ring-purple-700 disabled:opacity-50">
+                                        Plan approver
+                                    </label>
+                                    <noscript><x-lifna::button size="sm" variant="secondary">Save</x-lifna::button></noscript>
+                                </form>
+                            @elseif ($member->membership->approves_plans)
+                                <x-lifna::badge tone="purple">Plan approver</x-lifna::badge>
+                            @endif
+                        @endif
+
                         @if ($canEdit)
                             <form method="POST" action="{{ route('members.update', $member) }}" class="flex items-center gap-2">
                                 @csrf
@@ -125,7 +145,7 @@
                     </select>
                     <x-lifna::button variant="secondary" icon="lucide:check">Save</x-lifna::button>
                 </form>
-                <p class="mt-2 text-xs text-slate-500">Agencies often choose owners and admins, or invite client contacts as reviewers so they can approve their own projects.</p>
+                <p class="mt-2 text-xs text-slate-500">Agencies often choose owners and admins, or invite client contacts as reviewers so they can approve their own projects. To let one developer or reviewer approve as well, tick Plan approver next to their name.</p>
             </x-lifna::card>
         @endif
 
@@ -135,6 +155,8 @@
                     <dt class="font-medium text-slate-900">{{ $option->label() }}</dt>
                     <dd class="text-slate-600">{{ $option->description() }}</dd>
                 @endforeach
+                <dt class="font-medium text-slate-900">Plan approver</dt>
+                <dd class="text-slate-600">Added to a developer or reviewer so they can also approve plans and sign off UAT, whatever the team's approval setting</dd>
             </dl>
         </x-lifna::card>
 

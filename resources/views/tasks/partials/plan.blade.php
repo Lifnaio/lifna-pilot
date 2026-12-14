@@ -58,7 +58,7 @@
                     </details>
                 </div>
             @else
-                <p class="text-xs text-slate-500">{{ $project->organisation->approverRole()->approverChoiceLabel() }} can approve this plan.</p>
+                <p class="text-xs text-slate-500">{{ $project->organisation->approversLabel() }} can approve this plan.</p>
             @endif
         </div>
     @elseif ($status === 'changes_requested' && $plan->decision_note)

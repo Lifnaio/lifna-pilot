@@ -28,7 +28,7 @@
                                     <x-lifna::button size="sm" icon="lucide:git-merge">Resolve conflicts</x-lifna::button>
                                 </form>
                             @else
-                                <p class="text-xs text-slate-500">{{ $project->organisation->approverRole()->approverChoiceLabel() }} can ask Pilot to resolve these conflicts.</p>
+                                <p class="text-xs text-slate-500">{{ $project->organisation->approversLabel() }} can ask Pilot to resolve these conflicts.</p>
                             @endif
                         </div>
                     @endif

@@ -116,7 +116,8 @@
                                             'mt-px shrink-0 text-sm',
                                             'text-amber-600' => $state['group'] === 'needs_you',
                                             'text-purple-500' => $state['group'] === 'working',
-                                            'text-emerald-600' => $state['group'] === 'in_review',
+                                            'text-emerald-600' => $state['group'] === 'in_review' && $state['reason'] !== 'checks',
+                                            'text-red-600' => $state['reason'] === 'checks',
                                             'text-slate-400' => $state['group'] === 'done',
                                             // Spins only while the agent is busy, the one state where nobody needs to act.
                                             'animate-spin' => $state['icon'] === 'lucide:loader-circle',

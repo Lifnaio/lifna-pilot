@@ -347,10 +347,11 @@ test('when the workflow leaves failed checks to people, Pilot reports them but d
     changeWorkflow($task->repository, $user, ['code_review' => ['fix_failed_checks' => false]]);
     $sent = followUpFakeClaude();
 
+    failingChecks();
     followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
 
     expect($sent)->toHaveCount(0)
-        ->and($task->messages()->where('external_id', 'checks:3001')->sole()->body)->toContain('Checks failed')->toContain("doesn't let Pilot fix failed checks on its own")
+        ->and($task->messages()->where('external_id', 'checks:head456')->sole()->body)->toContain('Checks failed')->toContain("doesn't let Pilot fix failed checks on its own")
         ->and($task->plans()->count())->toBe(0)
         ->and(AuditEvent::where('action', 'task.plan_approved_automatically')->exists())->toBeFalse();
 });
@@ -359,6 +360,7 @@ test('a plan answering failed checks waits for approval when the workflow says s
     [$user, , $task] = followUpTeam();
     changeWorkflow($task->repository, $user, ['code_review' => ['fix_failed_checks' => false]]);
     followUpFakeClaude();
+    failingChecks();
     followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
 
     // Even a plan written straight after the checks report needs a person.
@@ -769,5 +771,5 @@ test('the sidebar marks a task whose checks are failing', function () {
 
     $this->actingAs($user)->get(route('projects.show', $project))
         ->assertSee('Docs · Checks failing')
-        ->assertSee('bg-red-500', false);
+        ->assertSee('text-red-600', false);
 });

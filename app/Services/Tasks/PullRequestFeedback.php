@@ -234,7 +234,7 @@ class PullRequestFeedback
         }
 
         if (! $this->workflows->settingsFor($task)->fixFailedChecks) {
-            return $this->record($task, 'checks:'.$suite['id'], $text."\n\n_This task's workflow doesn't let Pilot fix failed checks on its own. Ask in the chat if you want it to try._", ask: false);
+            return $this->record($task, $externalId, $text."\n\n_This task's workflow doesn't let Pilot fix failed checks on its own. Ask in the chat if you want it to try._", ask: false);
         }
 
         $attempts = $task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->where('external_id', 'like', 'checks:%')->count();

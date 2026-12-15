@@ -56,6 +56,8 @@ class TaskAttention
             $task->status === Task::STATUS_PLANNING && $last?->role === TaskMessage::ROLE_ASSISTANT && $last->status === TaskMessage::STATUS_COMPLETE => $this->state(self::NEEDS_YOU, 'questions', 'Questions to answer', 'lucide:message-circle-question', $last),
             $task->status === Task::STATUS_PLANNING => $this->state(self::WORKING, 'planning', $task->isTriage() ? 'Triaging' : 'Planning', 'lucide:loader-circle'),
 
+            // Failing checks come before reviews: nobody should merge on red, and Pilot may be fixing them already.
+            $task->status === Task::STATUS_PR_OPEN && $task->hasFailingChecks() => $this->state(self::IN_REVIEW, 'checks', 'Checks failing', 'lucide:circle-x'),
             $task->status === Task::STATUS_PR_OPEN => match ($task->reviewState()) {
                 Task::REVIEW_APPROVED => [...$this->state(self::NEEDS_YOU, 'merge', 'Approved, ready to merge', 'lucide:git-merge'),
                     'key' => 'merge:'.$task->pull_request_number.':'.implode(',', $task->reviewers(Task::REVIEW_APPROVED))],

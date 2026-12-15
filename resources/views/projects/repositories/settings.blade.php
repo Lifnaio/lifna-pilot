@@ -122,6 +122,8 @@
                         <p class="mt-1 text-xs text-slate-500">
                             @if ($key === 'upsun')
                                 The ID is in the project's address in the Upsun Console, or run <code>upsun project:info id</code>.
+                            @elseif ($key === 'vallic')
+                                Use the project's machine name, as in the console address or <code>vallic.yaml</code>, or its number. Vallic Cloud has no pull request environments, so Pilot shows the development environment that tracks the task's branch.
                             @elseif ($key === 'lifna')
                                 Use the site's slug, as in its Lifna address: <code>/sites/your-site</code>.
                             @endif
@@ -136,7 +138,11 @@
 
     <x-lifna::card class="mt-6 max-w-3xl" title="Watch the live site" subtitle="Pilot checks the production site every 15 minutes and raises problems early, such as memory or disk filling up, more errors, or slower pages." data-site-watch>
         @if (! $canWatchSite)
-            <p class="text-sm text-slate-600">Link this repository to an Upsun project above first. Pilot reads the site's numbers with the same read-only token.</p>
+            @if ($repository->hosting_site_id && ($linkedProvider = $hostingProviders[$repository->hosting_provider] ?? null))
+                <p class="text-sm text-slate-600">Pilot can't read live site numbers from {{ $linkedProvider->name() }} yet. Link this repository to an Upsun project to watch its site.</p>
+            @else
+                <p class="text-sm text-slate-600">Link this repository to an Upsun project above first. Pilot reads the site's numbers with the same read-only token.</p>
+            @endif
         @else
             <form method="POST" action="{{ route('projects.repositories.watch', [$project, $repository]) }}" class="space-y-5">
                 @csrf

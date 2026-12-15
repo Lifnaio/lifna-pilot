@@ -175,3 +175,31 @@ test('the people list shows every account and searches by name or email', functi
         ->assertSee('Olive Owner')
         ->assertDontSee('data-user="'.$admin->id.'"', false);
 });
+
+test('the teams list shows real teams by default and personal workspaces behind a filter, with their owner\'s email', function () {
+    adminTeam('Acme Agency');
+    $chris = User::factory()->create(['name' => 'Chris Archer', 'email' => 'chris@one.test']);
+    $otherChris = User::factory()->create(['name' => 'Chris Archer', 'email' => 'chris@two.test']);
+    foreach ([$chris, $otherChris] as $owner) {
+        Organisation::factory()->create(['name' => 'Chris Archer', 'personal' => true])->members()->attach($owner->id, ['role' => OrganisationRole::Owner]);
+    }
+
+    $this->actingAs(superAdmin())->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('admin.teams'))
+        ->assertOk()
+        ->assertSee('1 team')
+        ->assertSee('Acme Agency')
+        ->assertDontSee('Chris Archer')
+        ->assertSee('Personal workspaces');
+
+    $this->get(route('admin.teams', ['show' => 'personal']))
+        ->assertOk()
+        ->assertSee('2 personal workspaces')
+        ->assertSee('chris@one.test')
+        ->assertSee('chris@two.test')
+        ->assertDontSee('Acme Agency');
+
+    $this->get(route('admin.teams', ['show' => 'personal', 'search' => 'acme']))
+        ->assertSee('No personal workspaces found')
+        ->assertSee('name="show" value="personal"', false);
+});

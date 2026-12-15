@@ -20,7 +20,14 @@ class PlatformController extends Controller
     {
         $search = $request->string('search')->trim()->limit(100, '')->toString();
 
-        return view('admin.teams', ['teams' => $platform->teams($search), 'search' => $search]);
+        $personal = $request->query('show') === 'personal';
+
+        return view('admin.teams', [
+            'teams' => $platform->teams($search, $personal),
+            'search' => $search,
+            'personal' => $personal,
+            'counts' => $platform->teamCounts(),
+        ]);
     }
 
     public function team(Request $request, Organisation $organisation, PlatformOverview $platform, AuditLogger $audit): View

@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\AI\AnthropicChat;
 use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\PlanService;
+use App\Services\Tasks\TaskService;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -659,4 +660,106 @@ test('a stalled conflict resolution returns the task to pull request open, not a
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
 
     expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
+});
+
+test('Fix and push from an approver plans the change and pushes it to the pull request without waiting', function () {
+    [$user, $project, $task] = followUpTeam();
+    fakeFollowUpWrites();
+    $sent = followUpFakeClaude(followUpClaude("Adding it now.\n\n<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"), ...followUpEdits());
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-fix-and-push', false)->assertSee('Fix and push');
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'The test command is missing. Fix it and push.', 'fix_and_push' => '1'])->assertRedirect();
+
+    $message = $task->messages()->where('role', TaskMessage::ROLE_USER)->sole();
+    expect($message->fix_and_push)->toBeTrue()
+        ->and(collect(followUpBody($sent)['messages'])->last()['content'])->toContain('Sam pressed Fix and push')->toContain('counts as approved by them');
+
+    $plan = $task->plans()->sole();
+    expect($plan->status)->toBe(TaskPlan::STATUS_APPROVED)
+        ->and($plan->decided_by)->toBe($user->id)
+        ->and($plan->decision_note)->toBe(TaskPlan::FIX_AND_PUSH_NOTE)
+        ->and($plan->wasApprovedAutomatically())->toBeFalse()
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and(AuditEvent::where('action', 'task.fix_and_push_requested')->where('actor_id', $user->id)->exists())->toBeTrue()
+        ->and(AuditEvent::where('action', 'task.plan_approved')->where('actor_id', $user->id)->exists())->toBeTrue();
+    Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/git/refs/heads/pilot%2Ftask-1-docs') && $r['force'] === false);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], 'approved by Sam with Fix and push'));
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), '/merge'));
+
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-fix-and-push-message', false)->assertSee('Approved by Sam with Fix and push');
+});
+
+test('a message that says push but is sent normally still needs the plan approved', function () {
+    [$user, $project, $task] = followUpTeam();
+    followUpFakeClaude(followUpClaude("<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"));
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Fix it and push.'])->assertRedirect();
+
+    expect($task->plans()->sole()->status)->toBe(TaskPlan::STATUS_PROPOSED)
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PLAN_READY);
+    Http::assertNotSent(fn ($r) => $r->method() === 'PATCH');
+});
+
+test('GitHub activity after a Fix and push message can\'t inherit its go-ahead', function () {
+    [$user, $project, $task] = followUpTeam();
+    followUpFakeClaude(followUpClaude('I need to know which command you use.'), followUpClaude("<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"));
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Add the test command and push.', 'fix_and_push' => '1']);
+    followUpWebhook('pull_request_review', reviewPayload())->assertNoContent();
+
+    expect($task->plans()->sole()->status)->toBe(TaskPlan::STATUS_PROPOSED);
+    Http::assertNotSent(fn ($r) => $r->method() === 'PATCH');
+});
+
+test('only plan approvers on a task with an open pull request can Fix and push', function () {
+    [$user, $project, $task] = followUpTeam();
+    $developer = User::factory()->create();
+    $project->organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer, 'approves_plans' => false]);
+
+    $this->actingAs($developer)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('data-fix-and-push', false);
+    $this->actingAs($developer)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Fix it.', 'fix_and_push' => '1'])
+        ->assertSessionHas('error', 'Fix and push is for plan approvers on a task with an open pull request.');
+
+    $task->update(['status' => Task::STATUS_MERGED]);
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-fix-and-push', false);
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Fix it.', 'fix_and_push' => '1'])
+        ->assertSessionHas('error');
+
+    expect($task->messages()->where('role', TaskMessage::ROLE_USER)->exists())->toBeFalse();
+});
+
+test('a Fix and push go-ahead is checked again when the plan arrives', function () {
+    [$user, $project, $task] = followUpTeam();
+    $task->messages()->create(['user_id' => $user->id, 'role' => TaskMessage::ROLE_USER, 'body' => 'Fix it and push.', 'fix_and_push' => true]);
+    $project->organisation->members()->updateExistingPivot($user->id, ['approves_plans' => false]);
+    followUpFakeClaude(followUpClaude("<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"));
+
+    app(TaskService::class)->askAgent($task);
+    app()->terminate();
+
+    expect($task->plans()->sole()->status)->toBe(TaskPlan::STATUS_PROPOSED);
+    Http::assertNotSent(fn ($r) => $r->method() === 'PATCH');
+});
+
+test('answering the agent\'s questions about a Fix and push message keeps the go-ahead for its sender', function () {
+    [$user, $project, $task] = followUpTeam();
+    fakeFollowUpWrites();
+    $questions = new Response(200, ['Content-Type' => 'application/json'], json_encode([
+        'id' => 'msg_q', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-opus-5-5',
+        'content' => [['type' => 'text', 'text' => 'One thing first.'], ['type' => 'tool_use', 'id' => 'toolu_q', 'name' => 'ask_questions', 'input' => ['questions' => [
+            ['question' => 'Which test command?', 'options' => [['label' => 'composer test'], ['label' => 'php artisan test']]],
+        ]]]],
+        'stop_reason' => 'tool_use', 'stop_sequence' => null,
+        'usage' => ['input_tokens' => 100, 'output_tokens' => 50, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0],
+    ]));
+    followUpFakeClaude($questions, followUpClaude("<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"), ...followUpEdits());
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Add the test command and push.', 'fix_and_push' => '1']);
+    $asked = $task->messages()->whereNotNull('questions')->sole();
+    $this->actingAs($user)->post(route('projects.tasks.messages.answer', [$project, $task, $asked]), ['answers' => [['choice' => '0']]])->assertRedirect();
+
+    expect($task->messages()->where('role', TaskMessage::ROLE_USER)->reorder('id', 'desc')->first()->fix_and_push)->toBeTrue()
+        ->and($task->plans()->sole()->decided_by)->toBe($user->id);
+    Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/git/refs/heads/pilot%2Ftask-1-docs'));
 });

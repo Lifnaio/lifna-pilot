@@ -69,10 +69,10 @@
         <x-lifna::card title="GitHub account" subtitle="Link your own GitHub account so Pilot knows which issues and pull requests are yours." data-github-account>
             @if ($user->hasLinkedGitHub())
                 <div class="flex items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3">
-                    <x-lifna::status-dot tone="success" />
+                    <x-avatar :user="$user" class="h-9 w-9 rounded-full bg-emerald-100 text-sm font-semibold text-emerald-800" />
                     <div class="min-w-0 flex-1 text-sm">
                         <p class="font-medium text-emerald-900">Linked as {{ $user->github_username }}</p>
-                        <p class="text-emerald-800">Confirmed with GitHub {{ $user->github_linked_at?->diffForHumans() }}</p>
+                        <p class="text-emerald-800">Confirmed with GitHub {{ $user->github_linked_at?->diffForHumans() }}. Pilot shows your GitHub photo on your profile.</p>
                     </div>
                     <form method="POST" action="{{ route('settings.account.github.destroy') }}">
                         @csrf
@@ -84,7 +84,7 @@
                 @if ($user->github_username)
                     <p class="mb-4 text-sm text-slate-600">You told Pilot your GitHub username is <span class="font-medium text-slate-900">{{ $user->github_username }}</span>. Link your account to confirm it with GitHub.</p>
                 @else
-                    <p class="mb-4 text-sm text-slate-600">GitHub will ask you to authorise Pilot. Pilot keeps only your GitHub username and account number. Linking doesn't give Pilot access to any repositories.
+                    <p class="mb-4 text-sm text-slate-600">GitHub will ask you to authorise Pilot. Pilot keeps only your GitHub username and account number, and shows your GitHub photo on your profile. Linking doesn't give Pilot access to any repositories.
                         {{ \App\Http\Controllers\GitHubSignInController::enabled() ? 'Once linked, you can also sign in with GitHub.' : 'You still sign in with your email and password.' }}</p>
                 @endif
                 <form method="POST" action="{{ route('settings.account.github') }}">

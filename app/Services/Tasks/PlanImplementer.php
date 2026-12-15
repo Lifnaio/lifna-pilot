@@ -229,7 +229,9 @@ class PlanImplementer
             throw $e;
         }
 
-        $task->update(['status' => Task::STATUS_PR_OPEN, 'branch' => $branch, 'pull_request_number' => $pr['number'], 'pull_request_url' => $pr['url']]);
+        $task->update(['status' => Task::STATUS_PR_OPEN, 'branch' => $branch, 'pull_request_number' => $pr['number'], 'pull_request_url' => $pr['url'],
+            // Ticket comments from now on are feedback on this pull request.
+            'jira_comments_since' => $task->source === Task::SOURCE_JIRA ? now() : null]);
         $this->followThrough->reached($task, JiraProjectLink::STAGE_PR_OPENED);
 
         return "I've opened [pull request #{$pr['number']}]({$pr['url']}) on `{$branch}` with these changes:\n\n"

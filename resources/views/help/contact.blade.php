@@ -1,9 +1,14 @@
-<x-layouts.app title="Contact support">
-    <x-lifna::page-header title="Contact support" :subtitle="$organisation?->name"
-        :breadcrumbs="[['label' => 'Help and support', 'url' => route('help.index')], ['label' => 'Contact support']]" />
+@php($heading = $operator ? "Contact {$operator} support" : 'Contact support')
+<x-layouts.app :title="$heading">
+    <x-lifna::page-header :title="$heading" :subtitle="$organisation?->name"
+        :breadcrumbs="[['label' => 'Help and support', 'url' => route('help.index')], ['label' => $heading]]" />
 
     <div class="max-w-2xl space-y-6">
-        @if (! $available)
+        @if (! $available && $operator)
+            <x-lifna::card :title="$operator.' support can\'t take messages from Pilot just yet'">
+                <p class="text-sm text-slate-600">Please try again later. The <a href="{{ route('help.index') }}" class="font-medium text-purple-700 hover:underline">guides</a> cover most questions in the meantime.</p>
+            </x-lifna::card>
+        @elseif (! $available)
             <x-lifna::card title="Support isn't set up here yet">
                 <p class="text-sm text-slate-600">This Pilot installation has no support address, so messages can't be sent from here. Your team's owner or admin will know who runs it. The <a href="{{ route('help.index') }}" class="font-medium text-purple-700 hover:underline">guides</a> may help in the meantime.</p>
             </x-lifna::card>

@@ -23,6 +23,7 @@ class SupportRequestController extends Controller
 
         return view('help.contact', [
             'available' => SupportRequestService::isAvailable(),
+            'operator' => SupportRequestService::operator(),
             'organisation' => $organisation,
             'topics' => SupportRequest::TOPICS,
             'from' => $this->sameSiteUrl($request->query('from')),

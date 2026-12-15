@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /** A team's read-only credential for one hosting provider, such as an Upsun API token. */
-#[Fillable(['organisation_id', 'provider', 'credential', 'credential_hint', 'verified_at', 'created_by'])]
+#[Fillable(['organisation_id', 'provider', 'credential', 'credential_hint', 'label', 'verified_at', 'created_by'])]
 #[Hidden(['credential'])]
 class HostingConnection extends Model
 {

@@ -282,7 +282,7 @@ class PullRequestFeedback
 
     /**
      * Pilot only follows up on pull requests it opened itself: those are the ones recorded on a
-     * task. The head branch, when GitHub sends it, must still be the task's own.
+     * task in a project that still exists. The head branch, when GitHub sends it, must still be the task's own.
      */
     private function openTask(int $githubRepositoryId, int $number, ?string $headRef = null): ?Task
     {
@@ -291,6 +291,7 @@ class PullRequestFeedback
             ->whereNotNull('branch')
             ->whereNotIn('status', Task::FINISHED)
             ->whereHas('repository', fn ($q) => $q->where('github_repository_id', $githubRepositoryId))
+            ->whereHas('project')
             ->with('repository.installation', 'project.organisation')
             ->first();
 

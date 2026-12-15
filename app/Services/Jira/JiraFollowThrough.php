@@ -3,6 +3,7 @@
 namespace App\Services\Jira;
 
 use App\Jobs\MoveJiraTicket;
+use App\Models\JiraAppInstallation;
 use App\Models\JiraConnection;
 use App\Models\JiraProjectLink;
 use App\Models\Task;
@@ -17,9 +18,10 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Keeps a Jira ticket in step with its task: moves it to the status its Jira project chose for each stage, and can
- * comment with the approved plan, the pull request link and the plan's test steps when UAT starts. Runs as the person
- * who picked the ticket up, so Jira's own workflow and permissions for that person decide what is allowed. Nothing
- * here can stop the task itself: a move that fails is audited and noted in the task chat.
+ * comment with the approved plan, the pull request link and the plan's test steps when UAT starts. Runs as the Pilot
+ * app where the team turned it on, otherwise as the person who picked the ticket up, so Jira's own workflow and
+ * permissions decide what is allowed. Nothing here can stop the task itself: a move that fails is audited and noted
+ * in the task chat.
  */
 class JiraFollowThrough
 {
@@ -28,6 +30,7 @@ class JiraFollowThrough
     public function __construct(
         private readonly JiraClient $jira,
         private readonly JiraConnectionService $connections,
+        private readonly JiraApp $app,
         private readonly AuditLogger $audit,
         private readonly WorkflowService $workflows,
     ) {}
@@ -60,36 +63,46 @@ class JiraFollowThrough
 
         $organisation = $task->project->organisation;
         $user = $task->creator;
-        $connection = $user && $user->can('view', $task->project) ? $this->connections->connectionFor($organisation, $user) : null;
+        $member = $user && $user->can('view', $task->project);
+        $usesApp = $organisation->usesJiraApp();
+        // A team using the Pilot app never falls back to a person: Jira would show the change as theirs.
+        $connection = $usesApp ? $this->app->actor($organisation, null) : ($member ? $this->connections->connectionFor($organisation, $user) : null);
+        $who = $usesApp ? 'The Pilot app' : $user?->name;
 
         if (! $connection) {
-            $this->failed($task, $user, $stage, $user && $user->can('view', $task->project)
-                ? "{$user->name} needs to link their Atlassian account again."
-                : 'The person who picked it up is no longer in this team.');
+            $this->failed($task, $user, $stage, match (true) {
+                $usesApp => $this->app->unavailableReason($organisation),
+                $member => "{$user->name} needs to link their Atlassian account again.",
+                default => 'The person who picked it up is no longer in this team.',
+            });
 
             return;
         }
 
         try {
             if ($target !== null) {
-                $this->moveTo($task, $link, $user, $connection, $stage, $target);
+                $this->moveTo($task, $link, $user, $who, $connection, $stage, $target);
             }
 
             foreach ($comments as [$action, $text, $plan]) {
                 $id = $this->jira->addComment($connection, $organisation->jira_cloud_id, $task->external_id, $text);
-                $this->audit->record($organisation, $user, $action, $task, array_filter(['key' => $task->external_id, 'jira_comment_id' => $id, 'version' => $plan?->version]));
+                $this->audit->record($organisation, $user, $action, $task, [...array_filter(['key' => $task->external_id, 'jira_comment_id' => $id, 'version' => $plan?->version]), ...$this->as($connection)]);
 
                 if ($action === 'jira.test_steps_commented') {
                     $plan->update(['test_steps_posted_at' => now()]);
                 }
             }
+        } catch (JiraAppUnavailable) {
+            $this->failed($task, $user, $stage, $this->app->unavailableReason($organisation));
         } catch (JiraNeedsReconnect) {
             $this->connections->unlink($organisation, $user);
             $this->failed($task, $user, $stage, "{$user->name} needs to link their Atlassian account again.");
         } catch (RequestException $e) {
             $this->failed($task, $user, $stage, match ($e->response->status()) {
-                401, 403 => "{$user->name}'s Atlassian link isn't allowed to change this ticket. Linking again may help if it was linked before Pilot could write to Jira.",
-                404 => "{$user->name} can't see this ticket in Jira any more.",
+                401, 403 => $usesApp
+                    ? 'The Pilot app isn\'t allowed to change this ticket. A Jira admin can give it access to this Jira project.'
+                    : "{$user->name}'s Atlassian link isn't allowed to change this ticket. Linking again may help if it was linked before Pilot could write to Jira.",
+                404 => "{$who} can't see this ticket in Jira any more.",
                 default => 'Jira did not accept the change.',
             });
         } catch (ConnectionException) {
@@ -148,13 +161,13 @@ class JiraFollowThrough
         return mb_strlen($text) > self::MAX_COMMENT ? mb_substr($text, 0, self::MAX_COMMENT - 40)."\n\n(Cut short. The full text is in Pilot.)" : $text;
     }
 
-    private function moveTo(Task $task, JiraProjectLink $link, User $user, JiraConnection $connection, string $stage, string $target): void
+    private function moveTo(Task $task, JiraProjectLink $link, ?User $user, string $who, JiraConnection|JiraAppInstallation $connection, string $stage, string $target): void
     {
         $organisation = $task->project->organisation;
         $current = $this->jira->statusOf($connection, $organisation->jira_cloud_id, $task->external_id);
 
         if ($current === null) {
-            $this->failed($task, $user, $stage, "{$user->name} can't see this ticket in Jira any more.");
+            $this->failed($task, $user, $stage, "{$who} can't see this ticket in Jira any more.");
 
             return;
         }
@@ -177,7 +190,14 @@ class JiraFollowThrough
             'stage' => $stage,
             'from' => $current,
             'to' => $target,
+            ...$this->as($connection),
         ]);
+    }
+
+    /** Recorded in the audit log, so the trail shows whether Jira saw a person or the Pilot app. */
+    private function as(JiraConnection|JiraAppInstallation $connection): array
+    {
+        return $connection instanceof JiraAppInstallation ? ['as' => 'pilot_app'] : [];
     }
 
     /** True when the ticket already sits in a status chosen for a later stage, so a late or repeated event never drags it back. */

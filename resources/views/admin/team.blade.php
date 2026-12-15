@@ -6,7 +6,7 @@
         <x-lifna::alert tone="warning" class="mb-6">This team was deleted on {{ $organisation->deleted_at->format('j M Y') }}.</x-lifna::alert>
     @endif
 
-    @php($money = fn (float $v) => '$'.number_format($v, 2))
+    @php($money = fn (float $v) => \App\Services\Reports\AiCurrency::format($v))
 
     <div class="mb-6 grid gap-4 sm:grid-cols-3">
         @foreach ([

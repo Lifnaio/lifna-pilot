@@ -2,6 +2,7 @@
 
 namespace App\Services\Tasks;
 
+use App\Models\JiraAppInstallation;
 use App\Models\JiraConnection;
 use App\Models\JiraProjectLink;
 use App\Models\Organisation;
@@ -276,7 +277,7 @@ class JiraIssueImporter
 
     /** Returns null when the ticket doesn't exist or this person can't see it. */
     /** @param  bool  $plannedAhead  started by the nightly plan-ahead run: nobody owns it until someone picks it up */
-    public function import(Project $project, User $actor, JiraConnection $connection, ProjectRepository $repository, string $key, bool $overnight = false, bool $plannedAhead = false): ?Task
+    public function import(Project $project, User $actor, JiraConnection|JiraAppInstallation $connection, ProjectRepository $repository, string $key, bool $overnight = false, bool $plannedAhead = false): ?Task
     {
         $existing = $project->tasks()->where('source', Task::SOURCE_JIRA)->where('external_id', $key)->first();
 

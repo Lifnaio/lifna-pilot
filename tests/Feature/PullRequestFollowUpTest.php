@@ -255,6 +255,19 @@ test('activity on a merged task\'s pull request is ignored', function () {
     expect($task->messages()->count())->toBe(0)->and($sent)->toHaveCount(0);
 });
 
+test('activity on a deleted project\'s pull request is ignored, and its pull requests are no longer checked', function () {
+    [, $project, $task] = followUpTeam();
+    $project->delete();
+    $sent = followUpFakeClaude();
+
+    followUpWebhook('pull_request_review', reviewPayload())->assertNoContent();
+    followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
+    $this->artisan('pilot:check-pull-requests')->expectsOutputToContain('0 open pull requests checked')->assertSuccessful();
+
+    expect($task->messages()->count())->toBe(0)->and($sent)->toHaveCount(0);
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), '/pulls/7'));
+});
+
 test('a review reaches only the team whose repository it came from', function () {
     [, , $ours] = followUpTeam();
     [, , $theirs] = followUpTeam(OrganisationRole::Owner, 'other/shop', 777);

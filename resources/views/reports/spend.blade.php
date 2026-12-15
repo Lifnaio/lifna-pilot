@@ -3,7 +3,7 @@
 
     @php
         $total = $report['total'];
-        $money = fn (float $v) => '$'.number_format($v, $v > 0 && $v < 1 ? 4 : 2);
+        $money = fn (float $v) => \App\Services\Reports\AiCurrency::format($v, $v > 0 && $v < 1 ? 4 : 2);
         $maxDay = max(array_column($report['daily'], 'cost') ?: [0]) ?: 1;
         $budget = $organisation->monthly_ai_budget !== null ? (float) $organisation->monthly_ai_budget : null;
     @endphp
@@ -45,7 +45,7 @@
         @endforeach
     </div>
 
-    <x-lifna::card padding="p-0" class="mb-6" title="Spend per day" subtitle="Estimated cost of agent replies, in US dollars.">
+    <x-lifna::card padding="p-0" class="mb-6" title="Spend per day" :subtitle="'Estimated cost of agent replies, in '.\App\Services\Reports\AiCurrency::name().'.'">
         <div class="px-5 pb-5">
             @if ($total['replies'] === 0)
                 <x-lifna::empty-state icon="lucide:chart-column" title="No AI usage in this period" description="Spend appears here once the agent writes plans or replies to tasks." />
@@ -113,7 +113,7 @@
     <x-lifna::card padding="p-0" class="max-w-3xl" title="Monthly budget" subtitle="Set a limit for this team's AI spend each calendar month.">
         <div class="space-y-5 px-5 pb-5">
             @if ($budget)
-                <x-lifna::usage-meter label="This month so far" :used="$monthToDate" :quota="$budget" unit="USD" :decimals="2" />
+                <x-lifna::usage-meter label="This month so far" :used="$monthToDate" :quota="$budget" :unit="\App\Services\Reports\AiCurrency::code()" :decimals="2" />
                 @if ($monthToDate >= $budget)
                     <x-lifna::alert tone="{{ $organisation->pause_at_budget ? 'danger' : 'warning' }}">
                         {{ $organisation->pause_at_budget ? 'The budget is used up, so the agent is paused until next month or until the budget is raised.' : 'This month\'s spend is over the budget. The agent keeps working because pausing is off.' }}
@@ -127,7 +127,7 @@
                 @csrf
                 @method('PUT')
                 <div class="max-w-xs">
-                    <x-lifna::label for="monthly_ai_budget">Budget per month (USD)</x-lifna::label>
+                    <x-lifna::label for="monthly_ai_budget">Budget per month ({{ \App\Services\Reports\AiCurrency::code() }})</x-lifna::label>
                     <x-lifna::input id="monthly_ai_budget" name="monthly_ai_budget" type="number" min="1" step="0.01" :value="old('monthly_ai_budget', $organisation->monthly_ai_budget)" placeholder="No limit" :invalid="$errors->has('monthly_ai_budget')" />
                     <x-lifna::field-error :messages="$errors->get('monthly_ai_budget')" />
                 </div>

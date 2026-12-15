@@ -112,7 +112,7 @@ test('the overview totals teams, people, tasks and AI spend across every team', 
         ->assertSee('data-stat="tasks">2<', false)
         ->assertSee('data-stat="ai-spend-this-month">$3.00<', false)
         ->assertSee('Globex')
-        ->assertSee("Billing isn't set up yet");
+        ->assertSee('Billing is off on this installation');
 });
 
 test('the teams list shows every team with its counts and spend, and searches by name', function () {

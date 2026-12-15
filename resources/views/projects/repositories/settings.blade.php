@@ -101,9 +101,9 @@
                 <p class="text-sm text-slate-600">
                     {{ $provider->name() }} isn't connected for this team yet.
                     @can('manageIntegrations', $project->organisation)
-                        <a href="{{ route('settings.hosting') }}" class="font-medium text-purple-700 hover:underline">Add a token in Hosting settings</a>.
+                        <a href="{{ route('settings.hosting') }}" class="font-medium text-purple-700 hover:underline">Connect it in Hosting settings</a>.
                     @else
-                        Ask an owner or admin to add a token in Hosting settings.
+                        Ask an owner or admin to connect it in Hosting settings.
                     @endcan
                 </p>
             @else
@@ -122,6 +122,8 @@
                         <p class="mt-1 text-xs text-slate-500">
                             @if ($key === 'upsun')
                                 The ID is in the project's address in the Upsun Console, or run <code>upsun project:info id</code>.
+                            @elseif ($key === 'lifna')
+                                Use the site's slug, as in its Lifna address: <code>/sites/your-site</code>.
                             @endif
                             Leave it empty and save to unlink.
                         </p>

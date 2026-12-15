@@ -33,7 +33,7 @@
         </x-lifna::card>
     @else
         @php
-            $money = fn (float $amount) => '$'.number_format($amount, 2);
+            $money = fn (float $amount) => \App\Services\Reports\AiCurrency::format($amount);
             $stats = $dashboard['stats'];
             $spend = $dashboard['spend'];
         @endphp
@@ -109,7 +109,7 @@
                                 <iconify-icon icon="{{ $task->isTriage() ? 'lucide:life-buoy' : 'lucide:message-square-text' }}" class="text-slate-400"></iconify-icon>
                                 <div class="min-w-0 flex-1">
                                     <p class="truncate text-sm font-medium text-slate-800">{{ $task->title }}</p>
-                                    <p class="text-xs text-slate-500">{{ $task->project->name }} · updated {{ $task->updated_at->diffForHumans() }}</p>
+                                    <p class="text-xs text-slate-500">{{ $task->project->name }}@if ($task->shared_with_count) · <span class="inline-flex items-center gap-0.5" data-shared-task><iconify-icon icon="lucide:users"></iconify-icon> shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}</span>@endif · updated {{ $task->updated_at->diffForHumans() }}</p>
                                 </div>
                                 <x-lifna::badge :tone="$task->statusTone()">{{ $task->statusLabel() }}</x-lifna::badge>
                             </a>
@@ -135,7 +135,7 @@
                                 @endforeach
                             </div>
                             @if ($spend['budget'])
-                                <x-lifna::usage-meter class="mt-4" label="Monthly budget" :used="$spend['month']" :quota="$spend['budget']" unit="USD" :decimals="2" />
+                                <x-lifna::usage-meter class="mt-4" label="Monthly budget" :used="$spend['month']" :quota="$spend['budget']" :unit="\App\Services\Reports\AiCurrency::code()" :decimals="2" />
                             @endif
                             <a href="{{ route('reports.spend') }}" class="mt-3 inline-flex items-center gap-1 text-xs font-medium text-purple-700 hover:text-purple-800">Usage and spend <iconify-icon icon="lucide:arrow-right"></iconify-icon></a>
                         </x-lifna::card>

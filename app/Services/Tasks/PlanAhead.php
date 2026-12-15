@@ -9,8 +9,9 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Services\AuditLogger;
+use App\Services\Jira\JiraApp;
+use App\Services\Jira\JiraAppUnavailable;
 use App\Services\Jira\JiraClient;
-use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraNeedsReconnect;
 use App\Services\Reports\BudgetGuard;
 use Illuminate\Http\Client\ConnectionException;
@@ -21,7 +22,8 @@ use InvalidArgumentException;
 /**
  * The first workflow automation: each night, Jira tickets in To Do that Pilot hasn't seen get a task that is planned
  * overnight at the batch price and left waiting, with no owner, for whoever picks the ticket up. Each ticket is planned
- * once. Claude flags tickets that need design first instead of planning them. Runs as the person who turned it on.
+ * once. Claude flags tickets that need design first instead of planning them. Runs in Jira as the Pilot app where the team
+ * turned it on, otherwise as the person who turned planning ahead on.
  */
 class PlanAhead
 {
@@ -31,7 +33,7 @@ class PlanAhead
 
     public function __construct(
         private readonly JiraClient $jira,
-        private readonly JiraConnectionService $connections,
+        private readonly JiraApp $app,
         private readonly JiraIssueImporter $importer,
         private readonly AuditLogger $audit,
         private readonly BudgetGuard $budget,
@@ -52,7 +54,9 @@ class PlanAhead
         return match (true) {
             ! $organisation->hasJiraSite() => 'No Jira site is connected.',
             ! $user || ! $user->can('createTask', $project) => 'The person who turned it on can no longer start tasks here. Turn it off and on again.',
-            ! $this->connections->connectionFor($organisation, $user) => "{$user->name} needs to link their Atlassian account again.",
+            ! $this->app->actor($organisation, $user) => $organisation->usesJiraApp()
+                ? $this->app->unavailableReason($organisation)
+                : "{$user->name} needs to link their Atlassian account again.",
             ! $project->repositories()->exists() => 'Add a repository to this project first.',
             ! $organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->exists() => 'Add a Claude API key under AI providers.',
             $budget !== null => $budget,
@@ -85,7 +89,7 @@ class PlanAhead
 
         try {
             return $this->planTickets($link);
-        } catch (JiraNeedsReconnect|RequestException|ConnectionException|InvalidArgumentException $e) {
+        } catch (JiraNeedsReconnect|JiraAppUnavailable|RequestException|ConnectionException|InvalidArgumentException $e) {
             Log::warning('Planning ahead skipped a project.', ['jira_project_link_id' => $link->id, 'reason' => $e::class]);
 
             return 0;
@@ -96,7 +100,7 @@ class PlanAhead
     {
         $project = $link->project;
         $user = $link->planAheadUser;
-        $connection = $this->connections->connectionFor($project->organisation, $user);
+        $connection = $this->app->actor($project->organisation, $user);
         $repository = $project->repositories()->orderByDesc('jira_default')->orderBy('id')->first();
         $jql = JiraIssueImporter::jql([
             'scope' => 'all',
@@ -172,7 +176,7 @@ class PlanAhead
         }
 
         $organisation = $task->project->organisation;
-        $connection = $this->connections->connectionFor($organisation, $user);
+        $connection = $this->app->actor($organisation, $user);
 
         if (! $connection) {
             return;
@@ -189,7 +193,7 @@ class PlanAhead
                 $id = $this->jira->addComment($connection, $organisation->jira_cloud_id, $task->external_id, $text);
                 $this->audit->record($organisation, $user, 'jira.plan_ahead_commented', $task, ['key' => $task->external_id, 'jira_comment_id' => $id]);
             }
-        } catch (JiraNeedsReconnect|RequestException|ConnectionException $e) {
+        } catch (JiraNeedsReconnect|JiraAppUnavailable|RequestException|ConnectionException $e) {
             Log::info('Plan-ahead result not shared with Jira.', ['task_id' => $task->id, 'reason' => $e::class]);
         }
     }

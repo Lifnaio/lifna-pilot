@@ -2,6 +2,7 @@
 
 namespace App\Services\Tasks;
 
+use App\Models\JiraAppInstallation;
 use App\Models\JiraConnection;
 use App\Models\JiraProjectLink;
 use App\Models\ProjectRepository;
@@ -9,8 +10,9 @@ use App\Models\Task;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Billing\Billing;
+use App\Services\Jira\JiraApp;
+use App\Services\Jira\JiraAppUnavailable;
 use App\Services\Jira\JiraClient;
-use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraNeedsReconnect;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -18,14 +20,15 @@ use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 
 /**
- * Turns Jira tickets labelled for Pilot into tasks without anyone importing them. Each linked Jira project opts in,
- * and the search runs as the manager who turned pickup on, so it only finds tickets that person can see.
+ * Turns Jira tickets labelled for Pilot into tasks without anyone importing them. Each linked Jira project opts in.
+ * The search runs as the Pilot app where the team turned it on, otherwise as the manager who turned pickup on, so it
+ * only finds tickets that account can see. Tasks are always started in Pilot by the manager who turned pickup on.
  */
 class JiraPickup
 {
     public function __construct(
         private readonly JiraClient $jira,
-        private readonly JiraConnectionService $connections,
+        private readonly JiraApp $app,
         private readonly JiraIssueImporter $importer,
         private readonly AuditLogger $audit,
         private readonly Billing $billing,
@@ -45,7 +48,9 @@ class JiraPickup
         return match (true) {
             ! $project->organisation->hasJiraSite() => 'No Jira site is connected.',
             ! $user || ! $user->can('createTask', $project) => 'The person who turned it on can no longer start tasks here. Turn it off and on again.',
-            ! $this->connections->connectionFor($project->organisation, $user) => "{$user->name} needs to link their Atlassian account again.",
+            ! $this->app->actor($project->organisation, $user) => $project->organisation->usesJiraApp()
+                ? $this->app->unavailableReason($project->organisation)
+                : "{$user->name} needs to link their Atlassian account again.",
             ! $project->repositories()->exists() => 'Add a repository to this project first.',
             $link->triggersOnStatus() && $link->pickupStatusIds() === [] => 'Choose at least one status to pick up from.',
             $planLimit !== null => $planLimit,
@@ -77,20 +82,20 @@ class JiraPickup
 
         $project = $link->project;
         $user = $link->pickupUser;
-        $connection = $this->connections->connectionFor($project->organisation, $user);
+        $connection = $this->app->actor($project->organisation, $user);
         // A ticket's labels can still send it elsewhere; see JiraIssueImporter::import().
         $repository = $project->repositories()->orderByDesc('jira_default')->orderBy('id')->first();
 
         try {
             return $this->pickFrom($link, $user, $connection, $repository);
-        } catch (JiraNeedsReconnect|RequestException|ConnectionException|InvalidArgumentException $e) {
+        } catch (JiraNeedsReconnect|JiraAppUnavailable|RequestException|ConnectionException|InvalidArgumentException $e) {
             Log::warning('Jira pickup skipped a project.', ['jira_project_link_id' => $link->id, 'reason' => $e::class]);
 
             return 0;
         }
     }
 
-    private function pickFrom(JiraProjectLink $link, User $user, JiraConnection $connection, ProjectRepository $repository): int
+    private function pickFrom(JiraProjectLink $link, User $user, JiraConnection|JiraAppInstallation $connection, ProjectRepository $repository): int
     {
         $project = $link->project;
         $label = (string) config('pilot.jira.pickup_label');

@@ -2,13 +2,13 @@
     <x-lifna::page-header title="Super admin" subtitle="Everything on this Pilot installation" icon="lucide:shield-check" />
     @include('admin.partials.tabs', ['current' => 'overview'])
 
-    @php($money = fn (float $v) => '$'.number_format($v, 2))
+    @php($money = fn (float $v) => \App\Services\Reports\AiCurrency::format($v))
 
     <div class="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         @foreach ([
-            ['Teams', number_format($summary['teams']), number_format($summary['workspaces']).' personal workspaces', 'lucide:building-2'],
+            ['Teams', number_format($summary['teams']), number_format($summary['workspaces']).' personal workspaces, '.number_format($summary['active_teams']).' of '.number_format($summary['teams'] + $summary['workspaces']).' active this month', 'lucide:building-2'],
             ['People', number_format($summary['users']), number_format($summary['new_users']).' joined in the last 30 days', 'lucide:users'],
-            ['Tasks', number_format($summary['tasks']), number_format($summary['tasks_this_month']).' this month, '.number_format($summary['merged']).' merged in all', 'lucide:list-checks'],
+            ['Tasks', number_format($summary['tasks']), number_format($summary['tasks_this_month']).' this month, '.number_format($summary['merged_this_month']).' merged'.($summary['merge_rate'] === null ? '' : ', '.$summary['merge_rate'].'% of pull requests merged'), 'lucide:list-checks'],
             ['AI spend this month', $money($summary['spend_month']), $money($summary['spend_last_month']).' last month', 'lucide:wallet'],
         ] as [$label, $value, $detail, $icon])
             <x-lifna::card padding="p-0">
@@ -20,6 +20,17 @@
             </x-lifna::card>
         @endforeach
     </div>
+
+    @include('admin.partials.income', ['income' => $summary['income']])
+
+    @php($activity = $summary['activity'])
+    <x-lifna::chart-panel class="mb-6" title="Last 30 days" icon="lucide:activity" :columns="3">
+        @foreach ([['Tasks started', 'tasks', 'purple'], ['People joined', 'users', 'blue'], ['Support requests', 'support', 'amber']] as [$label, $key, $tone])
+            <x-lifna::chart type="bar" :title="$label" :value="number_format(array_sum($activity[$key]))" :labels="$activity['labels']"
+                :series="[['label' => $label, 'values' => $activity[$key], 'tone' => $tone]]" :format="fn ($v) => number_format($v)"
+                :description="$label.' per day over the last 30 days'" data-activity="{{ $key }}" />
+        @endforeach
+    </x-lifna::chart-panel>
 
     <div class="grid gap-6 lg:grid-cols-2">
         <x-lifna::card padding="p-0" title="Highest AI spend this month" subtitle="Estimated from token counts and the prices in Pilot's configuration.">
@@ -39,8 +50,6 @@
             @endif
         </x-lifna::card>
 
-        <x-lifna::card title="Revenue" subtitle="Subscriptions and payments from teams.">
-            <x-lifna::empty-state icon="lucide:receipt" title="Billing isn't set up yet" description="Revenue appears here once teams can subscribe and pay." />
-        </x-lifna::card>
+        @include('admin.partials.support', ['support' => $summary['support']])
     </div>
 </x-layouts.app>

@@ -21,7 +21,7 @@ class SpendReport
 
     private const TOKENS = 'sum(m.input_tokens) as input_tokens, sum(m.output_tokens) as output_tokens, sum(m.cache_read_tokens) as cache_read_tokens, sum(m.cache_write_tokens) as cache_write_tokens, sum(m.cache_write_1h_tokens) as cache_write_1h_tokens, sum(m.is_reply) as replies';
 
-    /** @return array{total: array<string, mixed>, daily: list<array{date: string, cost: float}>, models: Collection, projects: Collection, members: Collection, tasks: Collection} */
+    /** @return array{total: array<string, mixed>, notes: float, daily: list<array{date: string, cost: float}>, models: Collection, projects: Collection, members: Collection, tasks: Collection} */
     public function for(Organisation $organisation, Carbon $from, Carbon $to, ?int $projectId = null): array
     {
         $base = fn () => $this->base($organisation, $from, $to, $projectId);
@@ -37,8 +37,14 @@ class SpendReport
             $days[] = ['date' => $day->toDateString(), 'cost' => round($daily[$day->toDateString()] ?? 0, 4)];
         }
 
+        $total = $this->summarise($byModel);
+        // Notes belong to a repository, not a task, so they only join the whole-team view.
+        $notes = $projectId ? 0.0 : (float) ($this->notesCost($from, $to, $organisation)[$organisation->id] ?? 0);
+        $total['cost'] = round($total['cost'] + $notes, 4);
+
         return [
-            'total' => $this->summarise($byModel),
+            'total' => $total,
+            'notes' => $notes,
             'daily' => $days,
             'models' => $byModel->groupBy('model')->map(fn ($rows, $model) => ['label' => $model, ...$this->summarise($rows)])->sortByDesc('cost')->values(),
             'projects' => $this->grouped($base(), 'p.id', 'p.name'),
@@ -52,7 +58,26 @@ class SpendReport
         $rows = $this->base($organisation, now()->startOfMonth(), now(), null)
             ->selectRaw('m.model, '.self::BATCHED.' as batched, '.self::TOKENS)->groupBy('m.model', DB::raw(self::BATCHED))->get();
 
-        return $this->summarise($rows)['cost'];
+        return round($this->summarise($rows)['cost'] + ($this->notesCost(now()->startOfMonth(), now(), $organisation)[$organisation->id] ?? 0), 4);
+    }
+
+    /**
+     * What keeping repository notes cost (A34), keyed by organisation id. Notes belong to a
+     * repository rather than a task, so they are counted here and not in the per-task breakdown.
+     *
+     * @return Collection<int, float>
+     */
+    public function notesCost(Carbon $from, Carbon $to, ?Organisation $organisation = null): Collection
+    {
+        return DB::table('repository_notes as m')
+            ->when($organisation, fn ($q) => $q->where('m.organisation_id', $organisation->id))
+            ->whereNotNull('m.model')
+            ->whereBetween('m.created_at', [$from, $to])
+            ->selectRaw('m.organisation_id, m.model, 0 as batched, sum(m.input_tokens) as input_tokens, sum(m.output_tokens) as output_tokens, sum(m.cache_read_tokens) as cache_read_tokens, sum(m.cache_write_tokens) as cache_write_tokens, 0 as cache_write_1h_tokens, count(*) as replies')
+            ->groupBy('m.organisation_id', 'm.model')
+            ->get()
+            ->groupBy('organisation_id')
+            ->map(fn ($rows) => $this->summarise($rows)['cost']);
     }
 
     /**
@@ -67,7 +92,14 @@ class SpendReport
             ->groupBy('p.organisation_id', 'm.model', DB::raw(self::BATCHED))
             ->get()
             ->groupBy('organisation_id')
-            ->map(fn ($rows) => $this->summarise($rows)['cost']);
+            ->map(fn ($rows) => $this->summarise($rows)['cost'])
+            ->pipe(function (Collection $costs) use ($from, $to) {
+                foreach ($this->notesCost($from, $to) as $id => $cost) {
+                    $costs[$id] = round(($costs[$id] ?? 0) + $cost, 4);
+                }
+
+                return $costs;
+            });
     }
 
     private function base(?Organisation $organisation, Carbon $from, Carbon $to, ?int $projectId): Builder

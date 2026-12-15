@@ -22,6 +22,8 @@ return [
 
         // Small jobs such as naming a task use the cheapest model.
         'small_model' => 'claude-haiku-5-5',
+        // Writes and updates each repository's notes (A34). Set it empty to turn repository notes off.
+        'notes_model' => env('PILOT_NOTES_MODEL', 'claude-haiku-5-5'),
 
         // Helpers the agent sends to explore the repository in parallel, each returning a short summary.
         // Leave empty to turn helpers off; the agent then does all its own lookups.

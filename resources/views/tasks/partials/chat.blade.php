@@ -106,7 +106,7 @@
                             @include('tasks.partials.jira-comment', ['comment' => $jiraComment])
                         @endif
                         @if ($canSeeSpend && $message->model)
-                            <p class="mt-1 text-[11px] text-slate-400">{{ $message->model }} · {{ number_format($message->input_tokens + $message->cache_read_tokens + $message->cache_write_tokens) }} in ({{ number_format($message->cache_read_tokens) }} from cache{{ $message->cache_write_tokens ? ', '.number_format($message->cache_write_tokens).' cached for next time' : '' }}) · {{ number_format($message->output_tokens) }} out · ~${{ number_format($message->estimatedCost(), 4) }}</p>
+                            <p class="mt-1 text-[11px] text-slate-400">{{ $message->model }} · {{ number_format($message->input_tokens + $message->cache_read_tokens + $message->cache_write_tokens) }} in ({{ number_format($message->cache_read_tokens) }} from cache{{ $message->cache_write_tokens ? ', '.number_format($message->cache_write_tokens).' cached for next time' : '' }}) · {{ number_format($message->output_tokens) }} out · ~{{ \App\Services\Reports\AiCurrency::format($message->estimatedCost(), 4) }}</p>
                         @endif
                     @endif
                 </div>

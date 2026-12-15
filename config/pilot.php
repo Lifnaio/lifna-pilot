@@ -29,6 +29,11 @@ return [
         'max_file_tokens' => (int) env('PILOT_MAX_FILE_TOKENS', 64000),
         'task_token_limit' => (int) env('PILOT_TASK_TOKEN_LIMIT', 2000000),
 
+        // AI costs are shown in this currency, converted from Anthropic's US dollar prices at a fixed
+        // rate the operator sets, so Pilot never fetches exchange rates. The rate is what one US dollar buys.
+        'currency' => strtolower((string) env('PILOT_AI_CURRENCY', 'usd')),
+        'usd_rate' => (float) env('PILOT_AI_USD_RATE', 1),
+
         // US dollars per million tokens, used only for Pilot's own spend estimates.
         // Prices change: check https://platform.claude.com/docs/en/about-claude/pricing and edit here.
         'prices' => [

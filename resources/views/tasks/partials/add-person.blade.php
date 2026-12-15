@@ -16,7 +16,7 @@
             @foreach ($shareCandidates as $candidate)
                 <li data-add-person-option="{{ mb_strtolower($candidate->name.' '.$candidate->email) }}">
                     <button type="submit" form="add-person-{{ $candidate->id }}" class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-purple-50 focus:bg-purple-50 focus:outline-none">
-                        <span class="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-700" aria-hidden="true">{{ mb_strtoupper(mb_substr($candidate->name, 0, 1)) }}</span>
+                        <x-avatar :user="$candidate" class="h-7 w-7 rounded-full bg-slate-100 text-xs font-semibold text-slate-700" aria-hidden="true" />
                         <span class="min-w-0 flex-1">
                             <span class="block truncate text-slate-800">{{ $candidate->name }}</span>
                             <span class="block text-xs text-slate-500">{{ $candidate->membership->role->label() }}</span>

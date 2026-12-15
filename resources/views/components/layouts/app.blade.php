@@ -161,6 +161,7 @@
                         @can('manageIntegrations', $currentOrganisation)
                             <x-sidebar.link :href="route('settings.ai')" icon="lucide:bot" :active="request()->routeIs('settings.ai*')">AI providers</x-sidebar.link>
                             <x-sidebar.link :href="route('settings.hosting')" icon="lucide:server" :active="request()->routeIs('settings.hosting*')">Hosting</x-sidebar.link>
+                            <x-sidebar.link :href="route('settings.logs')" icon="lucide:scroll-text" :active="request()->routeIs('settings.logs*')">Logs</x-sidebar.link>
                         @endcan
                         @if (config('pilot.billing.enabled'))
                             @can('manageBilling', $currentOrganisation)

@@ -7,6 +7,7 @@ use App\Models\ProjectRepository;
 use App\Services\AuditLogger;
 use App\Services\Hosting\HostingProviders;
 use App\Services\Hosting\SiteWatch\SiteWatcher;
+use App\Services\Logs\LogProviders;
 use App\Services\Repositories\BranchNamer;
 use App\Services\Workflows\WorkflowService;
 use Closure;
@@ -17,7 +18,7 @@ use Illuminate\View\View;
 
 class RepositorySettingsController extends Controller
 {
-    public function edit(Project $project, ProjectRepository $repository, HostingProviders $providers, WorkflowService $workflows, SiteWatcher $watcher): View
+    public function edit(Project $project, ProjectRepository $repository, HostingProviders $providers, WorkflowService $workflows, SiteWatcher $watcher, LogProviders $logProviders): View
     {
         $this->authorize('view', $project);
         $this->authorize('update', $project);
@@ -30,6 +31,8 @@ class RepositorySettingsController extends Controller
             'hostingProviders' => $providers->all(),
             'hostingConnections' => $project->organisation->hostingConnections()->get()->keyBy('provider'),
             'canWatchSite' => $watcher->supports($repository),
+            'logProviders' => $logProviders->all(),
+            'logConnections' => $project->organisation->logConnections()->get()->keyBy('provider'),
         ]);
     }
 

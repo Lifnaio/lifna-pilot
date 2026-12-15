@@ -49,7 +49,24 @@
                 </form>
 
                 @if ($connection)
-                    <p class="mt-4 text-xs text-slate-500">Next, turn log search on for each repository in its settings, and choose which logs belong to its site.</p>
+                    <div class="mt-6 border-t border-slate-200 pt-5">
+                        <h3 class="text-sm font-medium text-slate-900">Repositories</h3>
+                        <p class="mt-1 text-xs text-slate-500">The agent only searches logs for repositories where log search is on. Turn it on in each repository's settings, under Error logs on {{ $provider->name() }}.</p>
+                        @if ($repositories->isEmpty())
+                            <p class="mt-3 text-sm text-slate-600">This team has no repositories yet.</p>
+                        @else
+                            <ul class="mt-3 divide-y divide-slate-100 text-sm">
+                                @foreach ($repositories as $repository)
+                                    <li class="flex items-center gap-3 py-2">
+                                        <x-lifna::status-dot :tone="$repository->log_provider === $key ? 'success' : 'neutral'" />
+                                        <span class="min-w-0 flex-1 truncate"><span class="text-slate-500">{{ $repository->project->name }} ·</span> {{ $repository->full_name }}</span>
+                                        <span class="text-xs {{ $repository->log_provider === $key ? 'text-emerald-700' : 'text-slate-500' }}">{{ $repository->log_provider === $key ? 'Log search on' : 'Off' }}</span>
+                                        <a href="{{ route('projects.repositories.settings', [$repository->project, $repository]) }}" class="text-xs font-medium text-purple-700 hover:underline">{{ $repository->log_provider === $key ? 'Settings' : 'Turn on' }}</a>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        @endif
+                    </div>
                 @endif
             </x-lifna::card>
         @endforeach

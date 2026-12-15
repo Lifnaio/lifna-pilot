@@ -79,6 +79,20 @@ test('an admin saves a verified Logz.io token for a region, stored encrypted and
         ->assertSee('token ending')->assertSee('4321')->assertDontSee(LOGZIO_TOKEN);
 });
 
+test('the Logs page shows which of the team\'s repositories have log search on', function () {
+    [$user, $organisation, $project, $repository] = logsTeam();
+    connectLogzio($organisation);
+    turnOnLogs($repository);
+    $off = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/brochure']);
+    [, , , $theirs] = logsTeam();
+    $theirs->update(['full_name' => 'rival/secret-site']);
+
+    $this->actingAs($user)->get(route('settings.logs'))->assertOk()
+        ->assertSeeInOrder(['acme/auctioneer', 'Log search on', 'acme/brochure', 'Off', 'Turn on'])
+        ->assertSee(route('projects.repositories.settings', [$project, $off]))
+        ->assertDontSee('rival/secret-site');
+});
+
 test('a rejected token or unknown region is not saved', function () {
     [$user] = logsTeam();
     fakeLogzio(status: 401);

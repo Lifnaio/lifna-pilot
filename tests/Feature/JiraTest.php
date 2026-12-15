@@ -602,7 +602,7 @@ test('an approver posts the edited draft to Jira as themselves, as an internal n
 
     Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/issue/HELP-7/comment')
         && $r->header('Authorization')[0] === 'Bearer at-live'
-        && $r['properties'] === [['key' => 'sd.public.comment', 'value' => ['internal' => true]]]
+        && $r['properties'] === [['key' => 'sd.public.comment', 'value' => ['internal' => true]], ['key' => 'lifna.pilot', 'value' => ['posted' => true]]]
         && $r['body']['content'][0]['content'] === [['type' => 'text', 'text' => 'Thanks for the report.'], ['type' => 'hardBreak'], ['type' => 'text', 'text' => 'We found the cause.']]
         && $r['body']['content'][1]['content'] === [['type' => 'text', 'text' => 'A fix is on the way.']]);
 

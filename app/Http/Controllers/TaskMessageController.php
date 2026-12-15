@@ -21,7 +21,7 @@ class TaskMessageController extends Controller
     {
         $this->authorize('view', $project);
         $this->authorize('chat', $task);
-        $data = $request->validate(['body' => ['required', 'string', 'max:20000']]);
+        $data = $request->validate(['body' => ['required', 'string', 'max:20000'], 'fix_and_push' => ['nullable', 'boolean']]);
 
         try {
             $mentioned = $this->mentions->post($task, $request->user(), $data['body']);
@@ -30,7 +30,7 @@ class TaskMessageController extends Controller
                     ->with('status', 'Note sent to '.$mentioned->pluck('name')->join(', ', ' and ').'. The agent doesn\'t see notes.');
             }
 
-            $this->tasks->sendMessage($task, $request->user(), $data['body']);
+            $this->tasks->sendMessage($task, $request->user(), $data['body'], (bool) ($data['fix_and_push'] ?? false));
         } catch (InvalidArgumentException $e) {
             return back()->withInput()->with('error', $e->getMessage());
         }

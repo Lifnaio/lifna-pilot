@@ -45,30 +45,26 @@
         @endforeach
     </div>
 
-    <x-lifna::card padding="p-0" class="mb-6" title="Spend per day" :subtitle="'Estimated cost of agent replies, in '.\App\Services\Reports\AiCurrency::name().'.'">
-        <div class="px-5 pb-5">
-            @if ($total['replies'] === 0)
+    @if ($total['replies'] === 0)
+        <x-lifna::card padding="p-0" class="mb-6" title="Spend per day">
+            <div class="px-5 pb-5">
                 <x-lifna::empty-state icon="lucide:chart-column" title="No AI usage in this period" description="Spend appears here once the agent writes plans or replies to tasks." />
-            @else
-                <div class="relative flex h-48 items-end gap-0.5 border-b border-slate-200" role="img" aria-label="Daily spend chart. The tables below list the same figures.">
-                    @foreach ($report['daily'] as $day)
-                        @php $height = $day['cost'] > 0 ? max(2, $day['cost'] / $maxDay * 100) : 0; @endphp
-                        <div class="group relative flex h-full flex-1 items-end">
-                            <div class="w-full rounded-t bg-purple-700 group-hover:bg-purple-800" style="height: {{ $height }}%"></div>
-                            <div class="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-xs text-white shadow group-hover:block">
-                                {{ \Illuminate\Support\Carbon::parse($day['date'])->format('D j M') }} · {{ $money($day['cost']) }}
-                            </div>
-                        </div>
-                    @endforeach
-                </div>
-                <div class="mt-1 flex justify-between text-xs text-slate-500">
-                    <span>{{ \Illuminate\Support\Carbon::parse($report['daily'][0]['date'])->format('j M') }}</span>
-                    <span>Highest day {{ $money($maxDay) }}</span>
-                    <span>{{ \Illuminate\Support\Carbon::parse(end($report['daily'])['date'])->format('j M') }}</span>
-                </div>
-            @endif
-        </div>
-    </x-lifna::card>
+            </div>
+        </x-lifna::card>
+    @else
+        <x-lifna::chart-panel :columns="1" class="mb-6">
+            <x-lifna::chart type="bar" title="Spend per day" height="h-40"
+                :series="[['label' => 'Spend', 'values' => array_column($report['daily'], 'cost'), 'tone' => 'purple']]"
+                :labels="array_map(fn ($day) => \Illuminate\Support\Carbon::parse($day['date'])->format('D j M'), $report['daily'])"
+                :stats="[['label' => 'Highest day', 'value' => $money($maxDay)], ['label' => 'Total', 'value' => $money($total['cost'])]]"
+                :format="$money"
+                description="Daily spend chart. The tables below list the same figures." />
+            <x-slot:footer>
+                <span class="flex items-center gap-1.5"><iconify-icon icon="lucide:calendar"></iconify-icon> {{ \Illuminate\Support\Carbon::parse($report['daily'][0]['date'])->format('j M') }} to {{ \Illuminate\Support\Carbon::parse(end($report['daily'])['date'])->format('j M') }}</span>
+                <span class="flex items-center gap-1.5"><iconify-icon icon="lucide:info"></iconify-icon> Estimated cost of agent replies, in {{ \App\Services\Reports\AiCurrency::name() }}</span>
+            </x-slot:footer>
+        </x-lifna::chart-panel>
+    @endif
 
     @if ($total['replies'] > 0)
         <div class="mb-6 grid gap-6 lg:grid-cols-2">

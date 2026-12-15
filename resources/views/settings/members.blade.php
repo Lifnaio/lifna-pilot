@@ -71,7 +71,7 @@
                         ? $myRole === \App\Enums\OrganisationRole::Owner && $ownerCount > 1
                         : ($myRole === \App\Enums\OrganisationRole::Owner || $role !== \App\Enums\OrganisationRole::Owner)))
                     <li class="flex flex-wrap items-center gap-3 py-3">
-                        <span class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-purple-100 text-sm font-semibold text-purple-800">{{ mb_strtoupper(mb_substr($member->name, 0, 1)) }}</span>
+                        <x-avatar :user="$member" class="h-9 w-9 rounded-full bg-purple-100 text-sm font-semibold text-purple-800" />
                         <div class="min-w-0 flex-1">
                             <p class="truncate text-sm font-medium text-slate-900">{{ $member->name }} @if ($isMe)<span class="font-normal text-slate-400">(you)</span>@endif</p>
                             <p class="truncate text-xs text-slate-500">{{ $member->email }}</p>

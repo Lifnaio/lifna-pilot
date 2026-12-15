@@ -20,6 +20,8 @@ class TaskPlan extends Model
     /** Recorded on a follow-up plan Pilot approved itself to fix failing checks (A17). */
     public const AUTOMATIC_CHECKS_NOTE = 'Approved automatically to fix failing checks';
 
+    public const FIX_AND_PUSH_NOTE = 'Approved with Fix and push in the chat';
+
     protected function casts(): array
     {
         return ['decided_at' => 'datetime', 'test_steps_posted_at' => 'datetime', 'version' => 'integer'];
@@ -33,7 +35,13 @@ class TaskPlan extends Model
     /** Who approved it, in words, for the task page and pull request comments. */
     public function approverName(): string
     {
-        return $this->wasApprovedAutomatically() ? 'Pilot, to fix failing checks' : ($this->decider?->name ?? 'a former member');
+        if ($this->wasApprovedAutomatically()) {
+            return 'Pilot, to fix failing checks';
+        }
+
+        $name = $this->decider?->name ?? 'a former member';
+
+        return $this->decision_note === self::FIX_AND_PUSH_NOTE ? "{$name} with Fix and push" : $name;
     }
 
     /** @return BelongsTo<Task, $this> */

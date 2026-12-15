@@ -2,6 +2,7 @@
 
 use App\Services\Hosting\Lifna\LifnaProvider;
 use App\Services\Hosting\Upsun\UpsunProvider;
+use App\Services\Logs\Logzio\LogzioProvider;
 
 return [
 
@@ -76,6 +77,13 @@ return [
         'lifna_url' => env('PILOT_LIFNA_URL'),
     ],
 
+    'logs' => [
+        // Log search services teams can connect, read-only. Each implements App\Services\Logs\LogProvider.
+        'providers' => [
+            LogzioProvider::class,
+        ],
+    ],
+
     // Paid plans for Lifna-managed Pilot (docs/billing.md). Off unless the operator turns it on, so a
     // self-hosted install never needs Stripe or a Lifna account and has no plan limits.
     'billing' => [
@@ -94,7 +102,7 @@ return [
         ],
     ],
 
-    // Messages from the Contact support form are emailed here. Leave empty and the form tells people to ask whoever runs this installation instead.
+    // Messages from the Contact support form are emailed here. Leave empty and the form is hidden. With PILOT_OPERATOR_NAME set, the Help page names the operator's support team instead of "whoever runs this installation".
     'support' => [
         'email' => env('PILOT_SUPPORT_EMAIL'),
     ],

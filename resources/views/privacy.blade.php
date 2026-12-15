@@ -44,6 +44,7 @@
                     <div>
                         <dt class="font-medium text-slate-900">Connected GitHub accounts</dt>
                         <dd class="mt-1">When a team installs the Pilot GitHub App, we store the installation ID and the GitHub account or organisation name, and which repositories are linked to projects. We don't store GitHub passwords or long-lived GitHub tokens: Pilot asks GitHub for a short-lived token each time it needs one.</dd>
+                        <dd class="mt-1">When you link your own GitHub account under Your account, we store your GitHub username and account number. Pilot then shows your public GitHub photo to people who can see you in Pilot; their browser loads it straight from GitHub. Unlinking removes it.</dd>
                     </div>
                     <div>
                         <dt class="font-medium text-slate-900">Connected Atlassian accounts</dt>
@@ -89,7 +90,7 @@
             <section>
                 <h2 class="text-base font-semibold text-slate-900">Who else sees it</h2>
                 <ul class="mt-2 list-disc space-y-2 pl-5">
-                    <li><span class="font-medium text-slate-900">Anthropic</span>, the AI provider. To plan and write changes, Pilot sends Anthropic the task chat, the plan, relevant repository files and the text of imported issues or tickets. It uses your team's own API key, so your team's agreement with Anthropic applies. Pilot never sends passwords, API keys or access tokens to an AI provider.</li>
+                    <li><span class="font-medium text-slate-900">Anthropic</span>, the AI provider. To plan and write changes, Pilot sends Anthropic the task chat, the plan, relevant repository files and the text of imported issues or tickets, and, where a team turns on log search, error lines from its Logz.io account with email and IP addresses, tokens and other identifiers masked first. It uses your team's own API key, so your team's agreement with Anthropic applies. Pilot never sends passwords, API keys or access tokens to an AI provider.</li>
                     <li><span class="font-medium text-slate-900">GitHub and Atlassian</span>, when your team connects them, so Pilot can read repositories, issues and tickets and open pull requests on your behalf.</li>
                     <li><span class="font-medium text-slate-900">Resend</span>, which delivers our emails. It receives the recipient's email address and the message.</li>
                     @if ($hosting)

@@ -17,6 +17,9 @@ Schedule::command('pilot:pickup-jira')->everyFiveMinutes()->withoutOverlapping()
 // GitHub sends no event when a base branch moves, so Pilot's open pull requests are checked for conflicts.
 Schedule::command('pilot:check-pull-requests')->everyTenMinutes()->withoutOverlapping();
 
+// Comments on Jira tickets whose pull request is open are polled: a Jira webhook would need another Atlassian scope.
+Schedule::command('pilot:check-jira-comments')->everyTenMinutes()->withoutOverlapping();
+
 // Each night, Jira tickets in To Do are planned ahead at the batch price, in projects that opt in.
 Schedule::command('pilot:plan-ahead')->dailyAt(config('pilot.jira.plan_ahead.at'))->timezone(config('pilot.jira.plan_ahead.timezone'))->withoutOverlapping();
 

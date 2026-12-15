@@ -4,7 +4,7 @@
 <dl>
     <div><dt>Planning</dt><dd>The agent is reading the request and the repository. It may ask you questions.</dd></div>
     <div><dt>Plan ready for review</dt><dd>A plan is waiting for someone to approve it or ask for changes.</dd></div>
-    <div><dt>Writing the change</dt><dd>The plan is approved and Pilot is writing the files. Nobody needs to do anything, so its icon spins.</dd></div>
+    <div><dt>Writing the change</dt><dd>The plan is approved and Pilot is writing the files. Nobody needs to do anything, so its dot in the sidebar pulses.</dd></div>
     <div><dt>Needs a retry</dt><dd>Writing the change failed. The chat says why; choose <strong>Try again</strong> when it's fixed.</dd></div>
     <div><dt>Pull request open</dt><dd>Pilot opened a pull request. Review it in GitHub.</dd></div>
     <div><dt>Changes requested</dt><dd>A reviewer asked for changes on GitHub. It stays this way until they review again, as on GitHub.</dd></div>
@@ -18,9 +18,9 @@
 
 <h2>Needs you, working, in review</h2>
 <ul>
-    <li><strong>Needs you</strong> (amber): questions to answer, a plan or Jira comment to approve, a failed step to try again, or a pull request approved and ready to merge. Plans and comments only count for people who can approve them.</li>
-    <li><strong>Working</strong> (purple): the agent is planning or writing the change.</li>
-    <li><strong>In review</strong> (green): a pull request is open on GitHub, waiting for reviewers.</li>
+    <li><strong>Needs you</strong> (amber dot): questions to answer, a plan or Jira comment to approve, a failed step to try again, or a pull request approved and ready to merge. Plans and comments only count for people who can approve them.</li>
+    <li><strong>Working</strong> (pulsing purple dot): the agent is planning or writing the change.</li>
+    <li><strong>In review</strong> (grey dot): a pull request is open on GitHub, waiting for reviewers.</li>
 </ul>
 
 <h2>Progress steps</h2>

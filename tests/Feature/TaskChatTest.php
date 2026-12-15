@@ -1161,6 +1161,44 @@ test('the agent looks things up in the repository before replying, and says what
         ->and($reply->output_tokens)->toBe(120);
 });
 
+test('with log search turned on, the agent searches the site\'s errors and only sees them redacted', function () {
+    [$user, $project, $repository] = taskTeam();
+    $project->organisation->logConnections()->create(['provider' => 'logzio', 'region' => 'uk', 'credential' => 'logzio-token-abcdefghijklmnop', 'credential_hint' => 'mnop', 'verified_at' => now()]);
+    $repository->update(['log_provider' => 'logzio', 'log_scope' => 'env:production', 'log_errors' => 'log_level:ERROR']);
+    Http::fake(['https://api-uk.logz.io/v1/search' => Http::response(['hits' => ['hits' => [
+        ['_source' => ['@timestamp' => '2026-12-14T09:00:00Z', 'log_level' => 'ERROR', 'message' => 'Checkout failed for sam@example.com: Undefined index total in app/Checkout.php']],
+    ]]])]);
+    $sent = fakeClaude(
+        claudeToolUse([['search_logs', ['text' => 'Checkout', 'hours' => 12]]]),
+        claudeReply('Checkout fails when the basket total is missing.'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Checkout error', 'description' => 'Checkout breaks for some customers', 'repository_id' => $repository->id]);
+
+    $first = sentBody($sent, 0);
+    expect(collect($first['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'search_logs', 'ask_questions'])
+        ->and($first['system'][0]['text'])->toContain('search the error logs of the live site this repository runs, with search_logs (Logz.io)');
+
+    $result = toolResults($sent, 1)[0];
+    expect($result['content'])->toContain('[ERROR] Checkout failed for [email]: Undefined index total in app/Checkout.php')
+        ->not->toContain('sam@example.com');
+
+    $reply = Task::sole()->messages()->sole();
+    expect($reply->body)->toContain('_Searched the logs once._')
+        ->and(AuditEvent::where('action', 'logs.searched')->sole()->metadata['text'])->toBe('Checkout');
+});
+
+test('without log search turned on, the agent gets no log tool', function () {
+    [$user, $project, $repository] = taskTeam();
+    $project->organisation->logConnections()->create(['provider' => 'logzio', 'region' => 'uk', 'credential' => 'logzio-token-abcdefghijklmnop', 'credential_hint' => 'mnop', 'verified_at' => now()]);
+    $sent = fakeClaude(claudeReply('Which page?'));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Checkout error', 'description' => 'Checkout breaks', 'repository_id' => $repository->id]);
+
+    expect(collect(sentBody($sent, 0)['tools'])->pluck('name')->all())->not->toContain('search_logs')
+        ->and(sentBody($sent, 0)['system'][0]['text'])->not->toContain('search_logs');
+});
+
 test('repository tools never read secret files or leave the repository', function (string $tool, array $input) {
     [$user, $project, $repository] = taskTeam();
     fakeRepositoryFiles($repository);

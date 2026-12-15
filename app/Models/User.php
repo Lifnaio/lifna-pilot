@@ -34,6 +34,7 @@ class User extends Authenticatable
             'github_user_id' => 'integer',
             'github_linked_at' => 'datetime',
             'super_admin_at' => 'datetime',
+            'last_seen_at' => 'datetime',
             'email_when_needed' => 'boolean',
         ];
     }

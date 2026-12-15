@@ -82,10 +82,21 @@ class PullRequestSync
 
         if ($pr && $pr['state'] === 'closed') {
             $this->finish($task, $pr['merged'], $pr['merged_at'] ? Carbon::parse($pr['merged_at']) : now(), $pr['merged_by']);
-        } elseif ($pr && $pr['mergeable'] === false && $pr['head_sha']) {
+
+            return;
+        }
+
+        if (! $pr || ! $pr['head_sha']) {
+            return;
+        }
+
+        if ($pr['mergeable'] === false) {
             // GitHub sends no pull request event when the base branch moves, so conflicts are noticed here.
             $this->feedback->conflicts($task, $pr['head_sha'], $pr['base_ref'] ?? $repository->pullRequestBase());
         }
+
+        // Checks are read here too, so the task shows failures even when no webhook arrives.
+        $this->feedback->checkHead($task, $pr['head_sha']);
     }
 
     /** Checks every open pull request Pilot opened, for merges and conflicts nobody has looked at. Returns how many were checked. */

@@ -2,7 +2,7 @@
     <x-lifna::page-header title="Super admin" subtitle="Everything on this Pilot installation" icon="lucide:shield-check" />
     @include('admin.partials.tabs', ['current' => 'overview'])
 
-    @php($money = fn (float $v) => '$'.number_format($v, 2))
+    @php($money = fn (float $v) => \App\Services\Reports\AiCurrency::format($v))
 
     <div class="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         @foreach ([

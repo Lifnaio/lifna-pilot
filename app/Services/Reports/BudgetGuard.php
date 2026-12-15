@@ -18,7 +18,7 @@ class BudgetGuard
         $budget = (float) $organisation->monthly_ai_budget;
 
         return $this->spend->monthToDate($organisation) >= $budget
-            ? 'This team has reached its monthly AI budget of $'.number_format($budget, 2).'. An owner or admin can raise it under Usage and spend.'
+            ? 'This team has reached its monthly AI budget of '.AiCurrency::format($budget).'. An owner or admin can raise it under Usage and spend.'
             : null;
     }
 }

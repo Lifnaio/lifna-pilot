@@ -31,7 +31,7 @@ test('the owner adds a teammate, who is emailed and shown on the task', function
     $this->actingAs($people['sam'])
         ->post(route('projects.tasks.collaborators.store', [$project, $task]), ['user_id' => $people['priya']->id])
         ->assertRedirect()
-        ->assertSessionHas('status', 'Priya can now work on this task with you.');
+        ->assertSessionHas('status', 'Priya can now work on this task with you. They\'ve been emailed.');
 
     expect($task->involves($people['priya']))->toBeTrue()
         ->and($task->collaborators()->sole()->pivot->added_by)->toBe($people['sam']->id)
@@ -235,4 +235,47 @@ test('shared tasks are marked in the sidebar, on the project page and on the ove
     $this->actingAs($people['sam'])->get(route('projects.show', $project))
         ->assertDontSee('shared with')
         ->assertDontSee('Shared task');
+});
+
+test('people can be added from beside Send in the chat box, landing back at the conversation', function () {
+    [$project, $task, $people] = sharedTaskTeam();
+    $task->collaborators()->attach($people['rae']->id);
+
+    $page = $this->actingAs($people['sam'])->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()
+        ->assertSee('data-add-person', false)
+        ->assertSee('Add person')
+        ->assertSee('form="add-person-'.$people['priya']->id.'"', false)
+        ->assertSee('id="add-person-'.$people['priya']->id.'"', false)
+        ->assertDontSee('id="add-person-'.$people['vic']->id.'"', false)
+        ->assertDontSee('id="add-person-'.$people['rae']->id.'"', false);
+    expect($page->getContent())->toContain('Sam and Rae');
+
+    $this->actingAs($people['sam'])
+        ->post(route('projects.tasks.collaborators.store', [$project, $task]), ['user_id' => $people['priya']->id, 'from' => 'chat'])
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]).'#latest');
+
+    expect($task->involves($people['priya']))->toBeTrue();
+});
+
+test('the chat box offers no Add person to someone who cannot share the task', function () {
+    [$project, $task, $people] = sharedTaskTeam();
+    $dev = User::factory()->create();
+    $project->organisation->members()->attach($dev->id, ['role' => OrganisationRole::Developer]);
+
+    $this->actingAs($dev)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Reply to the agent')
+        ->assertDontSee('data-add-person', false)
+        ->assertDontSee('id="add-person-', false);
+});
+
+test('the email says who added you, to what, where it is at, and links to the task', function () {
+    [$project, $task, $people] = sharedTaskTeam();
+    $task->update(['status' => Task::STATUS_PLAN_READY]);
+
+    $mail = (new TaskSharedNotification($task->fresh(), $people['sam']))->toMail($people['priya']);
+
+    expect($mail->subject)->toBe('Sam added you to "Fix the basket"')
+        ->and(implode("\n", $mail->introLines))->toContain('Sam added you to "Fix the basket" in '.$project->name)->toContain('Plan ready for review')
+        ->and($mail->actionUrl)->toBe(route('projects.tasks.show', [$project, $task]));
 });

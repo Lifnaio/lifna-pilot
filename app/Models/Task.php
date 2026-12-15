@@ -237,6 +237,12 @@ class Task extends Model
         )]);
     }
 
+    /** @return HasMany<TaskNote, $this> */
+    public function notes(): HasMany
+    {
+        return $this->hasMany(TaskNote::class)->orderBy('id');
+    }
+
     /** The owner (who started or picked it up) or a collaborator who is still in the team. */
     public function involves(User $user): bool
     {

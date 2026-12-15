@@ -7,6 +7,7 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Services\Tasks\AgentQuestions;
 use App\Services\Tasks\OvernightPlanner;
+use App\Services\Tasks\TaskMentions;
 use App\Services\Tasks\TaskService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -14,7 +15,7 @@ use InvalidArgumentException;
 
 class TaskMessageController extends Controller
 {
-    public function __construct(private readonly TaskService $tasks) {}
+    public function __construct(private readonly TaskService $tasks, private readonly TaskMentions $mentions) {}
 
     public function store(Request $request, Project $project, Task $task): RedirectResponse
     {
@@ -23,6 +24,12 @@ class TaskMessageController extends Controller
         $data = $request->validate(['body' => ['required', 'string', 'max:20000']]);
 
         try {
+            $mentioned = $this->mentions->post($task, $request->user(), $data['body']);
+            if ($mentioned !== null) {
+                return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest')
+                    ->with('status', 'Note sent to '.$mentioned->pluck('name')->join(', ', ' and ').'. The agent doesn\'t see notes.');
+            }
+
             $this->tasks->sendMessage($task, $request->user(), $data['body']);
         } catch (InvalidArgumentException $e) {
             return back()->withInput()->with('error', $e->getMessage());

@@ -2,7 +2,7 @@
 # /integrations/jira/forge endpoint on install, on upgrade and every hour, passing the app's token for that site.
 # baseUrl is set for Lifna-managed Pilot. Self-hosted: change it to your APP_URL. Then run `forge register`. See docs/jira.md.
 app:
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/e548fd94-6204-49b1-b145-27a23b845718
   runtime:
     name: nodejs22.x
 

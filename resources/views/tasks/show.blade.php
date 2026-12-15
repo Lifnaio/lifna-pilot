@@ -28,13 +28,33 @@
                 <form method="POST" action="{{ route('projects.tasks.messages.store', [$project, $task]) }}" @class(['rounded-2xl bg-white p-2 shadow-lg ring-1 ring-slate-200', 'sticky bottom-4' => ! $openQuestions])>
                     @csrf
                     <label for="body" class="sr-only">Message the agent</label>
-                    <textarea id="body" name="body" rows="2" required maxlength="20000" placeholder="{{ $openQuestions ? 'Or reply in your own words…' : 'Reply to the agent…' }}" data-submit-on-enter
+                    <textarea id="body" name="body" rows="2" required maxlength="20000" placeholder="{{ $openQuestions ? 'Or reply in your own words…' : 'Reply to the agent, or type @ to bring in a teammate…' }}" data-submit-on-enter
+                        data-mention-people='@json($mentionPeople)'
                         class="block w-full resize-none border-0 text-sm focus:ring-0">{{ old('body') }}</textarea>
-                    <div class="flex items-center justify-between px-2 pb-1">
-                        <p class="text-xs text-slate-400">Enter to send, Shift+Enter for a new line</p>
-                        <x-lifna::button size="sm" icon="lucide:send">Send</x-lifna::button>
+                    <div class="flex items-center justify-between gap-2 px-2 pb-1">
+                        <p class="text-xs text-slate-400">
+                            @if ($collaborators->isNotEmpty())
+                                <span class="inline-flex items-center gap-1 text-slate-500" data-composer-people><iconify-icon icon="lucide:users"></iconify-icon> {{ Arr::join($collaborators->pluck('name')->prepend($task->creator?->name ?? 'A former member')->all(), ', ', ' and ') }}</span> ·
+                            @endif
+                            Enter to send, Shift+Enter for a new line
+                        </p>
+                        <div class="flex flex-shrink-0 items-center gap-1">
+                            @if ($canShare && $shareCandidates->isNotEmpty())
+                                @include('tasks.partials.add-person')
+                            @endif
+                            <x-lifna::button size="sm" icon="lucide:send">Send</x-lifna::button>
+                        </div>
                     </div>
                 </form>
+                @if ($canShare)
+                    @foreach ($shareCandidates as $candidate)
+                        <form id="add-person-{{ $candidate->id }}" method="POST" action="{{ route('projects.tasks.collaborators.store', [$project, $task]) }}" class="hidden">
+                            @csrf
+                            <input type="hidden" name="user_id" value="{{ $candidate->id }}">
+                            <input type="hidden" name="from" value="chat">
+                        </form>
+                    @endforeach
+                @endif
             @elseif (! $task->isWaitingForPickup())
                 <p class="text-sm text-slate-500">You can follow this task. Owners, admins, developers and reviewers added to it can chat with the agent.</p>
             @endif

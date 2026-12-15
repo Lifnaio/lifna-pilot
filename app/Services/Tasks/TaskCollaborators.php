@@ -63,7 +63,7 @@ class TaskCollaborators
             ->get();
     }
 
-    public function add(Task $task, User $actor, User $person): void
+    public function add(Task $task, User $actor, User $person, ?string $note = null): void
     {
         $this->assertCanShare($task, $actor);
         $role = $task->project->organisation->roleOf($person);
@@ -84,12 +84,30 @@ class TaskCollaborators
         $task->collaborators()->attach($person->id, ['added_by' => $actor->id]);
         $this->audit->record($task->project->organisation, $actor, 'task.collaborator_added', $task, ['user_id' => $person->id]);
 
+        $this->email($task, $actor, $person, $note, added: true);
+    }
+
+    /** Sharing or a note has happened either way, so a mail outage mustn't undo it or show an error. */
+    public function email(Task $task, User $actor, User $person, ?string $note, bool $added): void
+    {
         try {
-            $person->notify(new TaskSharedNotification($task, $actor));
+            $person->notify(new TaskSharedNotification($task, $actor, $note, $added));
         } catch (Throwable $e) {
-            // Sharing has happened either way; a mail outage shouldn't undo it or show an error.
-            Log::warning('Could not email a new task collaborator', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+            Log::warning('Could not email someone about a task', ['task_id' => $task->id, 'error' => $e->getMessage()]);
         }
+    }
+
+    /**
+     * Everyone who could be @mentioned on the task: people already on it and people who could be added.
+     *
+     * @return Collection<int, User>
+     */
+    public function mentionable(Task $task): Collection
+    {
+        return $task->project->organisation->members()
+            ->wherePivotIn('role', array_map(fn (OrganisationRole $role) => $role->value, $this->eligibleRoles()))
+            ->orderBy('name')
+            ->get();
     }
 
     public function remove(Task $task, User $actor, User $person): void

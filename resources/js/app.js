@@ -1,5 +1,7 @@
 import { addCollection } from 'iconify-icon';
 import lucide from '@iconify-json/lucide/icons.json';
+import { initAddPerson } from './add-person';
+import { initMentions } from './mentions';
 import { initSidebar } from './sidebar';
 import { initQuestionCards } from './question-card';
 import { initTaskChat } from './task-chat';
@@ -13,3 +15,5 @@ initSidebar();
 initTaskChat();
 initTicketPreview();
 initQuestionCards();
+initAddPerson();
+initMentions();

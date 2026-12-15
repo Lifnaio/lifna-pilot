@@ -7,7 +7,11 @@
         </div>
     </div>
 
+    @php($pendingNotes = $notes ?? collect())
     @foreach ($messages as $message)
+        @while ($pendingNotes->isNotEmpty() && $pendingNotes->first()->created_at->lte($message->created_at))
+            @include('tasks.partials.note', ['note' => $pendingNotes->shift()])
+        @endwhile
         @if ($message->isFromGitHub())
             {{-- Pull request activity from GitHub, shown apart from the team's own messages. --}}
             <div class="flex gap-3" data-github-activity>
@@ -112,6 +116,9 @@
                 </div>
             </div>
         @endif
+    @endforeach
+    @foreach ($pendingNotes as $note)
+        @include('tasks.partials.note')
     @endforeach
     @if (request()->ajax())
         {{-- The poller swaps this into the sidebar so the progress steps keep up with the chat. --}}

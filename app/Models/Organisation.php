@@ -84,6 +84,12 @@ class Organisation extends Model
         return $this->hasMany(HostingConnection::class);
     }
 
+    /** @return HasMany<LogConnection, $this> */
+    public function logConnections(): HasMany
+    {
+        return $this->hasMany(LogConnection::class);
+    }
+
     /** @return HasMany<AiCredential, $this> */
     public function aiCredentials(): HasMany
     {

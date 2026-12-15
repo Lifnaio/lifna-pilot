@@ -22,6 +22,7 @@ use App\Http\Controllers\JiraCommentController;
 use App\Http\Controllers\JiraConnectionController;
 use App\Http\Controllers\JiraIssueController;
 use App\Http\Controllers\LifnaConnectionController;
+use App\Http\Controllers\LogSettingsController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\OrganisationSwitchController;
 use App\Http\Controllers\ProjectController;
@@ -30,6 +31,7 @@ use App\Http\Controllers\ProjectRepositoryController;
 use App\Http\Controllers\PullRequestConflictController;
 use App\Http\Controllers\RepositoryHealthController;
 use App\Http\Controllers\RepositoryHostingController;
+use App\Http\Controllers\RepositoryLogsController;
 use App\Http\Controllers\RepositorySettingsController;
 use App\Http\Controllers\SiteWatchController;
 use App\Http\Controllers\SpendReportController;
@@ -136,6 +138,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/repositories/{repository}/watch/check', [SiteWatchController::class, 'check'])->scopeBindings()->name('projects.repositories.watch.check');
     Route::post('/projects/{project}/findings/{finding}/task', [SiteWatchController::class, 'startTask'])->name('projects.findings.task');
     Route::post('/projects/{project}/findings/{finding}/dismiss', [SiteWatchController::class, 'dismiss'])->name('projects.findings.dismiss');
+    Route::put('/projects/{project}/repositories/{repository}/logs', [RepositoryLogsController::class, 'update'])->scopeBindings()->name('projects.repositories.logs');
     Route::put('/projects/{project}/gitlab/token', [ProjectGitLabController::class, 'connect'])->middleware('throttle:10,1')->name('projects.gitlab.connect');
     Route::delete('/projects/{project}/gitlab/token', [ProjectGitLabController::class, 'disconnect'])->name('projects.gitlab.disconnect');
     Route::resource('projects.repositories', ProjectRepositoryController::class)->only(['create', 'store', 'destroy'])->scoped();
@@ -169,6 +172,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/settings/hosting/lifna/callback', [LifnaConnectionController::class, 'callback'])->name('settings.hosting.lifna.callback');
     Route::put('/settings/hosting/{provider}', [HostingSettingsController::class, 'update'])->name('settings.hosting.update');
     Route::delete('/settings/hosting/{provider}', [HostingSettingsController::class, 'destroy'])->name('settings.hosting.destroy');
+    Route::get('/settings/logs', [LogSettingsController::class, 'show'])->name('settings.logs');
+    Route::put('/settings/logs/{provider}', [LogSettingsController::class, 'update'])->name('settings.logs.update');
+    Route::delete('/settings/logs/{provider}', [LogSettingsController::class, 'destroy'])->name('settings.logs.destroy');
 
     Route::get('/settings/jira', [JiraConnectionController::class, 'show'])->name('settings.jira');
     Route::post('/settings/jira/site', [JiraConnectionController::class, 'chooseSite'])->name('settings.jira.site');

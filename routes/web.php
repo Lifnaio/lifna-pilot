@@ -17,9 +17,11 @@ use App\Http\Controllers\HelpController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\HostingSettingsController;
 use App\Http\Controllers\InvitationController;
+use App\Http\Controllers\JiraAppController;
 use App\Http\Controllers\JiraCommentController;
 use App\Http\Controllers\JiraConnectionController;
 use App\Http\Controllers\JiraIssueController;
+use App\Http\Controllers\LifnaConnectionController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\OrganisationSwitchController;
 use App\Http\Controllers\ProjectController;
@@ -29,6 +31,7 @@ use App\Http\Controllers\PullRequestConflictController;
 use App\Http\Controllers\RepositoryHealthController;
 use App\Http\Controllers\RepositoryHostingController;
 use App\Http\Controllers\RepositorySettingsController;
+use App\Http\Controllers\SiteWatchController;
 use App\Http\Controllers\SpendReportController;
 use App\Http\Controllers\SupportRequestController;
 use App\Http\Controllers\TaskCollaboratorController;
@@ -63,6 +66,12 @@ if (config('pilot.billing.enabled') && filled(config('cashier.webhook.secret')))
         ->name('stripe.webhook');
 }
 
+// Forge signs every call to the Pilot app's remote, so this too needs neither a session nor a CSRF token.
+Route::post('/integrations/jira/forge', [JiraAppController::class, 'receive'])
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->middleware('throttle:120,1')
+    ->name('jira.forge');
+
 // Invitation links work signed in or out, so a new person can join even when public sign-up is off.
 Route::middleware('throttle:30,1')->group(function () {
     Route::get('/invitations/{token}', [AcceptInvitationController::class, 'show'])->name('invitations.show');
@@ -83,6 +92,7 @@ Route::middleware('auth')->group(function () {
 
     // Name, email and password are saved by Fortify's own routes; see FortifyServiceProvider.
     Route::get('/settings/account', [AccountController::class, 'show'])->name('settings.account');
+    Route::put('/settings/account/emails', [AccountController::class, 'updateEmails'])->name('settings.account.emails');
     Route::post('/settings/account/github', [AccountGitHubController::class, 'start'])->name('settings.account.github');
     Route::get('/settings/account/github/callback', [AccountGitHubController::class, 'callback'])->name('settings.account.github.callback');
     Route::delete('/settings/account/github', [AccountGitHubController::class, 'destroy'])->name('settings.account.github.destroy');
@@ -122,6 +132,10 @@ Route::middleware('auth')->group(function () {
     Route::get('/projects/{project}/repositories/{repository}/settings', [RepositorySettingsController::class, 'edit'])->scopeBindings()->name('projects.repositories.settings');
     Route::put('/projects/{project}/repositories/{repository}/settings', [RepositorySettingsController::class, 'update'])->scopeBindings()->name('projects.repositories.settings.update');
     Route::put('/projects/{project}/repositories/{repository}/hosting', [RepositoryHostingController::class, 'update'])->scopeBindings()->name('projects.repositories.hosting');
+    Route::put('/projects/{project}/repositories/{repository}/watch', [SiteWatchController::class, 'update'])->scopeBindings()->name('projects.repositories.watch');
+    Route::post('/projects/{project}/repositories/{repository}/watch/check', [SiteWatchController::class, 'check'])->scopeBindings()->name('projects.repositories.watch.check');
+    Route::post('/projects/{project}/findings/{finding}/task', [SiteWatchController::class, 'startTask'])->name('projects.findings.task');
+    Route::post('/projects/{project}/findings/{finding}/dismiss', [SiteWatchController::class, 'dismiss'])->name('projects.findings.dismiss');
     Route::put('/projects/{project}/gitlab/token', [ProjectGitLabController::class, 'connect'])->middleware('throttle:10,1')->name('projects.gitlab.connect');
     Route::delete('/projects/{project}/gitlab/token', [ProjectGitLabController::class, 'disconnect'])->name('projects.gitlab.disconnect');
     Route::resource('projects.repositories', ProjectRepositoryController::class)->only(['create', 'store', 'destroy'])->scoped();
@@ -151,6 +165,8 @@ Route::middleware('auth')->group(function () {
     Route::delete('/settings/workflows/{workflow}', [WorkflowController::class, 'destroy'])->name('settings.workflows.destroy');
 
     Route::get('/settings/hosting', [HostingSettingsController::class, 'show'])->name('settings.hosting');
+    Route::post('/settings/hosting/lifna/connect', [LifnaConnectionController::class, 'start'])->middleware('throttle:10,1')->name('settings.hosting.lifna.connect');
+    Route::get('/settings/hosting/lifna/callback', [LifnaConnectionController::class, 'callback'])->name('settings.hosting.lifna.callback');
     Route::put('/settings/hosting/{provider}', [HostingSettingsController::class, 'update'])->name('settings.hosting.update');
     Route::delete('/settings/hosting/{provider}', [HostingSettingsController::class, 'destroy'])->name('settings.hosting.destroy');
 
@@ -159,6 +175,8 @@ Route::middleware('auth')->group(function () {
     Route::delete('/settings/jira/site', [JiraConnectionController::class, 'disconnectSite'])->name('settings.jira.site.destroy');
     Route::put('/settings/jira/projects', [JiraConnectionController::class, 'linkProjects'])->name('settings.jira.projects');
     Route::delete('/settings/jira/link', [JiraConnectionController::class, 'unlink'])->name('settings.jira.unlink');
+    Route::post('/settings/jira/app', [JiraAppController::class, 'enable'])->name('settings.jira.app');
+    Route::delete('/settings/jira/app', [JiraAppController::class, 'disable'])->name('settings.jira.app.destroy');
     Route::post('/integrations/jira/connect', [JiraConnectionController::class, 'connect'])->name('jira.connect');
     Route::get('/integrations/jira/callback', [JiraConnectionController::class, 'callback'])->name('jira.callback');
     Route::get('/projects/{project}/jira', [JiraIssueController::class, 'index'])->name('projects.jira.index');

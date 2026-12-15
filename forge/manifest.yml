@@ -1,0 +1,37 @@
+# The Pilot Forge app: gives Pilot its own user in Jira. It has no code of its own. Forge calls Pilot's
+# /integrations/jira/forge endpoint on install, on upgrade and every hour, passing the app's token for that site.
+# baseUrl is set for Lifna-managed Pilot. Self-hosted: change it to your APP_URL. Then run `forge register`. See docs/jira.md.
+app:
+  id: ari:cloud:ecosystem::app/e548fd94-6204-49b1-b145-27a23b845718
+  runtime:
+    name: nodejs22.x
+
+modules:
+  endpoint:
+    - key: pilot-endpoint
+      remote: pilot
+      route:
+        path: /integrations/jira/forge
+      auth:
+        appSystemToken:
+          enabled: true
+  trigger:
+    - key: pilot-installed
+      endpoint: pilot-endpoint
+      events:
+        - avi:forge:installed:app
+        - avi:forge:upgraded:app
+  scheduledTrigger:
+    - key: pilot-hourly
+      endpoint: pilot-endpoint
+      interval: hour
+
+remotes:
+  - key: pilot
+    baseUrl: https://pilot.lifna.io
+
+permissions:
+  scopes:
+    - read:app-system-token
+    - read:jira-work
+    - write:jira-work

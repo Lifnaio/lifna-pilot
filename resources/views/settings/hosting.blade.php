@@ -5,6 +5,9 @@
         @foreach ($providers as $key => $provider)
             @php($connection = $connections->get($key))
             <x-lifna::card :title="$provider->name()" subtitle="Pilot reads environments from here, so each task shows its preview site. It never deploys or changes anything.">
+                @if ($key === 'lifna')
+                    @include('settings.partials.lifna-connection', ['connection' => $connection])
+                @else
                 @if ($connection)
                     <div class="flex items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3">
                         <x-lifna::status-dot tone="success" />
@@ -40,6 +43,7 @@
 
                 @if ($connection)
                     <p class="mt-4 text-xs text-slate-500">Next, link each repository to its {{ $provider->name() }} project in the repository's settings.</p>
+                @endif
                 @endif
             </x-lifna::card>
         @endforeach

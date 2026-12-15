@@ -164,3 +164,33 @@ test('the budget guard blocks only when pausing is on and this month is over bud
 
     $this->actingAs($user)->get(route('reports.spend'))->assertSee('the agent is paused');
 });
+
+test('AI costs and budgets are shown in the operator\'s currency, converted at their rate', function () {
+    config(['pilot.ai.currency' => 'gbp', 'pilot.ai.usd_rate' => 0.8]);
+    [$user, $organisation, $project] = spendTeam();
+    $organisation->update(['monthly_ai_budget' => 2, 'pause_at_budget' => true]);
+    $task = Task::factory()->for($project)->create();
+    // Sonnet: $2 a million in and $10 a million out, so $3.00 before conversion.
+    spendReply($task, 'claude-sonnet-5-5', 1_000_000, 100_000);
+
+    expect(app(SpendReport::class)->monthToDate($organisation))->toBe(2.4)
+        ->and(app(BudgetGuard::class)->blockReason($organisation))->toContain('monthly AI budget of £2.00');
+
+    $this->actingAs($user)->get(route('reports.spend'))
+        ->assertOk()
+        ->assertSee('£2.40')
+        ->assertSee('in pounds sterling')
+        ->assertSee('Budget per month (GBP)')
+        ->assertDontSee('$3.00');
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee('~£2.40');
+});
+
+test('AI costs stay in US dollars unless the operator picks another currency', function () {
+    [$user, $organisation, $project] = spendTeam();
+    spendReply(Task::factory()->for($project)->create(), 'claude-sonnet-5-5', 1_000_000, 100_000);
+
+    expect(app(SpendReport::class)->monthToDate($organisation))->toBe(3.0);
+
+    $this->actingAs($user)->get(route('reports.spend'))->assertOk()->assertSee('$3.00')->assertSee('in US dollars');
+});

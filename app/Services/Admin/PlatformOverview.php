@@ -4,10 +4,12 @@ namespace App\Services\Admin;
 
 use App\Models\Organisation;
 use App\Models\Project;
+use App\Models\SupportRequest;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\Reports\SpendReport;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -16,7 +18,7 @@ use Illuminate\Support\Facades\DB;
  */
 class PlatformOverview
 {
-    public function __construct(private readonly SpendReport $spend) {}
+    public function __construct(private readonly SpendReport $spend, private readonly IncomeReport $income) {}
 
     /** @return array<string, mixed> */
     public function summary(): array
@@ -39,7 +41,62 @@ class PlatformOverview
                 ->map(fn (Organisation $o) => ['organisation' => $o, 'cost' => $spend[$o->id]])
                 ->sortByDesc('cost')
                 ->values(),
+            'active_teams' => Project::whereHas('tasks', fn ($q) => $q->where('created_at', '>=', now()->startOfMonth()))->distinct()->count('organisation_id'),
+            'merged_this_month' => Task::where('status', Task::STATUS_MERGED)->where('merged_at', '>=', now()->startOfMonth())->count(),
+            'merge_rate' => $this->mergeRate(),
+            'income' => $this->income->summary(),
+            'support' => $this->support(),
+            'activity' => $this->activity(30),
         ];
+    }
+
+    /** Of the pull requests that ended, how many were merged rather than closed, as a whole percentage. */
+    private function mergeRate(): ?int
+    {
+        $ended = Task::whereIn('status', Task::FINISHED)->count();
+
+        return $ended > 0 ? (int) round(Task::where('status', Task::STATUS_MERGED)->count() / $ended * 100) : null;
+    }
+
+    /** @return array<string, mixed> Counts only: what people wrote stays in the operator's inbox. */
+    private function support(): array
+    {
+        $month = SupportRequest::where('created_at', '>=', now()->startOfMonth());
+
+        return [
+            'month' => (clone $month)->count(),
+            'last_month' => SupportRequest::whereBetween('created_at', [now()->subMonthNoOverflow()->startOfMonth(), now()->subMonthNoOverflow()->endOfMonth()])->count(),
+            'total' => SupportRequest::count(),
+            'topics' => (clone $month)->selectRaw('topic, count(*) as total')->groupBy('topic')->pluck('total', 'topic')
+                ->map(fn ($total, $topic) => ['label' => SupportRequest::TOPICS[$topic] ?? 'Other', 'total' => (int) $total])
+                ->sortByDesc('total')
+                ->values(),
+            'not_emailed' => SupportRequest::whereNull('emailed_at')->count(),
+        ];
+    }
+
+    /** @return array{labels: list<string>, tasks: list<int>, users: list<int>, support: list<int>} One value per day, oldest first. */
+    private function activity(int $days): array
+    {
+        $from = now()->subDays($days - 1)->startOfDay();
+        // Grouped here rather than in SQL, because SQLite and MySQL name their date functions differently.
+        $perDay = fn ($query) => $query->where('created_at', '>=', $from)->pluck('created_at')
+            ->countBy(fn ($at) => Carbon::parse($at)->toDateString());
+
+        $tasks = $perDay(Task::query());
+        $users = $perDay(User::query());
+        $support = $perDay(SupportRequest::query());
+
+        $series = ['labels' => [], 'tasks' => [], 'users' => [], 'support' => []];
+        for ($day = $from->copy(); $day <= now(); $day->addDay()) {
+            $key = $day->toDateString();
+            $series['labels'][] = $day->format('j M');
+            $series['tasks'][] = $tasks[$key] ?? 0;
+            $series['users'][] = $users[$key] ?? 0;
+            $series['support'][] = $support[$key] ?? 0;
+        }
+
+        return $series;
     }
 
     public function teams(?string $search): LengthAwarePaginator

@@ -5,9 +5,12 @@ namespace App\Providers;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\Task;
+use App\Models\User;
 use App\Services\CurrentOrganisation;
+use App\Services\Tasks\TaskAttention;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
@@ -44,12 +47,45 @@ class AppServiceProvider extends ServiceProvider
             $view->with([
                 'currentOrganisation' => $organisation,
                 'organisations' => $user ? $current->available($user) : collect(),
-                'sidebarProjects' => $organisation?->projects()->orderBy('name')->get(['id', 'organisation_id', 'name']) ?? collect(),
+                'sidebarProjects' => $sidebarProjects = $organisation?->projects()->orderBy('name')->get(['id', 'organisation_id', 'name']) ?? collect(),
                 'currentProject' => $currentProject = request()->route('project'),
-                'sidebarTasks' => $currentProject instanceof Project
-                    ? $currentProject->tasks()->pickedUp()->whereNotIn('status', Task::FINISHED)->withSharedCount()->latest('updated_at')->limit(8)->get(['id', 'project_id', 'title', 'status', 'mode'])
-                    : collect(),
+                ...$this->sidebarTasks($user, $sidebarProjects, $currentProject),
             ]);
         });
+    }
+
+    /**
+     * The open tasks of the project being viewed, those that need this person first, and how many
+     * need them in each project, so nothing waiting on them hides below the fold.
+     *
+     * @param  Collection<int, Project>  $projects
+     * @return array{sidebarTasks: Collection<int, array<string, mixed>>, sidebarMoreTasks: int, sidebarNeedsYou: array<int, int>}
+     */
+    private function sidebarTasks(?User $user, Collection $projects, mixed $currentProject): array
+    {
+        if (! $user || $projects->isEmpty()) {
+            return ['sidebarTasks' => collect(), 'sidebarMoreTasks' => 0, 'sidebarNeedsYou' => []];
+        }
+
+        $tasks = Task::query()->pickedUp()
+            ->whereIn('project_id', $projects->pluck('id'))
+            ->whereNotIn('status', [...Task::FINISHED, Task::STATUS_COMMENT_POSTED])
+            ->with('latestMessage:id,task_id,role,status')
+            ->withSharedCount()
+            ->latest('updated_at')
+            ->limit(500)
+            ->get(['id', 'project_id', 'title', 'status', 'mode', 'branch', 'pull_request_number', 'pull_request_reviews', 'updated_at'])
+            ->each(fn (Task $task) => $task->setRelation('project', $projects->firstWhere('id', $task->project_id)));
+
+        $items = app(TaskAttention::class)->forUser($user, $tasks);
+        $current = $currentProject instanceof Project ? $items->filter(fn ($item) => $item['task']->project_id === $currentProject->id)->values() : collect();
+        // Everything that needs this person stays visible, however many there are.
+        $shown = max(8, $current->where('mine', true)->count());
+
+        return [
+            'sidebarTasks' => $current->take($shown),
+            'sidebarMoreTasks' => max(0, $current->count() - $shown),
+            'sidebarNeedsYou' => $items->where('mine', true)->countBy(fn ($item) => $item['task']->project_id)->all(),
+        ];
     }
 }

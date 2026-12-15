@@ -229,6 +229,7 @@ class ConflictResolver
         }
 
         $sha = $this->commit($installationId, $task, $headSha, $baseSha, $base, $theirs['files'], $resolved, $modes);
+        $task->setApprovalsAside();
         $short = substr($sha, 0, 7);
         $list = collect($paths)->map(fn ($p) => "- `{$p}`")->implode("\n");
 

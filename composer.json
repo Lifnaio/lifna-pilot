@@ -9,6 +9,7 @@
         "php": "^8.3",
         "anthropic-ai/sdk": "^1.20",
         "laravel/cashier": "^16.12",
+        "firebase/php-jwt": "^7.0",
         "laravel/fortify": "^1.45",
         "laravel/framework": "^13.17",
         "laravel/tinker": "^3.0",

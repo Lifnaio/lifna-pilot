@@ -4,8 +4,9 @@ namespace App\Services\Tasks;
 
 use App\Models\Task;
 use App\Services\Jira\AttachmentTooLarge;
+use App\Services\Jira\JiraApp;
+use App\Services\Jira\JiraAppUnavailable;
 use App\Services\Jira\JiraClient;
-use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraNeedsReconnect;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -15,9 +16,9 @@ use Throwable;
 use ZipArchive;
 
 /**
- * Lets the agent open files attached to the task's Jira ticket while it replies. Files are fetched from Jira
- * through the Atlassian sign-in of the person who picked the ticket up, held in memory for this reply only and
- * never stored. Only files listed on the task can be opened, so ticket text or a file can't steer the agent to
+ * Lets the agent open files attached to the task's Jira ticket while it replies. Files are fetched from Jira as the
+ * Pilot app where the team turned it on, or else with the Atlassian sign-in of the person who picked the ticket up,
+ * held in memory for this reply only and never stored. Only files listed on the task can be opened, so ticket text or a file can't steer the agent to
  * anything else in Jira. Contents are untrusted and framed as such for the model.
  */
 class TicketAttachments
@@ -48,7 +49,7 @@ class TicketAttachments
 
     public function __construct(
         private readonly JiraClient $jira,
-        private readonly JiraConnectionService $connections,
+        private readonly JiraApp $app,
     ) {}
 
     /** Starts a fresh reply, or returns null when the task has no ticket attachments to open. */
@@ -106,8 +107,13 @@ class TicketAttachments
             return $this->tooLarge($file['filename'], $limit);
         }
 
+        $organisation = $this->task->project->organisation;
         $picker = $this->task->creator;
-        $connection = $picker ? $this->connections->connectionFor($this->task->project->organisation, $picker) : null;
+        $connection = $this->app->actor($organisation, $picker);
+
+        if (! $connection && $organisation->usesJiraApp()) {
+            return $this->error($this->app->unavailableReason($organisation).' Ask the team for the parts that matter.');
+        }
 
         if (! $connection) {
             return $this->error('Attachments are opened with the Atlassian sign-in of the person who picked up this ticket, and they are not connected to Jira in Pilot any more. Ask the team for the parts that matter.');
@@ -117,6 +123,8 @@ class TicketAttachments
             $bytes = $this->jira->attachmentContent($connection, $this->task->project->organisation->jira_cloud_id, $file['id'], $limit);
         } catch (AttachmentTooLarge) {
             return $this->tooLarge($file['filename'], $limit);
+        } catch (JiraAppUnavailable) {
+            return $this->error($this->app->unavailableReason($organisation).' Ask the team for the parts that matter.');
         } catch (JiraNeedsReconnect) {
             return $this->error('Jira no longer accepts the sign-in of the person who picked up this ticket. Ask them to connect Atlassian again.');
         } catch (RequestException|ConnectionException) {
@@ -124,7 +132,9 @@ class TicketAttachments
         }
 
         if ($bytes === null) {
-            return $this->error('Jira says this file is gone, or the person who picked up the ticket can no longer see it.');
+            return $this->error($organisation->usesJiraApp()
+                ? 'Jira says this file is gone, or the Pilot app can no longer see it.'
+                : 'Jira says this file is gone, or the person who picked up the ticket can no longer see it.');
         }
 
         $this->opened[] = $file['filename'];

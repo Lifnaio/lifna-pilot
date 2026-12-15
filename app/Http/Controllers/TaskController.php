@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreTaskRequest;
 use App\Models\Project;
 use App\Models\Task;
+use App\Models\User;
 use App\Services\Billing\Billing;
 use App\Services\Hosting\PreviewFinder;
 use App\Services\Tasks\ConflictResolver;
@@ -78,6 +79,7 @@ class TaskController extends Controller
             'collaborators' => $this->collaborators->current($task),
             'canShare' => $canShare,
             'shareCandidates' => $canShare ? $this->collaborators->candidates($task) : collect(),
+            'mentionPeople' => $this->mentionPeople($request, $task, $canShare),
         ]);
     }
 
@@ -88,6 +90,23 @@ class TaskController extends Controller
         return view('tasks.partials.chat', $this->viewData($request, $project, $task));
     }
 
+    /**
+     * Who the chat box suggests after "@": people on the task, plus teammates who could be added
+     * when this person may add them. Never anyone outside the team.
+     *
+     * @return list<array{name: string, hint: string}>
+     */
+    private function mentionPeople(Request $request, Task $task, bool $canShare): array
+    {
+        return $this->collaborators->mentionable($task)
+            ->reject(fn (User $person) => $person->is($request->user()))
+            ->map(fn (User $person) => ['person' => $person, 'on' => $task->involves($person)])
+            ->filter(fn ($row) => $row['on'] || $canShare)
+            ->map(fn ($row) => ['name' => $row['person']->name, 'hint' => $row['on'] ? 'On this task' : $row['person']->membership->role->label().', will be added'])
+            ->values()
+            ->all();
+    }
+
     /** @return array<string, mixed> */
     private function viewData(Request $request, Project $project, Task $task): array
     {
@@ -96,11 +115,14 @@ class TaskController extends Controller
         $this->overnight->pollTask($task);
 
         $messages = $task->messages()->with('user:id,name')->get();
+        $notes = $task->notes()->with('author:id,name')->get();
 
         return [
             'project' => $project,
             'task' => $task->load('creator:id,name', 'repository'),
             'messages' => $messages,
+            'notes' => $notes,
+            'noteNames' => User::whereIn('id', $notes->pluck('mentioned_user_ids')->flatten()->unique())->pluck('name', 'id')->all(),
             'pending' => $messages->contains(fn ($m) => $m->isPending()),
             'openQuestions' => $messages->last()?->hasOpenQuestions($messages) ? $messages->last() : null,
             // A task planned ahead overnight is read-only until someone picks the ticket up.

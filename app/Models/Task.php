@@ -10,9 +10,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'title', 'description', 'source', 'mode', 'external_id', 'external_url', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'merged_at'])]
+#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'title', 'description', 'source', 'mode', 'external_id', 'external_url', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_reviews', 'merged_at', 'attention_key', 'attention_since', 'attention_emailed_key'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -51,6 +52,10 @@ class Task extends Model
 
     /** Finished tasks drop out of the sidebar but stay on the project page and in reports. */
     public const FINISHED = [self::STATUS_MERGED, self::STATUS_PR_CLOSED];
+
+    public const REVIEW_APPROVED = 'approved';
+
+    public const REVIEW_CHANGES_REQUESTED = 'changes_requested';
 
     /**
      * Pilot opened a pull request for this task and nobody has merged or closed it yet. Follow-up
@@ -99,7 +104,11 @@ class Task extends Model
             // Approval moves straight to implementing, so resting here means the last attempt failed.
             self::STATUS_APPROVED => 'Needs a retry',
             self::STATUS_IMPLEMENTING => 'Writing the change',
-            self::STATUS_PR_OPEN => 'Pull request open',
+            self::STATUS_PR_OPEN => match ($this->reviewState()) {
+                self::REVIEW_APPROVED => 'Approved, ready to merge',
+                self::REVIEW_CHANGES_REQUESTED => 'Changes requested',
+                default => 'Pull request open',
+            },
             self::STATUS_MERGED => 'Merged',
             self::STATUS_PR_CLOSED => 'Closed without merging',
             self::STATUS_COMMENT_READY => 'Comment ready',
@@ -110,7 +119,10 @@ class Task extends Model
 
     protected function casts(): array
     {
-        return ['merged_at' => 'datetime', 'planned_ahead_at' => 'datetime', 'picked_up_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime'];
+        return [
+            'merged_at' => 'datetime', 'planned_ahead_at' => 'datetime', 'picked_up_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime',
+            'pull_request_reviews' => 'array', 'attention_since' => 'datetime',
+        ];
     }
 
     public function sourceLabel(): string
@@ -154,6 +166,10 @@ class Task extends Model
     {
         if ($this->isWaitingForPickup()) {
             return $this->needs_design !== null ? 'warning' : 'purple';
+        }
+
+        if ($this->status === self::STATUS_PR_OPEN && $this->reviewState() === self::REVIEW_APPROVED) {
+            return 'warning';
         }
 
         return match ($this->status) {
@@ -221,6 +237,12 @@ class Task extends Model
         )]);
     }
 
+    /** @return HasMany<TaskNote, $this> */
+    public function notes(): HasMany
+    {
+        return $this->hasMany(TaskNote::class)->orderBy('id');
+    }
+
     /** The owner (who started or picked it up) or a collaborator who is still in the team. */
     public function involves(User $user): bool
     {
@@ -240,6 +262,65 @@ class Task extends Model
     public function latestPlan(): ?TaskPlan
     {
         return $this->plans()->reorder('version', 'desc')->first();
+    }
+
+    /** @return HasOne<TaskMessage, $this> */
+    public function latestMessage(): HasOne
+    {
+        return $this->hasOne(TaskMessage::class)->latestOfMany('id');
+    }
+
+    /**
+     * Keeps each reviewer's latest approving or blocking review, as GitHub does. A plain comment
+     * review doesn't change where someone stands.
+     */
+    public function recordReview(string $login, string $state, ?string $at = null): void
+    {
+        if (! in_array($state, [self::REVIEW_APPROVED, self::REVIEW_CHANGES_REQUESTED], true)) {
+            return;
+        }
+
+        $reviews = $this->pull_request_reviews ?? [];
+        $reviews[$login] = ['state' => $state, 'at' => $at ?? now()->toIso8601String()];
+        $this->update(['pull_request_reviews' => $reviews]);
+    }
+
+    public function forgetReview(string $login): void
+    {
+        $reviews = $this->pull_request_reviews ?? [];
+        unset($reviews[$login]);
+        $this->update(['pull_request_reviews' => $reviews ?: null]);
+    }
+
+    /**
+     * An approval belongs to the commit it was given on, so a new commit from Pilot sets it aside.
+     * Requested changes stand until that reviewer looks again, as on GitHub.
+     */
+    public function setApprovalsAside(): void
+    {
+        $reviews = array_filter($this->pull_request_reviews ?? [], fn (array $review) => $review['state'] !== self::REVIEW_APPROVED);
+        $this->update(['pull_request_reviews' => $reviews ?: null]);
+    }
+
+    /** Anyone asking for changes outweighs any number of approvals. */
+    public function reviewState(): ?string
+    {
+        $states = array_column($this->pull_request_reviews ?? [], 'state');
+
+        return match (true) {
+            in_array(self::REVIEW_CHANGES_REQUESTED, $states, true) => self::REVIEW_CHANGES_REQUESTED,
+            in_array(self::REVIEW_APPROVED, $states, true) => self::REVIEW_APPROVED,
+            default => null,
+        };
+    }
+
+    /** @return list<string> GitHub logins, sorted because MySQL doesn't keep a JSON object's key order */
+    public function reviewers(string $state): array
+    {
+        $logins = array_keys(array_filter($this->pull_request_reviews ?? [], fn (array $review) => $review['state'] === $state));
+        sort($logins);
+
+        return $logins;
     }
 
     /** @return HasMany<TaskMessage, $this> */

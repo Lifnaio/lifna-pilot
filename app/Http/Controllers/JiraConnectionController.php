@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\JiraProjectLink;
 use App\Models\Organisation;
 use App\Services\CurrentOrganisation;
+use App\Services\Jira\JiraApp;
 use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraNeedsReconnect;
@@ -35,6 +36,7 @@ class JiraConnectionController extends Controller
         private readonly JiraProjectLinks $links,
         private readonly JiraPickup $pickup,
         private readonly PlanAhead $planAhead,
+        private readonly JiraApp $app,
     ) {}
 
     public function show(Request $request): View
@@ -89,6 +91,8 @@ class JiraConnectionController extends Controller
             'planAheadBlockers' => $projects->flatMap->jiraLinks->mapWithKeys(fn ($link) => [$link->id => $this->planAhead->blocker($link)]),
             'pickupLabel' => config('pilot.jira.pickup_label'),
             'linkedCount' => $organisation->jiraConnections()->count(),
+            'appConfigured' => $this->app->isConfigured(),
+            'appInstallation' => $this->app->installationFor($organisation),
             'error' => $error,
         ]);
     }

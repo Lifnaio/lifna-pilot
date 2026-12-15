@@ -21,7 +21,7 @@ class JiraCommentService
 
     public function __construct(
         private readonly JiraClient $jira,
-        private readonly JiraConnectionService $connections,
+        private readonly JiraApp $app,
         private readonly AuditLogger $audit,
         private readonly JiraFollowThrough $followThrough,
     ) {}
@@ -49,7 +49,8 @@ class JiraCommentService
     }
 
     /**
-     * Posts exactly the text the approver submitted, as the approver's own Atlassian account.
+     * Posts exactly the text the approver submitted: as the Pilot app where the team turned it on, otherwise as the
+     * approver's own Atlassian account. Either way the approver is who Pilot's audit log records.
      *
      * @throws InvalidArgumentException when the draft is stale or the person can't post
      */
@@ -66,10 +67,11 @@ class JiraCommentService
             throw new InvalidArgumentException('This task is not linked to a Jira ticket.');
         }
 
-        $connection = $this->connections->connectionFor($organisation, $actor)
-            ?? throw new InvalidArgumentException('Link your Atlassian account to post comments to Jira.');
+        $usesApp = $organisation->usesJiraApp();
+        $connection = $this->app->actor($organisation, $actor)
+            ?? throw new InvalidArgumentException($usesApp ? $this->app->unavailableReason($organisation) : 'Link your Atlassian account to post comments to Jira.');
 
-        $posted = DB::transaction(function () use ($comment, $actor, $body, $task, $organisation, $connection): JiraComment {
+        $posted = DB::transaction(function () use ($comment, $actor, $body, $task, $organisation, $connection, $usesApp): JiraComment {
             $comment = JiraComment::whereKey($comment->id)->lockForUpdate()->firstOrFail();
 
             if ($comment->status !== JiraComment::STATUS_PROPOSED) {
@@ -78,10 +80,14 @@ class JiraCommentService
 
             try {
                 $id = $this->jira->addComment($connection, $organisation->jira_cloud_id, $task->external_id, $body);
+            } catch (JiraAppUnavailable) {
+                throw new InvalidArgumentException($this->app->unavailableReason($organisation));
             } catch (RequestException $e) {
-                throw new InvalidArgumentException(in_array($e->response->status(), [401, 403], true)
-                    ? 'Your Atlassian link can\'t post comments yet. Unlink it in Jira settings and link it again to allow commenting.'
-                    : 'Jira could not take the comment. Please try again.');
+                throw new InvalidArgumentException(match (true) {
+                    ! in_array($e->response->status(), [401, 403], true) => 'Jira could not take the comment. Please try again.',
+                    $usesApp => 'The Pilot app isn\'t allowed to comment on this ticket. A Jira admin can give it access to this Jira project.',
+                    default => 'Your Atlassian link can\'t post comments yet. Unlink it in Jira settings and link it again to allow commenting.',
+                });
             }
 
             $comment->update([
@@ -97,6 +103,7 @@ class JiraCommentService
                 'key' => $task->external_id,
                 'jira_comment_id' => $id,
                 'edited' => $body !== $comment->body,
+                ...($usesApp ? ['as' => 'pilot_app'] : []),
             ]);
 
             return $comment;

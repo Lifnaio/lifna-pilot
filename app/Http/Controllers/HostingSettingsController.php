@@ -49,7 +49,7 @@ class HostingSettingsController extends Controller
 
         $this->connections->remove($organisation->hostingConnections()->where('provider', $provider->key())->firstOrFail(), $request->user());
 
-        return redirect()->route('settings.hosting')->with('status', $provider->name().' token removed.');
+        return redirect()->route('settings.hosting')->with('status', $provider->name().($provider->key() === 'lifna' ? ' disconnected.' : ' token removed.'));
     }
 
     private function provider(string $key): HostingProvider

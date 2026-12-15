@@ -33,7 +33,7 @@
         </x-lifna::card>
     @else
         @php
-            $money = fn (float $amount) => '$'.number_format($amount, 2);
+            $money = fn (float $amount) => \App\Services\Reports\AiCurrency::format($amount);
             $stats = $dashboard['stats'];
             $spend = $dashboard['spend'];
         @endphp
@@ -86,36 +86,44 @@
 
             <div class="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                 <div class="space-y-6">
-                    <x-lifna::card title="Waiting on you" subtitle="Questions from the agent, and plans and Jira comments you can approve." padding="p-0">
+                    <x-lifna::card title="Needs you" subtitle="Questions from the agent, plans and comments to approve, failed steps and pull requests ready to merge." padding="p-0" data-needs-you>
                         @forelse ($dashboard['waiting'] as $item)
                             <a href="{{ route('projects.tasks.show', [$item['task']->project_id, $item['task']]) }}" class="flex items-center gap-3 border-t border-slate-100 px-5 py-3 first:border-t-0 hover:bg-slate-50">
-                                <iconify-icon icon="{{ $item['icon'] }}" class="text-lg text-amber-600"></iconify-icon>
+                                <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                                    <iconify-icon icon="{{ $item['state']['icon'] }}" class="text-base"></iconify-icon>
+                                </span>
                                 <div class="min-w-0 flex-1">
                                     <p class="truncate text-sm font-medium text-slate-800">{{ $item['task']->title }}</p>
-                                    <p class="text-xs text-slate-500">{{ $item['label'] }} · {{ $item['task']->project->name }}</p>
+                                    <p class="text-xs text-slate-500"><span class="font-medium text-amber-700">{{ $item['state']['label'] }}</span> · {{ $item['task']->project->name }} · {{ $item['task']->updated_at->diffForHumans() }}</p>
                                 </div>
                                 <iconify-icon icon="lucide:chevron-right" class="text-slate-300"></iconify-icon>
                             </a>
                         @empty
                             <div class="flex items-center gap-3 px-5 pb-5 text-sm text-slate-500">
-                                <iconify-icon icon="lucide:circle-check" class="text-lg text-emerald-600"></iconify-icon> Nothing is waiting on you right now.
+                                <iconify-icon icon="lucide:circle-check" class="text-lg text-emerald-600"></iconify-icon> Nothing needs you right now.
                             </div>
                         @endforelse
                     </x-lifna::card>
 
-                    <x-lifna::card title="In progress" padding="p-0">
-                        @forelse ($dashboard['active'] as $task)
-                            <a href="{{ route('projects.tasks.show', [$task->project_id, $task]) }}" class="flex items-center gap-3 border-t border-slate-100 px-5 py-3 first:border-t-0 hover:bg-slate-50">
-                                <iconify-icon icon="{{ $task->isTriage() ? 'lucide:life-buoy' : 'lucide:message-square-text' }}" class="text-slate-400"></iconify-icon>
-                                <div class="min-w-0 flex-1">
-                                    <p class="truncate text-sm font-medium text-slate-800">{{ $task->title }}</p>
-                                    <p class="text-xs text-slate-500">{{ $task->project->name }}@if ($task->shared_with_count) · <span class="inline-flex items-center gap-0.5" data-shared-task><iconify-icon icon="lucide:users"></iconify-icon> shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}</span>@endif · updated {{ $task->updated_at->diffForHumans() }}</p>
-                                </div>
-                                <x-lifna::badge :tone="$task->statusTone()">{{ $task->statusLabel() }}</x-lifna::badge>
-                            </a>
-                        @empty
-                            <p class="px-5 pb-5 text-sm text-slate-500">No tasks in progress. Start one from a project.</p>
-                        @endforelse
+                    <x-lifna::card title="In progress" padding="p-0" data-in-progress>
+                        @php($groups = ['needs_you' => ['Waiting on a teammate', 'text-amber-600'], 'working' => ['Pilot is working', 'text-purple-500'], 'in_review' => ['In review on GitHub', 'text-emerald-600']])
+                        @foreach ($groups as $group => [$heading, $tone])
+                            @continue(! $dashboard['active']->has($group))
+                            <p class="border-t border-slate-100 bg-slate-50/60 px-5 py-1.5 text-[0.6875rem] font-semibold uppercase tracking-wide text-slate-500 first:border-t-0">{{ $heading }}</p>
+                            @foreach ($dashboard['active'][$group] as $item)
+                                @php($task = $item['task'])
+                                <a href="{{ route('projects.tasks.show', [$task->project_id, $task]) }}" class="flex items-center gap-3 border-t border-slate-100 px-5 py-3 hover:bg-slate-50">
+                                    <iconify-icon icon="{{ $item['state']['icon'] }}" @class(['text-base', $tone, 'animate-spin' => $item['state']['icon'] === 'lucide:loader-circle'])></iconify-icon>
+                                    <div class="min-w-0 flex-1">
+                                        <p class="truncate text-sm font-medium text-slate-800">{{ $task->title }}</p>
+                                        <p class="text-xs text-slate-500">{{ $item['state']['label'] }} · {{ $task->project->name }}@if ($task->shared_with_count) · <span class="inline-flex items-center gap-0.5" data-shared-task><iconify-icon icon="lucide:users"></iconify-icon> shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}</span>@endif · updated {{ $task->updated_at->diffForHumans() }}</p>
+                                    </div>
+                                </a>
+                            @endforeach
+                        @endforeach
+                        @if ($dashboard['active']->isEmpty())
+                            <p class="px-5 pb-5 text-sm text-slate-500">{{ $dashboard['waiting']->isEmpty() ? 'No tasks in progress. Start one from a project.' : 'Everything else is waiting on you.' }}</p>
+                        @endif
                     </x-lifna::card>
                 </div>
 
@@ -135,7 +143,7 @@
                                 @endforeach
                             </div>
                             @if ($spend['budget'])
-                                <x-lifna::usage-meter class="mt-4" label="Monthly budget" :used="$spend['month']" :quota="$spend['budget']" unit="USD" :decimals="2" />
+                                <x-lifna::usage-meter class="mt-4" label="Monthly budget" :used="$spend['month']" :quota="$spend['budget']" :unit="\App\Services\Reports\AiCurrency::code()" :decimals="2" />
                             @endif
                             <a href="{{ route('reports.spend') }}" class="mt-3 inline-flex items-center gap-1 text-xs font-medium text-purple-700 hover:text-purple-800">Usage and spend <iconify-icon icon="lucide:arrow-right"></iconify-icon></a>
                         </x-lifna::card>

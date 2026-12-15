@@ -27,7 +27,7 @@
                         @elseif ($state === 'failed')
                             <iconify-icon icon="lucide:x"></iconify-icon>
                         @elseif ($state === 'waiting')
-                            <iconify-icon icon="lucide:message-circle-question"></iconify-icon>
+                            <iconify-icon icon="{{ $step['key'] === 'pull_request' ? 'lucide:git-merge' : 'lucide:message-circle-question' }}"></iconify-icon>
                         @elseif ($state === 'current')
                             <span class="h-2 w-2 rounded-full bg-purple-700 {{ in_array($step['key'], ['build', 'planning'], true) && $pending ? 'animate-pulse' : '' }}"></span>
                         @else

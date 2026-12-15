@@ -62,7 +62,7 @@ class ProjectController extends Controller
 
         return view('projects.show', [
             'project' => $project,
-            'repositories' => $project->repositories()->orderBy('full_name')->get(),
+            'repositories' => $project->repositories()->orderBy('full_name')->with(['siteFindings' => fn ($query) => $query->open()->latest('opened_at')])->get(),
             'canUpdate' => $request->user()->can('update', $project),
             'canCreateTask' => $request->user()->can('createTask', $project),
             'tasks' => $project->tasks()->latest('updated_at')->with('creator:id,name')->withSharedCount()->limit(50)->get(),

@@ -33,7 +33,7 @@
                                 <td class="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600">{{ number_format($team->members_count) }}</td>
                                 <td class="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600">{{ number_format($team->projects_count) }}</td>
                                 <td class="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600">{{ number_format($team->tasks_count) }}</td>
-                                <td class="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-slate-900">${{ number_format($team->spend_month, 2) }}</td>
+                                <td class="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-slate-900">{{ \App\Services\Reports\AiCurrency::format($team->spend_month) }}</td>
                                 <td class="whitespace-nowrap px-5 py-2.5 text-right text-slate-500">{{ $team->created_at->format('j M Y') }}</td>
                             </tr>
                         @endforeach

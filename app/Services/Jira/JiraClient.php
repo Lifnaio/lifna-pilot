@@ -2,14 +2,15 @@
 
 namespace App\Services\Jira;
 
+use App\Models\JiraAppInstallation;
 use App\Models\JiraConnection;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 /**
- * Atlassian OAuth 2.0 (3LO) and the few Jira Cloud REST calls Pilot needs. Every call runs as the
- * signed-in person, so Jira's own permissions decide which tickets they can see.
+ * Atlassian OAuth 2.0 (3LO) and the few Jira Cloud REST calls Pilot needs. Calls run as a person's own sign-in,
+ * or as the Pilot app where a team turned it on, so Jira's own permissions decide what each can see and change.
  */
 class JiraClient
 {
@@ -62,7 +63,7 @@ class JiraClient
     /**
      * @return array{issues: list<array<string, mixed>>, next: ?string}
      */
-    public function search(JiraConnection $connection, string $cloudId, string $jql, ?string $nextPageToken = null): array
+    public function search(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $jql, ?string $nextPageToken = null): array
     {
         $body = $this->site($connection, $cloudId)
             ->post('/rest/api/3/search/jql', array_filter([
@@ -81,7 +82,7 @@ class JiraClient
     }
 
     /** @return array<string, mixed>|null */
-    public function issue(JiraConnection $connection, string $cloudId, string $key): ?array
+    public function issue(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key): ?array
     {
         $response = $this->site($connection, $cloudId)
             ->get('/rest/api/3/issue/'.rawurlencode($key), ['fields' => implode(',', [...self::ISSUE_FIELDS, 'description', 'attachment'])]);
@@ -105,7 +106,7 @@ class JiraClient
      * Downloads one attachment, refusing anything over $maxBytes before or while it arrives, so a huge
      * file can't fill memory. Returns null when it is gone or this person can't see it.
      */
-    public function attachmentContent(JiraConnection $connection, string $cloudId, string $id, int $maxBytes): ?string
+    public function attachmentContent(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $id, int $maxBytes): ?string
     {
         if (! preg_match('/^[0-9]{1,18}$/', $id)) {
             return null;
@@ -145,7 +146,7 @@ class JiraClient
     }
 
     /** @return list<array{key: string, name: string}> */
-    public function projects(JiraConnection $connection, string $cloudId): array
+    public function projects(JiraConnection|JiraAppInstallation $connection, string $cloudId): array
     {
         $projects = [];
         $startAt = 0;
@@ -177,7 +178,7 @@ class JiraClient
      *
      * @return list<array{id: string, name: string, category: string}>
      */
-    public function statuses(JiraConnection $connection, string $cloudId, string $projectKey): array
+    public function statuses(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $projectKey): array
     {
         $response = $this->site($connection, $cloudId)->get('/rest/api/3/project/'.rawurlencode($projectKey).'/statuses');
 
@@ -207,11 +208,11 @@ class JiraClient
     }
 
     /**
-     * Posts as the signed-in person. Marked internal, so on a service desk customers never see a comment their agent didn't mean to share.
+     * Posts as the given person, or as the Pilot app. Marked internal, so on a service desk customers never see a comment their agent didn't mean to share.
      *
      * @return string the new comment's id
      */
-    public function addComment(JiraConnection $connection, string $cloudId, string $key, string $text): string
+    public function addComment(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key, string $text): string
     {
         return (string) $this->site($connection, $cloudId)
             ->post('/rest/api/3/issue/'.rawurlencode($key).'/comment', [
@@ -223,7 +224,7 @@ class JiraClient
     }
 
     /** Adds a label as the signed-in person, leaving the ticket's other labels alone. */
-    public function addLabel(JiraConnection $connection, string $cloudId, string $key, string $label): void
+    public function addLabel(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key, string $label): void
     {
         $this->site($connection, $cloudId)
             ->put('/rest/api/3/issue/'.rawurlencode($key), ['update' => ['labels' => [['add' => $label]]]])
@@ -231,7 +232,7 @@ class JiraClient
     }
 
     /** The id of the ticket's current status, or null when the ticket is gone or this person can't see it. */
-    public function statusOf(JiraConnection $connection, string $cloudId, string $key): ?string
+    public function statusOf(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key): ?string
     {
         $response = $this->site($connection, $cloudId)->get('/rest/api/3/issue/'.rawurlencode($key), ['fields' => 'status']);
 
@@ -249,7 +250,7 @@ class JiraClient
      *
      * @return list<array{id: string, to: string, to_name: string}>
      */
-    public function transitions(JiraConnection $connection, string $cloudId, string $key): array
+    public function transitions(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key): array
     {
         $body = $this->site($connection, $cloudId)->get('/rest/api/3/issue/'.rawurlencode($key).'/transitions')->throw()->json();
 
@@ -260,11 +261,20 @@ class JiraClient
         ], array_filter($body['transitions'] ?? [], fn ($transition) => isset($transition['id'], $transition['to']['id']))));
     }
 
-    public function transition(JiraConnection $connection, string $cloudId, string $key, string $transitionId): void
+    public function transition(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key, string $transitionId): void
     {
         $this->site($connection, $cloudId)
             ->post('/rest/api/3/issue/'.rawurlencode($key).'/transitions', ['transition' => ['id' => $transitionId]])
             ->throw();
+    }
+
+    /** True when this sign-in is a Jira admin on the site, the same people who can install apps there. */
+    public function isAdmin(JiraConnection $connection, string $cloudId): bool
+    {
+        return (bool) $this->site($connection, $cloudId)
+            ->get('/rest/api/3/mypermissions', ['permissions' => 'ADMINISTER'])
+            ->throw()
+            ->json('permissions.ADMINISTER.havePermission');
     }
 
     /** Plain text to Atlassian Document Format: blank lines split paragraphs, single newlines become line breaks. */
@@ -396,9 +406,14 @@ class JiraClient
             ->all();
     }
 
-    /** A current access token, refreshing it first when it is about to expire. */
-    public function token(JiraConnection $connection): string
+    /** A current access token, refreshing a person's first when it is about to expire. */
+    public function token(JiraConnection|JiraAppInstallation $connection): string
     {
+        // Forge hands Pilot the app's token; there is nothing to refresh, only to wait for the next one.
+        if ($connection instanceof JiraAppInstallation) {
+            return $connection->isWorking() ? $connection->system_token : throw new JiraAppUnavailable('The Pilot app has no current token for this Jira site.');
+        }
+
         if ($connection->expires_at->isAfter(now()->addMinute())) {
             return $connection->access_token;
         }
@@ -458,7 +473,7 @@ class JiraClient
             ->withToken($accessToken)->acceptJson()->timeout(20);
     }
 
-    private function site(JiraConnection $connection, string $cloudId): PendingRequest
+    private function site(JiraConnection|JiraAppInstallation $connection, string $cloudId): PendingRequest
     {
         return Http::baseUrl(rtrim(config('services.atlassian.api_url'), '/').'/ex/jira/'.rawurlencode($cloudId))
             ->withToken($this->token($connection))->acceptJson()->asJson()->timeout(20);

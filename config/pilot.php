@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\Hosting\Lifna\LifnaProvider;
 use App\Services\Hosting\Upsun\UpsunProvider;
 
 return [
@@ -27,6 +28,11 @@ return [
         // A large change is written one file per reply, streamed; this caps each of those replies.
         'max_file_tokens' => (int) env('PILOT_MAX_FILE_TOKENS', 64000),
         'task_token_limit' => (int) env('PILOT_TASK_TOKEN_LIMIT', 2000000),
+
+        // AI costs are shown in this currency, converted from Anthropic's US dollar prices at a fixed
+        // rate the operator sets, so Pilot never fetches exchange rates. The rate is what one US dollar buys.
+        'currency' => strtolower((string) env('PILOT_AI_CURRENCY', 'usd')),
+        'usd_rate' => (float) env('PILOT_AI_USD_RATE', 1),
 
         // US dollars per million tokens, used only for Pilot's own spend estimates.
         // Prices change: check https://platform.claude.com/docs/en/about-claude/pricing and edit here.
@@ -63,7 +69,11 @@ return [
         // Hosting platforms teams can connect, read-only. Each implements App\Services\Hosting\HostingProvider.
         'providers' => [
             UpsunProvider::class,
+            LifnaProvider::class,
         ],
+
+        // Prefills the Lifna address on the Hosting settings page. Teams can enter any Lifna installation.
+        'lifna_url' => env('PILOT_LIFNA_URL'),
     ],
 
     // Paid plans for Lifna-managed Pilot (docs/billing.md). Off unless the operator turns it on, so a

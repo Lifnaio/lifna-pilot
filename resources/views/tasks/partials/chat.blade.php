@@ -7,7 +7,11 @@
         </div>
     </div>
 
+    @php($pendingNotes = $notes ?? collect())
     @foreach ($messages as $message)
+        @while ($pendingNotes->isNotEmpty() && $pendingNotes->first()->created_at->lte($message->created_at))
+            @include('tasks.partials.note', ['note' => $pendingNotes->shift()])
+        @endwhile
         @if ($message->isFromGitHub())
             {{-- Pull request activity from GitHub, shown apart from the team's own messages. --}}
             <div class="flex gap-3" data-github-activity>
@@ -106,12 +110,15 @@
                             @include('tasks.partials.jira-comment', ['comment' => $jiraComment])
                         @endif
                         @if ($canSeeSpend && $message->model)
-                            <p class="mt-1 text-[11px] text-slate-400">{{ $message->model }} · {{ number_format($message->input_tokens + $message->cache_read_tokens + $message->cache_write_tokens) }} in ({{ number_format($message->cache_read_tokens) }} from cache{{ $message->cache_write_tokens ? ', '.number_format($message->cache_write_tokens).' cached for next time' : '' }}) · {{ number_format($message->output_tokens) }} out · ~${{ number_format($message->estimatedCost(), 4) }}</p>
+                            <p class="mt-1 text-[11px] text-slate-400">{{ $message->model }} · {{ number_format($message->input_tokens + $message->cache_read_tokens + $message->cache_write_tokens) }} in ({{ number_format($message->cache_read_tokens) }} from cache{{ $message->cache_write_tokens ? ', '.number_format($message->cache_write_tokens).' cached for next time' : '' }}) · {{ number_format($message->output_tokens) }} out · ~{{ \App\Services\Reports\AiCurrency::format($message->estimatedCost(), 4) }}</p>
                         @endif
                     @endif
                 </div>
             </div>
         @endif
+    @endforeach
+    @foreach ($pendingNotes as $note)
+        @include('tasks.partials.note')
     @endforeach
     @if (request()->ajax())
         {{-- The poller swaps this into the sidebar so the progress steps keep up with the chat. --}}

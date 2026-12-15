@@ -1,7 +1,7 @@
 <p>Every task follows the same pattern: the agent works out what's needed, asks when it's unsure, and proposes a plan. Nothing changes in your code until a person approves that plan.</p>
 
 <h2>When the agent has questions</h2>
-<p>The agent reads the repository itself before it asks anything, so its questions should be ones only your team can answer. When it has some, the task chat shows an answer card, the task shows <strong>Waiting on you</strong>, and the task appears under <strong>Waiting on you</strong> on the Overview.</p>
+<p>The agent reads the repository itself before it asks anything, so its questions should be ones only your team can answer. When it has some, the task chat shows an answer card, the task shows <strong>Waiting on you</strong>, and the task appears under <strong>Needs you</strong> in the sidebar and on the Overview.</p>
 <ul>
     <li>Each question has a few options, with the one the agent recommends marked <strong>Recommended</strong>. Pick one, or choose <strong>Something else</strong> and type your own answer.</li>
     <li>Use <strong>Next</strong>, <strong>Back</strong> and <strong>Skip</strong> to move between questions. Questions you leave blank are left to the agent's judgement.</li>

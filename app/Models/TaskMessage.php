@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Reports\AiCurrency;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -99,7 +100,7 @@ class TaskMessage extends Model
     }
 
     /**
-     * Estimated US dollars for a set of token counts, from the prices in config/pilot.php.
+     * Estimated cost of a set of token counts in Pilot's AI currency, from the US dollar prices in config/pilot.php.
      *
      * @param  array<string, mixed>|object  $tokens  input_tokens, output_tokens, cache_read_tokens, cache_write_tokens and cache_write_1h_tokens
      */
@@ -119,7 +120,7 @@ class TaskMessage extends Model
             + (int) ($tokens['cache_read_tokens'] ?? 0) * $price['cache_read']
             // cache_write_tokens includes the hour-long writes, which cost more.
             + ((int) ($tokens['cache_write_tokens'] ?? 0) - $hour) * $price['cache_write']
-            + $hour * ($price['cache_write_1h'] ?? $price['cache_write'] * 1.6)) / 1_000_000;
+            + $hour * ($price['cache_write_1h'] ?? $price['cache_write'] * 1.6)) / 1_000_000 * AiCurrency::rate();
 
         return $batched ? $cost * self::BATCH_DISCOUNT : $cost;
     }

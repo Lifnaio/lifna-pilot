@@ -34,7 +34,7 @@ Imported tasks keep the ticket key and link. Use `{jira}` in a repository's bran
 
 On **Linked Jira projects**, an owner or admin can turn on **Pick up tickets labelled `lifna-pilot` automatically** for any linked Jira project. Every five minutes the scheduler (`pilot:pickup-jira`) looks in that Jira project for tickets with the label that aren't done, and starts a task for each new one on the project's first repository, so a plan is waiting for approval. Tick **Plan them overnight** to plan at half price with the Message Batches API.
 
-- The search runs as the person who turned pickup on, so it only sees what their Jira account can see. If they leave the team or unlink Atlassian, pickup pauses and the settings page says why.
+- The search runs as the Pilot app if your team turned it on, otherwise as the person who turned pickup on, so it only sees what that account can see. If they leave the team or unlink Atlassian, pickup pauses and the settings page says why.
 - At most 10 tickets per linked Jira project per run, so relabelling a whole backlog can't start dozens of AI replies at once.
 - A picked-up task someone deleted is not picked up again.
 - Change the label with `PILOT_JIRA_LABEL`. The scheduler must be running (see `docs/deploy-laravel-cloud.md`).
@@ -48,7 +48,7 @@ The first workflow automation. On **Linked Jira projects**, an owner or admin ca
 - The task waits with no owner. It stays out of the sidebar, the overview and the approval queue, doesn't move the Jira ticket, and doesn't count towards Starter's monthly tasks. Nobody can approve its plan or chat until someone picks the ticket up, from the Tickets tab, the task page or automatic pickup. Then it is an ordinary task belonging to that person: it counts towards the plan's limit that month, and Jira updates run as them.
 - The agent is told nobody can answer questions yet, so it writes its best plan with open questions and assumptions at the top. If it judges the ticket needs design first (new screens, layouts or user journeys nobody has decided on), it says what needs designing instead of planning. The task shows **Needs design** and Pilot adds the `needs-design` label to the ticket.
 - **Comment on the ticket with the draft plan** (off by default) posts the plan, the design note or the agent's questions, marked as not yet approved.
-- The search, the label and comments run as the person who turned it on. If they leave the team or unlink Atlassian, the team has no Claude key, or the monthly AI budget is reached, planning ahead pauses and the settings page says why. Audited as `task.planned_ahead`, `jira.ticket_planned_ahead`, `jira.ticket_needs_design`, `jira.plan_ahead_commented` and `task.picked_up`.
+- The search, the label and comments run as the Pilot app if your team turned it on, otherwise as the person who turned it on. If they leave the team or unlink Atlassian, the team has no Claude key, or the monthly AI budget is reached, planning ahead pauses and the settings page says why. Audited as `task.planned_ahead`, `jira.ticket_planned_ahead`, `jira.ticket_needs_design`, `jira.plan_ahead_commented` and `task.picked_up`.
 
 ## Update Jira as tasks move on
 
@@ -61,19 +61,50 @@ On **Linked Jira projects**, an owner or admin can choose, for each linked Jira 
 
 The list shows that Jira project's own statuses. Pilot moves a ticket through Jira's workflow, so Jira's own rules apply: if the workflow has no move from where the ticket is to the chosen status, nothing changes. A ticket already in the chosen status, or in a status chosen for a later stage, is left where it is, so a late or repeated event never moves it backwards.
 
-Moves and comments run as the person who picked the ticket up (for automatic pickup, the person who turned pickup on), so they show in Jira under that person's name and need their Jira permissions. If that person has left the team or unlinked Atlassian, or Jira refuses, the task carries on and its chat says what didn't happen. Every move, comment and failure is in the audit log (`jira.status_moved`, `jira.pull_request_commented`, `jira.plan_commented`, `jira.test_steps_commented`, `jira.status_move_failed`).
+Moves and comments run as the Pilot app if your team turned it on (see below). Otherwise they run as the person who picked the ticket up (for automatic pickup, the person who turned pickup on), so they show in Jira under that person's name and need their Jira permissions. If that person has left the team or unlinked Atlassian, or Jira refuses, the task carries on and its chat says what didn't happen. Every move, comment and failure is in the audit log (`jira.status_moved`, `jira.pull_request_commented`, `jira.plan_commented`, `jira.test_steps_commented`, `jira.status_move_failed`).
 
 UAT sign-off isn't a stage yet, because Pilot doesn't record UAT sign-off.
+
+## Let Pilot work as its own Jira user
+
+Optional. With the Pilot Forge app installed on your Jira site, Pilot picks up tickets, moves them and posts comments as "Pilot" instead of as a person. The app user doesn't use a Jira licence. Searching and picking up tickets by hand still use each person's own Atlassian account, so people still only see the tickets they can see in Jira.
+
+### For whoever runs Pilot: create the app
+
+Do this once per Pilot installation. On pilot.lifna.io, Lifna has already done it.
+
+1. Install the [Forge CLI](https://developer.atlassian.com/platform/forge/getting-started/) and run `forge login`.
+2. In `forge/manifest.yml`, `remotes[0].baseUrl` is set to `https://pilot.lifna.io`. If you host Pilot yourself, change it to your `APP_URL`.
+3. From the `forge` folder, run `forge register` (this writes your own app id into the manifest), then `forge deploy -e production`.
+4. In the [developer console](https://developer.atlassian.com/console/myapps/), open the app, go to **Distribution**, choose **Sharing** and copy the installation link.
+5. Set these and redeploy Pilot:
+
+```dotenv
+ATLASSIAN_FORGE_APP_ID=...        # the UUID at the end of app.id in forge/manifest.yml
+ATLASSIAN_FORGE_INSTALL_URL=...   # the installation link from step 4
+```
+
+The app has no code. Forge calls `POST /integrations/jira/forge` on install, on upgrade and every hour. Each call is signed by Atlassian, and carries the app's token for that Jira site, which lasts a few hours. Pilot checks the signature against Atlassian's published keys and keeps the latest token. Forge charges nothing for apps that only call out to their own server.
+
+### For each team
+
+1. A Jira admin opens **Pilot in Jira** on Pilot's Jira page and chooses **Install the Pilot app in Jira**.
+2. In Jira, give the app access only to the projects Pilot works on. By default, Jira gives apps access to every project through the *atlassian-addons-project-access* role.
+3. Back in Pilot, an owner or admin who is also a Jira admin on that site chooses **Work as the Pilot app**. Pilot checks their Jira admin rights with their own Atlassian account.
+
+From then on, Pilot never falls back to a person. If the app stops checking in, for example because it was removed from Jira, Pilot doesn't pick up, move or comment on tickets. The page and each affected task say why. **Go back to working as people** turns it off.
 
 ## Support triage
 
 A ticket imported or picked up from a Jira project set to **Triage support** becomes a triage task instead of a change task. The agent investigates the ticket against the repository and drafts a Jira comment: what it found, the likely cause, what else is needed from the reporter and a suggested next step. It doesn't write a code plan.
 
-The draft appears in the task chat. Someone with approval rights can edit it and choose **Post to Jira**; it's posted as them, as an internal note on service desk tickets, and audited. A newer draft from the agent replaces an unposted one, so an old draft can't be posted by mistake. If the ticket needs a code change, start a separate task.
+The draft appears in the task chat. Someone with approval rights can edit it and choose **Post to Jira**; it's posted as them (or as the Pilot app, if your team turned it on, with the approver recorded in the audit log), as an internal note on service desk tickets, and audited. A newer draft from the agent replaces an unposted one, so an old draft can't be posted by mistake. If the ticket needs a code change, start a separate task.
 
 ## Security
 
 - Pilot asks for `read:jira-work`, `write:jira-work` and `offline_access`. Write access is used for posting a triage comment a person approved, as that person, marked internal on service desk tickets, and for the status updates and pull request comments an owner or admin turned on for a Jira project. Accounts linked before write access was added must unlink and link again to post comments.
 - Access and refresh tokens are stored encrypted, one pair per person per team, and are never shown or logged. Atlassian rotates refresh tokens, and Pilot saves each new one.
 - If a person revokes Pilot in their Atlassian account, Pilot unlinks them and asks them to connect again.
-- Disconnecting the site removes every person's link for that team. Imported tasks stay.
+- Disconnecting the site removes every person's link for that team and turns off the Pilot app for it. Imported tasks stay.
+- The Pilot app's token is stored encrypted, one per Jira site, and is never shown or logged. Calls to `/integrations/jira/forge` are accepted only with a valid invocation token that Atlassian signed for this installation's app.
+- The Pilot app acts across the whole Jira site, up to whatever access Jira gives it. That's why only someone who is both a Pilot owner or admin and a Jira admin on the site can turn it on for a team.

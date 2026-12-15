@@ -165,7 +165,7 @@ class TaskService
 
     /**
      * @param  bool  $fixAndPush  the sender asks for the change straight away: the plan that answers this message
-     *                            counts as approved by them and is pushed to the open pull request (decision A33)
+     *                            counts as approved by them and is pushed to the open pull request (decision A35)
      */
     public function sendMessage(Task $task, User $actor, string $body, bool $fixAndPush = false): TaskMessage
     {

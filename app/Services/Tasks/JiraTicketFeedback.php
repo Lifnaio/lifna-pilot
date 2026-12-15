@@ -18,7 +18,7 @@ use Throwable;
 /**
  * Brings new comments on a task's Jira ticket into the task while its pull request is open, such as a tester's
  * notes after UAT, and asks the agent to answer, as GitHub reviews are (A17). Anyone who can comment in Jira writes
- * them, so they stay untrusted and any follow-up plan waits for a person's approval (O15). Comments Pilot posted
+ * them, so they stay untrusted and any follow-up plan waits for a person's approval (O17). Comments Pilot posted
  * itself are left out. Read as the Pilot app, or as the person who picked the ticket up (A16).
  */
 class JiraTicketFeedback

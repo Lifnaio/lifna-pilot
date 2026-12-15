@@ -79,7 +79,7 @@ class PlanService
     }
 
     /**
-     * The approver who sent the message this reply answers with Fix and push (A33). The go-ahead is
+     * The approver who sent the message this reply answers with Fix and push (A35). The go-ahead is
      * that click, never text, so nothing the agent read can approve a plan by itself. Their right to
      * approve is checked again now, in case it was taken away while the agent worked.
      */

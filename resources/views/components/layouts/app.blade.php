@@ -91,36 +91,53 @@
                     </x-slot:action>
                     @forelse ($sidebarProjects as $sidebarProject)
                         @php($isCurrent = $currentProject instanceof \App\Models\Project && $currentProject->is($sidebarProject))
-                        <x-sidebar.link :href="route('projects.show', $sidebarProject)" :icon="$isCurrent ? 'lucide:folder-open' : 'lucide:folder'" :active="$isCurrent && request()->routeIs('projects.show')">{{ $sidebarProject->name }}</x-sidebar.link>
+                        @php($needsYouCount = $sidebarNeedsYou[$sidebarProject->id] ?? 0)
+                        <x-sidebar.link :href="route('projects.show', $sidebarProject)" :icon="$isCurrent ? 'lucide:folder-open' : 'lucide:folder'" :active="$isCurrent && request()->routeIs('projects.show')">{{ $sidebarProject->name }}<x-slot:trailing>
+                            @if ($needsYouCount)
+                                <span class="ml-auto rounded-full bg-amber-100 px-1.5 text-xs font-semibold text-amber-800 group-data-[collapsed=true]/sidebar:hidden" data-needs-you-count title="{{ $needsYouCount === 1 ? '1 task needs you' : $needsYouCount.' tasks need you' }}">{{ $needsYouCount }}<span class="sr-only"> need you</span></span>
+                            @endif
+                        </x-slot:trailing></x-sidebar.link>
                         @if ($isCurrent)
                             <div class="space-y-0.5 pl-6 group-data-[collapsed=true]/sidebar:hidden">
-                                @forelse ($sidebarTasks as $sidebarTask)
+                                @forelse ($sidebarTasks as $item)
+                                    @php($sidebarTask = $item['task'])
+                                    @php($state = $item['state'])
                                     @php($isCurrentTask = request()->route('task') instanceof \App\Models\Task && request()->route('task')->is($sidebarTask))
-                                    <a href="{{ route('projects.tasks.show', [$sidebarProject, $sidebarTask]) }}" title="{{ $sidebarTask->title }} · {{ $sidebarTask->statusLabel() }}" @class([
-                                        'flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs transition-colors',
-                                        'bg-purple-50 font-medium text-purple-800' => $isCurrentTask,
+                                    @php($startsGroup = $loop->first ? $item['mine'] : ($sidebarTasks[$loop->index - 1]['mine'] && ! $item['mine']))
+                                    @if ($startsGroup)
+                                        <p @class(['px-3 pb-0.5 text-[0.6875rem] font-semibold uppercase tracking-wide', 'pt-1 text-amber-700' => $item['mine'], 'pt-2 text-slate-400' => ! $item['mine']])>{{ $item['mine'] ? 'Needs you' : 'Other tasks' }}</p>
+                                    @endif
+                                    <a href="{{ route('projects.tasks.show', [$sidebarProject, $sidebarTask]) }}" title="{{ $sidebarTask->title }} · {{ $state['label'] }}" data-task-state="{{ $state['group'] }}" @class([
+                                        'flex items-start gap-2 rounded-lg px-3 py-1.5 text-xs transition-colors',
+                                        'bg-purple-50 text-purple-800' => $isCurrentTask,
                                         'text-slate-600 hover:bg-white/70 hover:text-slate-900' => ! $isCurrentTask,
                                     ])>
-                                        <span data-task-status="{{ $sidebarTask->status }}" aria-hidden="true" @class([
-                                            'size-2 shrink-0 rounded-full',
-                                            // Same tones as the status badges on the dashboard and project page.
-                                            'bg-amber-500' => $sidebarTask->statusTone() === 'warning',
-                                            'bg-emerald-500' => $sidebarTask->statusTone() === 'success',
-                                            'bg-red-500' => $sidebarTask->statusTone() === 'danger',
-                                            'bg-slate-400' => $sidebarTask->statusTone() === 'neutral',
-                                            'bg-purple-500' => $sidebarTask->statusTone() === 'purple',
-                                            // Pulses while the agent is writing the change, the one state where nobody needs to act.
-                                            'animate-pulse' => $sidebarTask->status === \App\Models\Task::STATUS_IMPLEMENTING,
-                                        ])></span>
-                                        <span class="truncate">{{ $sidebarTask->title }}</span>
-                                        @if ($sidebarTask->shared_with_count)
-                                            <iconify-icon icon="lucide:users" class="ml-auto flex-shrink-0 text-slate-400" title="Shared task" data-shared-task></iconify-icon>
-                                        @endif
-                                        <span class="sr-only">({{ $sidebarTask->statusLabel() }}{{ $sidebarTask->shared_with_count ? ', shared' : '' }})</span>
+                                        <iconify-icon icon="{{ $state['icon'] }}" data-task-status="{{ $sidebarTask->status }}" aria-hidden="true" @class([
+                                            'mt-px shrink-0 text-sm',
+                                            'text-amber-600' => $state['group'] === 'needs_you',
+                                            'text-purple-500' => $state['group'] === 'working',
+                                            'text-emerald-600' => $state['group'] === 'in_review',
+                                            'text-slate-400' => $state['group'] === 'done',
+                                            // Spins only while the agent is busy, the one state where nobody needs to act.
+                                            'animate-spin' => $state['icon'] === 'lucide:loader-circle',
+                                        ])></iconify-icon>
+                                        <span class="min-w-0 flex-1">
+                                            <span class="flex items-center gap-1">
+                                                <span @class(['truncate', 'font-medium' => $isCurrentTask || $item['mine']])>{{ $sidebarTask->title }}</span>
+                                                @if ($sidebarTask->shared_with_count)
+                                                    <iconify-icon icon="lucide:users" class="ml-auto flex-shrink-0 text-slate-400" title="Shared task" data-shared-task></iconify-icon>
+                                                    <span class="sr-only">(shared)</span>
+                                                @endif
+                                            </span>
+                                            <span @class(['block truncate text-[0.6875rem]', 'text-amber-700' => $state['group'] === 'needs_you', 'text-slate-400' => $state['group'] !== 'needs_you'])>{{ $state['label'] }}</span>
+                                        </span>
                                     </a>
                                 @empty
                                     <p class="px-3 py-1 text-xs text-slate-400">No tasks yet</p>
                                 @endforelse
+                                @if ($sidebarMoreTasks)
+                                    <a href="{{ route('projects.show', $sidebarProject) }}" class="block rounded-lg px-3 py-1 text-xs text-slate-500 hover:bg-white/70 hover:text-purple-700">{{ $sidebarMoreTasks }} more</a>
+                                @endif
                                 @can('createTask', $sidebarProject)
                                     <a href="{{ route('projects.tasks.create', $sidebarProject) }}" class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-slate-500 hover:bg-white/70 hover:text-purple-700">
                                         <iconify-icon icon="lucide:plus"></iconify-icon> New task

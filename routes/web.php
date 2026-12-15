@@ -91,6 +91,7 @@ Route::middleware('auth')->group(function () {
 
     // Name, email and password are saved by Fortify's own routes; see FortifyServiceProvider.
     Route::get('/settings/account', [AccountController::class, 'show'])->name('settings.account');
+    Route::put('/settings/account/emails', [AccountController::class, 'updateEmails'])->name('settings.account.emails');
     Route::post('/settings/account/github', [AccountGitHubController::class, 'start'])->name('settings.account.github');
     Route::get('/settings/account/github/callback', [AccountGitHubController::class, 'callback'])->name('settings.account.github.callback');
     Route::delete('/settings/account/github', [AccountGitHubController::class, 'destroy'])->name('settings.account.github.destroy');

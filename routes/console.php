@@ -19,3 +19,6 @@ Schedule::command('pilot:check-pull-requests')->everyTenMinutes()->withoutOverla
 
 // Each night, Jira tickets in To Do are planned ahead at the batch price, in projects that opt in.
 Schedule::command('pilot:plan-ahead')->dailyAt(config('pilot.jira.plan_ahead.at'))->timezone(config('pilot.jira.plan_ahead.timezone'))->withoutOverlapping();
+
+// Emails whoever picked a task up once it has been waiting on them for a few minutes.
+Schedule::command('pilot:email-needs-you')->everyFiveMinutes()->withoutOverlapping();

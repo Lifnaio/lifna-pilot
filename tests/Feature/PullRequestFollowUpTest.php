@@ -471,7 +471,8 @@ test('approving a follow-up plan adds a commit to the same pull request', functi
     Http::assertNotSent(fn ($r) => $r->method() === 'POST' && (str_ends_with($r->url(), '/pulls') || str_ends_with($r->url(), '/git/refs')));
     Http::assertNotSent(fn ($r) => str_contains($r->url(), '/merge'));
 
-    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Pull request open')->assertSee('waiting for review in GitHub');
+    // @chris's request for changes stands until they look again, as on GitHub.
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Changes requested')->assertSee('#7, @chris asked for changes on GitHub', false);
 });
 
 test('a follow-up never overwrites commits pushed while Pilot was writing', function () {

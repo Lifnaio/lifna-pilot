@@ -74,7 +74,7 @@ Optional. With the Pilot Forge app installed on your Jira site, Pilot picks up t
 Do this once per Pilot installation. On pilot.lifna.io, Lifna has already done it.
 
 1. Install the [Forge CLI](https://developer.atlassian.com/platform/forge/getting-started/) and run `forge login`.
-2. In `forge/manifest.yml`, set `remotes[0].baseUrl` to your `APP_URL`.
+2. In `forge/manifest.yml`, `remotes[0].baseUrl` is set to `https://pilot.lifna.io`. If you host Pilot yourself, change it to your `APP_URL`.
 3. From the `forge` folder, run `forge register` (this writes your own app id into the manifest), then `forge deploy -e production`.
 4. In the [developer console](https://developer.atlassian.com/console/myapps/), open the app, go to **Distribution**, choose **Sharing** and copy the installation link.
 5. Set these and redeploy Pilot:

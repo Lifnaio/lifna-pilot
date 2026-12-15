@@ -53,6 +53,12 @@ class TaskMessage extends Model
         return $this->belongsTo(Task::class);
     }
 
+    /** @return HasMany<TaskHelperRun, $this> */
+    public function helperRuns(): HasMany
+    {
+        return $this->hasMany(TaskHelperRun::class);
+    }
+
     /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo
     {

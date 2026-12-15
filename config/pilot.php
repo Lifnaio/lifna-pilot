@@ -26,6 +26,10 @@ return [
         // Writes and updates each repository's notes (A34). Set it empty to turn repository notes off.
         'notes_model' => env('PILOT_NOTES_MODEL', 'claude-haiku-5-5'),
 
+        // Helpers the agent sends to explore the repository in parallel, each returning a short summary.
+        // Leave empty to turn helpers off; the agent then does all its own lookups.
+        'helper_model' => env('PILOT_HELPER_MODEL', 'claude-haiku-5-5'),
+
         // Caps what one reply and one task can spend, so a long chat can't run up a surprise bill.
         'max_reply_tokens' => (int) env('PILOT_MAX_REPLY_TOKENS', 8000),
         'max_edit_tokens' => (int) env('PILOT_MAX_EDIT_TOKENS', 16000),

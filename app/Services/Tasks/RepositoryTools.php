@@ -136,6 +136,11 @@ class RepositoryTools
         }
     }
 
+    public function filesRead(): int
+    {
+        return count($this->read);
+    }
+
     /** Short summary of what this reply looked at, for the team to see. */
     public function summary(): ?string
     {

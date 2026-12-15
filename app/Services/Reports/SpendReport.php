@@ -19,7 +19,7 @@ class SpendReport
     // Overnight replies went through the Message Batches API, which bills at half price.
     private const BATCHED = 'case when m.batch_id is null then 0 else 1 end';
 
-    private const TOKENS = 'sum(m.input_tokens) as input_tokens, sum(m.output_tokens) as output_tokens, sum(m.cache_read_tokens) as cache_read_tokens, sum(m.cache_write_tokens) as cache_write_tokens, sum(m.cache_write_1h_tokens) as cache_write_1h_tokens, count(*) as replies';
+    private const TOKENS = 'sum(m.input_tokens) as input_tokens, sum(m.output_tokens) as output_tokens, sum(m.cache_read_tokens) as cache_read_tokens, sum(m.cache_write_tokens) as cache_write_tokens, sum(m.cache_write_1h_tokens) as cache_write_1h_tokens, sum(m.is_reply) as replies';
 
     /** @return array{total: array<string, mixed>, notes: float, daily: list<array{date: string, cost: float}>, models: Collection, projects: Collection, members: Collection, tasks: Collection} */
     public function for(Organisation $organisation, Carbon $from, Carbon $to, ?int $projectId = null): array
@@ -104,12 +104,20 @@ class SpendReport
 
     private function base(?Organisation $organisation, Carbon $from, Carbon $to, ?int $projectId): Builder
     {
-        return DB::table('task_messages as m')
+        $columns = ['task_id', 'model', 'created_at', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cache_write_1h_tokens'];
+
+        // Helpers the agent sent run on their own model, so they are priced as separate calls, but
+        // they aren't agent replies and were never batched.
+        $calls = DB::table('task_messages')
+            ->select([...$columns, 'batch_id', DB::raw('1 as is_reply')])
+            ->where('role', TaskMessage::ROLE_ASSISTANT)
+            ->whereNotNull('model')
+            ->unionAll(DB::table('task_helper_runs')->select([...$columns, DB::raw('null as batch_id'), DB::raw('0 as is_reply')]));
+
+        return DB::query()->fromSub($calls, 'm')
             ->join('tasks as t', 't.id', '=', 'm.task_id')
             ->join('projects as p', 'p.id', '=', 't.project_id')
             ->when($organisation, fn ($q) => $q->where('p.organisation_id', $organisation->id))
-            ->where('m.role', TaskMessage::ROLE_ASSISTANT)
-            ->whereNotNull('m.model')
             ->whereBetween('m.created_at', [$from, $to])
             ->when($projectId, fn ($q) => $q->where('p.id', $projectId));
     }

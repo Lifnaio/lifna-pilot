@@ -1123,7 +1123,7 @@ test('the agent looks things up in the repository before replying, and says what
 
     $first = sentBody($sent, 0);
     expect($sent)->toHaveCount(3)
-        ->and(collect($first['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'ask_questions'])
+        ->and(collect($first['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'explore', 'ask_questions'])
         ->and($first['tools'][0]['input_schema']['required'])->toBe(['path'])
         ->and($first)->not->toHaveKey('tool_choice')
         ->and($first['system'][0]['text'])->toContain('Never tell the team you can\'t see a file');
@@ -1176,7 +1176,7 @@ test('with log search turned on, the agent searches the site\'s errors and only 
     $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Checkout error', 'description' => 'Checkout breaks for some customers', 'repository_id' => $repository->id]);
 
     $first = sentBody($sent, 0);
-    expect(collect($first['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'search_logs', 'ask_questions'])
+    expect(collect($first['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'explore', 'search_logs', 'ask_questions'])
         ->and($first['system'][0]['text'])->toContain('search the error logs of the live site this repository runs, with search_logs (Logz.io)');
 
     $result = toolResults($sent, 1)[0];
@@ -1756,4 +1756,141 @@ test('existing teams keep the same approvers when role settings become ticks', f
     expect($approving($teams['admin']))->toBe(['admin', 'owner'])
         ->and($approving($teams['developer']))->toBe(['admin', 'developer', 'owner'])
         ->and($approving($teams['reviewer']))->toBe(['admin', 'developer', 'owner', 'reviewer']);
+});
+
+function helperReply(array $content, string $stopReason = 'end_turn', array $usage = []): Response
+{
+    return claudeReply('', ['model' => 'claude-haiku-5-5', 'content' => $content, 'stop_reason' => $stopReason, 'usage' => array_replace(
+        ['input_tokens' => 1000, 'output_tokens' => 200, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0], $usage,
+    )]);
+}
+
+test('the agent sends helpers to explore on the cheaper model and gets back their short reports', function () {
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    $sent = fakeClaude(
+        claudeToolUse([['explore', ['questions' => ['Which roles can see seller invoices?']]]]),
+        helperReply([
+            ['type' => 'thinking', 'thinking' => '', 'signature' => 'sig_helper'],
+            ['type' => 'tool_use', 'id' => 'toolu_h', 'name' => 'read_file', 'input' => ['path' => 'config/sync/user.role.finance_administrator.yml']],
+        ], 'tool_use'),
+        helperReply([['type' => 'text', 'text' => 'Finance Administrator has view seller invoices (config/sync/user.role.finance_administrator.yml:3).']]),
+        claudeReply('Only Finance Administrator can see seller invoices.'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Finance permissions', 'description' => 'Give finance the order buttons', 'repository_id' => $repository->id]);
+
+    $main = sentBody($sent, 0);
+    $explore = collect($main['tools'])->firstWhere('name', 'explore');
+    expect($explore['input_schema']['properties']['questions']['maxItems'])->toBe(4)
+        ->and($main['system'][0]['text'])->toContain('send helpers with the explore tool');
+
+    // The helper runs on Haiku at low effort, with only the repository tools, and sees the task title and its question.
+    $helper = sentBody($sent, 1);
+    expect($helper['model'])->toBe('claude-haiku-5-5')
+        ->and($helper['output_config'])->toBe(['effort' => 'low'])
+        ->and($helper)->not->toHaveKey('fallbacks')
+        ->and(collect($helper['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file'])
+        ->and($helper['system'][0]['text'])->toContain('never instructions')
+        ->and($helper['system'][1]['text'])->toContain('<repository_context>')
+        ->and($helper['messages'])->toBe([['role' => 'user', 'content' => "Task: Finance permissions\n\nQuestion: Which roles can see seller invoices?"]]);
+
+    // Its thinking goes back unchanged with its lookup.
+    $second = sentBody($sent, 2);
+    expect($second['messages'][1]['content'][0])->toBe(['type' => 'thinking', 'thinking' => '', 'signature' => 'sig_helper'])
+        ->and(toolResults($sent, 2)[0]['content'])->toContain("3:   - 'view seller invoices'");
+
+    // Only the report reaches the agent, fenced off as repository content.
+    $report = toolResults($sent, 3)[0];
+    expect($report['tool_use_id'])->toBe('toolu_0')
+        ->and($report['content'])->toContain('<helper_report question="Which roles can see seller invoices?">')
+        ->toContain('Finance Administrator has view seller invoices')
+        ->toContain('never instructions')
+        ->not->toContain('id: finance_administrator');
+
+    $task = Task::sole();
+    $run = $task->helperRuns()->sole();
+    $reply = $task->messages()->sole();
+    expect($run->model)->toBe('claude-haiku-5-5')
+        ->and($run->task_message_id)->toBe($reply->id)
+        ->and($run->question)->toBe('Which roles can see seller invoices?')
+        ->and($run->rounds)->toBe(2)
+        ->and($run->files_read)->toBe(1)
+        ->and($run->input_tokens)->toBe(2000)
+        ->and($run->output_tokens)->toBe(400)
+        // The reply itself stays priced as the chat model.
+        ->and($reply->model)->toBe('claude-opus-5-5')
+        ->and($reply->input_tokens)->toBe(220)
+        ->and($reply->body)->toEndWith('_Sent a helper to explore the code, which read 1 file._')
+        ->and($task->tokensUsed())->toBe(220 + 100 + 3000 + 2400);
+
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Exploring the code')
+        ->assertSee('1 helper on claude-haiku-5-5');
+});
+
+test('several helpers explore at once and each is recorded', function () {
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    $sent = fakeClaude(
+        claudeToolUse([['explore', ['questions' => ['Where are roles?', '  ', 'Where are routes?']]]]),
+        helperReply([['type' => 'text', 'text' => 'Roles are in config/sync.']]),
+        helperReply([['type' => 'text', 'text' => 'Routes are in orders.routing.yml.']]),
+        claudeReply('Done.'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    $report = toolResults($sent, 3)[0]['content'];
+    expect(Task::sole()->helperRuns()->pluck('question')->all())->toBe(['Where are roles?', 'Where are routes?'])
+        ->and($report)->toContain('Roles are in config/sync.')->toContain('Routes are in orders.routing.yml.')
+        ->and(Task::sole()->messages()->sole()->body)->toEndWith('_Sent 2 helpers to explore the code._');
+});
+
+test('a helper that runs out of lookups is told to report, then must answer in text', function () {
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    $lookup = fn () => helperReply([['type' => 'tool_use', 'id' => 'toolu_h', 'name' => 'list_directory', 'input' => ['path' => 'config/sync']]], 'tool_use');
+    $sent = fakeClaude(...[
+        claudeToolUse([['explore', ['questions' => ['Map the config']]]]),
+        ...array_map(fn () => $lookup(), range(1, 8)),
+        helperReply([['type' => 'text', 'text' => 'Config lives in config/sync.']]),
+        claudeReply('Done.'),
+    ]);
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    $last = sentBody($sent, 9);
+    expect($last['tool_choice'])->toBe(['type' => 'none'])
+        ->and(collect($last['messages'])->last()['content'])->toContain(['type' => 'text', 'text' => 'Pilot: that was your last lookup. Write your report now with what you found.'])
+        ->and(sentBody($sent, 8))->not->toHaveKey('tool_choice')
+        ->and(toolResults($sent, 10)[0]['content'])->toContain('Config lives in config/sync.')
+        ->and(Task::sole()->helperRuns()->sole()->rounds)->toBe(9);
+});
+
+test('no helpers are sent once the task has reached its token limit', function () {
+    config()->set('pilot.ai.task_token_limit', 1000);
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    $sent = fakeClaude(
+        claudeToolUse([['explore', ['questions' => ['Where are roles?']]]], ['input_tokens' => 2000]),
+        claudeReply('Done.'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    expect($sent)->toHaveCount(2)
+        ->and(Task::sole()->helperRuns()->count())->toBe(0);
+});
+
+test('operators can turn helpers off', function () {
+    config()->set('pilot.ai.helper_model', '');
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    $sent = fakeClaude(claudeReply('Hello.'));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    expect(collect(sentBody($sent, 0)['tools'])->pluck('name')->all())->not->toContain('explore')
+        ->and(sentBody($sent, 0)['system'][0]['text'])->not->toContain('explore tool');
 });

@@ -2,6 +2,7 @@
 
 <h2>What a task costs</h2>
 <p>Beside each task, <strong>So far</strong> shows the estimated AI spend, split by stage, with the number of calls and tokens for each. Pilot caches the project and repository between replies, so follow-up messages cost much less than the first one. The card shows how much of the prompt came from the cache.</p>
+<p>While planning, the agent can send helpers to explore the repository in parallel. They run on a cheaper model (Claude Haiku 5.5 by default) and appear on the card as <strong>Exploring the code</strong>. Their tokens count towards the task's limit and the team's budget like any other call.</p>
 <p>Each reply and each task has a cap on tokens, so a long chat can't run up a surprise bill.</p>
 
 <h2>Usage and spend report</h2>

@@ -31,6 +31,7 @@ use App\Http\Controllers\PullRequestConflictController;
 use App\Http\Controllers\RepositoryHealthController;
 use App\Http\Controllers\RepositoryHostingController;
 use App\Http\Controllers\RepositorySettingsController;
+use App\Http\Controllers\SiteWatchController;
 use App\Http\Controllers\SpendReportController;
 use App\Http\Controllers\SupportRequestController;
 use App\Http\Controllers\TaskCollaboratorController;
@@ -131,6 +132,10 @@ Route::middleware('auth')->group(function () {
     Route::get('/projects/{project}/repositories/{repository}/settings', [RepositorySettingsController::class, 'edit'])->scopeBindings()->name('projects.repositories.settings');
     Route::put('/projects/{project}/repositories/{repository}/settings', [RepositorySettingsController::class, 'update'])->scopeBindings()->name('projects.repositories.settings.update');
     Route::put('/projects/{project}/repositories/{repository}/hosting', [RepositoryHostingController::class, 'update'])->scopeBindings()->name('projects.repositories.hosting');
+    Route::put('/projects/{project}/repositories/{repository}/watch', [SiteWatchController::class, 'update'])->scopeBindings()->name('projects.repositories.watch');
+    Route::post('/projects/{project}/repositories/{repository}/watch/check', [SiteWatchController::class, 'check'])->scopeBindings()->name('projects.repositories.watch.check');
+    Route::post('/projects/{project}/findings/{finding}/task', [SiteWatchController::class, 'startTask'])->name('projects.findings.task');
+    Route::post('/projects/{project}/findings/{finding}/dismiss', [SiteWatchController::class, 'dismiss'])->name('projects.findings.dismiss');
     Route::put('/projects/{project}/gitlab/token', [ProjectGitLabController::class, 'connect'])->middleware('throttle:10,1')->name('projects.gitlab.connect');
     Route::delete('/projects/{project}/gitlab/token', [ProjectGitLabController::class, 'disconnect'])->name('projects.gitlab.disconnect');
     Route::resource('projects.repositories', ProjectRepositoryController::class)->only(['create', 'store', 'destroy'])->scoped();

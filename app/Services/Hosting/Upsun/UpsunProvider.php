@@ -11,6 +11,8 @@ use App\Services\Hosting\HostingSite;
 use App\Services\Hosting\HostingUnavailable;
 use App\Services\Hosting\ProvidesDeployments;
 use App\Services\Hosting\ProvidesPreviews;
+use App\Services\Hosting\ProvidesSiteSignals;
+use App\Services\Hosting\SiteSignals;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
@@ -21,7 +23,7 @@ use Illuminate\Support\Facades\Http;
  * sends GET requests with it. Upsun tokens carry their user's roles, so docs/upsun.md asks teams to
  * create the token as a machine user with the Viewer role only.
  */
-class UpsunProvider implements HostingProvider, ProvidesDeployments, ProvidesPreviews
+class UpsunProvider implements HostingProvider, ProvidesDeployments, ProvidesPreviews, ProvidesSiteSignals
 {
     // Pinned, not configurable, so a changed setting can't send a team's token to another host.
     public const AUTH_URL = 'https://auth.upsun.com/oauth2/token';
@@ -119,6 +121,199 @@ class UpsunProvider implements HostingProvider, ProvidesDeployments, ProvidesPre
             })
             ->values()
             ->all();
+    }
+
+    public function siteSignals(HostingConnection $connection, string $siteId, CarbonImmutable $now): ?SiteSignals
+    {
+        if (! $this->isValidSiteId($siteId)) {
+            return null;
+        }
+
+        $production = collect($this->get($connection, '/projects/'.$siteId.'/environments') ?? [])
+            ->first(fn ($environment) => is_array($environment) && ($environment['type'] ?? null) === 'production' && ($environment['status'] ?? null) === 'active');
+
+        if (! $production) {
+            return null;
+        }
+
+        $base = '/projects/'.$siteId.'/environments/'.rawurlencode((string) ($production['id'] ?? $production['name'])).'/observability';
+        $hourAgo = $now->subHour()->getTimestamp();
+        $dayBefore = $now->subHours(25)->getTimestamp();
+        $to = $now->getTimestamp();
+
+        $recentHttp = $this->http($this->observe($connection, $base.'/http/breakdown/urls', ['from' => $hourAgo, 'to' => $to, 'limit' => 300]));
+        $baselineHttp = $this->http($this->observe($connection, $base.'/http/breakdown/urls', ['from' => $dayBefore, 'to' => $hourAgo, 'limit' => 300]));
+        $resources = $this->observe($connection, $base.'/resources/summary', ['from' => $hourAgo, 'to' => $to, 'aggs' => ['p95'], 'types' => ['cpu', 'memory']]);
+        $disk = $this->observe($connection, $base.'/resources/summary', ['from' => $now->subDay()->getTimestamp(), 'to' => $to, 'aggs' => ['min', 'max'], 'types' => ['disk']]);
+
+        return new SiteSignals(
+            environment: (string) $production['name'],
+            recentRequests: $recentHttp['requests'],
+            recentServerErrors: $recentHttp['server_errors'],
+            recentResponseMs: $recentHttp['response_ms'],
+            baselineRequests: $baselineHttp['requests'],
+            baselineServerErrors: $baselineHttp['server_errors'],
+            baselineResponseMs: $baselineHttp['response_ms'],
+            recentLogs: $this->logs($this->observe($connection, $base.'/logs/overview', ['from' => $hourAgo, 'to' => $to])),
+            baselineLogs: $this->logs($this->observe($connection, $base.'/logs/overview', ['from' => $dayBefore, 'to' => $hourAgo])),
+            instances: $this->instances($resources),
+            disks: $this->disks($disk),
+            slowestPages: $recentHttp['slowest'],
+        );
+    }
+
+    /**
+     * Upsun's observability endpoints, which take repeated `name[]` parameters.
+     *
+     * @param  array<string, int|list<string>>  $query
+     * @return array<mixed>|null null when the data isn't available for this environment or region
+     *
+     * @throws HostingUnavailable
+     */
+    private function observe(HostingConnection $connection, string $path, array $query): ?array
+    {
+        $parts = [];
+        foreach ($query as $name => $value) {
+            foreach ((array) $value as $item) {
+                $parts[] = (is_array($value) ? $name.'[]' : $name).'='.rawurlencode((string) $item);
+            }
+        }
+
+        try {
+            $response = $this->api($this->accessToken($connection->credential))->get($path.'?'.implode('&', $parts));
+        } catch (ConnectionException) {
+            throw new HostingUnavailable('Upsun could not be reached.');
+        } catch (CredentialRejected) {
+            throw new HostingUnavailable('Upsun no longer accepts this team\'s API token.');
+        }
+
+        // 501: the region has no such data, such as logs in some regions.
+        if (in_array($response->status(), [403, 404, 501], true)) {
+            return null;
+        }
+
+        if ($response->failed()) {
+            throw new HostingUnavailable('Upsun returned an error ('.$response->status().') for the site\'s monitoring data.');
+        }
+
+        return (array) $response->json();
+    }
+
+    /**
+     * @param  array<mixed>|null  $body
+     * @return array{requests: int, server_errors: int, response_ms: float|null, slowest: list<array{method: string, path: string, p96_ms: float, count: int}>}
+     */
+    private function http(?array $body): array
+    {
+        $timeline = collect($body['top_hits_timeline']['data'] ?? [])->filter(fn ($point) => is_array($point));
+        $pages = collect($body['breakdown']['data'] ?? [])->filter(fn ($page) => is_array($page) && is_numeric($page['count'] ?? null) && is_numeric($page['average'] ?? null));
+        $counted = (int) $pages->sum(fn (array $page) => (int) $page['count']);
+
+        return [
+            'requests' => (int) ($timeline->sum(fn (array $point) => (int) ($point['_total_count'] ?? 0)) ?: ($body['breakdown']['total'] ?? 0)),
+            'server_errors' => (int) $timeline->sum(fn (array $point) => (int) ($point['codes']['5XX'] ?? 0)),
+            // Weighted by request count across the busiest pages Upsun returns, in milliseconds.
+            'response_ms' => $counted > 0 ? round($pages->sum(fn (array $page) => (float) $page['average'] * (int) $page['count']) / $counted, 1) : null,
+            'slowest' => $pages
+                ->filter(fn (array $page) => (int) $page['count'] >= 5 && is_numeric($page['p_96'] ?? null))
+                ->sortByDesc(fn (array $page) => (float) $page['p_96'])
+                ->take(3)
+                ->map(fn (array $page) => [
+                    'method' => mb_substr(strtoupper((string) ($page['method'] ?? 'GET')), 0, 10),
+                    'path' => mb_substr((string) (parse_url((string) ($page['url'] ?? ''), PHP_URL_PATH) ?: '/'), 0, 200),
+                    'p96_ms' => round((float) $page['p_96'], 1),
+                    'count' => (int) $page['count'],
+                ])
+                ->values()
+                ->all(),
+        ];
+    }
+
+    /**
+     * @param  array<mixed>|null  $body
+     * @return array<string, int>|null
+     */
+    private function logs(?array $body): ?array
+    {
+        if ($body === null) {
+            return null;
+        }
+
+        $counts = [];
+        foreach ($body['data'] ?? [] as $point) {
+            foreach (is_array($point) ? ($point['values'] ?? []) : [] as $value) {
+                if (is_array($value) && is_string($value['severity'] ?? null)) {
+                    $level = strtolower($value['severity']);
+                    $counts[$level] = ($counts[$level] ?? 0) + (int) ($value['count'] ?? 0);
+                }
+            }
+        }
+
+        return $counts;
+    }
+
+    /**
+     * @param  array<mixed>|null  $body
+     * @return list<array{service: string, instance: string, cpu_p95: float|null, cpu_limit: float|null, memory_p95: float|null, memory_limit: float|null}>
+     */
+    private function instances(?array $body): array
+    {
+        $instances = [];
+        foreach ($body['data']['services'] ?? [] as $service => $members) {
+            foreach (is_array($members) ? $members : [] as $instance => $metrics) {
+                if (! is_array($metrics)) {
+                    continue;
+                }
+
+                $instances[] = [
+                    'service' => mb_substr((string) $service, 0, 60),
+                    'instance' => mb_substr((string) $instance, 0, 60),
+                    'cpu_p95' => $this->number($metrics['cpu_used']['p95'] ?? null),
+                    'cpu_limit' => $this->number($metrics['cpu_limit']['max'] ?? null),
+                    'memory_p95' => $this->number($metrics['memory_used']['p95'] ?? null),
+                    'memory_limit' => $this->number($metrics['memory_limit']['max'] ?? null),
+                ];
+            }
+        }
+
+        return $instances;
+    }
+
+    /**
+     * @param  array<mixed>|null  $body
+     * @return list<array{service: string, instance: string, mount: string, used: float, lowest_in_day: float, limit: float}>
+     */
+    private function disks(?array $body): array
+    {
+        $disks = [];
+        foreach ($body['data']['services'] ?? [] as $service => $members) {
+            foreach (is_array($members) ? $members : [] as $instance => $metrics) {
+                foreach (is_array($metrics['mountpoints'] ?? null) ? $metrics['mountpoints'] : [] as $mount => $disk) {
+                    $used = $this->number($disk['disk_used']['max'] ?? null);
+                    $limit = $this->number($disk['disk_limit']['max'] ?? null);
+
+                    if ($used === null || ! $limit) {
+                        continue;
+                    }
+
+                    $disks[] = [
+                        'service' => mb_substr((string) $service, 0, 60),
+                        'instance' => mb_substr((string) $instance, 0, 60),
+                        'mount' => mb_substr((string) $mount, 0, 120) ?: '/',
+                        'used' => $used,
+                        'lowest_in_day' => $this->number($disk['disk_used']['min'] ?? null) ?? $used,
+                        'limit' => $limit,
+                    ];
+                }
+            }
+        }
+
+        return $disks;
+    }
+
+    private function number(mixed $value): ?float
+    {
+        return is_numeric($value) ? (float) $value : null;
     }
 
     /** @param  array<string, mixed>  $environment */

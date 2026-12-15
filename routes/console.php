@@ -22,3 +22,6 @@ Schedule::command('pilot:plan-ahead')->dailyAt(config('pilot.jira.plan_ahead.at'
 
 // Emails whoever picked a task up once it has been waiting on them for a few minutes.
 Schedule::command('pilot:email-needs-you')->everyFiveMinutes()->withoutOverlapping();
+
+// Repositories with site watching on have their live site's numbers checked against simple rules.
+Schedule::command('pilot:watch-sites')->everyFifteenMinutes()->withoutOverlapping();

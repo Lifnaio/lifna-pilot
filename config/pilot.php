@@ -2,6 +2,7 @@
 
 use App\Services\Hosting\Lifna\LifnaProvider;
 use App\Services\Hosting\Upsun\UpsunProvider;
+use App\Services\Logs\Logzio\LogzioProvider;
 
 return [
 
@@ -76,6 +77,13 @@ return [
 
         // Prefills the Lifna address on the Hosting settings page. Teams can enter any Lifna installation.
         'lifna_url' => env('PILOT_LIFNA_URL'),
+    ],
+
+    'logs' => [
+        // Log search services teams can connect, read-only. Each implements App\Services\Logs\LogProvider.
+        'providers' => [
+            LogzioProvider::class,
+        ],
     ],
 
     // Paid plans for Lifna-managed Pilot (docs/billing.md). Off unless the operator turns it on, so a

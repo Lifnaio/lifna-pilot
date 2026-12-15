@@ -10,7 +10,6 @@ use App\Models\User;
 use App\Services\Reports\SpendReport;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Figures across every team for the super admin area. Counts and estimated costs only: task
@@ -99,7 +98,16 @@ class PlatformOverview
         return $series;
     }
 
-    public function teams(?string $search): LengthAwarePaginator
+    /** @return array{teams: int, workspaces: int} */
+    public function teamCounts(): array
+    {
+        $counts = Organisation::query()->selectRaw('personal, count(*) as total')->groupBy('personal')->pluck('total', 'personal');
+
+        return ['teams' => (int) ($counts[0] ?? 0), 'workspaces' => (int) ($counts[1] ?? 0)];
+    }
+
+    /** Real teams, or with $personal the one-person workspaces, which would otherwise crowd the list. */
+    public function teams(?string $search, bool $personal = false): LengthAwarePaginator
     {
         $spend = $this->spend->perOrganisation(now()->startOfMonth(), now());
 
@@ -108,6 +116,9 @@ class PlatformOverview
             ->addSelect(['tasks_count' => Task::selectRaw('count(*)')
                 ->join('projects', 'projects.id', '=', 'tasks.project_id')
                 ->whereColumn('projects.organisation_id', 'organisations.id')])
+            ->where('personal', $personal)
+            // Workspaces are named after their owner, so two people with the same name look alike without an email.
+            ->when($personal, fn ($q) => $q->with('members:users.id,users.email'))
             ->when(filled($search), fn ($q) => $q->where('name', 'like', '%'.addcslashes((string) $search, '%_\\').'%'))
             ->orderByDesc('created_at')
             ->orderByDesc('id')
@@ -144,8 +155,6 @@ class PlatformOverview
 
         return User::query()
             ->withCount('organisations')
-            // Only database sessions record when someone was last active.
-            ->when(config('session.driver') === 'database', fn ($q) => $q->addSelect(['last_active' => DB::table('sessions')->selectRaw('max(last_activity)')->whereColumn('sessions.user_id', 'users.id')]))
             ->when(filled($search), fn ($q) => $q->where(fn ($q) => $q->where('name', 'like', $term)->orWhere('email', 'like', $term)))
             ->orderByDesc('created_at')
             ->orderByDesc('id')

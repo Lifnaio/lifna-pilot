@@ -98,48 +98,43 @@
                             @endif
                         </x-slot:trailing></x-sidebar.link>
                         @if ($isCurrent)
-                            <div class="space-y-0.5 pl-6 group-data-[collapsed=true]/sidebar:hidden">
+                            <div class="space-y-0.5 pl-5 group-data-[collapsed=true]/sidebar:hidden">
                                 @forelse ($sidebarTasks as $item)
                                     @php($sidebarTask = $item['task'])
                                     @php($state = $item['state'])
                                     @php($isCurrentTask = request()->route('task') instanceof \App\Models\Task && request()->route('task')->is($sidebarTask))
                                     @php($startsGroup = $loop->first ? $item['mine'] : ($sidebarTasks[$loop->index - 1]['mine'] && ! $item['mine']))
                                     @if ($startsGroup)
-                                        <p @class(['px-3 pb-0.5 text-[0.6875rem] font-semibold uppercase tracking-wide', 'pt-1 text-amber-700' => $item['mine'], 'pt-2 text-slate-400' => ! $item['mine']])>{{ $item['mine'] ? 'Needs you' : 'Other tasks' }}</p>
+                                        <p @class(['px-2 pb-1 text-[0.6875rem] font-medium text-slate-500', 'pt-1' => $loop->first, 'pt-3' => ! $loop->first])>{{ $item['mine'] ? 'Needs you' : 'Other tasks' }}</p>
                                     @endif
-                                    <a href="{{ route('projects.tasks.show', [$sidebarProject, $sidebarTask]) }}" title="{{ $sidebarTask->title }} · {{ $state['label'] }}" data-task-state="{{ $state['group'] }}" @class([
-                                        'flex items-start gap-2 rounded-lg px-3 py-1.5 text-xs transition-colors',
-                                        'bg-purple-50 text-purple-800' => $isCurrentTask,
-                                        'text-slate-600 hover:bg-white/70 hover:text-slate-900' => ! $isCurrentTask,
+                                    <a href="{{ route('projects.tasks.show', [$sidebarProject, $sidebarTask]) }}" title="{{ $sidebarTask->title }} · {{ $state['label'] }}" data-task-state="{{ $state['group'] }}" @if ($isCurrentTask) aria-current="page" @endif @class([
+                                        'flex items-start gap-2.5 rounded-lg px-2 py-1.5 transition-colors',
+                                        'bg-white shadow-sm ring-1 ring-slate-200' => $isCurrentTask,
+                                        'hover:bg-white/70' => ! $isCurrentTask,
                                     ])>
-                                        <iconify-icon icon="{{ $state['icon'] }}" data-task-status="{{ $sidebarTask->status }}" aria-hidden="true" @class([
-                                            'mt-px shrink-0 text-sm',
-                                            'text-amber-600' => $state['group'] === 'needs_you',
-                                            'text-purple-500' => $state['group'] === 'working',
-                                            'text-emerald-600' => $state['group'] === 'in_review',
-                                            'text-slate-400' => $state['group'] === 'done',
-                                            // Spins only while the agent is busy, the one state where nobody needs to act.
-                                            'animate-spin' => $state['icon'] === 'lucide:loader-circle',
-                                        ])></iconify-icon>
+                                        {{-- Amber is the only attention colour; purple pulses only while the agent is busy. --}}
+                                        <x-lifna::status-dot size="sm" class="mt-[0.4375rem]" data-task-status="{{ $sidebarTask->status }}" aria-hidden="true"
+                                            :tone="match ($state['group']) { 'needs_you' => 'warning', 'working' => 'running', default => 'neutral' }"
+                                            :pulse="$state['group'] === 'working'" />
                                         <span class="min-w-0 flex-1">
-                                            <span class="flex items-center gap-1">
-                                                <span @class(['truncate', 'font-medium' => $isCurrentTask || $item['mine']])>{{ $sidebarTask->title }}</span>
+                                            <span class="flex items-start gap-1">
+                                                <span @class(['line-clamp-2 text-[0.8125rem] leading-snug', 'font-medium text-slate-900' => $isCurrentTask, 'text-slate-800' => ! $isCurrentTask])>{{ $sidebarTask->title }}</span>
                                                 @if ($sidebarTask->shared_with_count)
-                                                    <iconify-icon icon="lucide:users" class="ml-auto flex-shrink-0 text-slate-400" title="Shared task" data-shared-task></iconify-icon>
+                                                    <iconify-icon icon="lucide:users" class="ml-auto mt-0.5 flex-shrink-0 text-xs text-slate-400" title="Shared task" data-shared-task></iconify-icon>
                                                     <span class="sr-only">(shared)</span>
                                                 @endif
                                             </span>
-                                            <span @class(['block truncate text-[0.6875rem]', 'text-amber-700' => $state['group'] === 'needs_you', 'text-slate-400' => $state['group'] !== 'needs_you'])>{{ $state['label'] }}</span>
+                                            <span class="block truncate text-xs text-slate-500">{{ $state['label'] }}</span>
                                         </span>
                                     </a>
                                 @empty
                                     <p class="px-3 py-1 text-xs text-slate-400">No tasks yet</p>
                                 @endforelse
                                 @if ($sidebarMoreTasks)
-                                    <a href="{{ route('projects.show', $sidebarProject) }}" class="block rounded-lg px-3 py-1 text-xs text-slate-500 hover:bg-white/70 hover:text-purple-700">{{ $sidebarMoreTasks }} more</a>
+                                    <a href="{{ route('projects.show', $sidebarProject) }}" class="block rounded-lg px-2 py-1 text-xs text-slate-500 hover:bg-white/70 hover:text-purple-700">{{ $sidebarMoreTasks }} more</a>
                                 @endif
                                 @can('createTask', $sidebarProject)
-                                    <a href="{{ route('projects.tasks.create', $sidebarProject) }}" class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-slate-500 hover:bg-white/70 hover:text-purple-700">
+                                    <a href="{{ route('projects.tasks.create', $sidebarProject) }}" class="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-slate-500 hover:bg-white/70 hover:text-purple-700">
                                         <iconify-icon icon="lucide:plus"></iconify-icon> New task
                                     </a>
                                 @endcan

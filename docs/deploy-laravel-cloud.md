@@ -45,7 +45,8 @@ php artisan migrate --force
 | `SESSION_DRIVER` | `redis` | Sessions in Valkey rather than MySQL |
 | `SESSION_DOMAIN` | leave unset | A domain would break the `__Host-` cookie and share it with `*.lifna.io` |
 | `PILOT_REGISTRATION` | `true` until your own account exists, then `false` | Stops strangers signing up while Pilot is private |
-| `PILOT_SUPPORT_EMAIL` | The inbox that answers support, such as `support@lifna.io` | Messages from **Help and support → Contact support** are emailed here, with the sender as reply-to. The form is hidden until this is set |
+| `PILOT_SUPPORT_EMAIL` | `support@lifna.io` | Messages from **Help and support → Contact Lifna support** are emailed here, with the sender as reply-to. The form is hidden until this is set |
+| `PILOT_OPERATOR_NAME` | `Lifna` | Names who runs this installation on the privacy page, and makes the Help page say "Contact Lifna support" instead of "Ask whoever runs this Pilot installation" |
 | `MAIL_MAILER` | `smtp` | |
 | `MAIL_SCHEME` | `smtps` | |
 | `MAIL_HOST` | `smtp.resend.com` | Resend over SMTP; no extra package needed |

@@ -209,3 +209,35 @@ test('sending is rate limited', function () {
 test('the privacy page explains what happens to support messages', function () {
     $this->get('/privacy')->assertOk()->assertSee('Support messages');
 });
+
+test('on a hosted install the help page offers the operator\'s own support team', function () {
+    config(['pilot.privacy.operator' => 'Lifna']);
+    [$user] = supportMember();
+
+    $this->actingAs($user)->get('/help')
+        ->assertOk()
+        ->assertSee('Contact Lifna support')
+        ->assertSee('Send the Lifna support team a message')
+        ->assertDontSee('whoever runs this Pilot installation');
+    $this->actingAs($user)->get(route('help.show', 'getting-started'))->assertSee('Contact Lifna support');
+    $this->actingAs($user)->get('/support')->assertSee('Contact Lifna support')->assertSee('Send message');
+});
+
+test('a hosted install without a support address never tells people to ask whoever runs it', function () {
+    config(['pilot.privacy.operator' => 'Lifna', 'pilot.support.email' => null]);
+    [$user] = supportMember();
+
+    $this->actingAs($user)->get('/help')
+        ->assertOk()
+        ->assertSee('Lifna support can&#039;t take messages from Pilot just yet', false)
+        ->assertDontSee('whoever runs this Pilot installation')
+        ->assertDontSee('hasn&#039;t set up a support address', false);
+    $this->actingAs($user)->get('/support')->assertOk()->assertDontSee('Send message')->assertDontSee('Your team&#039;s owner or admin will know who runs it', false);
+});
+
+test('a self-hosted install without an operator keeps the generic wording', function () {
+    config(['pilot.privacy.operator' => null, 'pilot.support.email' => null]);
+    [$user] = supportMember();
+
+    $this->actingAs($user)->get('/help')->assertSee('Ask whoever runs this Pilot installation for help.');
+});

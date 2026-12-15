@@ -84,7 +84,7 @@ return [
         ],
     ],
 
-    // Messages from the Contact support form are emailed here. Leave empty and the form tells people to ask whoever runs this installation instead.
+    // Messages from the Contact support form are emailed here. Leave empty and the form is hidden. With PILOT_OPERATOR_NAME set, the Help page names the operator's support team instead of "whoever runs this installation".
     'support' => [
         'email' => env('PILOT_SUPPORT_EMAIL'),
     ],

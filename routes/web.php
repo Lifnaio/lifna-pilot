@@ -20,6 +20,7 @@ use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\JiraCommentController;
 use App\Http\Controllers\JiraConnectionController;
 use App\Http\Controllers\JiraIssueController;
+use App\Http\Controllers\LifnaConnectionController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\OrganisationSwitchController;
 use App\Http\Controllers\ProjectController;
@@ -151,6 +152,8 @@ Route::middleware('auth')->group(function () {
     Route::delete('/settings/workflows/{workflow}', [WorkflowController::class, 'destroy'])->name('settings.workflows.destroy');
 
     Route::get('/settings/hosting', [HostingSettingsController::class, 'show'])->name('settings.hosting');
+    Route::post('/settings/hosting/lifna/connect', [LifnaConnectionController::class, 'start'])->middleware('throttle:10,1')->name('settings.hosting.lifna.connect');
+    Route::get('/settings/hosting/lifna/callback', [LifnaConnectionController::class, 'callback'])->name('settings.hosting.lifna.callback');
     Route::put('/settings/hosting/{provider}', [HostingSettingsController::class, 'update'])->name('settings.hosting.update');
     Route::delete('/settings/hosting/{provider}', [HostingSettingsController::class, 'destroy'])->name('settings.hosting.destroy');
 

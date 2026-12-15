@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\Hosting\Lifna\LifnaProvider;
 use App\Services\Hosting\Upsun\UpsunProvider;
 
 return [
@@ -63,7 +64,11 @@ return [
         // Hosting platforms teams can connect, read-only. Each implements App\Services\Hosting\HostingProvider.
         'providers' => [
             UpsunProvider::class,
+            LifnaProvider::class,
         ],
+
+        // Prefills the Lifna address on the Hosting settings page. Teams can enter any Lifna installation.
+        'lifna_url' => env('PILOT_LIFNA_URL'),
     ],
 
     // Paid plans for Lifna-managed Pilot (docs/billing.md). Off unless the operator turns it on, so a

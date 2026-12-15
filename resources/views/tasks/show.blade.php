@@ -72,6 +72,9 @@
                     @if ($task->pull_request_url)
                         <div><dt class="text-xs text-slate-500">{{ $task->repository?->isGitLab() ? 'Merge request' : 'Pull request' }}</dt><dd><a href="{{ $task->pull_request_url }}" class="inline-flex items-center gap-1 font-medium text-purple-700 hover:underline" target="_blank" rel="noopener"><iconify-icon icon="lucide:git-pull-request"></iconify-icon> {{ $task->repository?->isGitLab() ? '!' : '#' }}{{ $task->pull_request_number }}</a></dd></div>
                     @endif
+                    @if ($devixarUrl)
+                        <div><dt class="text-xs text-slate-500">Repository</dt><dd><a href="{{ $devixarUrl }}" class="inline-flex items-center gap-1 font-medium text-purple-700 hover:underline" data-open-in-devixar><iconify-icon icon="lucide:code-xml"></iconify-icon> Open in Devixar</a>@if ($task->branch)<span class="block text-xs text-slate-500">Switch to <code>{{ $task->branch }}</code> to see Pilot's changes.</span>@endif</dd></div>
+                    @endif
                     <div><dt class="text-xs text-slate-500">Source</dt><dd class="text-slate-800">
                         @if ($task->external_url)
                             <a href="{{ $task->external_url }}" class="inline-flex items-center gap-1 font-medium text-purple-700 hover:underline" target="_blank" rel="noopener"><iconify-icon icon="lucide:circle-dot"></iconify-icon> {{ $task->sourceLabel() }}</a>

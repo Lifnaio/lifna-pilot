@@ -6,6 +6,7 @@ use App\Http\Requests\StoreTaskRequest;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
+use App\Services\Accounts\DevixarLinks;
 use App\Services\Billing\Billing;
 use App\Services\Hosting\PreviewFinder;
 use App\Services\Tasks\ConflictResolver;
@@ -80,6 +81,7 @@ class TaskController extends Controller
             'canShare' => $canShare,
             'shareCandidates' => $canShare ? $this->collaborators->candidates($task) : collect(),
             'mentionPeople' => $this->mentionPeople($request, $task, $canShare),
+            'devixarUrl' => $task->repository ? app(DevixarLinks::class)->url($request->user(), $task->repository) : null,
         ]);
     }
 

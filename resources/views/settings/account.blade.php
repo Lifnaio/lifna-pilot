@@ -43,6 +43,21 @@
             </form>
         </x-lifna::card>
 
+        <x-lifna::card title="Open in Devixar" subtitle="If you use the Devixar editor, tasks can open their repository on your computer with one click." data-devixar-settings>
+            <form method="POST" action="{{ route('settings.account.editor') }}" class="space-y-4">
+                @csrf
+                @method('PUT')
+                <div>
+                    <x-lifna::label for="devixar_folder">Folder your repositories are in</x-lifna::label>
+                    <x-lifna::input id="devixar_folder" name="devixar_folder" maxlength="500" spellcheck="false" autocomplete="off" class="font-mono" placeholder="/home/you/Sites"
+                        :value="old('devixar_folder', $user->devixar_folder)" :invalid="$errors->has('devixar_folder')" />
+                    <x-lifna::field-error :messages="$errors->get('devixar_folder')" />
+                    <p class="mt-1 text-xs text-slate-500">The full path on your computer. Pilot adds the repository's name, so <code>acme/shop</code> opens <code>/home/you/Sites/shop</code>. Only you see it. Leave it empty to turn this off.</p>
+                </div>
+                <x-lifna::button variant="secondary" icon="lucide:check">Save editor settings</x-lifna::button>
+            </form>
+        </x-lifna::card>
+
         <x-lifna::card title="Password" subtitle="Changing your password signs you out of Pilot in every other browser.">
             @php($passwordErrors = $errors->getBag('updatePassword'))
             <form method="POST" action="{{ route('user-password.update') }}" class="space-y-4" data-password-form>

@@ -2,6 +2,7 @@
 
 use App\Services\Hosting\Lifna\LifnaProvider;
 use App\Services\Hosting\Upsun\UpsunProvider;
+use App\Services\Hosting\Vallic\VallicProvider;
 use App\Services\Logs\Logzio\LogzioProvider;
 
 return [
@@ -22,6 +23,8 @@ return [
 
         // Small jobs such as naming a task use the cheapest model.
         'small_model' => 'claude-haiku-5-5',
+        // Writes and updates each repository's notes (A34). Set it empty to turn repository notes off.
+        'notes_model' => env('PILOT_NOTES_MODEL', 'claude-haiku-5-5'),
 
         // Caps what one reply and one task can spend, so a long chat can't run up a surprise bill.
         'max_reply_tokens' => (int) env('PILOT_MAX_REPLY_TOKENS', 8000),
@@ -70,6 +73,7 @@ return [
         // Hosting platforms teams can connect, read-only. Each implements App\Services\Hosting\HostingProvider.
         'providers' => [
             UpsunProvider::class,
+            VallicProvider::class,
             LifnaProvider::class,
         ],
 

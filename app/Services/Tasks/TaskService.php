@@ -165,11 +165,19 @@ class TaskService
         return $repository ? $this->workflows->currentVersionFor($repository)->id : null;
     }
 
-    /** @param  list<UploadedFile>  $images  screenshots to attach */
-    public function sendMessage(Task $task, User $actor, string $body, array $images = []): TaskMessage
+    /**
+     * @param  bool  $fixAndPush  the sender asks for the change straight away: the plan that answers this message
+     *                            counts as approved by them and is pushed to the open pull request (decision A35)
+     * @param  list<UploadedFile>  $images  screenshots to attach
+     */
+    public function sendMessage(Task $task, User $actor, string $body, bool $fixAndPush = false, array $images = []): TaskMessage
     {
         if ($task->isWaitingForPickup()) {
             throw new InvalidArgumentException('Pick up this ticket first.');
+        }
+
+        if ($fixAndPush && ! $this->canFixAndPush($task, $actor)) {
+            throw new InvalidArgumentException('Fix and push is for plan approvers on a task with an open pull request.');
         }
 
         if ($task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists()) {
@@ -186,16 +194,21 @@ class TaskService
 
         $prepared = $this->images->prepare($images);
 
-        $message = DB::transaction(function () use ($task, $actor, $body, $prepared) {
+        $message = DB::transaction(function () use ($task, $actor, $body, $fixAndPush, $prepared) {
             $message = $task->messages()->create([
                 'user_id' => $actor->id,
                 'role' => TaskMessage::ROLE_USER,
                 'body' => $body,
+                'fix_and_push' => $fixAndPush,
             ]);
             $this->images->store($message, $actor, $prepared);
 
             return $message;
         });
+
+        if ($fixAndPush) {
+            $this->audit->record($task->project->organisation, $actor, 'task.fix_and_push_requested', $task, ['pull_request' => $task->pull_request_number]);
+        }
 
         $task->touch();
         $this->askAgent($task);
@@ -214,7 +227,16 @@ class TaskService
             throw new InvalidArgumentException('These questions have already been answered.');
         }
 
-        return $this->sendMessage($task, $actor, AgentQuestions::answerBody($questions->questions, $answers, $note));
+        // Answering the agent's questions about a Fix and push message keeps that go-ahead, for its own sender only.
+        $asked = $task->messages()->where('id', '<', $questions->id)->where('role', TaskMessage::ROLE_USER)->reorder('id', 'desc')->first();
+        $fixAndPush = $asked && $asked->fix_and_push && $asked->user_id === $actor->id && $this->canFixAndPush($task, $actor);
+
+        return $this->sendMessage($task, $actor, AgentQuestions::answerBody($questions->questions, $answers, $note), $fixAndPush);
+    }
+
+    public function canFixAndPush(Task $task, User $actor): bool
+    {
+        return ! $task->isTriage() && $task->hasOpenPullRequest() && $actor->can('approvePlan', $task->project);
     }
 
     public function retry(Task $task): void

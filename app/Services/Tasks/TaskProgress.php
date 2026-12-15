@@ -76,7 +76,12 @@ class TaskProgress
                 Task::STATUS_PLAN_READY => 'a follow-up plan is waiting for approval',
                 Task::STATUS_IMPLEMENTING => 'Pilot is adding a commit',
                 Task::STATUS_APPROVED => 'the follow-up commit needs a retry',
-                default => $gitlab ? 'waiting for review in GitLab' : 'waiting for review in GitHub',
+                default => match ($task->checks_state) {
+                    Task::CHECKS_FAILING => 'checks failing: '.$task->checks_failing,
+                    Task::CHECKS_PENDING => 'checks running',
+                    Task::CHECKS_UNREADABLE => "Pilot can't read its checks. The GitHub App needs read-only Checks access",
+                    default => $gitlab ? 'waiting for review in GitLab' : 'waiting for review in GitHub',
+                },
             }, null),
             $task->status === Task::STATUS_MERGED => $this->step('pull_request', "{$kind} reviewed", self::DONE, $number, null),
             $task->status === Task::STATUS_PR_CLOSED => $this->step('pull_request', "{$kind} closed", self::FAILED, "{$number} was closed without merging", null),

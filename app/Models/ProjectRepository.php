@@ -106,4 +106,10 @@ class ProjectRepository extends Model
     {
         return $this->belongsTo(GitHubInstallation::class, 'github_installation_id');
     }
+
+    /** @return HasMany<RepositoryNote, $this> Every version, newest last. */
+    public function notes(): HasMany
+    {
+        return $this->hasMany(RepositoryNote::class)->orderBy('id');
+    }
 }

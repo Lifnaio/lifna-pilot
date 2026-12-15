@@ -38,11 +38,23 @@
                     @endif
                 </div>
             </div>
+        @elseif ($message->isFromJira())
+            {{-- Comments on the Jira ticket, shown apart from the team's own messages. --}}
+            <div class="flex gap-3" data-jira-activity>
+                <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-blue-600 text-white"><iconify-icon icon="lucide:ticket" class="text-sm"></iconify-icon></span>
+                <div class="min-w-0 flex-1">
+                    <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">Jira</span> · {{ $message->created_at->diffForHumans() }}</p>
+                    <div class="mt-1 rounded-2xl rounded-tl-sm bg-slate-50 px-4 py-3 text-sm leading-relaxed text-slate-800 ring-1 ring-slate-200
+                        [&_a]:text-purple-700 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-slate-300 [&_blockquote]:pl-3 [&_blockquote]:text-slate-700 [&_p]:my-2 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+                        {!! \Illuminate\Support\Str::markdown((string) $message->body, ['html_input' => 'escape', 'allow_unsafe_links' => false]) !!}
+                    </div>
+                </div>
+            </div>
         @elseif ($message->role === \App\Models\TaskMessage::ROLE_USER)
             <div class="flex gap-3">
                 <x-avatar :user="$message->user" class="h-8 w-8 rounded-full bg-purple-100 text-xs font-semibold text-purple-800" />
                 <div class="min-w-0 flex-1">
-                    <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">{{ $message->user?->name ?? 'A former member' }}</span> · {{ $message->created_at->diffForHumans() }}</p>
+                    <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">{{ $message->user?->name ?? 'A former member' }}</span> · {{ $message->created_at->diffForHumans() }}@if ($message->fix_and_push) · <span class="inline-flex items-center gap-1 font-medium text-purple-700" data-fix-and-push-message><iconify-icon icon="lucide:git-commit-horizontal"></iconify-icon> Fix and push</span>@endif</p>
                     @if (filled($message->body))
                         <div class="mt-1 whitespace-pre-line rounded-2xl rounded-tl-sm bg-white px-4 py-3 text-sm text-slate-800 shadow-sm ring-1 ring-slate-200">{{ $message->body }}</div>
                     @endif

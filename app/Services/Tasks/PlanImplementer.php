@@ -18,6 +18,7 @@ use App\Services\GitLab\GitLabProvider;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Reports\BudgetGuard;
 use App\Services\Repositories\BranchNamer;
+use App\Services\Repositories\RepositoryNotes;
 use App\Services\Repositories\RepositoryPaths;
 use App\Services\Repositories\RepositoryUnavailable;
 use Illuminate\Http\Client\RequestException;
@@ -73,6 +74,7 @@ class PlanImplementer
         private readonly AnthropicChat $chat,
         private readonly GitHubApp $github,
         private readonly RepositoryContext $context,
+        private readonly RepositoryNotes $notes,
         private readonly BranchNamer $branches,
         private readonly BudgetGuard $budget,
         private readonly RepositoryTools $tools,
@@ -116,7 +118,7 @@ class PlanImplementer
         $installationId = $gitlab ? 0 : (int) $repository->installation->installation_id;
         $system = [
             ['text' => self::INSTRUCTIONS],
-            ['text' => "<repository_context>\n".($this->context->overview($repository) ?? 'Not available.')."\n</repository_context>", 'cache' => true],
+            ['text' => "<repository_context>\n".($this->context->overview($repository) ?? 'Not available.')."\n</repository_context>".(($notes = $this->notes->forPrompt($repository)) ? "\n\n{$notes}" : ''), 'cache' => true],
         ];
         $followUp = $task->hasOpenPullRequest();
         $planText = "Task: {$task->title}\n\n{$task->description}\n\nApproved plan (v{$plan->version}):\n{$plan->body}";
@@ -227,7 +229,9 @@ class PlanImplementer
             throw $e;
         }
 
-        $task->update(['status' => Task::STATUS_PR_OPEN, 'branch' => $branch, 'pull_request_number' => $pr['number'], 'pull_request_url' => $pr['url']]);
+        $task->update(['status' => Task::STATUS_PR_OPEN, 'branch' => $branch, 'pull_request_number' => $pr['number'], 'pull_request_url' => $pr['url'],
+            // Ticket comments from now on are feedback on this pull request.
+            'jira_comments_since' => $task->source === Task::SOURCE_JIRA ? now() : null]);
         $this->followThrough->reached($task, JiraProjectLink::STAGE_PR_OPENED);
 
         return "I've opened [pull request #{$pr['number']}]({$pr['url']}) on `{$branch}` with these changes:\n\n"
@@ -274,7 +278,8 @@ class PlanImplementer
             Log::info('Follow-up comment failed', ['task_id' => $task->id, 'error' => $e->getMessage()]);
         }
 
-        $task->update(['status' => Task::STATUS_PR_OPEN]);
+        // A new head commit: its checks start again.
+        $task->update(['status' => Task::STATUS_PR_OPEN, 'checks_state' => Task::CHECKS_PENDING, 'checks_sha' => $sha, 'checks_failing' => null]);
         $task->setApprovalsAside();
 
         return "I've pushed `{$short}` to [pull request #{$task->pull_request_number}]({$task->pull_request_url}) with these changes:\n\n"

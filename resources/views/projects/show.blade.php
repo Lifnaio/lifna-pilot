@@ -22,6 +22,9 @@
                             <p class="text-xs text-amber-700">Pilot can't read this repository: the GitLab token that linked it was removed. Remove it and add it again with your own token.</p>
                         @endif
                     </div>
+                    <a href="{{ route('projects.repositories.notes', [$project, $repository]) }}" class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-purple-700" title="Repository notes" aria-label="Notes for {{ $repository->full_name }}">
+                        <iconify-icon icon="lucide:notebook-pen"></iconify-icon>
+                    </a>
                     @if ($canUpdate)
                         <a href="{{ route('projects.repositories.settings', [$project, $repository]) }}" class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-purple-700" title="Repository settings" aria-label="Settings for {{ $repository->full_name }}">
                             <iconify-icon icon="lucide:settings-2"></iconify-icon>

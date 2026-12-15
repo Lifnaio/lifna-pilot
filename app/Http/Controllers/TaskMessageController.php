@@ -27,6 +27,7 @@ class TaskMessageController extends Controller
         $this->authorize('chat', $task);
         $data = $request->validate([
             'body' => ['required_without:images', 'nullable', 'string', 'max:20000'],
+            'fix_and_push' => ['nullable', 'boolean'],
             'images' => ['array', 'max:'.config('pilot.chat_images.per_message')],
             // The service checks the bytes; this only stops oversized uploads early.
             'images.*' => ['file', 'max:'.intdiv((int) config('pilot.chat_images.max_bytes'), 1024)],
@@ -50,7 +51,7 @@ class TaskMessageController extends Controller
                 return back()->withInput()->with('error', 'Notes to teammates can\'t carry screenshots yet. Send the screenshot to the agent without the @mention, or the note without the screenshot.');
             }
 
-            $this->tasks->sendMessage($task, $request->user(), $body, $images);
+            $this->tasks->sendMessage($task, $request->user(), $body, (bool) ($data['fix_and_push'] ?? false), $images);
         } catch (InvalidArgumentException $e) {
             return back()->withInput()->with('error', $e->getMessage());
         }

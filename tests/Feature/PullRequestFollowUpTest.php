@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\AI\AnthropicChat;
 use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\PlanService;
+use App\Services\Tasks\TaskService;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -95,6 +96,15 @@ function reviewPayload(array $review = [], array $overrides = []): array
     ], ['review' => $review], $overrides);
 }
 
+function failingChecks(bool $stillRunning = false): void
+{
+    config()->set('testing.check_runs', array_filter([
+        ['id' => 71, 'name' => 'tests', 'status' => 'completed', 'conclusion' => 'failure', 'app' => ['slug' => 'github-actions'], 'output' => ['title' => '1 test failed', 'summary' => '', 'text' => null]],
+        ['id' => 72, 'name' => 'lint', 'status' => 'completed', 'conclusion' => 'success', 'app' => ['slug' => 'github-actions'], 'output' => []],
+        $stillRunning ? ['id' => 73, 'name' => 'security', 'status' => 'in_progress', 'conclusion' => null, 'app' => ['slug' => 'github-actions'], 'output' => []] : null,
+    ]));
+}
+
 function checkSuitePayload(string $sha = 'head456', int $id = 3001): array
 {
     return [
@@ -135,10 +145,12 @@ beforeEach(function () {
 
             return $content === null ? Http::response('', 404) : Http::response($content);
         },
-        'api.github.com/repos/acme/shop/commits/head456/check-runs*' => Http::response(['check_runs' => [
-            ['id' => 71, 'name' => 'tests', 'conclusion' => 'failure', 'app' => ['slug' => 'github-actions'], 'output' => ['title' => '1 test failed', 'summary' => '', 'text' => null]],
-            ['id' => 72, 'name' => 'lint', 'conclusion' => 'success', 'app' => ['slug' => 'github-actions'], 'output' => []],
-        ]]),
+        // Passing unless a test sets testing.check_runs (see failingChecks()).
+        'api.github.com/repos/acme/shop/commits/head456/check-runs*' => fn () => config('testing.checks_forbidden')
+            ? Http::response(['message' => 'Resource not accessible by integration'], 403)
+            : Http::response(['check_runs' => config('testing.check_runs', [
+                ['id' => 72, 'name' => 'lint', 'status' => 'completed', 'conclusion' => 'success', 'app' => ['slug' => 'github-actions'], 'output' => []],
+            ])]),
         'api.github.com/repos/acme/shop/check-runs/71/annotations*' => Http::response([
             ['path' => 'tests/DocsTest.php', 'start_line' => 12, 'annotation_level' => 'failure', 'message' => 'Failed asserting that CLAUDE.md mentions composer test.'],
         ]),
@@ -284,10 +296,11 @@ test('failed checks on the latest commit are fixed on the same pull request with
     fakeFollowUpWrites();
     $sent = followUpFakeClaude(followUpClaude("The test expects the command.\n\n<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"), ...followUpEdits());
 
+    failingChecks();
     followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
 
     $activity = $task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->sole();
-    expect($activity->external_id)->toBe('checks:3001')
+    expect($activity->external_id)->toBe('checks:head456')
         ->and($activity->body)->toContain('Checks failed')->toContain('`head456`')
         ->toContain('### tests')->toContain('1 test failed')
         ->toContain('`tests/DocsTest.php:12`')->toContain('Failed asserting that CLAUDE.md mentions composer test.')
@@ -335,10 +348,11 @@ test('when the workflow leaves failed checks to people, Pilot reports them but d
     changeWorkflow($task->repository, $user, ['code_review' => ['fix_failed_checks' => false]]);
     $sent = followUpFakeClaude();
 
+    failingChecks();
     followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
 
     expect($sent)->toHaveCount(0)
-        ->and($task->messages()->where('external_id', 'checks:3001')->sole()->body)->toContain('Checks failed')->toContain("doesn't let Pilot fix failed checks on its own")
+        ->and($task->messages()->where('external_id', 'checks:head456')->sole()->body)->toContain('Checks failed')->toContain("doesn't let Pilot fix failed checks on its own")
         ->and($task->plans()->count())->toBe(0)
         ->and(AuditEvent::where('action', 'task.plan_approved_automatically')->exists())->toBeFalse();
 });
@@ -347,6 +361,7 @@ test('a plan answering failed checks waits for approval when the workflow says s
     [$user, , $task] = followUpTeam();
     changeWorkflow($task->repository, $user, ['code_review' => ['fix_failed_checks' => false]]);
     followUpFakeClaude();
+    failingChecks();
     followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
 
     // Even a plan written straight after the checks report needs a person.
@@ -372,6 +387,7 @@ test('failed checks on an older commit are ignored', function () {
     [, , $task] = followUpTeam();
     $sent = followUpFakeClaude();
 
+    failingChecks();
     followUpWebhook('check_suite', checkSuitePayload('old123'))->assertNoContent();
 
     expect($task->messages()->count())->toBe(0)->and($sent)->toHaveCount(0);
@@ -384,9 +400,10 @@ test('after three rounds of failed checks Pilot stops drafting fixes on its own'
     }
     $sent = followUpFakeClaude();
 
+    failingChecks();
     followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
 
-    expect($task->messages()->where('external_id', 'checks:3001')->sole()->body)->toContain("won't draft another fix on its own")
+    expect($task->messages()->where('external_id', 'checks:head456')->sole()->body)->toContain("won't fix them on its own again")
         ->and($sent)->toHaveCount(0)
         ->and($task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->count())->toBe(0);
 });
@@ -659,4 +676,202 @@ test('a stalled conflict resolution returns the task to pull request open, not a
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
 
     expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
+});
+
+test('failed checks are found even when GitHub leaves the pull request off the run, as for pushes', function (string $event, array $payload) {
+    [, , $task] = followUpTeam();
+    failingChecks();
+    followUpFakeClaude(followUpClaude('The tests need the command; nothing else to change yet.'));
+
+    followUpWebhook($event, $payload)->assertNoContent();
+
+    expect($task->messages()->where('external_id', 'checks:head456')->exists())->toBeTrue()
+        ->and($task->fresh()->checks_state)->toBe(Task::CHECKS_FAILING);
+})->with([
+    'check suite from a push' => ['check_suite', ['action' => 'completed', 'repository' => ['id' => 555], 'check_suite' => ['id' => 5, 'conclusion' => 'failure', 'head_branch' => 'pilot/task-1-docs', 'head_sha' => 'head456', 'pull_requests' => []]]],
+    'workflow run' => ['workflow_run', ['action' => 'completed', 'repository' => ['id' => 555], 'workflow_run' => ['id' => 6, 'conclusion' => 'failure', 'head_branch' => 'pilot/task-1-docs', 'head_sha' => 'head456', 'pull_requests' => []]]],
+]);
+
+test('a workflow run on another branch is ignored', function () {
+    [, , $task] = followUpTeam();
+    failingChecks();
+    $sent = followUpFakeClaude();
+
+    followUpWebhook('workflow_run', ['action' => 'completed', 'repository' => ['id' => 555], 'workflow_run' => ['head_branch' => 'develop', 'head_sha' => 'head456', 'pull_requests' => []]])->assertNoContent();
+
+    expect($task->messages()->count())->toBe(0)->and($sent)->toHaveCount(0);
+});
+
+test('without any webhook, opening the task shows failing checks and Pilot fixes them', function () {
+    [$user, $project, $task] = followUpTeam();
+    failingChecks();
+    fakeFollowUpWrites();
+    followUpFakeClaude(followUpClaude("<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"), ...followUpEdits());
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Checks failing')
+        ->assertSee('checks failing: tests');
+
+    expect($task->messages()->where('external_id', 'checks:head456')->exists())->toBeTrue()
+        ->and($task->plans()->sole()->wasApprovedAutomatically())->toBeTrue();
+
+    // Pilot's new commit starts the checks again.
+    $task->refresh();
+    expect($task->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->checks_state)->toBe(Task::CHECKS_PENDING)
+        ->and($task->checks_sha)->toBe('commit789abc');
+    Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/git/refs/heads/pilot%2Ftask-1-docs'));
+});
+
+test('the scheduled check also finds failing checks', function () {
+    [, , $task] = followUpTeam();
+    failingChecks();
+    followUpFakeClaude(followUpClaude('Looking at it.'));
+
+    $this->artisan('pilot:check-pull-requests')->assertSuccessful();
+
+    expect($task->fresh()->hasFailingChecks())->toBeTrue()
+        ->and($task->messages()->where('external_id', 'checks:head456')->exists())->toBeTrue();
+});
+
+test('while some checks are still running, failures show but Pilot waits to fix them all at once', function () {
+    [$user, $project, $task] = followUpTeam();
+    failingChecks(stillRunning: true);
+    $sent = followUpFakeClaude();
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Checks failing');
+
+    expect($task->messages()->count())->toBe(0)->and($sent)->toHaveCount(0);
+});
+
+test('passing checks show as waiting for review', function () {
+    [$user, $project, $task] = followUpTeam();
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('waiting for review in GitHub')
+        ->assertDontSee('Checks failing');
+
+    expect($task->fresh()->checks_state)->toBe(Task::CHECKS_PASSING);
+});
+
+test('when the GitHub App can\'t read checks, the task says which permission is missing', function () {
+    [$user, $project, $task] = followUpTeam();
+    config()->set('testing.checks_forbidden', true);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee("Pilot can't read its checks")
+        ->assertSee('read-only Checks access');
+
+    expect($task->fresh()->checks_state)->toBe(Task::CHECKS_UNREADABLE);
+});
+
+test('the sidebar marks a task whose checks are failing', function () {
+    [$user, $project, $task] = followUpTeam();
+    $task->update(['checks_state' => Task::CHECKS_FAILING, 'checks_sha' => 'old', 'checks_failing' => 'tests']);
+    config()->set('services.github.app_id', null);
+
+    $this->actingAs($user)->get(route('projects.show', $project))
+        ->assertSee('Docs · Checks failing');
+});
+
+test('Fix and push from an approver plans the change and pushes it to the pull request without waiting', function () {
+    [$user, $project, $task] = followUpTeam();
+    fakeFollowUpWrites();
+    $sent = followUpFakeClaude(followUpClaude("Adding it now.\n\n<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"), ...followUpEdits());
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-fix-and-push', false)->assertSee('Fix and push');
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'The test command is missing. Fix it and push.', 'fix_and_push' => '1'])->assertRedirect();
+
+    $message = $task->messages()->where('role', TaskMessage::ROLE_USER)->sole();
+    expect($message->fix_and_push)->toBeTrue()
+        ->and(collect(followUpBody($sent)['messages'])->last()['content'])->toContain('Sam pressed Fix and push')->toContain('counts as approved by them');
+
+    $plan = $task->plans()->sole();
+    expect($plan->status)->toBe(TaskPlan::STATUS_APPROVED)
+        ->and($plan->decided_by)->toBe($user->id)
+        ->and($plan->decision_note)->toBe(TaskPlan::FIX_AND_PUSH_NOTE)
+        ->and($plan->wasApprovedAutomatically())->toBeFalse()
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and(AuditEvent::where('action', 'task.fix_and_push_requested')->where('actor_id', $user->id)->exists())->toBeTrue()
+        ->and(AuditEvent::where('action', 'task.plan_approved')->where('actor_id', $user->id)->exists())->toBeTrue();
+    Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/git/refs/heads/pilot%2Ftask-1-docs') && $r['force'] === false);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], 'approved by Sam with Fix and push'));
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), '/merge'));
+
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-fix-and-push-message', false)->assertSee('Approved by Sam with Fix and push');
+});
+
+test('a message that says push but is sent normally still needs the plan approved', function () {
+    [$user, $project, $task] = followUpTeam();
+    followUpFakeClaude(followUpClaude("<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"));
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Fix it and push.'])->assertRedirect();
+
+    expect($task->plans()->sole()->status)->toBe(TaskPlan::STATUS_PROPOSED)
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PLAN_READY);
+    Http::assertNotSent(fn ($r) => $r->method() === 'PATCH');
+});
+
+test('GitHub activity after a Fix and push message can\'t inherit its go-ahead', function () {
+    [$user, $project, $task] = followUpTeam();
+    followUpFakeClaude(followUpClaude('I need to know which command you use.'), followUpClaude("<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"));
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Add the test command and push.', 'fix_and_push' => '1']);
+    followUpWebhook('pull_request_review', reviewPayload())->assertNoContent();
+
+    expect($task->plans()->sole()->status)->toBe(TaskPlan::STATUS_PROPOSED);
+    Http::assertNotSent(fn ($r) => $r->method() === 'PATCH');
+});
+
+test('only plan approvers on a task with an open pull request can Fix and push', function () {
+    [$user, $project, $task] = followUpTeam();
+    $developer = User::factory()->create();
+    $project->organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer, 'approves_plans' => false]);
+
+    $this->actingAs($developer)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('data-fix-and-push', false);
+    $this->actingAs($developer)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Fix it.', 'fix_and_push' => '1'])
+        ->assertSessionHas('error', 'Fix and push is for plan approvers on a task with an open pull request.');
+
+    $task->update(['status' => Task::STATUS_MERGED]);
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-fix-and-push', false);
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Fix it.', 'fix_and_push' => '1'])
+        ->assertSessionHas('error');
+
+    expect($task->messages()->where('role', TaskMessage::ROLE_USER)->exists())->toBeFalse();
+});
+
+test('a Fix and push go-ahead is checked again when the plan arrives', function () {
+    [$user, $project, $task] = followUpTeam();
+    $task->messages()->create(['user_id' => $user->id, 'role' => TaskMessage::ROLE_USER, 'body' => 'Fix it and push.', 'fix_and_push' => true]);
+    $project->organisation->members()->updateExistingPivot($user->id, ['approves_plans' => false]);
+    followUpFakeClaude(followUpClaude("<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"));
+
+    app(TaskService::class)->askAgent($task);
+    app()->terminate();
+
+    expect($task->plans()->sole()->status)->toBe(TaskPlan::STATUS_PROPOSED);
+    Http::assertNotSent(fn ($r) => $r->method() === 'PATCH');
+});
+
+test('answering the agent\'s questions about a Fix and push message keeps the go-ahead for its sender', function () {
+    [$user, $project, $task] = followUpTeam();
+    fakeFollowUpWrites();
+    $questions = new Response(200, ['Content-Type' => 'application/json'], json_encode([
+        'id' => 'msg_q', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-opus-5-5',
+        'content' => [['type' => 'text', 'text' => 'One thing first.'], ['type' => 'tool_use', 'id' => 'toolu_q', 'name' => 'ask_questions', 'input' => ['questions' => [
+            ['question' => 'Which test command?', 'options' => [['label' => 'composer test'], ['label' => 'php artisan test']]],
+        ]]]],
+        'stop_reason' => 'tool_use', 'stop_sequence' => null,
+        'usage' => ['input_tokens' => 100, 'output_tokens' => 50, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0],
+    ]));
+    followUpFakeClaude($questions, followUpClaude("<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"), ...followUpEdits());
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Add the test command and push.', 'fix_and_push' => '1']);
+    $asked = $task->messages()->whereNotNull('questions')->sole();
+    $this->actingAs($user)->post(route('projects.tasks.messages.answer', [$project, $task, $asked]), ['answers' => [['choice' => '0']]])->assertRedirect();
+
+    expect($task->messages()->where('role', TaskMessage::ROLE_USER)->reorder('id', 'desc')->first()->fix_and_push)->toBeTrue()
+        ->and($task->plans()->sole()->decided_by)->toBe($user->id);
+    Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/git/refs/heads/pilot%2Ftask-1-docs'));
 });

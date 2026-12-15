@@ -2,6 +2,7 @@
 
 namespace App\Services\Tasks;
 
+use App\Jobs\LearnFromMergedTask;
 use App\Models\JiraProjectLink;
 use App\Models\ProjectRepository;
 use App\Models\Task;
@@ -11,6 +12,7 @@ use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
 use App\Services\GitLab\GitLabProvider;
 use App\Services\Jira\JiraFollowThrough;
+use App\Services\Repositories\RepositoryNotes;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -81,10 +83,21 @@ class PullRequestSync
 
         if ($pr && $pr['state'] === 'closed') {
             $this->finish($task, $pr['merged'], $pr['merged_at'] ? Carbon::parse($pr['merged_at']) : now(), $pr['merged_by']);
-        } elseif ($pr && $pr['mergeable'] === false && $pr['head_sha']) {
+
+            return;
+        }
+
+        if (! $pr || ! $pr['head_sha']) {
+            return;
+        }
+
+        if ($pr['mergeable'] === false) {
             // GitHub sends no pull request event when the base branch moves, so conflicts are noticed here.
             $this->feedback->conflicts($task, $pr['head_sha'], $pr['base_ref'] ?? $repository->pullRequestBase());
         }
+
+        // Checks are read here too, so the task shows failures even when no webhook arrives.
+        $this->feedback->checkHead($task, $pr['head_sha']);
     }
 
     /** Checks every open pull request Pilot opened, for merges and conflicts nobody has looked at. Returns how many were checked. */
@@ -157,6 +170,10 @@ class PullRequestSync
             // Screenshots are kept only while the task is open. A pull request closed without merging can
             // still be picked up again in the chat, so those keep theirs.
             $this->images->removeFor($task);
+
+            if (RepositoryNotes::enabled()) {
+                LearnFromMergedTask::dispatchAfterResponse($task);
+            }
         }
     }
 }

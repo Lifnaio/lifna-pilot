@@ -94,6 +94,11 @@ The app has no code. Forge calls `POST /integrations/jira/forge` on install, on 
 
 From then on, Pilot never falls back to a person. If the app stops checking in, for example because it was removed from Jira, Pilot doesn't pick up, move or comment on tickets. The page and each affected task say why. **Go back to working as people** turns it off.
 
+## Ticket comments and follow-ups
+
+- While replying, the agent can read Jira tickets with a `read_jira_ticket` tool: the task's own ticket, as the Pilot app or the person who picked it up, and tickets a team member links or mentions in the chat (by key or by a link such as `…?selectedIssue=VS-5188`), as the member who mentioned them. It sees the summary, status, description and the latest 30 comments. No other ticket can be read, so ticket text, repository files or model output can't point the agent elsewhere in Jira, and nothing is stored.
+- While a task's pull request is open, new comments on its ticket come into the task chat as **Jira** activity every 10 minutes (`pilot:check-jira-comments`, as the Pilot app or the person who picked the ticket up), and the agent answers, usually with a follow-up plan, unless the task's workflow turns off answering reviews and comments. Like GitHub review comments, a follow-up plan for a Jira comment waits for approval. Comments from before the pull request opened, and comments Pilot posted itself (marked with the `lifna.pilot` comment property), are left out. Audited as `task.jira_feedback`. See open question O17.
+
 ## Support triage
 
 A ticket imported or picked up from a Jira project set to **Triage support** becomes a triage task instead of a change task. The agent investigates the ticket against the repository and drafts a Jira comment: what it found, the likely cause, what else is needed from the reporter and a suggested next step. It doesn't write a code plan.

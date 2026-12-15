@@ -47,7 +47,7 @@ class HelpGuides
             'icon' => 'lucide:wallet',
         ],
         'previews' => [
-            'title' => 'Preview sites on Upsun',
+            'title' => 'Preview sites on Upsun and Vallic Cloud',
             'summary' => 'See each task\'s preview environment and read its deploy logs.',
             'icon' => 'lucide:monitor-play',
         ],

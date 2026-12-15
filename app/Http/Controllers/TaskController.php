@@ -116,7 +116,7 @@ class TaskController extends Controller
         $task->refresh();
         $this->overnight->pollTask($task);
 
-        $messages = $task->messages()->with('user:id,name,github_user_id')->get();
+        $messages = $task->messages()->with('user:id,name,github_user_id', 'images')->get();
         $notes = $task->notes()->with('author:id,name,github_user_id')->get();
 
         return [

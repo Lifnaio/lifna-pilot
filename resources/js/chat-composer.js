@@ -1,0 +1,109 @@
+// Lets people attach screenshots to a chat message by paste, drag and drop, or the file picker.
+// The chosen files live in the form's file input, so the message still posts as a normal form.
+const TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+
+export function initChatComposer(root = document) {
+    root.querySelectorAll('form[data-chat-composer]').forEach((form) => {
+        const input = form.querySelector('[data-chat-images]');
+        const previews = form.querySelector('[data-chat-image-previews]');
+        const error = form.querySelector('[data-chat-image-error]');
+        const body = form.querySelector('textarea[name="body"]');
+        const maxImages = Number(form.dataset.maxImages);
+        const maxBytes = Number(form.dataset.maxBytes);
+        let files = [];
+
+        const say = (message) => {
+            error.textContent = message;
+            error.classList.toggle('hidden', !message);
+        };
+
+        const render = () => {
+            const transfer = new DataTransfer();
+            files.forEach((file) => transfer.items.add(file));
+            input.files = transfer.files;
+
+            previews.querySelectorAll('img').forEach((img) => URL.revokeObjectURL(img.src));
+            previews.replaceChildren(...files.map((file, index) => {
+                const item = document.createElement('li');
+                item.className = 'relative';
+                const img = document.createElement('img');
+                img.src = URL.createObjectURL(file);
+                img.alt = file.name;
+                img.className = 'h-16 w-16 rounded-lg object-cover object-top ring-1 ring-slate-200';
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-slate-900 text-white';
+                remove.setAttribute('aria-label', `Remove ${file.name}`);
+                remove.innerHTML = '<iconify-icon icon="lucide:x" class="text-xs"></iconify-icon>';
+                remove.addEventListener('click', () => {
+                    files.splice(index, 1);
+                    say('');
+                    render();
+                });
+                item.append(img, remove);
+                return item;
+            }));
+        };
+
+        const add = (incoming) => {
+            const problems = [];
+            for (const original of incoming) {
+                // Pasted screenshots arrive as "image.png"; give them a name people recognise.
+                const file = original.name && original.name !== 'image.png'
+                    ? original
+                    : new File([original], `screenshot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${original.type.split('/')[1] || 'png'}`, { type: original.type });
+                if (file.type.startsWith('video/')) {
+                    problems.push(`${file.name} is a recording. Pilot takes screenshots only.`);
+                } else if (!TYPES.includes(file.type)) {
+                    problems.push(`${file.name} is not a PNG, JPEG, GIF or WebP image.`);
+                } else if (file.size > maxBytes) {
+                    problems.push(`${file.name} is larger than ${Math.round(maxBytes / 1024 / 1024)} MB.`);
+                } else if (files.length >= maxImages) {
+                    problems.push(`Attach up to ${maxImages} screenshots to one message.`);
+                    break;
+                } else {
+                    files.push(file);
+                }
+            }
+            say(problems.join(' '));
+            render();
+        };
+
+        input.addEventListener('change', () => {
+            const picked = [...input.files];
+            files = [];
+            add(picked);
+        });
+
+        body.addEventListener('paste', (event) => {
+            const pasted = [...(event.clipboardData?.files ?? [])];
+            if (pasted.length) {
+                event.preventDefault();
+                add(pasted);
+            }
+        });
+
+        form.addEventListener('dragover', (event) => {
+            if ([...event.dataTransfer.types].includes('Files')) {
+                event.preventDefault();
+                form.dataset.dragging = '';
+            }
+        });
+        form.addEventListener('dragleave', (event) => {
+            if (!form.contains(event.relatedTarget)) delete form.dataset.dragging;
+        });
+        form.addEventListener('drop', (event) => {
+            if (!event.dataTransfer.files.length) return;
+            event.preventDefault();
+            delete form.dataset.dragging;
+            add([...event.dataTransfer.files]);
+        });
+
+        form.addEventListener('submit', (event) => {
+            if (!body.value.trim() && !files.length) {
+                event.preventDefault();
+                body.focus();
+            }
+        });
+    });
+}

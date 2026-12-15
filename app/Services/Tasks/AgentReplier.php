@@ -103,6 +103,7 @@ class AgentReplier
         private readonly RepositoryTools $tools,
         private readonly TicketAttachments $attachments,
         private readonly PlanAhead $planAhead,
+        private readonly ChatImages $images,
         private readonly JiraTicketReader $tickets,
         private readonly LogSearch $logSearch,
     ) {}
@@ -121,9 +122,10 @@ class AgentReplier
         $task = $reply->task()->with('repository.installation')->first();
         $tools = $task->repository ? $this->tools->start($task->repository, $task->hasOpenPullRequest() ? $task->branch : null) : null;
         $files = $this->attachments->start($task);
+        $screenshots = $this->images->start($task);
         $tickets = $this->tickets->start($task);
         $logs = $this->logSearch->start($task);
-        $definitions = [...($tools?->definitions() ?? []), ...($files ? [$files->definition()] : []), ...($tickets ? [$tickets->definition()] : []), ...($logs ? [$logs->definition()] : []), AgentQuestions::definition()];
+        $definitions = [...($tools?->definitions() ?? []), ...($files ? [$files->definition()] : []), ...($screenshots ? [$screenshots->definition()] : []), ...($tickets ? [$tickets->definition()] : []), ...($logs ? [$logs->definition()] : []), AgentQuestions::definition()];
         $messages = $request['messages'];
         $usage = ['input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'cache_write_1h_tokens' => 0];
 
@@ -166,7 +168,7 @@ class AgentReplier
                     continue;
                 }
 
-                $results = $this->runTools($tools, $files, $tickets, $logs, $response);
+                $results = $this->runTools($tools, $files, $screenshots, $tickets, $logs, $response);
 
                 // Out of lookups: say so with the results, rather than silently taking the tools away,
                 // so the agent still writes its plan or asks its questions with what it found.
@@ -199,14 +201,14 @@ class AgentReplier
             return;
         }
 
-        $this->apply($reply, $response, $usage, $this->lookedAt($tools, $files, $tickets, $logs));
+        $this->apply($reply, $response, $usage, $this->lookedAt($tools, $files, $screenshots, $tickets, $logs));
     }
 
     /** One line under the reply saying what the agent read, so the team can check its working. */
-    private function lookedAt(?RepositoryTools $tools, ?TicketAttachments $files, ?JiraTicketReader $tickets = null, ?LogSearch $logs = null): ?string
+    private function lookedAt(?RepositoryTools $tools, ?TicketAttachments $files, ?ChatImages $screenshots = null, ?JiraTicketReader $tickets = null, ?LogSearch $logs = null): ?string
     {
         $repository = $tools?->summary();
-        $more = implode('; ', array_filter([$files?->summary(), $tickets?->summary(), $logs?->summary()]));
+        $more = implode('; ', array_filter([$files?->summary(), $screenshots?->summary(), $tickets?->summary(), $logs?->summary()]));
 
         if ($more === '') {
             return $repository;
@@ -221,7 +223,7 @@ class AgentReplier
      * The repository tools are offered only to live replies: an overnight batch request is one
      * call with no way to run a tool and continue.
      *
-     * @return array{api_key: string, model: string, system: list<array{text: string, cache?: bool}>, messages: list<array{role: string, content: string}>, max_tokens: int}|null
+     * @return array{api_key: string, model: string, system: list<array{text: string, cache?: bool}>, messages: list<array{role: string, content: string|list<array<string, mixed>>}>, max_tokens: int}|null
      */
     public function prepare(TaskMessage $reply, bool $withTools = false): ?array
     {
@@ -354,15 +356,16 @@ class AgentReplier
     }
 
     /** @return list<array<string, mixed>> */
-    private function runTools(?RepositoryTools $tools, ?TicketAttachments $files, ?JiraTicketReader $tickets, ?LogSearch $logs, BetaMessage $response): array
+    private function runTools(?RepositoryTools $tools, ?TicketAttachments $files, ?ChatImages $screenshots, ?JiraTicketReader $tickets, ?LogSearch $logs, BetaMessage $response): array
     {
         return collect($response->content)
             ->filter(fn ($block) => ($block->type ?? null) === 'tool_use')
-            ->map(function ($block) use ($tools, $files, $tickets, $logs) {
+            ->map(function ($block) use ($tools, $files, $screenshots, $tickets, $logs) {
                 $result = match (true) {
                     // Only reached when the questions were unusable; a usable call ends the reply first.
                     $block->name === AgentQuestions::TOOL => ['content' => 'Each question needs its text and two to four options, each with a label.', 'error' => true],
                     $block->name === 'read_attachment' && $files !== null => $files->run((array) $block->input),
+                    $block->name === ChatImages::TOOL && $screenshots !== null => $screenshots->run((array) $block->input),
                     $block->name === JiraTicketReader::TOOL && $tickets !== null => $tickets->run((array) $block->input),
                     $block->name === LogSearch::TOOL && $logs !== null => $logs->run((array) $block->input),
                     $tools !== null => $tools->run($block->name, (array) $block->input),
@@ -443,7 +446,13 @@ class AgentReplier
         return $blocks;
     }
 
-    /** @return list<array{role: string, content: string}> */
+    /**
+     * Screenshots go to the agent as images only with the messages it hasn't answered yet. Earlier ones are
+     * named so it can look again with view_screenshot, which keeps a long chat from paying for every image on
+     * every reply.
+     *
+     * @return list<array{role: string, content: string|list<array<string, mixed>>}>
+     */
     private function history(Task $task, TaskMessage $reply, bool $canOpenFiles = false): array
     {
         $files = TicketAttachments::listing($task, $canOpenFiles);
@@ -454,16 +463,18 @@ class AgentReplier
             ->where(fn ($q) => $q->where('status', TaskMessage::STATUS_COMPLETE)
                 // A failed build that explained itself, so the agent can revise the plan from it.
                 ->orWhere(fn ($q) => $q->where('status', TaskMessage::STATUS_FAILED)->whereNotNull('body')))
-            ->with('user:id,name')
+            ->with('user:id,name', 'images')
             ->get();
         $lastId = $messages->max('id');
+
+        $answered = $messages->where('role', TaskMessage::ROLE_ASSISTANT)->max('id') ?? 0;
 
         foreach ($messages as $message) {
             $content = match (true) {
                 $message->isFromGitHub() => $this->fenced('GitHub', 'pull request activity', 'github_activity', (string) $message->body),
                 $message->isFromJira() => $this->fenced('Jira', 'comments on the ticket', 'jira_activity', (string) $message->body),
-                $message->role === TaskMessage::ROLE_USER => ($message->user?->name ?? 'A team member').": {$message->body}"
-                    .($message->fix_and_push ? $this->fixAndPushNote($message, $message->id === $lastId) : ''),
+                $message->role === TaskMessage::ROLE_USER => $this->fromTeam($message, $message->id > $answered, $canOpenFiles,
+                    $message->fix_and_push ? $this->fixAndPushNote($message, $message->id === $lastId) : ''),
                 $message->status === TaskMessage::STATUS_FAILED => "(Carrying out the approved plan failed: {$message->error})\n\n{$message->body}",
                 $message->questions !== null => trim($message->body."\n\n".AgentQuestions::asText($message->questions)),
                 default => (string) $message->body,
@@ -473,13 +484,54 @@ class AgentReplier
 
             // The API needs alternating turns; a failed reply can leave two user messages in a row.
             if ($turns[$last]['role'] === $message->role) {
-                $turns[$last]['content'] .= "\n\n".$content;
+                $turns[$last]['content'] = $this->join($turns[$last]['content'], $content);
             } else {
                 $turns[] = ['role' => $message->role, 'content' => $content];
             }
         }
 
         return $turns;
+    }
+
+    /** @return string|list<array<string, mixed>> */
+    private function fromTeam(TaskMessage $message, bool $unanswered, bool $canView, string $note = ''): string|array
+    {
+        $text = ($message->user?->name ?? 'A team member').': '.$message->body.$note;
+
+        if ($message->images->isEmpty()) {
+            return $text;
+        }
+
+        if (! $unanswered) {
+            return trim($text."\n".$message->images->map(fn ($image) => ChatImages::mention($image, $canView))->implode("\n"));
+        }
+
+        $blocks = [['type' => 'text', 'text' => $text]];
+
+        foreach ($message->images as $image) {
+            if ($block = ChatImages::block($image)) {
+                $blocks[] = ['type' => 'text', 'text' => ChatImages::intro($image)];
+                $blocks[] = $block;
+            }
+        }
+
+        return $blocks;
+    }
+
+    /**
+     * @param  string|list<array<string, mixed>>  $earlier
+     * @param  string|list<array<string, mixed>>  $next
+     * @return string|list<array<string, mixed>>
+     */
+    private function join(string|array $earlier, string|array $next): string|array
+    {
+        if (is_string($earlier) && is_string($next)) {
+            return $earlier."\n\n".$next;
+        }
+
+        $blocks = fn ($content) => is_string($content) ? [['type' => 'text', 'text' => $content]] : $content;
+
+        return [...$blocks($earlier), ...$blocks($next)];
     }
 
     /** Keeps outside activity fenced off as untrusted, so its text can't pass itself off as Pilot's own. */

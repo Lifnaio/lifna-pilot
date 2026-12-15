@@ -19,6 +19,12 @@ class Task extends Model
     /** @use HasFactory<TaskFactory> */
     use HasFactory, SoftDeletes;
 
+    protected static function booted(): void
+    {
+        // A deleted task is closed for good, so its screenshots go with it.
+        static::deleted(fn (Task $task) => $task->images()->get()->each->delete());
+    }
+
     public const SOURCE_MANUAL = 'manual';
 
     public const SOURCE_GITHUB_ISSUE = 'github_issue';
@@ -348,6 +354,12 @@ class Task extends Model
     public function messages(): HasMany
     {
         return $this->hasMany(TaskMessage::class)->orderBy('id');
+    }
+
+    /** @return HasMany<ChatImage, $this> */
+    public function images(): HasMany
+    {
+        return $this->hasMany(ChatImage::class)->orderBy('id');
     }
 
     public function tokensUsed(): int

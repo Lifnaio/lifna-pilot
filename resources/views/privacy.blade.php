@@ -35,7 +35,7 @@
                 <dl class="mt-3 space-y-4">
                     <div>
                         <dt class="font-medium text-slate-900">Your account</dt>
-                        <dd class="mt-1">Your name, email address and a hashed password (we never store it in plain text). While you are signed in we keep a session with your IP address and browser details, so we can keep you signed in and spot misuse.</dd>
+                        <dd class="mt-1">Your name, email address and a hashed password (we never store it in plain text). While you are signed in we keep a session with your IP address and browser details, and note when you last used Pilot, so we can keep you signed in and spot misuse.</dd>
                     </div>
                     <div>
                         <dt class="font-medium text-slate-900">Your teams</dt>
@@ -89,7 +89,7 @@
             <section>
                 <h2 class="text-base font-semibold text-slate-900">Who else sees it</h2>
                 <ul class="mt-2 list-disc space-y-2 pl-5">
-                    <li><span class="font-medium text-slate-900">Anthropic</span>, the AI provider. To plan and write changes, Pilot sends Anthropic the task chat, the plan, relevant repository files and the text of imported issues or tickets. It uses your team's own API key, so your team's agreement with Anthropic applies. Pilot never sends passwords, API keys or access tokens to an AI provider.</li>
+                    <li><span class="font-medium text-slate-900">Anthropic</span>, the AI provider. To plan and write changes, Pilot sends Anthropic the task chat, the plan, relevant repository files and the text of imported issues or tickets, and, where a team turns on log search, error lines from its Logz.io account with email and IP addresses, tokens and other identifiers masked first. It uses your team's own API key, so your team's agreement with Anthropic applies. Pilot never sends passwords, API keys or access tokens to an AI provider.</li>
                     <li><span class="font-medium text-slate-900">GitHub and Atlassian</span>, when your team connects them, so Pilot can read repositories, issues and tickets and open pull requests on your behalf.</li>
                     <li><span class="font-medium text-slate-900">Resend</span>, which delivers our emails. It receives the recipient's email address and the message.</li>
                     @if ($hosting)

@@ -2,6 +2,7 @@
 
 use App\Services\Hosting\Lifna\LifnaProvider;
 use App\Services\Hosting\Upsun\UpsunProvider;
+use App\Services\Hosting\Vallic\VallicProvider;
 use App\Services\Logs\Logzio\LogzioProvider;
 
 return [
@@ -72,6 +73,7 @@ return [
         // Hosting platforms teams can connect, read-only. Each implements App\Services\Hosting\HostingProvider.
         'providers' => [
             UpsunProvider::class,
+            VallicProvider::class,
             LifnaProvider::class,
         ],
 

@@ -36,6 +36,12 @@
                                 In the Upsun Console, open that user's account settings and choose API tokens.
                                 Pilot checks the token with Upsun, stores it encrypted and never shows it again.
                             </p>
+                        @elseif ($key === 'vallic')
+                            <p class="mt-1 text-xs text-slate-500">
+                                Vallic Cloud tokens can do whatever their user's role allows, so invite a separate user for Pilot with the Viewer role, limited to the projects Pilot should see.
+                                Sign in as that user and create a token under Your account, then Access tokens. Tokens expire after 90 days at most, so add a new one here before it runs out.
+                                Pilot checks the token with Vallic Cloud, stores it encrypted and never shows it again.
+                            </p>
                         @endif
                     </div>
                     <x-lifna::button icon="lucide:key-round">{{ $connection ? 'Replace token' : 'Save and verify' }}</x-lifna::button>

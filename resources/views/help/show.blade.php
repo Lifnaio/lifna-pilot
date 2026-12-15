@@ -32,8 +32,8 @@
             @if ($supportAvailable)
                 <div class="rounded-xl border border-slate-200 bg-white p-4 text-sm shadow-sm">
                     <p class="font-medium text-slate-900">Didn't find your answer?</p>
-                    <p class="mt-1 text-slate-600">Send us a message and we'll reply by email.</p>
-                    <x-lifna::button class="mt-3" size="sm" variant="secondary" :href="route('support.create', ['from' => url()->current()])" icon="lucide:mail">Contact support</x-lifna::button>
+                    <p class="mt-1 text-slate-600">{{ $supportOperator ? "Send the {$supportOperator} support team" : 'Send us' }} a message and we'll reply by email.</p>
+                    <x-lifna::button class="mt-3" size="sm" variant="secondary" :href="route('support.create', ['from' => url()->current()])" icon="lucide:mail">{{ $supportOperator ? "Contact {$supportOperator} support" : 'Contact support' }}</x-lifna::button>
                 </div>
             @endif
         </aside>

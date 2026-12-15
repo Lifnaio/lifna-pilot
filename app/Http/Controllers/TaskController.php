@@ -114,12 +114,12 @@ class TaskController extends Controller
         $this->pullRequests->refresh($task);
         $this->overnight->pollTask($task);
 
-        $messages = $task->messages()->with('user:id,name', 'helperRuns')->get();
-        $notes = $task->notes()->with('author:id,name')->get();
+        $messages = $task->messages()->with('user:id,name,github_user_id', 'helperRuns')->get();
+        $notes = $task->notes()->with('author:id,name,github_user_id')->get();
 
         return [
             'project' => $project,
-            'task' => $task->load('creator:id,name', 'repository'),
+            'task' => $task->load('creator:id,name,github_user_id', 'repository'),
             'messages' => $messages,
             'notes' => $notes,
             'noteNames' => User::whereIn('id', $notes->pluck('mentioned_user_ids')->flatten()->unique())->pluck('name', 'id')->all(),

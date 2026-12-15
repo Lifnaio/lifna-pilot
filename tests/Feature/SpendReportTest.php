@@ -104,6 +104,23 @@ test('the period filter leaves out older replies', function () {
     $this->actingAs($user)->get(route('reports.spend', ['period' => '30d']))->assertSee('data-stat="estimated-spend">$4.00<', false);
 });
 
+test('spend per day is drawn as a bar chart with the total, highest day and period', function () {
+    [$user, , $project] = spendTeam();
+    $task = Task::factory()->for($project)->create(['created_by' => $user->id]);
+    spendReply($task, 'claude-sonnet-5-5', 1_000_000, 0);
+    spendReply($task, 'claude-sonnet-5-5', 1_000_000, 0, at: now()->subDays(2));
+    spendReply($task, 'claude-sonnet-5-5', 1_000_000, 0, at: now()->subDays(2));
+
+    $this->actingAs($user)->get(route('reports.spend', ['period' => '7d']))
+        ->assertOk()
+        ->assertSee('data-chart="bar"', false)
+        ->assertSee('data-chart-max>$4.00<', false)
+        ->assertSeeInOrder(['Spend per day', 'Highest day', '$4.00', 'Total', '$6.00'])
+        ->assertSee(now()->subDays(6)->format('j M').' to '.now()->format('j M'))
+        ->assertSee(now()->subDays(2)->format('D j M'))
+        ->assertSee('Estimated cost of agent replies, in US dollars');
+});
+
 test('another team\'s usage and projects never appear', function () {
     [$user, $organisation, $project] = spendTeam();
     [, $otherOrganisation, $otherProject] = spendTeam();

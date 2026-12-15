@@ -46,3 +46,23 @@ test('the password reset email is on brand and links to the reset form', functio
     expect($message->subject)->toBe('Reset your Pilot password')
         ->and($html)->toContain('Choose a new password')->toContain('reset-password/reset-token')->toContain('images/pilot-icon-192.png');
 });
+
+test('the BIMI sender logo is a square SVG Tiny PS file with nothing mail providers reject', function () {
+    $svg = file_get_contents(public_path('bimi/logo.svg'));
+    $root = simplexml_load_string($svg);
+
+    expect($root)->not->toBeFalse()
+        ->and((string) $root['version'])->toBe('1.2')
+        ->and((string) $root['baseProfile'])->toBe('tiny-ps')
+        ->and((string) $root['viewBox'])->toBe('0 0 512 512')
+        ->and(isset($root['x']) || isset($root['y']))->toBeFalse()
+        ->and((string) $root->title)->toBe('Lifna');
+
+    // Provenance tools can inject <metadata> or namespaces that fail the BIMI schema.
+    expect($svg)->not->toContain('<script')
+        ->not->toContain('href')
+        ->not->toContain('<metadata')
+        ->not->toContain('<image')
+        ->not->toContain('xmlns:')
+        ->and(strlen($svg))->toBeLessThan(32 * 1024);
+});

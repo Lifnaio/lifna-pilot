@@ -166,9 +166,9 @@ test('the sidebar puts tasks that need me first, says why, and counts them on th
         ->assertDontSee('Old work')
         ->getContent();
 
-    expect($html)->toMatch('/data-task-status="implementing"[^>]*animate-spin/')
-        ->and($html)->not->toMatch('/data-task-status="plan_ready"[^>]*animate-spin/')
-        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*text-amber-600/');
+    expect($html)->toMatch('/data-task-status="implementing"[^>]*>\s*<span[^>]*animate-ping/')
+        ->and($html)->not->toMatch('/data-task-status="plan_ready"[^>]*>\s*<span[^>]*animate-ping/')
+        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*>\s*<span[^>]*bg-amber-500/');
 });
 
 test('people who can\'t approve plans aren\'t told a plan needs them', function () {

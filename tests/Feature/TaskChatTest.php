@@ -400,10 +400,10 @@ test('the sidebar shows each task\'s state as an icon with a label', function ()
         ->assertDontSee('data-task-status="merged"', false)
         ->getContent();
 
-    // Only the task the agent is writing spins; the one waiting on a person stays still.
-    expect($html)->toMatch('/data-task-status="implementing"[^>]*animate-spin/')
-        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*text-amber-600/')
-        ->and($html)->not->toMatch('/data-task-status="plan_ready"[^>]*animate-spin/');
+    // Only the task the agent is writing pulses; the one waiting on a person is a still amber dot.
+    expect($html)->toMatch('/data-task-status="implementing"[^>]*>\s*<span[^>]*animate-ping/')
+        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*>\s*<span[^>]*bg-amber-500/')
+        ->and($html)->not->toMatch('/data-task-status="plan_ready"[^>]*>\s*<span[^>]*animate-ping/');
 });
 
 function taskWithPlan(OrganisationRole $role = OrganisationRole::Developer): array

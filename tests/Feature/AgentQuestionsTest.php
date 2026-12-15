@@ -269,8 +269,9 @@ test('the dashboard lists tasks with open questions for people who can answer th
     $viewer = User::factory()->create();
     $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
 
-    $this->actingAs($user)->get(route('dashboard'))->assertSeeInOrder(['Waiting on you', 'Add QTYTYP', 'Questions to answer']);
-    $this->actingAs($viewer)->get(route('dashboard'))->assertDontSee('Questions to answer');
+    $this->actingAs($user)->get(route('dashboard'))->assertSeeInOrder(['Needs you', 'Add QTYTYP', 'Questions to answer']);
+    // Viewers can't answer, so it isn't theirs; they see it as waiting on a teammate.
+    $this->actingAs($viewer)->get(route('dashboard'))->assertSee('Nothing needs you right now.')->assertSeeInOrder(['Waiting on a teammate', 'Add QTYTYP', 'Questions to answer']);
 
     $task->messages()->create(['user_id' => $user->id, 'role' => TaskMessage::ROLE_USER, 'body' => 'Units.']);
     $this->actingAs($user)->get(route('dashboard'))->assertDontSee('Questions to answer');

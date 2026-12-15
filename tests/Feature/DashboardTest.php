@@ -43,7 +43,7 @@ test('the dashboard shows what is waiting on me, work in progress, merges and sp
 
     $this->actingAs($owner)->get(route('dashboard'))
         ->assertOk()
-        ->assertSeeInOrder(['Waiting on you', 'Add gift wrapping', 'Plan to approve'])
+        ->assertSeeInOrder(['Needs you', 'Add gift wrapping', 'Plan to review'])
         ->assertSee('data-stat="active">2<', false)
         ->assertSee('data-stat="pull-requests">1<', false)
         ->assertSee('data-stat="merged">1<', false)
@@ -62,7 +62,7 @@ test('people who cannot approve or see spend get a quieter dashboard', function 
 
     $this->actingAs($viewer)->get(route('dashboard'))
         ->assertOk()
-        ->assertSee('Nothing is waiting on you right now.')
+        ->assertSee('Nothing needs you right now.')
         ->assertDontSee('AI spend this month')
         ->assertDontSee('Finish setting up Pilot');
 });

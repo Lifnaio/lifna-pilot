@@ -1,0 +1,342 @@
+<?php
+
+use App\Enums\OrganisationRole;
+use App\Models\AuditEvent;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectRepository;
+use App\Models\Task;
+use App\Models\TaskMessage;
+use App\Models\User;
+use App\Notifications\TaskNeedsYouNotification;
+use App\Services\Tasks\AttentionEmails;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Testing\TestResponse;
+
+function attentionTeam(OrganisationRole $role = OrganisationRole::Developer, int $repositoryId = 555): array
+{
+    $user = User::factory()->create(['name' => 'Sam']);
+    $organisation = Organisation::factory()->create();
+    $organisation->members()->attach($user->id, ['role' => $role]);
+    $project = Project::factory()->for($organisation)->create(['name' => 'Shop']);
+    $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop', 'github_repository_id' => $repositoryId]);
+
+    return [$user, $project, $repository];
+}
+
+function attentionTask(Project $project, User $user, string $title, string $status, array $extra = []): Task
+{
+    return Task::factory()->for($project)->create([
+        'project_repository_id' => $project->repositories()->first()->id,
+        'created_by' => $user->id,
+        'title' => $title,
+        'status' => $status,
+        ...$extra,
+    ]);
+}
+
+function attentionPullRequest(Project $project, User $user, string $title = 'Docs', array $extra = []): Task
+{
+    return attentionTask($project, $user, $title, Task::STATUS_PR_OPEN, [
+        'branch' => 'pilot/task-1-docs', 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7', ...$extra,
+    ]);
+}
+
+function attentionReply(Task $task, string $status = TaskMessage::STATUS_COMPLETE): TaskMessage
+{
+    return $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => $status, 'body' => 'Which basket page?']);
+}
+
+function attentionReview(string $login, string $state, array $overrides = []): TestResponse
+{
+    $payload = array_replace_recursive([
+        'action' => 'submitted',
+        'repository' => ['id' => 555],
+        'pull_request' => ['number' => 7, 'head' => ['ref' => 'pilot/task-1-docs']],
+        'review' => ['id' => crc32($login.$state), 'state' => $state, 'body' => '', 'submitted_at' => '2026-12-13T20:00:00Z', 'author_association' => 'MEMBER', 'user' => ['login' => $login, 'type' => 'User']],
+    ], $overrides);
+    $body = json_encode($payload);
+    $headers = ['X-GitHub-Event' => 'pull_request_review', 'X-Hub-Signature-256' => 'sha256='.hash_hmac('sha256', $body, 'whsec'), 'Content-Type' => 'application/json'];
+
+    return test()->call('POST', route('github.webhook'), [], [], [], test()->transformHeadersToServerVars($headers), $body);
+}
+
+beforeEach(function () {
+    $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+    openssl_pkey_export($key, $pem);
+    config()->set('services.github', [...config('services.github'),
+        'webhook_secret' => 'whsec', 'app_id' => '12345', 'app_slug' => 'pilot', 'client_id' => 'Iv1', 'client_secret' => 'x',
+        'private_key' => base64_encode($pem), 'api_url' => 'https://api.github.com', 'web_url' => 'https://github.com',
+    ]);
+
+    Http::fake([
+        'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'ghs_test'], 201),
+        'api.github.com/repos/acme/shop/pulls/7/reviews/*' => Http::response([]),
+    ]);
+});
+
+test('an approval on Pilot\'s pull request flags the task as ready to merge without asking the agent', function () {
+    [$user, $project] = attentionTeam();
+    $task = attentionPullRequest($project, $user);
+
+    attentionReview('chris', 'approved')->assertNoContent();
+
+    $task->refresh();
+    expect($task->reviewState())->toBe(Task::REVIEW_APPROVED)
+        ->and($task->reviewers(Task::REVIEW_APPROVED))->toBe(['chris'])
+        ->and($task->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->messages()->count())->toBe(0)
+        ->and(AuditEvent::where('action', 'task.pull_request_review')->sole()->metadata)->toMatchArray(['pull_request' => 7, 'reviewer' => 'chris', 'state' => 'approved']);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Approved, ready to merge')
+        ->assertSee('#7, approved by @chris. Merge it on GitHub', false)
+        ->assertSee('Waiting on you');
+
+    // Pilot never merges: nothing but reads went to GitHub.
+    Http::assertNotSent(fn ($r) => $r->method() !== 'GET' && ! str_contains($r->url(), 'access_tokens'));
+});
+
+test('requested changes outweigh approvals, and a dismissed review is forgotten', function () {
+    [$user, $project] = attentionTeam();
+    $task = attentionPullRequest($project, $user);
+
+    attentionReview('chris', 'approved');
+    attentionReview('alex', 'changes_requested');
+
+    expect($task->fresh()->reviewState())->toBe(Task::REVIEW_CHANGES_REQUESTED)
+        ->and($task->fresh()->statusLabel())->toBe('Changes requested');
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('#7, @alex asked for changes on GitHub', false);
+
+    attentionReview('alex', 'dismissed', ['action' => 'dismissed']);
+
+    expect($task->fresh()->reviewState())->toBe(Task::REVIEW_APPROVED);
+
+    // A plain comment review doesn't change where someone stands.
+    attentionReview('chris', 'commented');
+
+    expect($task->fresh()->reviewers(Task::REVIEW_APPROVED))->toBe(['chris']);
+});
+
+test('a new commit from Pilot sets approvals aside but keeps requested changes', function () {
+    [$user, $project] = attentionTeam();
+    $task = attentionPullRequest($project, $user, extra: ['pull_request_reviews' => [
+        'chris' => ['state' => 'approved', 'at' => '2026-12-13T20:00:00Z'],
+        'alex' => ['state' => 'changes_requested', 'at' => '2026-12-13T20:01:00Z'],
+    ]]);
+
+    $task->setApprovalsAside();
+
+    expect($task->fresh()->reviewers(Task::REVIEW_APPROVED))->toBe([])
+        ->and($task->fresh()->reviewers(Task::REVIEW_CHANGES_REQUESTED))->toBe(['alex']);
+});
+
+test('reviews from outsiders and on other teams\' repositories leave the task alone', function () {
+    [$user, $project] = attentionTeam();
+    $task = attentionPullRequest($project, $user);
+
+    // Another team's task with the same pull request number on a different repository.
+    [$other, $otherProject] = attentionTeam(repositoryId: 777);
+    $theirs = attentionPullRequest($otherProject, $other, 'Their docs');
+
+    attentionReview('drive-by', 'approved', ['review' => ['author_association' => 'NONE']]);
+    attentionReview('chris', 'approved', ['repository' => ['id' => 777]]);
+
+    expect($task->fresh()->reviewState())->toBeNull()
+        ->and($theirs->fresh()->reviewState())->toBe(Task::REVIEW_APPROVED);
+});
+
+test('the sidebar puts tasks that need me first, says why, and counts them on the project', function () {
+    [$user, $project] = attentionTeam(OrganisationRole::Owner);
+    attentionTask($project, $user, 'Speed up search', Task::STATUS_IMPLEMENTING);
+    attentionPullRequest($project, $user, 'Gift wrap', ['pull_request_reviews' => ['chris' => ['state' => 'approved', 'at' => null]]]);
+    attentionReply(attentionTask($project, $user, 'Fix the basket', Task::STATUS_PLANNING));
+    $planned = attentionTask($project, $user, 'Add VAT', Task::STATUS_PLAN_READY);
+    attentionTask($project, $user, 'Old work', Task::STATUS_MERGED);
+    attentionPullRequest($project, $user, 'Tidy footer', ['pull_request_number' => 8]);
+
+    $html = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $planned]))
+        ->assertSeeInOrder(['Needs you', 'Add VAT', 'Plan to review', 'Other tasks'])
+        ->assertSeeInOrder(['Needs you', 'Fix the basket', 'Questions to answer', 'Other tasks'])
+        ->assertSeeInOrder(['Needs you', 'Gift wrap', 'Approved, ready to merge', 'Other tasks'])
+        ->assertSeeInOrder(['Other tasks', 'Speed up search', 'Writing the change', 'Tidy footer', 'In review, #8'])
+        ->assertSee('title="3 tasks need you"', false)
+        ->assertDontSee('Old work')
+        ->getContent();
+
+    expect($html)->toMatch('/data-task-status="implementing"[^>]*animate-spin/')
+        ->and($html)->not->toMatch('/data-task-status="plan_ready"[^>]*animate-spin/')
+        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*text-amber-600/');
+});
+
+test('people who can\'t approve plans aren\'t told a plan needs them', function () {
+    [$owner, $project] = attentionTeam(OrganisationRole::Owner);
+    $viewer = User::factory()->create();
+    $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+    attentionTask($project, $owner, 'Add VAT', Task::STATUS_PLAN_READY);
+
+    $this->actingAs($viewer)->get(route('projects.show', $project))
+        ->assertSee('Plan to review')
+        ->assertDontSee('data-needs-you-count', false)
+        ->assertDontSee('>Needs you<', false);
+
+    $this->actingAs($viewer)->get(route('dashboard'))
+        ->assertSee('Nothing needs you right now.')
+        ->assertSeeInOrder(['In progress', 'Waiting on a teammate', 'Add VAT']);
+});
+
+test('the Overview lists everything that needs me and groups the rest', function () {
+    [$user, $project] = attentionTeam(OrganisationRole::Owner);
+    attentionReply(attentionTask($project, $user, 'Fix the basket', Task::STATUS_PLANNING));
+    attentionTask($project, $user, 'Add VAT', Task::STATUS_APPROVED);
+    attentionPullRequest($project, $user, 'Gift wrap', ['pull_request_reviews' => ['chris' => ['state' => 'approved', 'at' => null]]]);
+    attentionTask($project, $user, 'Speed up search', Task::STATUS_IMPLEMENTING);
+    attentionPullRequest($project, $user, 'Tidy footer', ['pull_request_number' => 8]);
+
+    $this->actingAs($user)->get(route('dashboard'))
+        ->assertOk()
+        ->assertSeeInOrder(['Needs you', 'Questions to answer', 'In progress'])
+        ->assertSee('Build failed, try again')
+        ->assertSee('Approved, ready to merge')
+        ->assertSeeInOrder(['In progress', 'Pilot is working', 'Speed up search', 'In review on GitHub', 'Tidy footer']);
+});
+
+test('another team\'s tasks never show in my sidebar or Overview', function () {
+    [$user, $project] = attentionTeam(OrganisationRole::Owner);
+    attentionTask($project, $user, 'Mine', Task::STATUS_IMPLEMENTING);
+    [$other, $otherProject] = attentionTeam(OrganisationRole::Owner, 777);
+    attentionPullRequest($otherProject, $other, 'Their approved change', ['pull_request_reviews' => ['x' => ['state' => 'approved', 'at' => null]]]);
+    attentionTask($otherProject, $other, 'Their plan', Task::STATUS_PLAN_READY);
+
+    $this->actingAs($user)->get(route('dashboard'))->assertSee('Mine')->assertDontSee('Their approved change')->assertDontSee('Their plan');
+    $this->actingAs($user)->get(route('projects.show', $project))->assertDontSee('Their plan')->assertDontSee('data-needs-you-count', false);
+});
+
+test('the person who picked a task up is emailed once it has been waiting on them for a while', function () {
+    Notification::fake();
+    [$user, $project] = attentionTeam();
+    $task = attentionTask($project, $user, 'Fix the basket', Task::STATUS_PLANNING);
+    attentionReply($task);
+    $emails = app(AttentionEmails::class);
+
+    // The first run only notices; nothing is sent while the person may be on the page.
+    expect($emails->run())->toBe(0);
+    $this->travel(AttentionEmails::DELAY_MINUTES - 1)->minutes();
+    expect($emails->run())->toBe(0);
+
+    $this->travel(2)->minutes();
+    expect($emails->run())->toBe(1)->and($emails->run())->toBe(0);
+
+    Notification::assertSentToTimes($user, TaskNeedsYouNotification::class, 1);
+    Notification::assertSentTo($user, TaskNeedsYouNotification::class, function ($notification) use ($user, $project, $task) {
+        $mail = $notification->toMail($user);
+
+        return $mail->subject === 'Questions to answer: Fix the basket'
+            && $mail->actionUrl === route('projects.tasks.show', [$project, $task]);
+    });
+
+    // A new question is a new thing to look at.
+    $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'The mini basket']);
+    attentionReply($task);
+    $emails->run();
+    $this->travel(AttentionEmails::DELAY_MINUTES + 1)->minutes();
+    $emails->run();
+
+    Notification::assertSentToTimes($user, TaskNeedsYouNotification::class, 2);
+});
+
+test('no email when it was dealt with in time, turned off, an approved pull request or someone else\'s team', function () {
+    Notification::fake();
+    [$user, $project] = attentionTeam();
+    $dealtWith = attentionTask($project, $user, 'Dealt with', Task::STATUS_PLAN_READY);
+    attentionPullRequest($project, $user, 'Approved', ['pull_request_reviews' => ['chris' => ['state' => 'approved', 'at' => null]]]);
+    $quiet = User::factory()->create(['email_when_needed' => false]);
+    $project->organisation->members()->attach($quiet->id, ['role' => OrganisationRole::Developer]);
+    attentionTask($project, $quiet, 'Quiet', Task::STATUS_PLAN_READY);
+    $leaver = User::factory()->create();
+    attentionTask($project, $leaver, 'Left the team', Task::STATUS_PLAN_READY);
+    $emails = app(AttentionEmails::class);
+
+    $emails->run();
+    $dealtWith->update(['status' => Task::STATUS_IMPLEMENTING]);
+    $this->travel(AttentionEmails::DELAY_MINUTES + 1)->minutes();
+    $emails->run();
+    $this->travel(AttentionEmails::DELAY_MINUTES + 1)->minutes();
+    $emails->run();
+
+    Notification::assertNothingSent();
+});
+
+test('work that was already waiting a day when Pilot first looks isn\'t emailed', function () {
+    Notification::fake();
+    [$user, $project] = attentionTeam();
+    $task = attentionTask($project, $user, 'Old plan', Task::STATUS_PLAN_READY);
+    Task::whereKey($task->id)->toBase()->update(['updated_at' => now()->subDays(3)]);
+    $emails = app(AttentionEmails::class);
+
+    $emails->run();
+    $this->travel(AttentionEmails::DELAY_MINUTES + 1)->minutes();
+    $emails->run();
+
+    Notification::assertNothingSent();
+    // Noticing doesn't count as an update people would see.
+    expect($task->fresh()->updated_at->lt(now()->subDays(2)))->toBeTrue();
+});
+
+test('people can turn the emails off and on from their account page', function () {
+    [$user] = attentionTeam();
+
+    $this->actingAs($user)->get(route('settings.account'))->assertSee('Email me when a task needs me')->assertSee('name="email_when_needed" value="1" checked', false);
+
+    $this->actingAs($user)->put(route('settings.account.emails'))->assertRedirect()->assertSessionHas('status', 'Pilot won\'t email you about tasks.');
+    expect($user->fresh()->email_when_needed)->toBeFalse();
+
+    $this->actingAs($user)->put(route('settings.account.emails'), ['email_when_needed' => '1']);
+    expect($user->fresh()->email_when_needed)->toBeTrue();
+});
+
+test('tickets planned ahead but not yet picked up never need anyone or send email', function () {
+    Notification::fake();
+    [$user, $project] = attentionTeam(OrganisationRole::Owner);
+    attentionTask($project, $user, 'Planned overnight', Task::STATUS_PLAN_READY, ['planned_ahead_at' => now()]);
+
+    $this->actingAs($user)->get(route('projects.show', $project))->assertDontSee('data-needs-you-count', false);
+    $this->actingAs($user)->get(route('dashboard'))->assertSee('Nothing needs you right now.');
+
+    app(AttentionEmails::class)->run();
+    $this->travel(AttentionEmails::DELAY_MINUTES + 1)->minutes();
+    app(AttentionEmails::class)->run();
+
+    Notification::assertNothingSent();
+});
+
+test('people added to a task see it under Needs you and are emailed too, but not once they leave the team', function () {
+    Notification::fake();
+    [$owner, $project] = attentionTeam();
+    $client = User::factory()->create();
+    $project->organisation->members()->attach($client->id, ['role' => OrganisationRole::Reviewer]);
+    $leaver = User::factory()->create();
+    $task = attentionTask($project, $owner, 'Fix the basket', Task::STATUS_PLANNING);
+    $task->collaborators()->attach([$client->id => ['added_by' => $owner->id], $leaver->id => ['added_by' => $owner->id]]);
+    attentionReply($task);
+
+    // A reviewer can't chat on tasks they weren't added to, so only the shared one needs them.
+    $other = attentionTask($project, $owner, 'Not shared', Task::STATUS_PLANNING);
+    attentionReply($other);
+
+    $this->actingAs($client)->get(route('projects.show', $project))
+        ->assertSee('title="1 task needs you"', false)
+        ->assertSeeInOrder(['Needs you', 'Fix the basket', 'Questions to answer', 'Other tasks', 'Not shared'])
+        ->assertSee('data-shared-task', false);
+
+    $emails = app(AttentionEmails::class);
+    $emails->run();
+    $this->travel(AttentionEmails::DELAY_MINUTES + 1)->minutes();
+    $emails->run();
+
+    Notification::assertSentTo([$owner, $client], TaskNeedsYouNotification::class, fn ($n) => $n->task->is($task));
+    Notification::assertSentToTimes($client, TaskNeedsYouNotification::class, 1);
+    Notification::assertNotSentTo($leaver, TaskNeedsYouNotification::class);
+});

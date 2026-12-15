@@ -388,23 +388,22 @@ test('the project page and sidebar list tasks and offer a new one', function () 
         ->assertSee(route('projects.tasks.show', [$project, $task]));
 });
 
-test('the sidebar shows each task\'s status as a dot with a label', function () {
+test('the sidebar shows each task\'s state as an icon with a label', function () {
     [$user, $project] = taskTeam();
     $waiting = Task::factory()->for($project)->create(['title' => 'Fix the basket', 'status' => Task::STATUS_PLAN_READY]);
     Task::factory()->for($project)->create(['title' => 'Speed up search', 'status' => Task::STATUS_IMPLEMENTING]);
     Task::factory()->for($project)->create(['title' => 'Old work', 'status' => Task::STATUS_MERGED]);
 
     $html = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $waiting]))
-        ->assertSee('title="Fix the basket · Plan ready for review"', false)
-        ->assertSee('(Plan ready for review)')
-        ->assertSee('(Writing the change)')
+        ->assertSee('title="Fix the basket · Plan to review"', false)
+        ->assertSee('Writing the change')
         ->assertDontSee('data-task-status="merged"', false)
         ->getContent();
 
-    // Only the task the agent is writing pulses; the one waiting on a person stays still.
-    expect($html)->toMatch('/data-task-status="implementing"[^>]*animate-pulse/')
-        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*bg-amber-500/')
-        ->and($html)->not->toMatch('/data-task-status="plan_ready"[^>]*animate-pulse/');
+    // Only the task the agent is writing spins; the one waiting on a person stays still.
+    expect($html)->toMatch('/data-task-status="implementing"[^>]*animate-spin/')
+        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*text-amber-600/')
+        ->and($html)->not->toMatch('/data-task-status="plan_ready"[^>]*animate-spin/');
 });
 
 function taskWithPlan(OrganisationRole $role = OrganisationRole::Developer): array

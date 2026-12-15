@@ -47,13 +47,21 @@ class PullRequestFeedback
     {
         $review = (array) ($payload['review'] ?? []);
 
-        if (($payload['action'] ?? null) !== 'submitted' || ! $this->trusted($review)) {
+        $action = $payload['action'] ?? null;
+
+        if (! in_array($action, ['submitted', 'dismissed'], true) || ! $this->trusted($review)) {
             return null;
         }
 
         $task = $this->openTask((int) data_get($payload, 'repository.id'), (int) data_get($payload, 'pull_request.number'), data_get($payload, 'pull_request.head.ref'));
 
         if (! $task) {
+            return null;
+        }
+
+        $this->recordReviewState($task, $action, $review);
+
+        if ($action === 'dismissed') {
             return null;
         }
 
@@ -91,6 +99,36 @@ class PullRequestFeedback
         }
 
         return $this->record($task, 'review:'.$review['id'], $this->unanswered($text, $task), ask: $this->workflows->settingsFor($task)->answerReviews);
+    }
+
+    /**
+     * Where each reviewer stands, so the task can say the pull request is approved and ready for a
+     * person to merge. Pilot only flags it; merging stays with people on GitHub.
+     *
+     * @param  array<string, mixed>  $review
+     */
+    private function recordReviewState(Task $task, string $action, array $review): void
+    {
+        $login = (string) data_get($review, 'user.login', '');
+        $state = strtolower((string) ($review['state'] ?? ''));
+
+        if ($login === '') {
+            return;
+        }
+
+        if ($action === 'dismissed') {
+            $task->forgetReview($login);
+        } elseif (in_array($state, [Task::REVIEW_APPROVED, Task::REVIEW_CHANGES_REQUESTED], true)) {
+            $task->recordReview($login, $state, $review['submitted_at'] ?? null);
+        } else {
+            return;
+        }
+
+        $this->audit->record($task->project->organisation, null, 'task.pull_request_review', $task, [
+            'pull_request' => $task->pull_request_number,
+            'reviewer' => $login,
+            'state' => $action === 'dismissed' ? 'dismissed' : $state,
+        ]);
     }
 
     /** @param array<string, mixed> $payload an issue_comment webhook */

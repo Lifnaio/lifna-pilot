@@ -3,12 +3,12 @@
 namespace App\Services\Tasks;
 
 use Anthropic\Beta\Messages\BetaMessage;
-use Anthropic\Core\Exceptions\APIException;
 use Anthropic\Core\Exceptions\AuthenticationException;
 use App\Models\AiCredential;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Services\AI\AnthropicChat;
+use App\Services\AI\AnthropicFailure;
 use App\Services\Jira\JiraCommentService;
 use App\Services\Logs\LogSearch;
 use App\Services\Repositories\RepositoryNotes;
@@ -191,10 +191,10 @@ class AgentReplier
             $this->fail($reply, 'Anthropic rejected the Claude API key. An owner or admin can replace it under AI providers.');
 
             return;
-        } catch (APIException|Throwable $e) {
-            Log::warning('Agent reply failed', ['task_id' => $reply->task_id, 'error' => $e->getMessage()]);
+        } catch (Throwable $e) {
+            Log::warning('Agent reply failed', ['task_id' => $reply->task_id, 'exception' => $e::class, 'error' => $e->getMessage(), 'at' => $e->getFile().':'.$e->getLine()]);
             $reply->fill($usage);
-            $this->fail($reply, 'The agent could not reply just now. Try again in a moment.');
+            $this->fail($reply, 'The agent could not reply just now. Try again in a moment.', AnthropicFailure::describe($e));
 
             return;
         }
@@ -393,17 +393,24 @@ class AgentReplier
         return collect($response->content)
             ->filter(fn ($block) => ($block->type ?? null) === 'tool_use')
             ->map(function ($block) use ($tools, $files, $screenshots, $tickets, $logs, $task, $reply, &$helpers, $unsaved) {
-                $result = match (true) {
-                    $block->name === CodeExplorer::TOOL && $tools !== null && CodeExplorer::enabled() => $this->explore($task, $reply, (array) $block->input, $helpers, $unsaved),
-                    // Only reached when the questions were unusable; a usable call ends the reply first.
-                    $block->name === AgentQuestions::TOOL => ['content' => 'Each question needs its text and two to four options, each with a label.', 'error' => true],
-                    $block->name === 'read_attachment' && $files !== null => $files->run((array) $block->input),
-                    $block->name === ChatImages::TOOL && $screenshots !== null => $screenshots->run((array) $block->input),
-                    $block->name === JiraTicketReader::TOOL && $tickets !== null => $tickets->run((array) $block->input),
-                    $block->name === LogSearch::TOOL && $logs !== null => $logs->run((array) $block->input),
-                    $tools !== null => $tools->run($block->name, (array) $block->input),
-                    default => ['content' => "There is no tool called {$block->name}.", 'error' => true],
-                };
+                try {
+                    $result = match (true) {
+                        $block->name === CodeExplorer::TOOL && $tools !== null && CodeExplorer::enabled() => $this->explore($task, $reply, (array) $block->input, $helpers, $unsaved),
+                        // Only reached when the questions were unusable; a usable call ends the reply first.
+                        $block->name === AgentQuestions::TOOL => ['content' => 'Each question needs its text and two to four options, each with a label.', 'error' => true],
+                        $block->name === 'read_attachment' && $files !== null => $files->run((array) $block->input),
+                        $block->name === ChatImages::TOOL && $screenshots !== null => $screenshots->run((array) $block->input),
+                        $block->name === JiraTicketReader::TOOL && $tickets !== null => $tickets->run((array) $block->input),
+                        $block->name === LogSearch::TOOL && $logs !== null => $logs->run((array) $block->input),
+                        $tools !== null => $tools->run($block->name, (array) $block->input),
+                        default => ['content' => "There is no tool called {$block->name}.", 'error' => true],
+                    };
+                } catch (Throwable $e) {
+                    // One broken lookup, such as a log or ticket service failing in a way its tool didn't expect,
+                    // shouldn't cost the team the whole reply: the agent carries on without it.
+                    Log::warning('Agent tool failed', ['task_id' => $task->id, 'tool' => $block->name, 'exception' => $e::class, 'error' => $e->getMessage(), 'at' => $e->getFile().':'.$e->getLine()]);
+                    $result = ['content' => "The {$block->name} lookup failed. Carry on with what you have.", 'error' => true];
+                }
 
                 return array_filter([
                     'type' => 'tool_result',

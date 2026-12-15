@@ -30,23 +30,26 @@
                     @class(['rounded-2xl bg-white p-2 shadow-lg ring-1 ring-slate-200 data-[dragging]:ring-2 data-[dragging]:ring-purple-400', 'sticky bottom-4' => ! $openQuestions])>
                     @csrf
                     <label for="body" class="sr-only">Message the agent</label>
-                    <textarea id="body" name="body" rows="2" maxlength="20000" placeholder="{{ $openQuestions ? 'Or reply in your own words…' : 'Reply to the agent, paste a screenshot, or type @ to bring in a teammate…' }}" data-submit-on-enter
+                    <textarea id="body" name="body" rows="2" maxlength="20000" placeholder="{{ $openQuestions ? 'Or reply in your own words…' : 'Reply to the agent, paste a screenshot, or type @ to bring in a teammate…' }}" aria-describedby="composer-keys" data-submit-on-enter
                         data-mention-people='@json($mentionPeople)'
                         class="block w-full resize-none border-0 text-sm focus:ring-0">{{ old('body') }}</textarea>
                     <input type="file" name="images[]" id="chat-images" accept="image/png,image/jpeg,image/gif,image/webp" multiple class="sr-only" data-chat-images>
                     <ul class="flex flex-wrap gap-2 px-2 empty:hidden" data-chat-image-previews></ul>
                     <p class="hidden px-2 pt-1 text-xs text-red-700" data-chat-image-error role="alert"></p>
-                    <div class="flex items-center justify-between gap-2 px-2 pb-1">
-                        <div class="flex min-w-0 items-center gap-3">
-                            <label for="chat-images" class="inline-flex flex-shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900" title="Attach screenshots">
-                                <iconify-icon icon="lucide:image-plus" class="text-base"></iconify-icon> Screenshot
+                    <p id="composer-keys" class="sr-only">Enter sends, Shift+Enter starts a new line. You can paste or drop screenshots into the message.</p>
+                    <div class="flex items-center justify-between gap-2 px-1 pt-1">
+                        <div class="flex min-w-0 items-center gap-1">
+                            <label for="chat-images" class="flex flex-shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-purple-700" title="Attach screenshots, or paste or drop them into the message">
+                                <iconify-icon icon="lucide:image-plus"></iconify-icon>
+                                <span>Screenshot</span>
                             </label>
-                            <p class="hidden text-xs text-slate-400 sm:block">
-                                @if ($collaborators->isNotEmpty())
-                                    <span class="inline-flex items-center gap-1 text-slate-500" data-composer-people><iconify-icon icon="lucide:users"></iconify-icon> {{ Arr::join($collaborators->pluck('name')->prepend($task->creator?->name ?? 'A former member')->all(), ', ', ' and ') }}</span> ·
-                                @endif
-                                Enter to send, Shift+Enter for a new line. Paste or drop screenshots here.
-                            </p>
+                            @if ($collaborators->isNotEmpty())
+                                @php($people = Arr::join($collaborators->pluck('name')->prepend($task->creator?->name ?? 'A former member')->all(), ', ', ' and '))
+                                <span class="hidden min-w-0 items-center gap-1.5 truncate px-2 text-xs text-slate-500 sm:flex" title="Working on this task: {{ $people }}" data-composer-people>
+                                    <iconify-icon icon="lucide:users" class="flex-shrink-0"></iconify-icon>
+                                    <span class="truncate">{{ $people }}</span>
+                                </span>
+                            @endif
                         </div>
                         <div class="flex flex-shrink-0 items-center gap-1">
                             @if ($canShare && $shareCandidates->isNotEmpty())
@@ -57,7 +60,7 @@
                                 <x-lifna::button size="sm" variant="secondary" icon="lucide:git-commit-horizontal" name="fix_and_push" value="1"
                                     title="Pilot plans the change and pushes it to pull request #{{ $task->pull_request_number }} without waiting for approval" data-fix-and-push>Fix and push</x-lifna::button>
                             @endif
-                            <x-lifna::button size="sm" icon="lucide:send">Send</x-lifna::button>
+                            <x-lifna::button size="sm" icon="lucide:send" title="Send (Enter). Shift+Enter starts a new line.">Send</x-lifna::button>
                         </div>
                     </div>
                 </form>

@@ -106,7 +106,7 @@ test('a screenshot attached to a message reaches the agent as an image and is ke
     $this->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
         ->assertSee(route('projects.tasks.images.show', [$project, $task, $image]), false)
-        ->assertSee('Paste or drop screenshots here');
+        ->assertSee('paste or drop screenshots into the message');
 });
 
 test('a message can be just a screenshot', function () {

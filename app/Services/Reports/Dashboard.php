@@ -32,7 +32,7 @@ class Dashboard
 
         return [
             'waiting' => $this->waiting($approvable, $chattable, $tasks),
-            'active' => $tasks()->whereNotIn('status', [...Task::FINISHED, Task::STATUS_COMMENT_POSTED])->latest('updated_at')->limit(6)->get(),
+            'active' => $tasks()->whereNotIn('status', [...Task::FINISHED, Task::STATUS_COMMENT_POSTED])->withSharedCount()->latest('updated_at')->limit(6)->get(),
             'merged' => $tasks()->where('status', Task::STATUS_MERGED)->where('merged_at', '>=', now()->subDays(14))->latest('merged_at')->limit(5)->get(),
             'stats' => [
                 'active' => $tasks()->whereNotIn('status', [...Task::FINISHED, Task::STATUS_COMMENT_POSTED])->count(),

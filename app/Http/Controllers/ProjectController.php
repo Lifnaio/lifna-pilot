@@ -9,7 +9,9 @@ use App\Services\CurrentOrganisation;
 use App\Services\ProjectService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use InvalidArgumentException;
 
 class ProjectController extends Controller
 {
@@ -63,7 +65,40 @@ class ProjectController extends Controller
             'repositories' => $project->repositories()->orderBy('full_name')->with(['siteFindings' => fn ($query) => $query->open()->latest('opened_at')])->get(),
             'canUpdate' => $request->user()->can('update', $project),
             'canCreateTask' => $request->user()->can('createTask', $project),
-            'tasks' => $project->tasks()->latest('updated_at')->with('creator:id,name')->limit(50)->get(),
+            'tasks' => $project->tasks()->latest('updated_at')->with('creator:id,name')->withSharedCount()->limit(50)->get(),
         ]);
+    }
+
+    public function settings(Request $request, Project $project): View
+    {
+        $this->authorize('view', $project);
+        $this->authorize('update', $project);
+
+        return view('projects.settings', [
+            'project' => $project,
+            'canCreateTask' => $request->user()->can('createTask', $project),
+            'taskCount' => $project->tasks()->count(),
+            'repositoryCount' => $project->repositories()->count(),
+        ]);
+    }
+
+    public function destroy(Request $request, Project $project): RedirectResponse
+    {
+        $this->authorize('view', $project);
+        $this->authorize('delete', $project);
+
+        // Typing the name guards against deleting the wrong project from a stale tab.
+        $request->validate(['confirm_name' => ['required', 'string', Rule::in([$project->name])]], [
+            'confirm_name.required' => 'Type the project name to confirm.',
+            'confirm_name.in' => 'That isn\'t the project name. Type it exactly as shown.',
+        ]);
+
+        try {
+            $this->projects->delete($project, $request->user());
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('projects.index')->with('status', "Deleted {$project->name}.");
     }
 }

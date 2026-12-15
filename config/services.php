@@ -24,6 +24,10 @@ return [
         'client_secret' => env('ATLASSIAN_CLIENT_SECRET'),
         'auth_url' => env('ATLASSIAN_AUTH_URL', 'https://auth.atlassian.com'),
         'api_url' => env('ATLASSIAN_API_URL', 'https://api.atlassian.com'),
+        // Optional Forge app that gives Pilot its own user in Jira; see docs/jira.md and forge/.
+        'forge_app_id' => env('ATLASSIAN_FORGE_APP_ID'),
+        'forge_install_url' => env('ATLASSIAN_FORGE_INSTALL_URL'),
+        'forge_jwks_url' => env('ATLASSIAN_FORGE_JWKS_URL', 'https://forge.cdn.prod.atlassian-dev.net/.well-known/jwks.json'),
     ],
 
     // Each Pilot installation registers its own GitHub App; see docs/github-app.md.

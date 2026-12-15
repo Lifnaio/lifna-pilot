@@ -1,0 +1,122 @@
+<?php
+
+namespace App\Services\Tasks;
+
+use App\Enums\OrganisationRole;
+use App\Models\Task;
+use App\Models\User;
+use App\Notifications\TaskSharedNotification;
+use App\Services\AuditLogger;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
+use Throwable;
+
+/**
+ * Sharing a task with teammates. Collaborators can chat and answer the agent's questions like the
+ * owner, but sharing grants nothing else: plan approval stays with the team's approvers (A19), and
+ * Jira updates keep running as the person who picked the ticket up (A16).
+ */
+class TaskCollaborators
+{
+    public function __construct(private readonly AuditLogger $audit) {}
+
+    /** The owner, anyone already on the task, and people who manage the team's projects can share it. */
+    public function canShare(Task $task, User $actor): bool
+    {
+        // A task planned ahead has no owner until someone picks it up, and nobody works on it before then.
+        if ($task->isWaitingForPickup()) {
+            return false;
+        }
+
+        $role = $task->project->organisation->roleOf($actor);
+
+        return $role !== null && ($role->canManageProjects() || ($role->canCreateTasks() && $task->involves($actor)));
+    }
+
+    /**
+     * Collaborators who are still in the team, so someone who left drops off without anyone tidying up.
+     *
+     * @return Collection<int, User>
+     */
+    public function current(Task $task): Collection
+    {
+        $memberIds = $task->project->organisation->members()->pluck('users.id');
+
+        return $task->collaborators()->whereIn('users.id', $memberIds)->orderBy('name')->get();
+    }
+
+    /**
+     * Teammates who could be added. Reviewers can be, so a client can answer questions on one task
+     * (they stay a free seat, A21); viewers are read only.
+     *
+     * @return Collection<int, User>
+     */
+    public function candidates(Task $task): Collection
+    {
+        $taken = $task->collaborators()->pluck('users.id')->push($task->created_by);
+
+        return $task->project->organisation->members()
+            ->wherePivotIn('role', array_map(fn (OrganisationRole $role) => $role->value, $this->eligibleRoles()))
+            ->whereNotIn('users.id', $taken)
+            ->orderBy('name')
+            ->get();
+    }
+
+    public function add(Task $task, User $actor, User $person): void
+    {
+        $this->assertCanShare($task, $actor);
+        $role = $task->project->organisation->roleOf($person);
+
+        // Someone from another team gets the same answer as an unknown id, so ids can't be probed.
+        if ($role === null) {
+            throw new InvalidArgumentException('That person isn\'t in this team.');
+        }
+
+        if (! in_array($role, $this->eligibleRoles(), true)) {
+            throw new InvalidArgumentException("{$person->name} is a viewer, so they can only read tasks. Change their role under Members first.");
+        }
+
+        if ($person->id === $task->created_by || $task->collaborators()->whereKey($person->id)->exists()) {
+            throw new InvalidArgumentException("{$person->name} is already on this task.");
+        }
+
+        $task->collaborators()->attach($person->id, ['added_by' => $actor->id]);
+        $this->audit->record($task->project->organisation, $actor, 'task.collaborator_added', $task, ['user_id' => $person->id]);
+
+        try {
+            $person->notify(new TaskSharedNotification($task, $actor));
+        } catch (Throwable $e) {
+            // Sharing has happened either way; a mail outage shouldn't undo it or show an error.
+            Log::warning('Could not email a new task collaborator', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+        }
+    }
+
+    public function remove(Task $task, User $actor, User $person): void
+    {
+        // Anyone can take themselves off a task; taking someone else off needs the right to share it.
+        if ($actor->id !== $person->id) {
+            $this->assertCanShare($task, $actor);
+        }
+
+        if (! $task->collaborators()->whereKey($person->id)->exists()) {
+            throw new InvalidArgumentException('That person isn\'t on this task.');
+        }
+
+        $task->collaborators()->detach($person->id);
+        $this->audit->record($task->project->organisation, $actor, 'task.collaborator_removed', $task, ['user_id' => $person->id]);
+    }
+
+    /** @return list<OrganisationRole> */
+    private function eligibleRoles(): array
+    {
+        return array_values(array_filter(OrganisationRole::cases(), fn (OrganisationRole $role) => $role->canReview()));
+    }
+
+    private function assertCanShare(Task $task, User $actor): void
+    {
+        if (! $this->canShare($task, $actor)) {
+            throw new InvalidArgumentException('Only the people on this task and team admins can change who it\'s shared with.');
+        }
+    }
+}

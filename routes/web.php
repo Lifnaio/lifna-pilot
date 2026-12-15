@@ -17,9 +17,11 @@ use App\Http\Controllers\HelpController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\HostingSettingsController;
 use App\Http\Controllers\InvitationController;
+use App\Http\Controllers\JiraAppController;
 use App\Http\Controllers\JiraCommentController;
 use App\Http\Controllers\JiraConnectionController;
 use App\Http\Controllers\JiraIssueController;
+use App\Http\Controllers\LifnaConnectionController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\OrganisationSwitchController;
 use App\Http\Controllers\ProjectController;
@@ -32,6 +34,7 @@ use App\Http\Controllers\RepositorySettingsController;
 use App\Http\Controllers\SiteWatchController;
 use App\Http\Controllers\SpendReportController;
 use App\Http\Controllers\SupportRequestController;
+use App\Http\Controllers\TaskCollaboratorController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TaskDeployController;
 use App\Http\Controllers\TaskMessageController;
@@ -62,6 +65,12 @@ if (config('pilot.billing.enabled') && filled(config('cashier.webhook.secret')))
         ->middleware([VerifyWebhookSignature::class, 'throttle:120,1'])
         ->name('stripe.webhook');
 }
+
+// Forge signs every call to the Pilot app's remote, so this too needs neither a session nor a CSRF token.
+Route::post('/integrations/jira/forge', [JiraAppController::class, 'receive'])
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->middleware('throttle:120,1')
+    ->name('jira.forge');
 
 // Invitation links work signed in or out, so a new person can join even when public sign-up is off.
 Route::middleware('throttle:30,1')->group(function () {
@@ -95,7 +104,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/settings/invitations/{invitation}/resend', [InvitationController::class, 'resend'])->name('member-invitations.resend');
     Route::delete('/settings/invitations/{invitation}', [InvitationController::class, 'destroy'])->name('member-invitations.destroy');
 
-    Route::resource('projects', ProjectController::class)->only(['index', 'create', 'store', 'show']);
+    Route::resource('projects', ProjectController::class)->only(['index', 'create', 'store', 'show', 'destroy']);
+    Route::get('/projects/{project}/settings', [ProjectController::class, 'settings'])->name('projects.settings');
     Route::resource('projects.tasks', TaskController::class)->only(['create', 'store', 'show'])->scoped();
     Route::get('/projects/{project}/issues', [GitHubIssueController::class, 'index'])->name('projects.issues.index');
     Route::post('/projects/{project}/issues', [GitHubIssueController::class, 'store'])->name('projects.issues.store');
@@ -113,6 +123,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/tasks/{task}/reply-now', [TaskMessageController::class, 'replyNow'])->scopeBindings()->name('projects.tasks.reply-now');
     Route::post('/projects/{project}/tasks/{task}/ticket-files', [JiraIssueController::class, 'refreshFiles'])->scopeBindings()->name('projects.tasks.ticket-files');
     Route::post('/projects/{project}/tasks/{task}/resolve-conflicts', [PullRequestConflictController::class, 'store'])->scopeBindings()->name('projects.tasks.resolve-conflicts');
+    Route::post('/projects/{project}/tasks/{task}/collaborators', [TaskCollaboratorController::class, 'store'])->scopeBindings()->name('projects.tasks.collaborators.store');
+    Route::delete('/projects/{project}/tasks/{task}/collaborators/{collaborator}', [TaskCollaboratorController::class, 'destroy'])->scopeBindings()->name('projects.tasks.collaborators.destroy');
     Route::post('/projects/{project}/tasks/{task}/retry', [TaskMessageController::class, 'retry'])->scopeBindings()->name('projects.tasks.retry');
     Route::post('/projects/{project}/repositories/{repository}/scan', [RepositoryHealthController::class, 'scan'])->scopeBindings()->name('projects.repositories.scan');
     Route::post('/projects/{project}/repositories/{repository}/suggestions/{check}', [RepositoryHealthController::class, 'createTask'])->scopeBindings()->name('projects.repositories.suggestions.task');
@@ -152,6 +164,8 @@ Route::middleware('auth')->group(function () {
     Route::delete('/settings/workflows/{workflow}', [WorkflowController::class, 'destroy'])->name('settings.workflows.destroy');
 
     Route::get('/settings/hosting', [HostingSettingsController::class, 'show'])->name('settings.hosting');
+    Route::post('/settings/hosting/lifna/connect', [LifnaConnectionController::class, 'start'])->middleware('throttle:10,1')->name('settings.hosting.lifna.connect');
+    Route::get('/settings/hosting/lifna/callback', [LifnaConnectionController::class, 'callback'])->name('settings.hosting.lifna.callback');
     Route::put('/settings/hosting/{provider}', [HostingSettingsController::class, 'update'])->name('settings.hosting.update');
     Route::delete('/settings/hosting/{provider}', [HostingSettingsController::class, 'destroy'])->name('settings.hosting.destroy');
 
@@ -160,6 +174,8 @@ Route::middleware('auth')->group(function () {
     Route::delete('/settings/jira/site', [JiraConnectionController::class, 'disconnectSite'])->name('settings.jira.site.destroy');
     Route::put('/settings/jira/projects', [JiraConnectionController::class, 'linkProjects'])->name('settings.jira.projects');
     Route::delete('/settings/jira/link', [JiraConnectionController::class, 'unlink'])->name('settings.jira.unlink');
+    Route::post('/settings/jira/app', [JiraAppController::class, 'enable'])->name('settings.jira.app');
+    Route::delete('/settings/jira/app', [JiraAppController::class, 'disable'])->name('settings.jira.app.destroy');
     Route::post('/integrations/jira/connect', [JiraConnectionController::class, 'connect'])->name('jira.connect');
     Route::get('/integrations/jira/callback', [JiraConnectionController::class, 'callback'])->name('jira.callback');
     Route::get('/projects/{project}/jira', [JiraIssueController::class, 'index'])->name('projects.jira.index');

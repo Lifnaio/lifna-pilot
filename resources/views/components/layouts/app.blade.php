@@ -113,7 +113,10 @@
                                             'animate-pulse' => $sidebarTask->status === \App\Models\Task::STATUS_IMPLEMENTING,
                                         ])></span>
                                         <span class="truncate">{{ $sidebarTask->title }}</span>
-                                        <span class="sr-only">({{ $sidebarTask->statusLabel() }})</span>
+                                        @if ($sidebarTask->shared_with_count)
+                                            <iconify-icon icon="lucide:users" class="ml-auto flex-shrink-0 text-slate-400" title="Shared task" data-shared-task></iconify-icon>
+                                        @endif
+                                        <span class="sr-only">({{ $sidebarTask->statusLabel() }}{{ $sidebarTask->shared_with_count ? ', shared' : '' }})</span>
                                     </a>
                                 @empty
                                     <p class="px-3 py-1 text-xs text-slate-400">No tasks yet</p>

@@ -9,7 +9,7 @@
 <p>Figures are estimates from the token counts the AI provider returns. The Claude Console is your actual bill.</p>
 
 <h2>Monthly budget</h2>
-<p>On the same page, set a <strong>Budget per month</strong> in US dollars. When spend passes it, Pilot shows a warning. Tick <strong>Pause the agent when the budget is reached</strong> to stop new replies and builds until next month or until the budget is raised. Work already running finishes.</p>
+<p>On the same page, set a <strong>Budget per month</strong> in {{ \App\Services\Reports\AiCurrency::name() }}. When spend passes it, Pilot shows a warning. Tick <strong>Pause the agent when the budget is reached</strong> to stop new replies and builds until next month or until the budget is raised. Work already running finishes.</p>
 
 <h2>Spend less</h2>
 <ul>

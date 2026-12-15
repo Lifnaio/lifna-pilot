@@ -42,6 +42,11 @@
                             @if ($canShare && $shareCandidates->isNotEmpty())
                                 @include('tasks.partials.add-person')
                             @endif
+                            @if ($canFixAndPush)
+                                {{-- The agent's plan for this message is approved as the sender and pushed to the pull request (A35). --}}
+                                <x-lifna::button size="sm" variant="secondary" icon="lucide:git-commit-horizontal" name="fix_and_push" value="1"
+                                    title="Pilot plans the change and pushes it to pull request #{{ $task->pull_request_number }} without waiting for approval" data-fix-and-push>Fix and push</x-lifna::button>
+                            @endif
                             <x-lifna::button size="sm" icon="lucide:send">Send</x-lifna::button>
                         </div>
                     </div>

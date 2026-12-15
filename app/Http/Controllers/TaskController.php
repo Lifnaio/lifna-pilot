@@ -116,12 +116,12 @@ class TaskController extends Controller
         $task->refresh();
         $this->overnight->pollTask($task);
 
-        $messages = $task->messages()->with('user:id,name')->get();
-        $notes = $task->notes()->with('author:id,name')->get();
+        $messages = $task->messages()->with('user:id,name,github_user_id')->get();
+        $notes = $task->notes()->with('author:id,name,github_user_id')->get();
 
         return [
             'project' => $project,
-            'task' => $task->load('creator:id,name', 'repository'),
+            'task' => $task->load('creator:id,name,github_user_id', 'repository'),
             'messages' => $messages,
             'notes' => $notes,
             'noteNames' => User::whereIn('id', $notes->pluck('mentioned_user_ids')->flatten()->unique())->pluck('name', 'id')->all(),
@@ -133,6 +133,7 @@ class TaskController extends Controller
             // Deploy logs and refreshing ticket files stay with people who can start tasks, not reviewers added to one.
             'canStartTasks' => ! $task->isWaitingForPickup() && $request->user()->can('createTask', $project),
             'canApprove' => ! $task->isWaitingForPickup() && $request->user()->can('approvePlan', $project),
+            'canFixAndPush' => ! $task->isWaitingForPickup() && $request->user()->can('chat', $task) && $this->tasks->canFixAndPush($task, $request->user()),
             'plans' => $task->plans()->with('decider:id,name')->get()->keyBy('task_message_id'),
             'latestPlanId' => $task->latestPlan()?->id,
             'conflictMessageId' => $this->conflicts->openNotice($task, $messages),

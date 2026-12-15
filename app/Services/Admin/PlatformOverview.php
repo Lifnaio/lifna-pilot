@@ -136,7 +136,7 @@ class PlatformOverview
         $spend = fn ($from, $to) => $this->spend->perOrganisation($from, $to)[$organisation->id] ?? 0.0;
 
         return [
-            'members' => $organisation->members()->orderBy('name')->get(['users.id', 'users.name', 'users.email']),
+            'members' => $organisation->members()->orderBy('name')->get(['users.id', 'users.name', 'users.email', 'users.github_user_id']),
             'projects' => $organisation->projects()->withCount('tasks')->orderBy('name')->get(['id', 'organisation_id', 'name', 'created_at']),
             'spend_month' => $spend(now()->startOfMonth(), now()),
             'spend_30d' => $spend(now()->subDays(29)->startOfDay(), now()),

@@ -15,6 +15,7 @@ class HelpController extends Controller
         return view('help.index', [
             'guides' => $this->guides->all(),
             'supportAvailable' => SupportRequestService::isAvailable(),
+            'supportOperator' => SupportRequestService::operator(),
         ]);
     }
 
@@ -28,6 +29,7 @@ class HelpController extends Controller
             'guide' => $found,
             'guides' => $this->guides->all(),
             'supportAvailable' => SupportRequestService::isAvailable(),
+            'supportOperator' => SupportRequestService::operator(),
         ]);
     }
 }

@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['task_id', 'user_id', 'role', 'source', 'external_id', 'body', 'questions', 'status', 'batch_id', 'error', 'error_detail', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cache_write_1h_tokens', 'stage'])]
+#[Fillable(['task_id', 'user_id', 'role', 'source', 'external_id', 'body', 'fix_and_push', 'questions', 'status', 'batch_id', 'error', 'error_detail', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cache_write_1h_tokens', 'stage'])]
 class TaskMessage extends Model
 {
     public const ROLE_USER = 'user';
@@ -16,6 +16,9 @@ class TaskMessage extends Model
 
     /** Pull request activity from GitHub. Written by people outside Pilot's approval rules, so always untrusted. */
     public const SOURCE_GITHUB = 'github';
+
+    /** Comments on the task's Jira ticket, written by anyone who can comment there. Always untrusted. */
+    public const SOURCE_JIRA = 'jira';
 
     public const STATUS_PENDING = 'pending';
 
@@ -52,7 +55,7 @@ class TaskMessage extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['questions' => 'array'];
+        return ['questions' => 'array', 'fix_and_push' => 'boolean'];
     }
 
     /**
@@ -77,6 +80,17 @@ class TaskMessage extends Model
     public function isFromGitHub(): bool
     {
         return $this->source === self::SOURCE_GITHUB;
+    }
+
+    public function isFromJira(): bool
+    {
+        return $this->source === self::SOURCE_JIRA;
+    }
+
+    /** Activity from outside Pilot (GitHub or Jira), as opposed to a team member's own message. */
+    public function isExternal(): bool
+    {
+        return $this->isFromGitHub() || $this->isFromJira();
     }
 
     public function isPending(): bool

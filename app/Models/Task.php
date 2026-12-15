@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'title', 'description', 'source', 'mode', 'external_id', 'external_url', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_reviews', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'attention_key', 'attention_since', 'attention_emailed_key'])]
+#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'title', 'description', 'source', 'mode', 'external_id', 'external_url', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_reviews', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -137,7 +137,7 @@ class Task extends Model
     {
         return [
             'merged_at' => 'datetime', 'planned_ahead_at' => 'datetime', 'picked_up_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime',
-            'pull_request_reviews' => 'array', 'attention_since' => 'datetime',
+            'pull_request_reviews' => 'array', 'attention_since' => 'datetime', 'jira_comments_since' => 'datetime',
         ];
     }
 

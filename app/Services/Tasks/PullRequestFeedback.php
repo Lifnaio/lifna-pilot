@@ -304,7 +304,7 @@ class PullRequestFeedback
     }
 
     /**
-     * Feedback that arrived while the agent was busy wasn't in what it read. Once it has finished,
+     * Feedback from GitHub or Jira that arrived while the agent was busy wasn't in what it read. Once it has finished,
      * ask it again so nothing from GitHub is left unanswered.
      */
     public function answerWaiting(Task $task): void
@@ -312,7 +312,7 @@ class PullRequestFeedback
         $task->refresh();
         $last = $task->messages()->reorder('id', 'desc')->first();
 
-        if (! $task->hasOpenPullRequest() || ! $last?->isFromGitHub() || $this->busy($task)) {
+        if (! $task->hasOpenPullRequest() || ! $last?->isExternal() || $this->busy($task)) {
             return;
         }
 
@@ -367,7 +367,7 @@ class PullRequestFeedback
             : $text."\n\n_This task's workflow doesn't let Pilot answer reviews and comments on its own. Ask in the chat if you want a follow-up._";
     }
 
-    private function busy(Task $task): bool
+    public function busy(Task $task): bool
     {
         return $task->status === Task::STATUS_IMPLEMENTING
             || $task->messages()->whereIn('status', [TaskMessage::STATUS_PENDING, TaskMessage::STATUS_QUEUED])->exists();

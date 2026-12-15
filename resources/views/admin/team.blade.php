@@ -28,6 +28,7 @@
             <ul class="-my-2 divide-y divide-slate-100">
                 @foreach ($team['members'] as $member)
                     <li class="flex items-center gap-3 py-2.5">
+                        <x-avatar :user="$member" class="h-8 w-8 rounded-full bg-purple-100 text-xs font-semibold text-purple-800" />
                         <div class="min-w-0 flex-1">
                             <p class="truncate text-sm font-medium text-slate-900">{{ $member->name }}</p>
                             <p class="truncate text-xs text-slate-500">{{ $member->email }}</p>

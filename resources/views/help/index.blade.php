@@ -15,9 +15,20 @@
         @endforeach
     </div>
 
-    <x-lifna::card class="mt-6" title="Still stuck?" :subtitle="$supportAvailable ? 'Send us a message and we\'ll reply by email.' : 'Ask whoever runs this Pilot installation for help.'">
+    @php
+        // A named operator, such as Lifna on pilot.lifna.io, runs support itself. Only an unnamed self-hosted install sends people to whoever runs it.
+        $stuckSubtitle = match (true) {
+            $supportAvailable && $supportOperator !== null => "Send the {$supportOperator} support team a message and we'll reply by email.",
+            $supportAvailable => 'Send us a message and we\'ll reply by email.',
+            $supportOperator !== null => "{$supportOperator} support can't take messages from Pilot just yet.",
+            default => 'Ask whoever runs this Pilot installation for help.',
+        };
+    @endphp
+    <x-lifna::card class="mt-6" title="Still stuck?" :subtitle="$stuckSubtitle">
         @if ($supportAvailable)
-            <x-lifna::button :href="route('support.create')" icon="lucide:mail">Contact support</x-lifna::button>
+            <x-lifna::button :href="route('support.create')" icon="lucide:mail">{{ $supportOperator ? "Contact {$supportOperator} support" : 'Contact support' }}</x-lifna::button>
+        @elseif ($supportOperator)
+            <p class="text-sm text-slate-600">Please try again later. The guides above cover most questions in the meantime.</p>
         @else
             <p class="text-sm text-slate-600">This installation hasn't set up a support address yet. Your team's owner or admin will know who runs it.</p>
         @endif

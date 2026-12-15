@@ -182,7 +182,7 @@
                 <div class="flex items-center gap-3 rounded-xl px-2 py-2 group-data-[collapsed=true]/sidebar:justify-center group-data-[collapsed=true]/sidebar:px-0">
                     <button type="button" data-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Account options"
                         class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-purple-100 text-sm font-semibold text-purple-700 ring-1 ring-purple-200">
-                        {{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}
+                        <x-avatar :user="auth()->user()" class="h-full w-full rounded-xl" />
                     </button>
                     <div class="min-w-0 flex-1 group-data-[collapsed=true]/sidebar:hidden">
                         <p class="truncate text-sm font-semibold text-slate-900">{{ auth()->user()->name }}</p>

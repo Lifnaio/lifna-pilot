@@ -33,7 +33,7 @@
         </x-lifna::card>
     @else
         @php
-            $money = fn (float $amount) => '$'.number_format($amount, 2);
+            $money = fn (float $amount) => \App\Services\Reports\AiCurrency::format($amount);
             $stats = $dashboard['stats'];
             $spend = $dashboard['spend'];
         @endphp
@@ -135,7 +135,7 @@
                                 @endforeach
                             </div>
                             @if ($spend['budget'])
-                                <x-lifna::usage-meter class="mt-4" label="Monthly budget" :used="$spend['month']" :quota="$spend['budget']" unit="USD" :decimals="2" />
+                                <x-lifna::usage-meter class="mt-4" label="Monthly budget" :used="$spend['month']" :quota="$spend['budget']" :unit="\App\Services\Reports\AiCurrency::code()" :decimals="2" />
                             @endif
                             <a href="{{ route('reports.spend') }}" class="mt-3 inline-flex items-center gap-1 text-xs font-medium text-purple-700 hover:text-purple-800">Usage and spend <iconify-icon icon="lucide:arrow-right"></iconify-icon></a>
                         </x-lifna::card>

@@ -22,6 +22,7 @@ A failed payment keeps the Team plan while Stripe retries (`Cashier::keepPastDue
 - Only owners can open the billing page, start a checkout or open Stripe's customer portal. Card changes, invoices, VAT numbers, switching between monthly and yearly, and cancelling all happen in the portal.
 - Adding, removing or changing the role of a member updates the subscription quantity after the response (`SyncBillingSeats`). Stripe prorates the change on the next invoice.
 - Stripe's subscription webhooks keep Cashier's `subscriptions` table in step and are written to the audit log as `billing.subscription_started`, `…_updated` and `…_ended`.
+- `invoice.payment_succeeded` webhooks are kept in `payments` (amount after VAT, VAT, currency, paid and renewal dates) by `RecordPayment`. The super admin overview adds them up as income received this month, expects renewals that fall due before the month ends, and estimates monthly recurring revenue from `seat_price` and each subscription's seats (`App\Services\Admin\IncomeReport`). Invoices paid before this was added are not in `payments`, and refunds are not subtracted; Stripe's dashboard is the full record.
 
 ## Setting it up
 

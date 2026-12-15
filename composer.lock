@@ -2488,12 +2488,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/Lifnaio/lifna-ui.git",
-                "reference": "3742bd1f2837a5e80546dec77d9b1425d348ec14"
+                "reference": "f938abbc11cbcfa080e8f25343ed43e29e00f1d8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Lifnaio/lifna-ui/zipball/3742bd1f2837a5e80546dec77d9b1425d348ec14",
-                "reference": "3742bd1f2837a5e80546dec77d9b1425d348ec14",
+                "url": "https://api.github.com/repos/Lifnaio/lifna-ui/zipball/f938abbc11cbcfa080e8f25343ed43e29e00f1d8",
+                "reference": "f938abbc11cbcfa080e8f25343ed43e29e00f1d8",
                 "shasum": ""
             },
             "require": {
@@ -2541,7 +2541,7 @@
                 "source": "https://github.com/Lifnaio/lifna-ui/tree/main",
                 "issues": "https://github.com/Lifnaio/lifna-ui/issues"
             },
-            "time": "2026-12-12T23:15:28+00:00"
+            "time": "2026-12-15T15:17:00+00:00"
         },
         {
             "name": "moneyphp/money",

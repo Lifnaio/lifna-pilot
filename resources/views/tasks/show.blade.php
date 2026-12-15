@@ -65,14 +65,14 @@
                 @php($spend = $task->spendByStage())
                 <x-lifna::card title="AI spend">
                     <dl class="space-y-3 text-sm" data-task-spend>
-                        <div class="flex items-baseline justify-between gap-2"><dt class="text-xs text-slate-500">So far</dt><dd class="font-medium tabular-nums text-slate-900">~${{ number_format($task->estimatedCost(), 2) }}</dd></div>
+                        <div class="flex items-baseline justify-between gap-2"><dt class="text-xs text-slate-500">So far</dt><dd class="font-medium tabular-nums text-slate-900">~{{ \App\Services\Reports\AiCurrency::format($task->estimatedCost()) }}</dd></div>
                         @foreach ($spend['stages'] as $stage)
                             <div class="flex items-baseline justify-between gap-2">
                                 <dt class="min-w-0">
                                     <span class="block text-slate-800">{{ $stage['label'] }}</span>
                                     <span class="block text-xs text-slate-500">{{ trans_choice('{1} :count call|[2,*] :count calls', $stage['calls']) }} · {{ number_format($stage['tokens']) }} tokens</span>
                                 </dt>
-                                <dd class="tabular-nums text-slate-800">~${{ number_format($stage['cost'], 2) }}</dd>
+                                <dd class="tabular-nums text-slate-800">~{{ \App\Services\Reports\AiCurrency::format($stage['cost']) }}</dd>
                             </div>
                         @endforeach
                         @if ($spend['stages'] !== [])

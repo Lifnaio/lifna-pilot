@@ -89,7 +89,7 @@
             <section>
                 <h2 class="text-base font-semibold text-slate-900">Who else sees it</h2>
                 <ul class="mt-2 list-disc space-y-2 pl-5">
-                    <li><span class="font-medium text-slate-900">Anthropic</span>, the AI provider. To plan and write changes, Pilot sends Anthropic the task chat, the plan, relevant repository files and the text of imported issues or tickets. It uses your team's own API key, so your team's agreement with Anthropic applies. Pilot never sends passwords, API keys or access tokens to an AI provider.</li>
+                    <li><span class="font-medium text-slate-900">Anthropic</span>, the AI provider. To plan and write changes, Pilot sends Anthropic the task chat, the plan, relevant repository files and the text of imported issues or tickets, and, where a team turns on log search, error lines from its Logz.io account with email and IP addresses, tokens and other identifiers masked first. It uses your team's own API key, so your team's agreement with Anthropic applies. Pilot never sends passwords, API keys or access tokens to an AI provider.</li>
                     <li><span class="font-medium text-slate-900">GitHub and Atlassian</span>, when your team connects them, so Pilot can read repositories, issues and tickets and open pull requests on your behalf.</li>
                     <li><span class="font-medium text-slate-900">Resend</span>, which delivers our emails. It receives the recipient's email address and the message.</li>
                     @if ($hosting)

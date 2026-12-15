@@ -67,7 +67,7 @@
                     <iconify-icon icon="{{ in_array($task->source, [\App\Models\Task::SOURCE_GITHUB_ISSUE, \App\Models\Task::SOURCE_GITLAB_ISSUE], true) ? 'lucide:circle-dot' : 'lucide:message-square-text' }}" class="text-slate-400"></iconify-icon>
                     <div class="min-w-0 flex-1">
                         <p class="truncate text-sm font-medium text-slate-800">{{ $task->title }}</p>
-                        <p class="text-xs text-slate-500">{{ $task->creator?->name ?? 'A former member' }} · updated {{ $task->updated_at->diffForHumans() }}</p>
+                        <p class="text-xs text-slate-500">{{ $task->creator?->name ?? 'A former member' }}@if ($task->shared_with_count) · <span class="inline-flex items-center gap-0.5" data-shared-task><iconify-icon icon="lucide:users"></iconify-icon> shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}</span>@endif · updated {{ $task->updated_at->diffForHumans() }}</p>
                     </div>
                     <x-lifna::badge :tone="$task->statusTone()">{{ $task->statusLabel() }}</x-lifna::badge>
                 </a>

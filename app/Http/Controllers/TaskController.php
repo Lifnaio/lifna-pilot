@@ -10,6 +10,7 @@ use App\Services\Hosting\PreviewFinder;
 use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PullRequestSync;
+use App\Services\Tasks\TaskCollaborators;
 use App\Services\Tasks\TaskProgress;
 use App\Services\Tasks\TaskService;
 use Illuminate\Http\RedirectResponse;
@@ -26,6 +27,7 @@ class TaskController extends Controller
         private readonly OvernightPlanner $overnight,
         private readonly PreviewFinder $previews,
         private readonly Billing $billing,
+        private readonly TaskCollaborators $collaborators,
     ) {}
 
     public function create(Request $request, Project $project): View|RedirectResponse
@@ -68,7 +70,15 @@ class TaskController extends Controller
         $this->authorize('view', $project);
 
         // Only on the full page: the chat partial is polled and shouldn't call the hosting platform.
-        return view('tasks.show', [...$this->viewData($request, $project, $task), 'preview' => $this->previews->for($task)]);
+        $canShare = $this->collaborators->canShare($task, $request->user());
+
+        return view('tasks.show', [
+            ...$this->viewData($request, $project, $task),
+            'preview' => $this->previews->for($task),
+            'collaborators' => $this->collaborators->current($task),
+            'canShare' => $canShare,
+            'shareCandidates' => $canShare ? $this->collaborators->candidates($task) : collect(),
+        ]);
     }
 
     public function messages(Request $request, Project $project, Task $task): View
@@ -95,7 +105,9 @@ class TaskController extends Controller
             'openQuestions' => $messages->last()?->hasOpenQuestions($messages) ? $messages->last() : null,
             // A task planned ahead overnight is read-only until someone picks the ticket up.
             'canPickUp' => $task->isWaitingForPickup() && $request->user()->can('createTask', $project),
-            'canChat' => ! $task->isWaitingForPickup() && $request->user()->can('createTask', $project),
+            'canChat' => ! $task->isWaitingForPickup() && $request->user()->can('chat', $task),
+            // Deploy logs and refreshing ticket files stay with people who can start tasks, not reviewers added to one.
+            'canStartTasks' => ! $task->isWaitingForPickup() && $request->user()->can('createTask', $project),
             'canApprove' => ! $task->isWaitingForPickup() && $request->user()->can('approvePlan', $project),
             'plans' => $task->plans()->with('decider:id,name')->get()->keyBy('task_message_id'),
             'latestPlanId' => $task->latestPlan()?->id,
@@ -104,7 +116,7 @@ class TaskController extends Controller
             'steps' => $this->progress->steps($task),
             // Provider error text can name request internals, so only people who manage the project see it.
             'canSeeErrorDetail' => $request->user()->can('update', $project),
-            'canSeeSpend' => $request->user()->can('update', $project) || $task->created_by === $request->user()->id,
+            'canSeeSpend' => $request->user()->can('update', $project) || $task->involves($request->user()),
         ];
     }
 }

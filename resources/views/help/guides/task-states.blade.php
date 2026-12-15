@@ -29,3 +29,7 @@
 
 <h2>What's waiting on me?</h2>
 <p>The <strong>Waiting on you</strong> card on the Overview lists every task with questions to answer, plans to approve or Jira comments to post, across all your projects.</p>
+
+<h2>Working on a task together</h2>
+<p>The <strong>People</strong> card on a task shows who started it or picked it up. To bring a teammate in, choose them under <strong>Add someone</strong>. They get an email, and can chat with the agent and answer its questions on that task. Anyone on the task, and team owners and admins, can add people or take them off, and you can take yourself off a task at any time.</p>
+<p>Owners, admins, developers and reviewers can be added. A reviewer you add can chat and answer questions on that task only, so a client can help without taking a paid seat. Viewers can't be added. Being on a task doesn't let someone approve its plan: that stays with the team's approvers. Jira updates still go out as the person who picked the ticket up.</p>

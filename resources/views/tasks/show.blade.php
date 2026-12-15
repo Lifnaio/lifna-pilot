@@ -36,12 +36,13 @@
                     </div>
                 </form>
             @elseif (! $task->isWaitingForPickup())
-                <p class="text-sm text-slate-500">You can follow this task. Owners, admins and developers can chat with the agent.</p>
+                <p class="text-sm text-slate-500">You can follow this task. Owners, admins, developers and reviewers added to it can chat with the agent.</p>
             @endif
         </div>
 
         <aside class="space-y-4">
             @include('tasks.partials.progress')
+            @include('tasks.partials.people')
             @if ($task->source === \App\Models\Task::SOURCE_JIRA)
                 @include('tasks.partials.ticket-files')
             @endif
@@ -58,7 +59,6 @@
                             {{ $task->sourceLabel() }}
                         @endif
                     </dd></div>
-                    <div><dt class="text-xs text-slate-500">{{ $task->isImported() ? 'Picked up by' : 'Started by' }}</dt><dd class="text-slate-800">{{ $task->isWaitingForPickup() ? 'Nobody yet' : ($task->creator?->name ?? 'A former member') }}</dd></div>
                 </dl>
             </x-lifna::card>
             @if ($canSeeSpend)

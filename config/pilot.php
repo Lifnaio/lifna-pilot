@@ -2,6 +2,7 @@
 
 use App\Services\Hosting\Lifna\LifnaProvider;
 use App\Services\Hosting\Upsun\UpsunProvider;
+use App\Services\Hosting\Vallic\VallicProvider;
 use App\Services\Logs\Logzio\LogzioProvider;
 
 return [
@@ -76,6 +77,7 @@ return [
         // Hosting platforms teams can connect, read-only. Each implements App\Services\Hosting\HostingProvider.
         'providers' => [
             UpsunProvider::class,
+            VallicProvider::class,
             LifnaProvider::class,
         ],
 
@@ -106,6 +108,17 @@ return [
             'paid_seats' => 3,
             'tasks_per_month' => 25,
         ],
+    ],
+
+    // Screenshots people attach in the task chat. Kept on a private disk and only ever served to members of the
+    // task's team. On Laravel Cloud the local disk is wiped on deploy, so point this at an object storage bucket.
+    'chat_images' => [
+        'disk' => env('PILOT_CHAT_IMAGES_DISK', 'local'),
+        // Anthropic refuses larger images, so this is also the most that can reach the agent.
+        'max_bytes' => 5 * 1024 * 1024,
+        'per_message' => 4,
+        // Longest side Pilot accepts. Anthropic rejects images over 8000 pixels, and decoding a huge image could exhaust memory.
+        'max_side' => 8000,
     ],
 
     // Messages from the Contact support form are emailed here. Leave empty and the form is hidden. With PILOT_OPERATOR_NAME set, the Help page names the operator's support team instead of "whoever runs this installation".

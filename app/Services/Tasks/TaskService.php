@@ -19,6 +19,7 @@ use App\Services\Jira\JiraFollowThrough;
 use App\Services\Reports\BudgetGuard;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -31,6 +32,7 @@ class TaskService
         private readonly Billing $billing,
         private readonly WorkflowService $workflows,
         private readonly JiraFollowThrough $followThrough,
+        private readonly ChatImages $images,
     ) {}
 
     public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false): Task
@@ -166,8 +168,9 @@ class TaskService
     /**
      * @param  bool  $fixAndPush  the sender asks for the change straight away: the plan that answers this message
      *                            counts as approved by them and is pushed to the open pull request (decision A35)
+     * @param  list<UploadedFile>  $images  screenshots to attach
      */
-    public function sendMessage(Task $task, User $actor, string $body, bool $fixAndPush = false): TaskMessage
+    public function sendMessage(Task $task, User $actor, string $body, bool $fixAndPush = false, array $images = []): TaskMessage
     {
         if ($task->isWaitingForPickup()) {
             throw new InvalidArgumentException('Pick up this ticket first.');
@@ -185,12 +188,23 @@ class TaskService
             throw new InvalidArgumentException('The agent is planning this overnight. Choose Reply now if you don\'t want to wait.');
         }
 
-        $message = $task->messages()->create([
-            'user_id' => $actor->id,
-            'role' => TaskMessage::ROLE_USER,
-            'body' => $body,
-            'fix_and_push' => $fixAndPush,
-        ]);
+        if (trim($body) === '' && $images === []) {
+            throw new InvalidArgumentException('Write a message or attach a screenshot.');
+        }
+
+        $prepared = $this->images->prepare($images);
+
+        $message = DB::transaction(function () use ($task, $actor, $body, $fixAndPush, $prepared) {
+            $message = $task->messages()->create([
+                'user_id' => $actor->id,
+                'role' => TaskMessage::ROLE_USER,
+                'body' => $body,
+                'fix_and_push' => $fixAndPush,
+            ]);
+            $this->images->store($message, $actor, $prepared);
+
+            return $message;
+        });
 
         if ($fixAndPush) {
             $this->audit->record($task->project->organisation, $actor, 'task.fix_and_push_requested', $task, ['pull_request' => $task->pull_request_number]);

@@ -1,4 +1,4 @@
-<p>If your sites are hosted on Upsun, Pilot can show each task's preview environment: its address, whether it's live and whether the last deploy worked. Pilot only reads from Upsun. It never deploys, redeploys, changes or deletes anything.</p>
+<p>If your sites are hosted on Upsun or Vallic Cloud, Pilot can show each task's preview environment: its address, whether it's live and whether the last deploy worked. Pilot only reads from the platform. It never deploys, redeploys, changes or deletes anything.</p>
 
 <h2>1. Create a read-only Upsun user</h2>
 <p>Upsun API tokens can do anything their user can do, so don't use a person's own token.</p>
@@ -19,3 +19,12 @@
 
 <h2>Deploy activity and logs</h2>
 <p>Owners, admins and developers can choose <strong>Deploy activity and logs</strong> on the preview card to see the last five deploys, whether each worked, and the end of each build and deploy log. Each time someone opens it, it's recorded on the team's audit trail.</p>
+
+<h2>Vallic Cloud</h2>
+<p>Vallic Cloud works the same way, with a few differences.</p>
+<ol>
+    <li>Vallic Cloud tokens can do whatever their user's role allows, so invite a separate user for Pilot with the <strong>Viewer</strong> role and limit it to the projects Pilot should see. Viewers can't deploy or change anything.</li>
+    <li>Sign in as that user and create a token under <strong>Your account</strong>, then <strong>Access tokens</strong>. Tokens last 7, 30 or 90 days, so add a new one in Pilot before it expires. Vallic Cloud emails a reminder two weeks before.</li>
+    <li>In the repository's settings, enter the project's machine name under <strong>Preview sites on Vallic Cloud</strong>. It's in the console address and in <code>vallic.yaml</code>.</li>
+</ol>
+<p>Vallic Cloud doesn't build an environment for each pull request. Instead, add a development environment for the branch with <strong>Deploy on push</strong> turned on, and Pilot shows it on the task. Site watching isn't available for Vallic Cloud yet.</p>

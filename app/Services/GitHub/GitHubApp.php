@@ -410,20 +410,22 @@ class GitHubApp
     }
 
     /**
-     * Check runs that failed on a commit, with what each one reported.
+     * Every check run on a commit (the latest run of each), with what each one reported. Throws
+     * a 403 RequestException when the App can't read Checks.
      *
-     * @return list<array{id: int, name: string, app: string, title: string, summary: string, text: string}>
+     * @return list<array{id: int, name: string, status: string, conclusion: ?string, app: string, title: string, summary: string, text: string}>
      */
-    public function failedCheckRuns(int $installationId, string $fullName, string $sha): array
+    public function checkRuns(int $installationId, string $fullName, string $sha): array
     {
         return collect($this->repo($installationId)
             ->get("/repos/{$fullName}/commits/{$sha}/check-runs", ['filter' => 'latest', 'per_page' => 100])
             ->throw()
             ->json('check_runs', []))
-            ->filter(fn (array $run) => in_array($run['conclusion'] ?? null, ['failure', 'timed_out'], true))
             ->map(fn (array $run) => [
                 'id' => (int) $run['id'],
                 'name' => (string) ($run['name'] ?? 'Check'),
+                'status' => (string) ($run['status'] ?? 'completed'),
+                'conclusion' => $run['conclusion'] ?? null,
                 'app' => (string) ($run['app']['slug'] ?? ''),
                 'title' => (string) ($run['output']['title'] ?? ''),
                 'summary' => (string) ($run['output']['summary'] ?? ''),

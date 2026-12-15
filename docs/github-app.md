@@ -45,6 +45,7 @@ Subscribe to these events:
 | Pull request review | Brings reviews of Pilot's own pull requests, with their inline comments, into the task |
 | Issue comment | Brings comments on Pilot's own pull requests into the task |
 | Check suite | Tells Pilot when checks fail on the latest commit of its own pull requests |
+| Workflow run | Tells Pilot when a GitHub Actions workflow finishes, as a second route to the same check |
 
 Pilot only acts on pull requests it opened, and only on reviews and comments from people with write access to the repository. The agent answers reviews and comments in the task, usually with a follow-up plan, and nothing is pushed until someone at the team's approver role approves it. Fixes for failed checks (up to three per pull request) and merge conflicts are pushed without approval (decision A17). Either way Pilot adds a commit to the same pull request and never merges.
 

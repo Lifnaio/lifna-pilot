@@ -20,6 +20,7 @@ class HandlePullRequestFeedback
             'pull_request_review' => $feedback->review($this->payload),
             'issue_comment' => $feedback->comment($this->payload),
             'check_suite' => $feedback->checkSuite($this->payload),
+            'workflow_run' => $feedback->workflowRun($this->payload),
             default => null,
         };
     }

@@ -35,7 +35,7 @@ class GitHubWebhookController extends Controller
 
         // Follow-up on Pilot's own pull requests. Nothing is pushed from here: the agent drafts a
         // plan and a person approves it first.
-        if (in_array($event, ['pull_request_review', 'issue_comment', 'check_suite'], true)) {
+        if (in_array($event, ['pull_request_review', 'issue_comment', 'check_suite', 'workflow_run'], true)) {
             HandlePullRequestFeedback::dispatchAfterResponse($event, $request->all());
         }
 

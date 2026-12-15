@@ -9,6 +9,7 @@ use App\Models\Task;
 use App\Models\User;
 use App\Services\Reports\SpendReport;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -151,5 +152,11 @@ class PlatformOverview
             ->orderByDesc('id')
             ->paginate(50)
             ->withQueryString();
+    }
+
+    /** @return Collection<int, Organisation> */
+    public function teamsOf(User $user): Collection
+    {
+        return $user->organisations()->withCount('members')->orderBy('name')->get();
     }
 }

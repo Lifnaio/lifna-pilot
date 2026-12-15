@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureNotBlocked;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -14,6 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Changing a password signs out every other browser, so a stolen session ends with it.
         $middleware->authenticateSessions();
+        $middleware->appendToGroup('web', EnsureNotBlocked::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Keeps provider keys out of the session when a form fails validation.

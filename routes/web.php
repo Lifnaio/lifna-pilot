@@ -3,6 +3,7 @@
 use App\Http\Controllers\AcceptInvitationController;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AccountGitHubController;
+use App\Http\Controllers\Admin\PersonController;
 use App\Http\Controllers\Admin\PlatformController;
 use App\Http\Controllers\AiSettingsController;
 use App\Http\Controllers\ApprovalSettingsController;
@@ -193,5 +194,10 @@ Route::middleware('auth')->group(function () {
         Route::get('/teams', [PlatformController::class, 'teams'])->name('teams');
         Route::get('/teams/{organisation}', [PlatformController::class, 'team'])->withTrashed()->name('teams.show');
         Route::get('/users', [PlatformController::class, 'users'])->name('users');
+        Route::get('/users/{user}', [PersonController::class, 'show'])->name('users.show');
+        Route::post('/users/{user}/password-reset', [PersonController::class, 'sendPasswordReset'])->name('users.password-reset');
+        Route::delete('/users/{user}/github', [PersonController::class, 'unlinkGitHub'])->name('users.github.destroy');
+        Route::post('/users/{user}/block', [PersonController::class, 'block'])->name('users.block');
+        Route::delete('/users/{user}/block', [PersonController::class, 'unblock'])->name('users.unblock');
     });
 });

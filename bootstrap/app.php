@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureNotBlocked;
 use App\Http\Middleware\RecordLastSeen;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -15,6 +16,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Changing a password signs out every other browser, so a stolen session ends with it.
         $middleware->authenticateSessions();
+        $middleware->appendToGroup('web', EnsureNotBlocked::class);
         $middleware->appendToGroup('web', RecordLastSeen::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

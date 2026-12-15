@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\EnsureNotBlocked;
 use App\Models\User;
 use App\Services\Accounts\AccountAudit;
 use App\Services\GitHub\GitHubApp;
@@ -65,6 +66,10 @@ class GitHubSignInController extends Controller
 
         if (! $user) {
             return $this->fail('No Pilot account is linked to that GitHub account. Sign in with your email and password, then link GitHub under Your account.');
+        }
+
+        if ($user->isBlocked()) {
+            return $this->fail(EnsureNotBlocked::MESSAGE);
         }
 
         Auth::login($user);

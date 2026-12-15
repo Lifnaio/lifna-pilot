@@ -36,6 +36,7 @@ class User extends Authenticatable
             'super_admin_at' => 'datetime',
             'last_seen_at' => 'datetime',
             'email_when_needed' => 'boolean',
+            'blocked_at' => 'datetime',
         ];
     }
 
@@ -62,6 +63,12 @@ class User extends Authenticatable
     public function isSuperAdmin(): bool
     {
         return $this->super_admin_at !== null;
+    }
+
+    // Set only by a super admin, so like super_admin_at it stays out of Fillable.
+    public function isBlocked(): bool
+    {
+        return $this->blocked_at !== null;
     }
 
     /** @return BelongsToMany<Organisation, $this, Membership, 'membership'> */

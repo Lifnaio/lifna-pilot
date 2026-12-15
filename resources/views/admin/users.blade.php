@@ -27,9 +27,12 @@
                                         <x-avatar :user="$person" class="h-8 w-8 rounded-full bg-purple-100 text-xs font-semibold text-purple-800" />
                                         <div class="min-w-0 flex-1">
                                             <p class="flex items-center gap-2 truncate font-medium text-slate-900">
-                                                <span class="truncate">{{ $person->name }}</span>
+                                                <a href="{{ route('admin.users.show', $person) }}" class="truncate hover:text-purple-800">{{ $person->name }}</a>
                                                 @if ($person->isSuperAdmin())
                                                     <x-lifna::badge tone="purple">Super admin</x-lifna::badge>
+                                                @endif
+                                                @if ($person->isBlocked())
+                                                    <x-lifna::badge tone="danger">Blocked</x-lifna::badge>
                                                 @endif
                                                 @if ($person->hasLinkedGitHub())
                                                     <iconify-icon icon="lucide:github" class="text-slate-400" title="GitHub linked" aria-label="GitHub linked"></iconify-icon>

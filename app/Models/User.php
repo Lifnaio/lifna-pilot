@@ -44,6 +44,19 @@ class User extends Authenticatable
         return $this->github_user_id !== null;
     }
 
+    /**
+     * GitHub serves a public photo for every account by its numeric id, so nothing extra is stored and the photo
+     * goes away as soon as the link is removed.
+     */
+    public function avatarUrl(int $size = 64): ?string
+    {
+        if (! $this->hasLinkedGitHub()) {
+            return null;
+        }
+
+        return 'https://avatars.githubusercontent.com/u/'.$this->github_user_id.'?s='.$size.'&v=4';
+    }
+
     // Granted only with `pilot:super-admin`, never through a web form, so the column stays out of Fillable.
     public function isSuperAdmin(): bool
     {

@@ -23,16 +23,21 @@
                         @foreach ($users as $person)
                             <tr data-user="{{ $person->id }}">
                                 <td class="max-w-0 px-5 py-2.5">
-                                    <p class="flex items-center gap-2 truncate font-medium text-slate-900">
-                                        <span class="truncate">{{ $person->name }}</span>
-                                        @if ($person->isSuperAdmin())
-                                            <x-lifna::badge tone="purple">Super admin</x-lifna::badge>
-                                        @endif
-                                        @if ($person->hasLinkedGitHub())
-                                            <iconify-icon icon="lucide:github" class="text-slate-400" title="GitHub linked" aria-label="GitHub linked"></iconify-icon>
-                                        @endif
-                                    </p>
-                                    <p class="truncate text-xs text-slate-500">{{ $person->email }}</p>
+                                    <div class="flex items-center gap-3">
+                                        <x-avatar :user="$person" class="h-8 w-8 rounded-full bg-purple-100 text-xs font-semibold text-purple-800" />
+                                        <div class="min-w-0 flex-1">
+                                            <p class="flex items-center gap-2 truncate font-medium text-slate-900">
+                                                <span class="truncate">{{ $person->name }}</span>
+                                                @if ($person->isSuperAdmin())
+                                                    <x-lifna::badge tone="purple">Super admin</x-lifna::badge>
+                                                @endif
+                                                @if ($person->hasLinkedGitHub())
+                                                    <iconify-icon icon="lucide:github" class="text-slate-400" title="GitHub linked" aria-label="GitHub linked"></iconify-icon>
+                                                @endif
+                                            </p>
+                                            <p class="truncate text-xs text-slate-500">{{ $person->email }}</p>
+                                        </div>
+                                    </div>
                                 </td>
                                 <td class="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600">{{ number_format($person->organisations_count) }}</td>
                                 <td class="whitespace-nowrap px-3 py-2.5 text-right text-slate-500">{{ $person->last_active ? \Illuminate\Support\Carbon::createFromTimestamp($person->last_active)->diffForHumans() : 'Unknown' }}</td>

@@ -44,6 +44,7 @@
                     <div>
                         <dt class="font-medium text-slate-900">Connected GitHub accounts</dt>
                         <dd class="mt-1">When a team installs the Pilot GitHub App, we store the installation ID and the GitHub account or organisation name, and which repositories are linked to projects. We don't store GitHub passwords or long-lived GitHub tokens: Pilot asks GitHub for a short-lived token each time it needs one.</dd>
+                        <dd class="mt-1">When you link your own GitHub account under Your account, we store your GitHub username and account number. Pilot then shows your public GitHub photo to people who can see you in Pilot; their browser loads it straight from GitHub. Unlinking removes it.</dd>
                     </div>
                     <div>
                         <dt class="font-medium text-slate-900">Connected Atlassian accounts</dt>

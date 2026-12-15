@@ -212,5 +212,7 @@ Route::middleware('auth')->group(function () {
         Route::delete('/users/{user}/github', [PersonController::class, 'unlinkGitHub'])->name('users.github.destroy');
         Route::post('/users/{user}/block', [PersonController::class, 'block'])->name('users.block');
         Route::delete('/users/{user}/block', [PersonController::class, 'unblock'])->name('users.unblock');
+        Route::post('/users/{user}/data-export', [PersonController::class, 'sendDataExport'])->name('users.data-export');
+        Route::delete('/users/{user}', [PersonController::class, 'erase'])->name('users.erase');
     });
 });

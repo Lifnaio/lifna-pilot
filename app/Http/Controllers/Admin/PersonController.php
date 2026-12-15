@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\Accounts\AccountEraser;
 use App\Services\Admin\PeopleAdmin;
 use App\Services\Admin\PlatformOverview;
 use Illuminate\Http\RedirectResponse;
@@ -12,9 +13,13 @@ use Illuminate\View\View;
 
 class PersonController extends Controller
 {
-    public function show(User $user, PlatformOverview $platform): View
+    public function show(User $user, PlatformOverview $platform, AccountEraser $eraser): View
     {
-        return view('admin.person', ['person' => $user, 'teams' => $platform->teamsOf($user)]);
+        return view('admin.person', [
+            'person' => $user,
+            'teams' => $platform->teamsOf($user),
+            'blockingTeams' => $user->isErased() ? collect() : $eraser->blockingTeams($user),
+        ]);
     }
 
     public function sendPasswordReset(Request $request, User $user, PeopleAdmin $people): RedirectResponse
@@ -43,6 +48,20 @@ class PersonController extends Controller
         $people->unblock($request->user(), $user);
 
         return $this->back($user, "Unblocked {$user->name}.");
+    }
+
+    public function sendDataExport(Request $request, User $user, PeopleAdmin $people): RedirectResponse
+    {
+        $people->sendDataExport($request->user(), $user);
+
+        return $this->back($user, "Emailed {$user->name} a copy of their data.");
+    }
+
+    public function erase(Request $request, User $user, PeopleAdmin $people): RedirectResponse
+    {
+        $people->erase($request->user(), $user, $request->string('confirm_email')->toString());
+
+        return $this->back($user, 'Erased the account. Their name, email and sign-in details are gone.');
     }
 
     private function back(User $user, string $status): RedirectResponse

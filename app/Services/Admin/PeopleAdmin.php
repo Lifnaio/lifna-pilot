@@ -3,6 +3,9 @@
 namespace App\Services\Admin;
 
 use App\Models\User;
+use App\Notifications\PersonalDataExportNotification;
+use App\Services\Accounts\AccountEraser;
+use App\Services\Accounts\PersonalDataExport;
 use App\Services\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
@@ -16,7 +19,42 @@ use Illuminate\Validation\ValidationException;
 class PeopleAdmin
 {
     public function __construct(
-        private readonly AuditLogger $audit) {}
+        private readonly AuditLogger $audit,
+        private readonly PersonalDataExport $export,
+        private readonly AccountEraser $eraser,
+    ) {}
+
+    /** The file goes to the person's own inbox: it holds their task chats, which super admins never see (A18). */
+    public function sendDataExport(User $admin, User $person): void
+    {
+        $this->assertNotErased($person);
+
+        $person->notify(new PersonalDataExportNotification($this->export->build($person)));
+        $this->audit->recordPlatform($admin, 'platform.data_export_sent', $person);
+    }
+
+    public function erase(User $admin, User $person, string $confirmation): void
+    {
+        $this->assertNotErased($person);
+
+        if ($person->is($admin) || $person->isSuperAdmin()) {
+            throw ValidationException::withMessages(['person' => $person->is($admin) ? 'You can\'t erase your own account here.' : 'Super admins can\'t be erased. Revoke super admin first.']);
+        }
+
+        // Erasing can't be undone, so the admin types the address rather than clicking through a dialog.
+        if (! hash_equals(mb_strtolower($person->email), mb_strtolower(trim($confirmation)))) {
+            throw ValidationException::withMessages(['confirm_email' => 'Type their email address exactly to confirm.']);
+        }
+
+        $this->eraser->erase($admin, $person);
+    }
+
+    private function assertNotErased(User $person): void
+    {
+        if ($person->isErased()) {
+            throw ValidationException::withMessages(['person' => 'This account has already been erased.']);
+        }
+    }
 
     /** The admin never sees or sets the password: the person gets the usual reset email. */
     public function sendPasswordReset(User $admin, User $person): void

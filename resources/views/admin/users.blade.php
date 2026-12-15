@@ -31,7 +31,9 @@
                                                 @if ($person->isSuperAdmin())
                                                     <x-lifna::badge tone="purple">Super admin</x-lifna::badge>
                                                 @endif
-                                                @if ($person->isBlocked())
+                                                @if ($person->isErased())
+                                                    <x-lifna::badge tone="neutral">Erased</x-lifna::badge>
+                                                @elseif ($person->isBlocked())
                                                     <x-lifna::badge tone="danger">Blocked</x-lifna::badge>
                                                 @endif
                                                 @if ($person->hasLinkedGitHub())

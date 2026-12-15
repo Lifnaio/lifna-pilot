@@ -6,7 +6,9 @@
         <x-lifna::alert tone="danger" class="mb-6">{{ $message }}</x-lifna::alert>
     @enderror
 
-    @if ($person->isBlocked())
+    @if ($person->isErased())
+        <x-lifna::alert tone="neutral" class="mb-6">Erased on {{ $person->erased_at->format('j M Y \a\t H:i') }}. Their name, email and sign-in details were removed; what they wrote in their teams' tasks stays with those teams.</x-lifna::alert>
+    @elseif ($person->isBlocked())
         <x-lifna::alert tone="warning" class="mb-6">Blocked on {{ $person->blocked_at->format('j M Y \a\t H:i') }}. They can't sign in with a password or GitHub until you unblock them.</x-lifna::alert>
     @endif
 
@@ -29,6 +31,7 @@
             @endif
         </x-lifna::card>
 
+        @unless ($person->isErased())
         <div class="space-y-6">
             <x-lifna::card title="Sign-in" subtitle="You never see or set their password.">
                 <div class="space-y-4">
@@ -77,7 +80,46 @@
                     </form>
                 @endif
             </x-lifna::card>
+
+            <x-lifna::card title="Personal data" subtitle="For GDPR requests. You never see the export or what they wrote.">
+                <div class="space-y-4">
+                    <div class="flex items-center justify-between gap-3">
+                        <div class="min-w-0 text-sm">
+                            <p class="font-medium text-slate-900">Export</p>
+                            <p class="text-slate-500">Email them a file of everything Pilot holds about them.</p>
+                        </div>
+                        <form method="POST" action="{{ route('admin.users.data-export', $person) }}" class="shrink-0">
+                            @csrf
+                            <x-lifna::button size="sm" variant="secondary" icon="lucide:file-down">Send export</x-lifna::button>
+                        </form>
+                    </div>
+
+                    <div class="border-t border-slate-100 pt-4 text-sm">
+                        <p class="font-medium text-slate-900">Erase account</p>
+                        <p class="text-slate-500">Removes their name, email, sign-in details and connections, takes them out of every team, and deletes their personal workspace. What they wrote in their teams' tasks stays with those teams. This can't be undone.</p>
+                        @if ($person->isSuperAdmin() || $person->is(auth()->user()))
+                            <p class="mt-3 text-slate-500">{{ $person->is(auth()->user()) ? 'You can\'t erase your own account here.' : 'Super admins can\'t be erased. Revoke super admin on the server first.' }}</p>
+                        @elseif ($blockingTeams->isNotEmpty())
+                            <x-lifna::alert tone="warning" class="mt-3">They are the only owner of {{ $blockingTeams->pluck('name')->join(', ', ' and ') }}. Make someone else an owner first.</x-lifna::alert>
+                        @else
+                            <form method="POST" action="{{ route('admin.users.erase', $person) }}" class="mt-3 flex flex-wrap items-end gap-2">
+                                @csrf
+                                @method('DELETE')
+                                <div class="min-w-0 flex-1">
+                                    <x-lifna::label for="confirm_email">Type {{ $person->email }} to confirm</x-lifna::label>
+                                    <x-lifna::input id="confirm_email" name="confirm_email" autocomplete="off" required />
+                                    @error('confirm_email')
+                                        <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                                    @enderror
+                                </div>
+                                <x-lifna::button variant="danger" icon="lucide:user-x">Erase account</x-lifna::button>
+                            </form>
+                        @endif
+                    </div>
+                </div>
+            </x-lifna::card>
         </div>
+        @endunless
     </div>
 
     <p class="mt-6 text-xs text-slate-500">Every action on this page is recorded in the platform audit trail.</p>

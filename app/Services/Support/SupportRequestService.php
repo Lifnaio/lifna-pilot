@@ -20,6 +20,12 @@ class SupportRequestService
         return filled(config('pilot.support.email'));
     }
 
+    /** Who answers support, such as "Lifna" on Lifna-managed Pilot. Null on a self-hosted install that hasn't named its operator. */
+    public static function operator(): ?string
+    {
+        return config('pilot.privacy.operator') ?: null;
+    }
+
     /** @param  array{topic: string, subject: string, body: string, page_url?: ?string}  $data */
     public function send(Organisation $organisation, User $user, array $data): SupportRequest
     {

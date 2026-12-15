@@ -49,6 +49,8 @@ test('the dashboard shows what is waiting on me, work in progress, merges and sp
         ->assertSee('data-stat="merged">1<', false)
         ->assertSee('data-stat="spend">$4.00<', false)
         ->assertSee('of $50.00 budget')
+        ->assertSee('data-chart="bar"', false)
+        ->assertSeeInOrder(['AI spend', now()->format('F').' so far', '$4.00', 'Monthly budget'])
         ->assertSeeInOrder(['Recently merged', 'Fix VAT rounding'])
         ->assertDontSee('Old merge');
 });

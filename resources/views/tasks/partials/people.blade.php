@@ -1,7 +1,7 @@
 <x-lifna::card title="People" data-task-people>
     <ul class="space-y-2 text-sm">
         <li class="flex items-center gap-2">
-            <span class="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-purple-100 text-xs font-semibold text-purple-800" aria-hidden="true">{{ $task->isWaitingForPickup() ? '?' : mb_strtoupper(mb_substr($task->creator?->name ?? '?', 0, 1)) }}</span>
+            <x-avatar :user="$task->isWaitingForPickup() ? null : $task->creator" class="h-7 w-7 rounded-full bg-purple-100 text-xs font-semibold text-purple-800" aria-hidden="true" />
             <span class="min-w-0 flex-1">
                 @if ($task->isWaitingForPickup())
                     <span class="block text-slate-800">Nobody yet</span>
@@ -14,7 +14,7 @@
         </li>
         @foreach ($collaborators as $collaborator)
             <li class="flex items-center gap-2" data-collaborator="{{ $collaborator->id }}">
-                <span class="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-700" aria-hidden="true">{{ mb_strtoupper(mb_substr($collaborator->name, 0, 1)) }}</span>
+                <x-avatar :user="$collaborator" class="h-7 w-7 rounded-full bg-slate-100 text-xs font-semibold text-slate-700" aria-hidden="true" />
                 <span class="min-w-0 flex-1">
                     <span class="block truncate text-slate-800">{{ $collaborator->name }}</span>
                     <span class="block text-xs text-slate-500">Working on it too</span>

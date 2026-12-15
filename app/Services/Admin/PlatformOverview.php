@@ -11,7 +11,6 @@ use App\Services\Reports\SpendReport;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Figures across every team for the super admin area. Counts and estimated costs only: task
@@ -145,8 +144,6 @@ class PlatformOverview
 
         return User::query()
             ->withCount('organisations')
-            // Only database sessions record when someone was last active.
-            ->when(config('session.driver') === 'database', fn ($q) => $q->addSelect(['last_active' => DB::table('sessions')->selectRaw('max(last_activity)')->whereColumn('sessions.user_id', 'users.id')]))
             ->when(filled($search), fn ($q) => $q->where(fn ($q) => $q->where('name', 'like', $term)->orWhere('email', 'like', $term)))
             ->orderByDesc('created_at')
             ->orderByDesc('id')

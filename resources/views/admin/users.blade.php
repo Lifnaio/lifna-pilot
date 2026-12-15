@@ -38,7 +38,7 @@
                                     <p class="truncate text-xs text-slate-500">{{ $person->email }}</p>
                                 </td>
                                 <td class="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600">{{ number_format($person->organisations_count) }}</td>
-                                <td class="whitespace-nowrap px-3 py-2.5 text-right text-slate-500">{{ $person->last_active ? \Illuminate\Support\Carbon::createFromTimestamp($person->last_active)->diffForHumans() : 'Unknown' }}</td>
+                                <td class="whitespace-nowrap px-3 py-2.5 text-right text-slate-500">{{ $person->last_seen_at?->diffForHumans() ?? 'Not yet recorded' }}</td>
                                 <td class="whitespace-nowrap px-5 py-2.5 text-right text-slate-500">{{ $person->created_at->format('j M Y') }}</td>
                             </tr>
                         @endforeach

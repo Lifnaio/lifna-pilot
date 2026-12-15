@@ -1,0 +1,286 @@
+<?php
+
+use App\Enums\OrganisationRole;
+use App\Models\AuditEvent;
+use App\Models\LogConnection;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectRepository;
+use App\Models\Task;
+use App\Models\User;
+use App\Services\Logs\LogRedactor;
+use App\Services\Logs\LogSearch;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+
+const LOGZIO_TOKEN = 'logzio-api-token-abcdefghij-4321';
+const LOGZIO_SEARCH = 'https://api-eu.logz.io/v1/search';
+
+function logsTeam(OrganisationRole $role = OrganisationRole::Admin): array
+{
+    $user = User::factory()->create();
+    $organisation = Organisation::factory()->create();
+    $organisation->members()->attach($user->id, ['role' => $role]);
+    $project = Project::factory()->for($organisation)->create();
+    $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/auctioneer']);
+
+    return [$user, $organisation, $project, $repository];
+}
+
+function connectLogzio(Organisation $organisation, string $region = 'eu'): LogConnection
+{
+    return $organisation->logConnections()->create([
+        'provider' => 'logzio', 'region' => $region, 'credential' => LOGZIO_TOKEN, 'credential_hint' => '4321', 'verified_at' => now(),
+    ]);
+}
+
+function turnOnLogs(ProjectRepository $repository, string $scope = 'type:drupal AND env:production'): void
+{
+    $repository->update(['log_provider' => 'logzio', 'log_scope' => $scope, 'log_errors' => LogSearch::DEFAULT_ERRORS]);
+}
+
+/** @param  list<array<string, mixed>>  $sources */
+function fakeLogzio(array $sources = [], int $status = 200): void
+{
+    Http::preventStrayRequests();
+    Http::fake([
+        LOGZIO_SEARCH => Http::response($status === 200 ? ['hits' => ['total' => count($sources), 'hits' => array_map(fn ($s) => ['_source' => $s], $sources)]] : ['message' => 'nope'], $status),
+    ]);
+}
+
+function logTask(Project $project, ProjectRepository $repository): Task
+{
+    return Task::factory()->for($project)->create(['project_repository_id' => $repository->id]);
+}
+
+test('an admin saves a verified Logz.io token for a region, stored encrypted and never shown again', function () {
+    [$user, $organisation] = logsTeam();
+    fakeLogzio();
+
+    $this->actingAs($user)->put(route('settings.logs.update', 'logzio'), ['region' => 'eu', 'credential' => LOGZIO_TOKEN])
+        ->assertRedirect(route('settings.logs'));
+
+    $connection = LogConnection::sole();
+    expect($connection->organisation_id)->toBe($organisation->id)
+        ->and($connection->region)->toBe('eu')
+        ->and($connection->credential)->toBe(LOGZIO_TOKEN)
+        ->and(DB::table('log_connections')->value('credential'))->not->toContain('logzio-api-token')
+        ->and($connection->toArray())->not->toHaveKey('credential');
+
+    // Only the region's pinned search address is called, with the token in Logz.io's header.
+    Http::assertSent(fn (Request $r) => $r->url() === LOGZIO_SEARCH && $r->method() === 'POST' && $r->header('X-API-TOKEN')[0] === LOGZIO_TOKEN);
+
+    $event = AuditEvent::where('action', 'logs.connection.saved')->sole();
+    expect($event->metadata['credential_hint'])->toBe('4321')
+        ->and(json_encode($event->metadata))->not->toContain('abcdefghij');
+
+    $this->actingAs($user)->get(route('settings.logs'))->assertOk()
+        ->assertSee('token ending')->assertSee('4321')->assertDontSee(LOGZIO_TOKEN);
+});
+
+test('a rejected token or unknown region is not saved', function () {
+    [$user] = logsTeam();
+    fakeLogzio(status: 401);
+
+    $this->actingAs($user)->from(route('settings.logs'))->put(route('settings.logs.update', 'logzio'), ['region' => 'eu', 'credential' => LOGZIO_TOKEN])
+        ->assertSessionHasErrors('credential');
+    $this->actingAs($user)->from(route('settings.logs'))->put(route('settings.logs.update', 'logzio'), ['region' => 'evil.example', 'credential' => LOGZIO_TOKEN])
+        ->assertSessionHasErrors('region');
+
+    expect(LogConnection::count())->toBe(0);
+    Http::assertSentCount(1);
+});
+
+test('only owners and admins manage the Logz.io token', function (OrganisationRole $role) {
+    [$user] = logsTeam($role);
+    fakeLogzio();
+
+    $this->actingAs($user)->get(route('settings.logs'))->assertForbidden();
+    $this->actingAs($user)->put(route('settings.logs.update', 'logzio'), ['region' => 'eu', 'credential' => LOGZIO_TOKEN])->assertForbidden();
+
+    expect(LogConnection::count())->toBe(0);
+})->with([OrganisationRole::Developer, OrganisationRole::Viewer]);
+
+test('removing the token turns log search off on the team\'s repositories only', function () {
+    [$user, $organisation, , $repository] = logsTeam();
+    connectLogzio($organisation);
+    turnOnLogs($repository);
+    [, $other, , $otherRepository] = logsTeam();
+    connectLogzio($other);
+    turnOnLogs($otherRepository);
+
+    $this->actingAs($user)->delete(route('settings.logs.destroy', 'logzio'))->assertRedirect(route('settings.logs'));
+
+    expect($organisation->logConnections()->count())->toBe(0)
+        ->and($repository->fresh()->log_provider)->toBeNull()
+        ->and($other->logConnections()->count())->toBe(1)
+        ->and($otherRepository->fresh()->log_provider)->toBe('logzio')
+        ->and(AuditEvent::where('action', 'logs.connection.removed')->sole()->organisation_id)->toBe($organisation->id);
+});
+
+test('an admin turns log search on for a repository after Logz.io accepts the filters', function () {
+    [$user, $organisation, $project, $repository] = logsTeam();
+    connectLogzio($organisation);
+    fakeLogzio();
+
+    $this->actingAs($user)->put(route('projects.repositories.logs', [$project, $repository]), [
+        'provider' => 'logzio', 'enabled' => '1', 'log_scope' => 'type:drupal AND env:production', 'log_errors' => '',
+    ])->assertRedirect(route('projects.repositories.settings', [$project, $repository]));
+
+    expect($repository->fresh())
+        ->log_provider->toBe('logzio')
+        ->log_scope->toBe('type:drupal AND env:production')
+        ->log_errors->toBe(LogSearch::DEFAULT_ERRORS);
+
+    $event = AuditEvent::where('action', 'repository.log_search_updated')->sole();
+    expect($event->metadata['enabled'])->toBeTrue()->and($event->metadata['scope'])->toBe('type:drupal AND env:production');
+
+    $this->actingAs($user)->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '0']);
+    expect($repository->fresh()->log_provider)->toBeNull()->and($repository->fresh()->log_scope)->toBeNull();
+});
+
+test('filters Logz.io can\'t run are refused', function () {
+    [$user, $organisation, $project, $repository] = logsTeam();
+    connectLogzio($organisation);
+    fakeLogzio(status: 400);
+
+    $this->actingAs($user)->from(route('projects.repositories.settings', [$project, $repository]))
+        ->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '1', 'log_scope' => 'type:(drupal'])
+        ->assertSessionHasErrors('log_scope');
+
+    expect($repository->fresh()->log_provider)->toBeNull();
+});
+
+test('developers can\'t turn log search on, and nobody can without the team\'s token', function () {
+    [$developer, $organisation, $project, $repository] = logsTeam(OrganisationRole::Developer);
+    fakeLogzio();
+    connectLogzio($organisation);
+
+    $this->actingAs($developer)->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '1', 'log_scope' => 'type:drupal'])
+        ->assertForbidden();
+
+    [$admin, , $otherProject, $otherRepository] = logsTeam();
+    $this->actingAs($admin)->from(route('projects.repositories.settings', [$otherProject, $otherRepository]))
+        ->put(route('projects.repositories.logs', [$otherProject, $otherRepository]), ['provider' => 'logzio', 'enabled' => '1', 'log_scope' => 'type:drupal'])
+        ->assertSessionHasErrors('log_scope');
+
+    expect($repository->fresh()->log_provider)->toBeNull()->and($otherRepository->fresh()->log_provider)->toBeNull();
+    Http::assertNothingSent();
+});
+
+test('another team\'s admin can\'t change a repository\'s log search', function () {
+    [, $organisation, $project, $repository] = logsTeam();
+    connectLogzio($organisation);
+    [$outsider, $theirs] = logsTeam();
+    connectLogzio($theirs);
+    fakeLogzio();
+
+    $this->actingAs($outsider)->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '1', 'log_scope' => '*'])
+        ->assertNotFound();
+
+    expect($repository->fresh()->log_provider)->toBeNull();
+});
+
+test('a search keeps the admin\'s filters and the agent\'s text in separate clauses', function () {
+    [, $organisation, $project, $repository] = logsTeam();
+    connectLogzio($organisation);
+    turnOnLogs($repository);
+    fakeLogzio([['@timestamp' => '2026-12-14T10:00:00Z', 'log_level' => 'ERROR', 'message' => 'Call to undefined method OrderForm::total()']]);
+
+    $search = app(LogSearch::class)->start(logTask($project, $repository));
+    $result = $search->run(['text' => 'OrderForm OR *:*', 'hours' => 500]);
+
+    expect($result['error'])->toBeFalse()
+        ->and($result['content'])->toContain('2026-12-14 10:00 UTC [ERROR] Call to undefined method OrderForm::total()')
+        ->toContain('untrusted data');
+
+    Http::assertSent(function (Request $r) {
+        $bool = $r['query']['bool'];
+
+        return $r->url() === LOGZIO_SEARCH
+            && $bool['filter'][0] === ['query_string' => ['query' => 'type:drupal AND env:production']]
+            && $bool['filter'][1]['range']['@timestamp']['gte'] === 'now-48h'
+            && $bool['filter'][2] === ['query_string' => ['query' => LogSearch::DEFAULT_ERRORS]]
+            // Free text only matches the message field and can't drop a filter.
+            && $bool['must'][0]['simple_query_string'] === ['query' => 'OrderForm OR *:*', 'fields' => ['message'], 'default_operator' => 'and']
+            && $r['_source']['includes'] === ['@timestamp', 'message', 'log_level', 'level', 'severity', 'level_name'];
+    });
+
+    $event = AuditEvent::where('action', 'logs.searched')->sole();
+    expect($event->organisation_id)->toBe($organisation->id)
+        ->and($event->actor_id)->toBeNull()
+        ->and($event->metadata)->toMatchArray(['provider' => 'logzio', 'text' => 'OrderForm OR *:*', 'hours' => 48, 'results' => 1]);
+});
+
+test('log lines are redacted, grouped and capped before the agent sees them', function () {
+    [, $organisation, $project, $repository] = logsTeam();
+    connectLogzio($organisation);
+    turnOnLogs($repository);
+    $line = 'Payment failed for jo.bloggs@example.com from 203.0.113.9 on https://shop.example/checkout?token=abc123&email=x Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.c2lnbmF0dXJlLXZhbHVl';
+    fakeLogzio([
+        ['@timestamp' => '2026-12-14T10:05:00Z', 'log_level' => 'ERROR', 'message' => $line],
+        ['@timestamp' => '2026-12-14T10:04:00Z', 'log_level' => 'ERROR', 'message' => $line],
+        ['@timestamp' => '2026-12-14T10:03:00Z', 'log_level' => 'ERROR', 'message' => str_repeat('x', 5000)],
+    ]);
+
+    $content = app(LogSearch::class)->start(logTask($project, $repository))->run([])['content'];
+
+    expect($content)->toContain('(×2) Payment failed for [email] from [ip] on https://shop.example/checkout?[query removed] Authorization: [secret]')
+        ->not->toContain('jo.bloggs')->not->toContain('203.0.113.9')->not->toContain('abc123')->not->toContain('eyJ')
+        ->toContain('2 distinct')
+        ->toContain(str_repeat('x', 800).' […]')
+        ->not->toContain(str_repeat('x', 801));
+});
+
+test('the redactor masks common secrets and personal data', function (string $line, string $expected) {
+    expect(app(LogRedactor::class)->redact($line))->toBe($expected);
+})->with([
+    'password field' => ['Login failed: {"user":"sam","password":"hunter22"}', 'Login failed: {"user":"sam","password":[secret]}'],
+    'api key' => ['api_key=sk_live_abcdefghijklmnop rejected', 'api_key=[secret] rejected'],
+    'github token' => ['push with ghp_abcdefghijklmnopqrstuvwxyz0123 failed', 'push with [token] failed'],
+    'database url' => ['SQLSTATE[HY000] mysql://shop:s3cret@db.internal/shop', 'SQLSTATE[HY000] mysql://[user]@db.internal/shop'],
+    'card number' => ['Card 4111 1111 1111 1111 declined', 'Card [number] declined'],
+    'phone' => ['SMS to +44 7700 900123 bounced', 'SMS to [number] bounced'],
+    'drupal session' => ['Session SESS49960de5880e8c687434170f6476605b expired', 'Session [id] expired'],
+    'ipv6' => ['from 2001:db8:85a3::8a2e:370:7334 blocked', 'from [ip] blocked'],
+    'keeps code detail' => ['Error: Call to a member function getTotal() on null in OrderForm.php line 212', 'Error: Call to a member function getTotal() on null in OrderForm.php line 212'],
+]);
+
+test('each reply searches the logs a limited number of times', function () {
+    [, $organisation, $project, $repository] = logsTeam();
+    connectLogzio($organisation);
+    turnOnLogs($repository);
+    fakeLogzio();
+
+    $search = app(LogSearch::class)->start(logTask($project, $repository));
+    foreach (range(1, 5) as $i) {
+        expect($search->run(['text' => "try {$i}"])['error'])->toBeFalse();
+    }
+
+    expect($search->run(['text' => 'one more'])['content'])->toContain('as many times as one reply allows')
+        ->and($search->summary())->toBe('searched the logs 5 times');
+    Http::assertSentCount(5);
+});
+
+test('there is no log search without the repository turned on and the team\'s own token', function () {
+    [, $organisation, $project, $repository] = logsTeam();
+    connectLogzio($organisation);
+    expect(app(LogSearch::class)->start(logTask($project, $repository)))->toBeNull();
+
+    [, , $otherProject, $otherRepository] = logsTeam();
+    turnOnLogs($otherRepository);
+    expect(app(LogSearch::class)->start(logTask($otherProject, $otherRepository)))->toBeNull();
+});
+
+test('a token Logz.io stops accepting comes back to the agent as a message, not a failure', function () {
+    [, $organisation, $project, $repository] = logsTeam();
+    connectLogzio($organisation);
+    turnOnLogs($repository);
+    fakeLogzio(status: 403);
+
+    $result = app(LogSearch::class)->start(logTask($project, $repository))->run(['text' => 'OrderForm']);
+
+    expect($result['error'])->toBeTrue()->and($result['content'])->toContain('replace it in Logs settings')
+        ->and(AuditEvent::where('action', 'logs.searched')->count())->toBe(0);
+});

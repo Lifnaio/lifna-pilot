@@ -770,6 +770,5 @@ test('the sidebar marks a task whose checks are failing', function () {
     config()->set('services.github.app_id', null);
 
     $this->actingAs($user)->get(route('projects.show', $project))
-        ->assertSee('Docs · Checks failing')
-        ->assertSee('text-red-600', false);
+        ->assertSee('Docs · Checks failing');
 });

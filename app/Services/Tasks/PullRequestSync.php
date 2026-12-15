@@ -2,6 +2,7 @@
 
 namespace App\Services\Tasks;
 
+use App\Jobs\LearnFromMergedTask;
 use App\Models\JiraProjectLink;
 use App\Models\ProjectRepository;
 use App\Models\Task;
@@ -11,6 +12,7 @@ use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
 use App\Services\GitLab\GitLabProvider;
 use App\Services\Jira\JiraFollowThrough;
+use App\Services\Repositories\RepositoryNotes;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -153,6 +155,10 @@ class PullRequestSync
 
         if ($finished && $merged) {
             $this->followThrough->reached($task, JiraProjectLink::STAGE_MERGED);
+
+            if (RepositoryNotes::enabled()) {
+                LearnFromMergedTask::dispatchAfterResponse($task);
+            }
         }
     }
 }

@@ -17,6 +17,7 @@ use App\Http\Controllers\HelpController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\HostingSettingsController;
 use App\Http\Controllers\InvitationController;
+use App\Http\Controllers\JiraAppController;
 use App\Http\Controllers\JiraCommentController;
 use App\Http\Controllers\JiraConnectionController;
 use App\Http\Controllers\JiraIssueController;
@@ -63,6 +64,12 @@ if (config('pilot.billing.enabled') && filled(config('cashier.webhook.secret')))
         ->middleware([VerifyWebhookSignature::class, 'throttle:120,1'])
         ->name('stripe.webhook');
 }
+
+// Forge signs every call to the Pilot app's remote, so this too needs neither a session nor a CSRF token.
+Route::post('/integrations/jira/forge', [JiraAppController::class, 'receive'])
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->middleware('throttle:120,1')
+    ->name('jira.forge');
 
 // Invitation links work signed in or out, so a new person can join even when public sign-up is off.
 Route::middleware('throttle:30,1')->group(function () {
@@ -162,6 +169,8 @@ Route::middleware('auth')->group(function () {
     Route::delete('/settings/jira/site', [JiraConnectionController::class, 'disconnectSite'])->name('settings.jira.site.destroy');
     Route::put('/settings/jira/projects', [JiraConnectionController::class, 'linkProjects'])->name('settings.jira.projects');
     Route::delete('/settings/jira/link', [JiraConnectionController::class, 'unlink'])->name('settings.jira.unlink');
+    Route::post('/settings/jira/app', [JiraAppController::class, 'enable'])->name('settings.jira.app');
+    Route::delete('/settings/jira/app', [JiraAppController::class, 'disable'])->name('settings.jira.app.destroy');
     Route::post('/integrations/jira/connect', [JiraConnectionController::class, 'connect'])->name('jira.connect');
     Route::get('/integrations/jira/callback', [JiraConnectionController::class, 'callback'])->name('jira.callback');
     Route::get('/projects/{project}/jira', [JiraIssueController::class, 'index'])->name('projects.jira.index');

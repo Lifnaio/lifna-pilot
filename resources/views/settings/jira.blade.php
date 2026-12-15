@@ -53,6 +53,46 @@
                 @endif
             </x-lifna::card>
 
+            @if ($organisation->hasJiraSite() && $appConfigured)
+                <x-lifna::card title="Pilot in Jira" subtitle="Let comments, status moves and picked-up tickets show as Pilot in Jira, not as a person.">
+                    @if ($organisation->usesJiraApp())
+                        @if ($appInstallation?->isWorking())
+                            <div class="flex items-center gap-3">
+                                <x-lifna::badge tone="success">On</x-lifna::badge>
+                                <p class="flex-1 text-sm text-slate-600">Pilot works in Jira as the Pilot app. Turned on by {{ $organisation->jiraAppEnabler?->name ?? 'a former member' }} {{ $organisation->jira_app_enabled_at->diffForHumans() }}.</p>
+                            </div>
+                        @else
+                            <x-lifna::alert tone="danger">The Pilot app hasn't checked in from {{ $organisation->jira_site_name }} in the last few hours, so it may have been removed. Until it does, Pilot won't comment on or move tickets, and won't pick any up. Check it's still listed in Jira under Apps, Manage your apps.</x-lifna::alert>
+                        @endif
+                        <p class="mt-3 text-xs text-slate-500">Searching and picking up tickets by hand still use each person's own Atlassian account.</p>
+                        @can('manageIntegrations', $organisation)
+                            <form method="POST" action="{{ route('settings.jira.app.destroy') }}" class="mt-3">
+                                @csrf
+                                @method('DELETE')
+                                <x-lifna::button variant="ghost" size="sm" icon="lucide:user-round">Go back to working as people</x-lifna::button>
+                            </form>
+                        @endcan
+                    @elseif ($appInstallation?->isWorking())
+                        <p class="text-sm text-slate-600">The Pilot app is installed on {{ $organisation->jira_site_name }}. Once it's on, Pilot picks up tickets, moves them and posts comments as Pilot. Each comment is still approved by someone in your team first.</p>
+                        <p class="mt-2 text-sm text-slate-600">In Jira, give the app access only to the projects Pilot works on. A Jira admin on {{ $organisation->jira_site_name }} has to turn this on.</p>
+                        @can('manageIntegrations', $organisation)
+                            <form method="POST" action="{{ route('settings.jira.app') }}" class="mt-4">
+                                @csrf
+                                <x-lifna::button icon="lucide:bot">Work as the Pilot app</x-lifna::button>
+                            </form>
+                        @endcan
+                    @else
+                        <p class="text-sm text-slate-600">A Jira admin installs the Pilot app on {{ $organisation->jira_site_name }} once. It doesn't take up a Jira licence.</p>
+                        @if (config('services.atlassian.forge_install_url'))
+                            <x-lifna::button :href="config('services.atlassian.forge_install_url')" target="_blank" rel="noopener" variant="secondary" icon="lucide:external-link" class="mt-4">Install the Pilot app in Jira</x-lifna::button>
+                        @else
+                            <p class="mt-2 text-sm text-slate-600">Ask whoever runs this Pilot for the app's install link.</p>
+                        @endif
+                        <p class="mt-3 text-xs text-slate-500">After installing, reload this page. It can take a minute to show up.</p>
+                    @endif
+                </x-lifna::card>
+            @endif
+
             @if ($organisation->hasJiraSite())
                 <x-lifna::card title="Your Atlassian account" subtitle="Each person links their own account, so Pilot only shows the tickets you can see in Jira.">
                     @if ($connection)

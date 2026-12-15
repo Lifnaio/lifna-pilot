@@ -16,6 +16,9 @@ class JiraClient
 {
     public const SCOPES = ['read:jira-work', 'write:jira-work', 'offline_access'];
 
+    /** Set on every comment Pilot posts, so comments coming back from Jira can tell Pilot's own apart from people's. */
+    public const PILOT_COMMENT_PROPERTY = 'lifna.pilot';
+
     private const ISSUE_FIELDS = ['summary', 'status', 'issuetype', 'assignee', 'reporter', 'project', 'updated', 'priority', 'labels'];
 
     public function isConfigured(): bool
@@ -217,10 +220,38 @@ class JiraClient
         return (string) $this->site($connection, $cloudId)
             ->post('/rest/api/3/issue/'.rawurlencode($key).'/comment', [
                 'body' => $this->textToAdf($text),
-                'properties' => [['key' => 'sd.public.comment', 'value' => ['internal' => true]]],
+                'properties' => [
+                    ['key' => 'sd.public.comment', 'value' => ['internal' => true]],
+                    ['key' => self::PILOT_COMMENT_PROPERTY, 'value' => ['posted' => true]],
+                ],
             ])
             ->throw()
             ->json('id');
+    }
+
+    /**
+     * The ticket's latest comments, oldest first, or null when the ticket is gone or this person can't see it.
+     *
+     * @return list<array{id: string, author: string, created: string, body: string, from_pilot: bool}>|null
+     */
+    public function comments(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key, int $max = 50): ?array
+    {
+        $response = $this->site($connection, $cloudId)
+            ->get('/rest/api/3/issue/'.rawurlencode($key).'/comment', ['orderBy' => '-created', 'maxResults' => $max, 'expand' => 'properties']);
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        $comments = array_map(fn (array $comment) => [
+            'id' => (string) $comment['id'],
+            'author' => (string) ($comment['author']['displayName'] ?? 'Someone'),
+            'created' => (string) ($comment['created'] ?? ''),
+            'body' => $this->adfToText($comment['body'] ?? null),
+            'from_pilot' => collect($comment['properties'] ?? [])->contains(fn ($property) => ($property['key'] ?? null) === self::PILOT_COMMENT_PROPERTY),
+        ], array_filter($response->throw()->json('comments') ?? [], fn ($comment) => isset($comment['id'])));
+
+        return array_reverse(array_values($comments));
     }
 
     /** Adds a label as the signed-in person, leaving the ticket's other labels alone. */

@@ -176,4 +176,56 @@
             </form>
         @endif
     </x-lifna::card>
+    @foreach ($logProviders as $key => $provider)
+        @php($on = $repository->log_provider === $key)
+        <x-lifna::card class="mt-6 max-w-3xl" :title="'Error logs on '.$provider->name()" subtitle="Let the agent search this site's errors while it plans, so it can find the cause of a bug.">
+            @if (! $logConnections->has($key))
+                <p class="text-sm text-slate-600">
+                    {{ $provider->name() }} isn't connected for this team yet.
+                    @can('manageIntegrations', $project->organisation)
+                        <a href="{{ route('settings.logs') }}" class="font-medium text-purple-700 hover:underline">Add a token in Logs settings</a>.
+                    @else
+                        Ask an owner or admin to add a token in Logs settings.
+                    @endcan
+                </p>
+            @else
+                <x-lifna::alert tone="info" class="mb-4">
+                    When this is on, matching log lines are sent to the team's AI provider during live replies. Pilot masks email addresses, IP addresses, tokens, passwords, query strings, card and phone numbers and long ids first, sends at most a few searches of up to 20 grouped errors per reply, and never stores log text. Every search is on the audit trail.
+                </x-lifna::alert>
+                <form method="POST" action="{{ route('projects.repositories.logs', [$project, $repository]) }}" class="space-y-4">
+                    @csrf
+                    @method('PUT')
+                    <input type="hidden" name="provider" value="{{ $key }}">
+                    <input type="hidden" name="enabled" value="1">
+                    <div>
+                        <x-lifna::label for="log_scope-{{ $key }}">Which logs belong to this site</x-lifna::label>
+                        <x-lifna::input id="log_scope-{{ $key }}" name="log_scope" maxlength="500" spellcheck="false" class="font-mono" required
+                            placeholder="For example type:drupal AND env:production"
+                            :value="old('log_scope', $on ? $repository->log_scope : '')" :invalid="$errors->has('log_scope')" />
+                        <x-lifna::field-error :messages="$errors->get('log_scope')" />
+                        <p class="mt-1 text-xs text-slate-500">A {{ $provider->name() }} search, as you would type it in its search bar. The agent only ever sees logs that match it.</p>
+                    </div>
+                    <div>
+                        <x-lifna::label for="log_errors-{{ $key }}">What counts as an error</x-lifna::label>
+                        <x-lifna::input id="log_errors-{{ $key }}" name="log_errors" maxlength="500" spellcheck="false" class="font-mono"
+                            :value="old('log_errors', $on ? $repository->log_errors : \App\Services\Logs\LogSearch::DEFAULT_ERRORS)" :invalid="$errors->has('log_errors')" />
+                        <x-lifna::field-error :messages="$errors->get('log_errors')" />
+                        <p class="mt-1 text-xs text-slate-500">The default matches the usual level fields. Change it if your logs mark errors another way.</p>
+                    </div>
+                    <div class="flex flex-wrap gap-3">
+                        <x-lifna::button variant="secondary" icon="lucide:check">{{ $on ? 'Save filters' : 'Turn on log search' }}</x-lifna::button>
+                    </div>
+                </form>
+                @if ($on)
+                    <form method="POST" action="{{ route('projects.repositories.logs', [$project, $repository]) }}" class="mt-3">
+                        @csrf
+                        @method('PUT')
+                        <input type="hidden" name="provider" value="{{ $key }}">
+                        <input type="hidden" name="enabled" value="0">
+                        <x-lifna::button variant="ghost" icon="lucide:circle-off">Turn off log search</x-lifna::button>
+                    </form>
+                @endif
+            @endif
+        </x-lifna::card>
+    @endforeach
 </x-layouts.app>

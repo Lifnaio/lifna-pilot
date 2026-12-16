@@ -301,13 +301,13 @@ class TaskService
             return;
         }
 
-        $limit = (int) config('pilot.ai.task_token_limit');
+        $limit = $task->project->organisation->taskTokenLimit();
 
         if ($limit > 0 && $task->tokensUsed() >= $limit) {
             $task->messages()->create([
                 'role' => TaskMessage::ROLE_ASSISTANT,
                 'status' => TaskMessage::STATUS_FAILED,
-                'error' => 'This task has reached its token limit of '.number_format($limit).'. Start a new task or ask an admin to raise PILOT_TASK_TOKEN_LIMIT.',
+                'error' => 'This task has reached its token limit of '.number_format($limit).'. An owner or admin can raise the limit under AI providers, then try again. Or start a new task.',
             ]);
 
             return;

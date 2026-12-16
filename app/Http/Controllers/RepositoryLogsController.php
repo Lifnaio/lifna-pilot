@@ -15,7 +15,7 @@ class RepositoryLogsController extends Controller
     public function update(Request $request, Project $project, ProjectRepository $repository, LogProviders $providers, LogConnectionService $connections): RedirectResponse
     {
         $this->authorize('view', $project);
-        // Turning this on sends redacted log lines to the AI provider, so it is a team-level decision.
+        // These filters decide which log lines can reach the AI provider, so they are a team-level decision.
         $this->authorize('manageIntegrations', $project->organisation);
 
         $data = $request->validate([
@@ -32,6 +32,8 @@ class RepositoryLogsController extends Controller
             $enabled ? (trim((string) ($data['log_errors'] ?? '')) ?: null) : null);
 
         return redirect()->to(route('projects.settings', $project).'#logs')
-            ->with('status', $enabled ? trim('The agent can now search this site\'s '.$provider->name().' errors. '.$warning) : $provider->name().' log search turned off.');
+            ->with('status', $enabled
+                ? trim('Filters saved. Turn on live server logs in a task when the agent should search them. '.$warning)
+                : $provider->name().' filters removed.');
     }
 }

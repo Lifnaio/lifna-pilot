@@ -51,7 +51,7 @@ function fakeLogzio(array $sources = [], int $status = 200): void
 
 function logTask(Project $project, ProjectRepository $repository): Task
 {
-    return Task::factory()->for($project)->create(['project_repository_id' => $repository->id]);
+    return Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'live_site' => true]);
 }
 
 test('an admin saves a verified Logz.io token for a region, stored encrypted and never shown again', function () {
@@ -154,27 +154,35 @@ test('an admin turns log search on for a repository after Logz.io accepts the fi
     expect($repository->fresh()->log_provider)->toBeNull();
 });
 
-test('turning log search off keeps the filters, so turning it back on starts from them', function () {
+test('the repository only holds the filters: saving them leaves log search off on tasks, and removing them clears them', function () {
     [$user, $organisation, $project, $repository] = logsTeam();
     connectLogzio($organisation);
     turnOnLogs($repository, 'type:whisky AND env:live');
     $repository->update(['log_errors' => 'severity:fatal']);
 
-    $this->actingAs($user)->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '0'])->assertRedirect();
+    $this->actingAs($user)->get(route('projects.settings', $project))
+        ->assertOk()
+        ->assertSee('value="type:whisky AND env:live"', false)
+        ->assertSee('Set up')
+        ->assertSee('Save filters')
+        ->assertSee('Remove filters')
+        ->assertSee('Log search is off on every task until someone turns on live server logs')
+        ->assertDontSee('Turn on log search')
+        ->assertDontSee('Turn off log search');
+
+    // A task follows the default workflow, which leaves log search off until someone turns it on there.
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id]);
+    expect(app(LogSearch::class)->start($task))->toBeNull();
+    $task->update(['live_site' => true]);
+    expect(app(LogSearch::class)->start($task->fresh()))->not->toBeNull();
+
+    $this->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '0'])
+        ->assertSessionHas('status', 'Logz.io filters removed.');
 
     expect($repository->fresh())
         ->log_provider->toBeNull()
-        ->log_scope->toBe('type:whisky AND env:live')
-        ->log_errors->toBe('severity:fatal')
-        ->and(app(LogSearch::class)->start(logTask($project, $repository)))->toBeNull()
-        ->and(AuditEvent::where('action', 'repository.log_search_updated')->sole()->metadata['enabled'])->toBeFalse();
-
-    $this->get(route('projects.settings', $project))
-        ->assertOk()
-        ->assertSee('value="type:whisky AND env:live"', false)
-        ->assertSee('value="severity:fatal"', false)
-        ->assertSee('Turn on log search')
-        ->assertDontSee('Turn off log search');
+        ->log_scope->toBeNull()
+        ->log_errors->toBeNull();
 });
 
 test('filters Logz.io can\'t run are refused', function () {
@@ -227,7 +235,7 @@ test('a site picked by its Logz.io type turns on with the default error filter, 
 
     $this->actingAs($user)->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '1', 'log_scope' => 'type:drupal-RMW', 'log_errors' => ''])
         ->assertSessionHasNoErrors()
-        ->assertSessionHas('status', 'The agent can now search this site\'s Logz.io errors.');
+        ->assertSessionHas('status', 'Filters saved. Turn on live server logs in a task when the agent should search them.');
 
     expect($repository->fresh()->log_scope)->toBe('type:drupal-RMW');
     // The site filter is tried alone, then with the error filter, over Logz.io's two-day window.

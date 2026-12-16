@@ -61,7 +61,8 @@ class LogConnectionService
     }
 
     /**
-     * Turns log search on for a repository, or off when $scope is null. Both filters are tried with
+     * Saves the filters that pick a repository's logs, or removes them when $scope is null. Log search
+     * itself is off on every task until someone turns it on there. Both filters are tried with
      * the team's own token first, so a mistyped query is caught here rather than in the agent's reply.
      */
     /** @return string|null a warning when the filters work but match nothing recently */
@@ -72,8 +73,7 @@ class LogConnectionService
         $warning = null;
 
         if ($scope === null) {
-            // The filters stay, so turning log search back on starts from what the team wrote.
-            $repository->update(['log_provider' => null]);
+            $repository->update(['log_provider' => null, 'log_scope' => null, 'log_errors' => null]);
         } else {
             $connection = $organisation->logConnections()->where('provider', $provider->key())->first();
 

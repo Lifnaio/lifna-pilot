@@ -29,7 +29,7 @@ function liveSiteTask(Project $project, ProjectRepository $repository): Task
     return Task::factory()->for($project)->create(['project_repository_id' => $repository->id]);
 }
 
-test('a new team\'s tasks start with the live site off, and the sidebar says the workflow set it', function () {
+test('a new team\'s tasks start with the live site off, and the sidebar says it\'s off by default', function () {
     [$user, $organisation, $project, $repository] = liveSiteTeam();
     app(WorkflowService::class)->defaultFor($organisation);
     $repository->update(['watch_site' => true]);
@@ -43,7 +43,7 @@ test('a new team\'s tasks start with the live site off, and the sidebar says the
         ->assertSee('Live site monitoring')
         ->assertSee('Off for this task')
         ->assertSee('Turned on, the agent can read what site watching has seen for Shop live.')
-        ->assertSee('Set by the task\'s workflow.', false)
+        ->assertSee('Off by default.')
         ->assertSee('Turn on live site monitoring');
 });
 
@@ -64,7 +64,7 @@ test('anyone working on a task turns the live site on and off, and each change i
         ->assertSee('On for this task')
         ->assertSee('Turn off live server logs')
         ->assertSee('The agent can search its error logs for Shop live.')
-        ->assertDontSee('Set by the task\'s workflow.', false);
+        ->assertDontSee('Off by default.');
 
     // Saying the same again changes nothing worth recording.
     $this->put(route('projects.tasks.live-site', [$project, $task]), ['live_site' => '1']);
@@ -140,7 +140,7 @@ test('owners and admins choose in the workflow whether new tasks start with the 
     [$user, $organisation, $project, $repository] = liveSiteTeam(OrganisationRole::Admin);
     $workflow = app(WorkflowService::class)->defaultFor($organisation);
 
-    $this->actingAs($user)->get(route('settings.workflows'))->assertSee('Let the agent look at the live site on new tasks');
+    $this->actingAs($user)->get(route('settings.workflows'))->assertSee('Turn on live server logs and monitoring for every new task');
     $this->put(route('settings.workflows.update', $workflow), [
         'name' => 'Standard', 'live_site' => '1', 'answer_reviews' => '1', 'fix_failed_checks' => '1', 'resolve_conflicts' => '1', 'uat' => '1', 'uat_before_merge' => '1',
     ])->assertRedirect();
@@ -152,25 +152,37 @@ test('owners and admins choose in the workflow whether new tasks start with the 
     expect(app(TaskLiveSite::class)->isOn(liveSiteTask($project, $repository)))->toBeTrue();
 });
 
-test('workflows saved before the live site option, and a first default for a team already using it, keep the agent looking', function () {
-    expect(WorkflowSettings::fromArray(['code_review' => ['answer_reviews' => true]])->liveSite)->toBeTrue()
+test('live server logs are off by default, even for workflows saved before the option and teams that already set them up', function () {
+    expect(WorkflowSettings::fromArray(['code_review' => ['answer_reviews' => true]])->liveSite)->toBeFalse()
         ->and((new WorkflowSettings)->liveSite)->toBeFalse();
 
     [, $organisation, , $repository] = liveSiteTeam();
-    $repository->update(['log_provider' => 'logzio', 'log_scope' => 'env:production']);
-    [, $otherOrganisation] = liveSiteTeam();
+    $repository->update(['log_provider' => 'logzio', 'log_scope' => 'env:production', 'watch_site' => true]);
 
-    expect(app(WorkflowService::class)->defaultFor($organisation)->latestVersion()->first()->settings()->liveSite)->toBeTrue()
-        ->and(app(WorkflowService::class)->defaultFor($otherOrganisation)->latestVersion()->first()->settings()->liveSite)->toBeFalse();
+    expect(app(WorkflowService::class)->defaultFor($organisation)->latestVersion()->first()->settings()->liveSite)->toBeFalse();
 });
 
-test('a task started from a site finding starts with the live site on', function () {
+test('default workflows Pilot switched on by itself are turned off, while ones a person chose keep their choice', function () {
+    [$user, $organisation, $project, $repository] = liveSiteTeam(OrganisationRole::Admin);
+    $automatic = app(WorkflowService::class)->defaultFor($organisation)->latestVersion()->first();
+    $automatic->update(['settings' => ['plan' => ['live_site' => true]]]);
+    $chosen = app(WorkflowService::class)->create($organisation, $user, 'Support')->latestVersion()->first();
+    $chosen->update(['settings' => ['plan' => ['live_site' => true]], 'created_by' => $user->id]);
+
+    (require database_path('migrations/2026_12_16_000200_turn_off_automatic_live_site_defaults.php'))->up();
+
+    expect($automatic->fresh()->settings()->liveSite)->toBeFalse()
+        ->and($chosen->fresh()->settings()->liveSite)->toBeTrue();
+});
+
+test('a task started from a site finding starts with live site monitoring off too', function () {
     [$user, , $project, $repository] = liveSiteTeam(OrganisationRole::Admin);
     $repository->update(['watch_site' => true]);
     $finding = SiteFinding::factory()->create(['project_repository_id' => $repository->id, 'environment' => 'main']);
 
     $this->actingAs($user)->post(route('projects.findings.task', [$project, $finding]))->assertRedirect();
 
-    expect(Task::sole()->live_site)->toBeTrue()
+    expect(Task::sole()->live_site)->toBeNull()
+        ->and(app(TaskLiveSite::class)->isOn(Task::sole()))->toBeFalse()
         ->and(Workflow::count())->toBe(1);
 });

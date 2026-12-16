@@ -1213,6 +1213,7 @@ test('with log search turned on, the agent searches the site\'s errors and only 
     [$user, $project, $repository] = taskTeam();
     $project->organisation->logConnections()->create(['provider' => 'logzio', 'region' => 'uk', 'credential' => 'logzio-token-abcdefghijklmnop', 'credential_hint' => 'mnop', 'verified_at' => now()]);
     $repository->update(['log_provider' => 'logzio', 'log_scope' => 'env:production', 'log_errors' => 'log_level:ERROR']);
+    changeWorkflow($repository, $user, ['plan' => ['live_site' => true]]);
     Http::fake(['https://api-uk.logz.io/v1/search' => Http::response(['hits' => ['hits' => [
         ['_source' => ['@timestamp' => '2026-12-14T09:00:00Z', 'log_level' => 'ERROR', 'message' => 'Checkout failed for sam@example.com: Undefined index total in app/Checkout.php']],
     ]]])]);
@@ -1241,6 +1242,7 @@ function withLogSearch(Project $project, ProjectRepository $repository): void
 {
     $project->organisation->logConnections()->create(['provider' => 'logzio', 'region' => 'uk', 'credential' => 'logzio-token-abcdefghijklmnop', 'credential_hint' => 'mnop', 'verified_at' => now()]);
     $repository->update(['log_provider' => 'logzio', 'log_scope' => 'env:production', 'log_errors' => 'log_level:ERROR']);
+    changeWorkflow($repository, $project->organisation->members()->first(), ['plan' => ['live_site' => true]]);
     Http::fake(['https://api-uk.logz.io/v1/search' => Http::response(['hits' => ['hits' => [
         ['_source' => ['@timestamp' => '2026-12-14T09:00:00Z', 'log_level' => 'ERROR', 'message' => 'Checkout failed']],
     ]]])]);
@@ -1344,6 +1346,7 @@ test('with the live site switched off for a task, the agent gets no log tool and
 test('with the live site on and site watching set up, the agent reads site watching\'s findings and numbers', function () {
     [$user, $project, $repository] = taskTeam();
     $repository->update(['hosting_site_name' => 'Shop live', 'watch_site' => true, 'watch_checked_at' => now()]);
+    changeWorkflow($repository, $user, ['plan' => ['live_site' => true]]);
     SiteFinding::factory()->create(['project_repository_id' => $repository->id, 'title' => 'Memory nearly full', 'summary' => 'The app container used 94% of its memory.', 'environment' => 'main',
         'evidence' => ['memory_p95_bytes' => 940, 'memory_limit_bytes' => 1000], 'opened_at' => now()->subDay(), 'last_seen_at' => now()]);
     SiteFinding::factory()->create(['project_repository_id' => $repository->id, 'title' => 'Old disk warning', 'opened_at' => now()->subDays(20), 'last_seen_at' => now()->subDays(10)]);

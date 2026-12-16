@@ -25,7 +25,7 @@
             @include('tasks.partials.chat')
 
             @if ($canChat)
-                <form method="POST" action="{{ route('projects.tasks.messages.store', [$project, $task]) }}" enctype="multipart/form-data" data-chat-composer
+                <form id="composer" method="POST" action="{{ route('projects.tasks.messages.store', [$project, $task]) }}" enctype="multipart/form-data" data-chat-composer
                     data-max-images="{{ config('pilot.chat_images.per_message') }}" data-max-bytes="{{ config('pilot.chat_images.max_bytes') }}"
                     @class(['rounded-2xl bg-white p-2 shadow-lg ring-1 ring-slate-200 data-[dragging]:ring-2 data-[dragging]:ring-purple-400', 'sticky bottom-4' => ! $openQuestions])>
                     @csrf
@@ -35,7 +35,8 @@
                         class="block w-full resize-none border-0 text-sm focus:ring-0">{{ old('body') }}</textarea>
                     <input type="file" name="images[]" id="chat-images" accept="image/png,image/jpeg,image/gif,image/webp" multiple class="sr-only" data-chat-images>
                     <ul class="flex flex-wrap gap-2 px-2 empty:hidden" data-chat-image-previews></ul>
-                    <p class="hidden px-2 pt-1 text-xs text-red-700" data-chat-image-error role="alert"></p>
+                    @php($composerError = session('composer_error') ?? ($errors->first('body') ?: ($errors->first('images') ?: $errors->first('images.*'))))
+                    <p @class(['px-2 pt-1 text-xs text-red-700', 'hidden' => ! $composerError]) data-chat-image-error role="alert">{{ $composerError }}</p>
                     <div class="flex items-center justify-between gap-2 px-1 pb-0.5" data-composer-bar>
                         <div class="flex min-w-0 items-center gap-2">
                             <label for="chat-images" class="inline-flex h-8 w-8 flex-shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900" title="Attach screenshots. You can also paste or drop them here.">
@@ -63,8 +64,11 @@
                             @endif
                             @if ($canFixAndPush)
                                 {{-- The agent's plan for this message is approved as the sender and pushed to the pull request (A35). --}}
-                                <x-lifna::button size="sm" variant="secondary" icon="lucide:git-commit-horizontal" name="fix_and_push" value="1"
-                                    title="Pilot plans the change and pushes it to pull request #{{ $task->pull_request_number }} without waiting for approval" data-fix-and-push>Fix and push</x-lifna::button>
+                                @php($checks = in_array($task->checks_state, [\App\Models\Task::CHECKS_PASSING, \App\Models\Task::CHECKS_FAILING], true) ? $task->checks_state : null)
+                                <x-lifna::button size="sm" :variant="match ($checks) { 'passing' => 'primary', 'failing' => 'danger', default => 'secondary' }" icon="lucide:git-commit-horizontal" name="fix_and_push" value="1"
+                                    @class(['!bg-emerald-600 !shadow-emerald-900/15 hover:!bg-emerald-700' => $checks === 'passing'])
+                                    title="{{ match ($checks) { 'passing' => 'Checks passed on pull request #'.$task->pull_request_number.'. ', 'failing' => 'Checks failed on pull request #'.$task->pull_request_number.'. Press with nothing typed to have them fixed. ', default => '' } }}Pilot plans the change and pushes it to pull request #{{ $task->pull_request_number }} without waiting for approval"
+                                    data-fix-and-push data-fix-and-push-checks="{{ $checks ?? 'unknown' }}">Fix and push</x-lifna::button>
                             @endif
                             <x-lifna::button size="sm" icon="lucide:send" data-send>Send</x-lifna::button>
                         </div>

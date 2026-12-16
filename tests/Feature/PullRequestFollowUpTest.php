@@ -843,15 +843,79 @@ test('only plan approvers on a task with an open pull request can Fix and push',
 
     $this->actingAs($developer)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('data-fix-and-push', false);
     $this->actingAs($developer)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Fix it.', 'fix_and_push' => '1'])
-        ->assertSessionHas('error', 'Fix and push is for plan approvers on a task with an open pull request.');
+        ->assertSessionHas('composer_error', 'Fix and push is for plan approvers on a task with an open pull request.');
 
     $task->update(['status' => Task::STATUS_MERGED]);
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-fix-and-push', false);
     $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Fix it.', 'fix_and_push' => '1'])
-        ->assertSessionHas('error');
+        ->assertSessionHas('composer_error');
 
     expect($task->messages()->where('role', TaskMessage::ROLE_USER)->exists())->toBeFalse();
 });
+
+test('Fix and push with nothing typed still sends, as a go-ahead to make the change', function () {
+    [$user, $project, $task] = followUpTeam();
+    followUpFakeClaude(followUpClaude('On it.'));
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => '', 'fix_and_push' => '1'])
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]).'#latest')
+        ->assertSessionDoesntHaveErrors();
+
+    $message = $task->messages()->where('role', TaskMessage::ROLE_USER)->sole();
+    expect($message->fix_and_push)->toBeTrue()
+        ->and($message->body)->toBe('Make the change we have discussed and push it to the pull request.');
+});
+
+test('Fix and push with nothing typed on failing checks asks for the checks to be fixed', function () {
+    [$user, $project, $task] = followUpTeam();
+    $task->update(['checks_state' => Task::CHECKS_FAILING, 'checks_sha' => 'abc', 'checks_failing' => 'tests']);
+    followUpFakeClaude(followUpClaude('On it.'));
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['fix_and_push' => '1'])->assertRedirect();
+
+    expect($task->messages()->where('role', TaskMessage::ROLE_USER)->sole()->body)->toBe('Fix the failing checks on the pull request and push the fix.');
+});
+
+test('Send with nothing typed is still turned away', function () {
+    [$user, $project, $task] = followUpTeam();
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => ''])
+        ->assertSessionHasErrors(['body' => 'Write a message or attach a screenshot.']);
+
+    expect($task->messages()->exists())->toBeFalse();
+});
+
+test('a refused message comes back to the message box, not the top of the page', function () {
+    [$user, $project, $task] = followUpTeam();
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Fix it.', 'fix_and_push' => '1'])
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]).'#composer')
+        ->assertSessionHas('composer_error', 'Wait for the agent to finish replying first.')
+        ->assertSessionMissing('error');
+
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('id="composer"', false)
+        ->assertSee('Wait for the agent to finish replying first.');
+});
+
+test('the Fix and push button turns green when checks pass and red when they fail', function (?string $state, string $shown, ?string $colour) {
+    [$user, $project, $task] = followUpTeam();
+    $task->update(['checks_state' => $state]);
+    // Without the GitHub App, opening the page can't refresh the checks from GitHub.
+    config()->set('services.github.app_id', null);
+
+    $page = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('data-fix-and-push-checks="'.$shown.'"', false);
+
+    $colour ? $page->assertSee($colour, false) : $page->assertDontSee('!bg-emerald-600', false)->assertDontSee('Checks failed on pull request #7', false);
+})->with([
+    'passing' => [Task::CHECKS_PASSING, 'passing', '!bg-emerald-600'],
+    'failing' => [Task::CHECKS_FAILING, 'failing', 'bg-red-600'],
+    'running' => [Task::CHECKS_PENDING, 'unknown', null],
+    'unreadable' => [Task::CHECKS_UNREADABLE, 'unknown', null],
+    'not yet known' => [null, 'unknown', null],
+]);
 
 test('a Fix and push go-ahead is checked again when the plan arrives', function () {
     [$user, $project, $task] = followUpTeam();

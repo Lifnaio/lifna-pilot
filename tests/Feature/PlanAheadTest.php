@@ -259,7 +259,7 @@ test('picking up a planned ticket hands its plan to that person, and only then c
 
     // Before anyone picks it up, nobody can approve the plan or chat.
     $this->actingAs($pat)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertSessionHas('error', 'Pick up this ticket first.');
-    $this->actingAs($sam)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'hi'])->assertSessionHas('error', 'Pick up this ticket first.');
+    $this->actingAs($sam)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'hi'])->assertSessionHas('composer_error', 'Pick up this ticket first.');
     $this->post(route('projects.tasks.reply-now', [$project, $task]))->assertSessionHas('error', 'Pick up this ticket first.');
     $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Planned ahead overnight')->assertSee('Nobody yet')->assertDontSee('Reply to the agent');
 

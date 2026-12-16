@@ -120,7 +120,7 @@ test('a reviewer on the task can mention people already on it but cannot bring s
 
     $this->actingAs($people['rae'])
         ->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => '@Priya Shah can you help?'])
-        ->assertSessionHas('error');
+        ->assertSessionHas('composer_error');
     expect($task->involves($people['priya']))->toBeFalse()->and(TaskNote::count())->toBe(0);
 
     $this->actingAs($people['rae'])

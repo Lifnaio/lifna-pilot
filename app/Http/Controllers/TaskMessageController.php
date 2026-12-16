@@ -27,18 +27,21 @@ class TaskMessageController extends Controller
         $this->authorize('view', $project);
         $this->authorize('chat', $task);
         $data = $request->validate([
-            'body' => ['required_without:images', 'nullable', 'string', 'max:20000'],
+            'body' => ['required_without_all:images,fix_and_push', 'nullable', 'string', 'max:20000'],
             'fix_and_push' => ['nullable', 'boolean'],
             'images' => ['array', 'max:'.config('pilot.chat_images.per_message')],
             // The service checks the bytes; this only stops oversized uploads early.
             'images.*' => ['file', 'max:'.intdiv((int) config('pilot.chat_images.max_bytes'), 1024)],
         ], [
-            'body.required_without' => 'Write a message or attach a screenshot.',
+            'body.required_without_all' => 'Write a message or attach a screenshot.',
             'images.max' => 'Attach up to :max screenshots to one message.',
             'images.*.max' => 'Each screenshot can be up to '.Number::fileSize((int) config('pilot.chat_images.max_bytes')).'.',
         ]);
         $body = (string) ($data['body'] ?? '');
         $images = $request->file('images', []);
+        // Errors go back to the message box: shown at the top of a long chat, they looked like the button did nothing.
+        $toComposer = fn (string $error) => redirect()->to(route('projects.tasks.show', [$project, $task]).'#composer')
+            ->withInput()->with('composer_error', $error);
 
         try {
             if ($images === []) {
@@ -49,12 +52,12 @@ class TaskMessageController extends Controller
                 }
             } elseif ($this->mentions->mentioned($task, $body)->reject(fn ($person) => $person->is($request->user()))->isNotEmpty()) {
                 // Notes are for people and screenshots are for the agent, so a message can't be both.
-                return back()->withInput()->with('error', 'Notes to teammates can\'t carry screenshots yet. Send the screenshot to the agent without the @mention, or the note without the screenshot.');
+                return $toComposer('Notes to teammates can\'t carry screenshots yet. Send the screenshot to the agent without the @mention, or the note without the screenshot.');
             }
 
             $this->tasks->sendMessage($task, $request->user(), $body, (bool) ($data['fix_and_push'] ?? false), $images);
         } catch (InvalidArgumentException $e) {
-            return back()->withInput()->with('error', $e->getMessage());
+            return $toComposer($e->getMessage());
         }
 
         return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest');

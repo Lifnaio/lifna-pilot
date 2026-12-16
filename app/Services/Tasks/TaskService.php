@@ -180,6 +180,13 @@ class TaskService
             throw new InvalidArgumentException('Fix and push is for plan approvers on a task with an open pull request.');
         }
 
+        // Pressing Fix and push with nothing typed is a go-ahead in itself, so it mustn't be refused as an empty message.
+        if ($fixAndPush && trim($body) === '' && $images === []) {
+            $body = $task->hasFailingChecks()
+                ? 'Fix the failing checks on the pull request and push the fix.'
+                : 'Make the change we have discussed and push it to the pull request.';
+        }
+
         if ($task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists()) {
             throw new InvalidArgumentException('Wait for the agent to finish replying first.');
         }

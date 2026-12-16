@@ -98,7 +98,7 @@ test('a task planned overnight is sent to the batch API instead of answered stra
         ->assertSee('Planning overnight')->assertSee('Reply now');
 
     $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'hello'])
-        ->assertSessionHas('error', fn ($m) => str_contains($m, 'planning this overnight'));
+        ->assertSessionHas('composer_error', fn ($m) => str_contains($m, 'planning this overnight'));
 });
 
 test('a finished batch fills in the reply and records a plan, and is billed at half price', function () {

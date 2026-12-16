@@ -18,8 +18,9 @@ class LogSearch
 {
     public const TOOL = 'search_logs';
 
-    // Catches the usual level fields of Monolog, Drupal syslog and most JSON loggers.
-    public const DEFAULT_ERRORS = 'log_level:(ERROR OR CRITICAL OR ALERT OR EMERGENCY OR error OR critical OR alert OR emergency) OR level:(ERROR OR CRITICAL OR ALERT OR EMERGENCY OR error OR critical OR alert OR emergency) OR level_name:(ERROR OR CRITICAL OR ALERT OR EMERGENCY)';
+    // Catches the usual level fields of Monolog, Drupal syslog and most JSON loggers. Drupal's severity
+    // is a number, 0 (emergency) to 3 (error) being errors and worse.
+    public const DEFAULT_ERRORS = 'log_level:(ERROR OR CRITICAL OR ALERT OR EMERGENCY OR error OR critical OR alert OR emergency) OR level:(ERROR OR CRITICAL OR ALERT OR EMERGENCY OR error OR critical OR alert OR emergency) OR level_name:(ERROR OR CRITICAL OR ALERT OR EMERGENCY) OR severity:(0 OR 1 OR 2 OR 3 OR error OR critical OR alert OR emergency OR ERROR OR CRITICAL OR ALERT OR EMERGENCY)';
 
     private const MAX_SEARCHES_PER_REPLY = 5;
 

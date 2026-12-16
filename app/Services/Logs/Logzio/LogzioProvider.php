@@ -92,13 +92,15 @@ class LogzioProvider implements LogProvider
 
     /**
      * Logz.io refuses a query_string search unless it explicitly turns leading wildcards off, even
-     * when the query has none.
+     * when the query has none. Lenient, because a level field often holds numbers in one site's logs
+     * (Drupal's severity 0 to 7) and words in another's, and level:error on a number field is
+     * otherwise a 400 for the whole search rather than simply no match.
      *
      * @return array<string, mixed>
      */
     private function queryString(string $query): array
     {
-        return ['query_string' => ['query' => $query, 'allow_leading_wildcard' => false]];
+        return ['query_string' => ['query' => $query, 'allow_leading_wildcard' => false, 'lenient' => true]];
     }
 
     /** @param  array<string, mixed>  $source */

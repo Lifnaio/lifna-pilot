@@ -181,6 +181,11 @@ function fakeLogzioSearch(bool $errorsMatch = true, ?string $refuseErrors = null
             return Http::response(['message' => 'allow_leading_wildcard must be false'], 400);
         }
 
+        // Drupal's severity is a number field: matching words against it fails unless the search is lenient.
+        if ($strings->contains(fn ($q) => str_contains($q['query'], 'severity:') && ($q['lenient'] ?? false) !== true)) {
+            return Http::response(['error' => 'Bad Request'], 400);
+        }
+
         if ($refuseErrors !== null && $strings->count() > 1) {
             return Http::response(['message' => $refuseErrors], 400);
         }
@@ -192,12 +197,12 @@ function fakeLogzioSearch(bool $errorsMatch = true, ?string $refuseErrors = null
     }]);
 }
 
-test('a site picked by its Logz.io type turns on, with every query_string allowed by Logz.io', function () {
+test('a site picked by its Logz.io type turns on with the default error filter, even where severity is a number', function () {
     [$user, $organisation, $project, $repository] = logsTeam();
     connectLogzio($organisation);
     fakeLogzioSearch();
 
-    $this->actingAs($user)->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '1', 'log_scope' => 'type:drupal-RMW'])
+    $this->actingAs($user)->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '1', 'log_scope' => 'type:drupal-RMW', 'log_errors' => ''])
         ->assertSessionHasNoErrors()
         ->assertSessionHas('status', 'The agent can now search this site\'s Logz.io errors.');
 
@@ -214,7 +219,7 @@ test('a refused filter names the field and says what Logz.io said', function () 
 
     $this->actingAs($user)->from(route('projects.settings', $project))
         ->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '1', 'log_scope' => 'type:drupal-RMW', 'log_errors' => 'level:(error'])
-        ->assertSessionHasErrors(['log_errors' => 'Logz.io could not run "What counts as an error". It said: Failed to parse query [level:(error]'])
+        ->assertSessionHasErrors(['log_errors' => 'Logz.io could not run "What counts as an error". It said: Failed to parse query [level:(error] Check the brackets and quotes, and that each field name is one your logs use.'])
         ->assertSessionDoesntHaveErrors('log_scope');
 
     expect($repository->fresh()->log_provider)->toBeNull();
@@ -282,9 +287,9 @@ test('a search keeps the admin\'s filters and the agent\'s text in separate clau
         $bool = $r['query']['bool'];
 
         return $r->url() === LOGZIO_SEARCH
-            && $bool['filter'][0] === ['query_string' => ['query' => 'type:drupal AND env:production', 'allow_leading_wildcard' => false]]
+            && $bool['filter'][0] === ['query_string' => ['query' => 'type:drupal AND env:production', 'allow_leading_wildcard' => false, 'lenient' => true]]
             && $bool['filter'][1]['range']['@timestamp']['gte'] === 'now-48h'
-            && $bool['filter'][2] === ['query_string' => ['query' => LogSearch::DEFAULT_ERRORS, 'allow_leading_wildcard' => false]]
+            && $bool['filter'][2] === ['query_string' => ['query' => LogSearch::DEFAULT_ERRORS, 'allow_leading_wildcard' => false, 'lenient' => true]]
             // Free text only matches the message field and can't drop a filter.
             && $bool['must'][0]['simple_query_string'] === ['query' => 'OrderForm OR *:*', 'fields' => ['message'], 'default_operator' => 'and']
             && $r['_source']['includes'] === ['@timestamp', 'message', 'log_level', 'level', 'severity', 'level_name'];

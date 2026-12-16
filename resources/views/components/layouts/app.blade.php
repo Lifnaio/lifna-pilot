@@ -231,5 +231,6 @@
             </div>
         </main>
     </div>
+    <x-form-errors />
 </body>
 </html>

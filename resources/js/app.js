@@ -7,6 +7,7 @@ import { initQuestionCards } from './question-card';
 import { initTaskChat } from './task-chat';
 import { initChatComposer } from './chat-composer';
 import { initTicketPreview } from './ticket-preview';
+import { initFormErrors } from './form-errors';
 
 // Icons are bundled so browsers never call the public Iconify API: self-hosted
 // installs must not make outbound requests the operator didn't configure.
@@ -19,3 +20,4 @@ initTicketPreview();
 initQuestionCards();
 initAddPerson();
 initMentions();
+initFormErrors();

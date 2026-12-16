@@ -1,0 +1,72 @@
+<section id="logs" class="scroll-mt-6 space-y-4" aria-labelledby="logs-heading">
+    <div>
+        <h2 id="logs-heading" class="text-base font-semibold text-slate-900">Error logs</h2>
+        <p class="mt-1 text-sm text-slate-600">
+            Let the agent search each site's errors while it plans, so it can find the cause of a bug.
+            The team's log tokens are in <a href="{{ route('settings.logs') }}" class="font-medium text-purple-700 hover:underline">Logs settings</a>.
+        </p>
+    </div>
+
+    @foreach ($logProviders as $key => $provider)
+        <x-lifna::card :title="'Error logs on '.$provider->name()" padding="p-0" data-log-settings="{{ $key }}">
+            @if (! $logConnections->has($key))
+                <p class="px-5 pb-5 text-sm text-slate-600">
+                    {{ $provider->name() }} isn't connected for this team yet.
+                    <a href="{{ route('settings.logs') }}" class="font-medium text-purple-700 hover:underline">Add a token in Logs settings</a>.
+                </p>
+            @else
+                <div class="px-5 pb-5">
+                    <x-lifna::alert tone="info">
+                        When log search is on, matching log lines are sent to the team's AI provider during live replies. Pilot masks email addresses, IP addresses, tokens, passwords, query strings, card and phone numbers and long ids first, sends at most a few searches of up to 20 grouped errors per reply, and never stores log text. Every search is on the audit trail.
+                    </x-lifna::alert>
+                </div>
+                @foreach ($repositories as $repository)
+                    @php($on = $repository->log_provider === $key)
+                    @php($mine = old('form') === "logs-{$repository->id}-{$key}")
+                    <div class="border-t border-slate-100 px-5 py-5">
+                        <h3 class="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900">
+                            <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-slate-400"></iconify-icon>{{ $repository->full_name }}
+                            <x-lifna::badge :tone="$on ? 'success' : 'neutral'">{{ $on ? 'On' : 'Off' }}</x-lifna::badge>
+                        </h3>
+                        <form method="POST" action="{{ route('projects.repositories.logs', [$project, $repository]) }}" class="space-y-4">
+                            @csrf
+                            @method('PUT')
+                            <input type="hidden" name="form" value="logs-{{ $repository->id }}-{{ $key }}">
+                            <input type="hidden" name="provider" value="{{ $key }}">
+                            <input type="hidden" name="enabled" value="1">
+                            <div>
+                                <x-lifna::label for="log_scope-{{ $repository->id }}-{{ $key }}">Which logs belong to this site</x-lifna::label>
+                                <x-lifna::input id="log_scope-{{ $repository->id }}-{{ $key }}" name="log_scope" maxlength="500" spellcheck="false" class="font-mono" required
+                                    placeholder="For example type:drupal AND env:production"
+                                    :value="$mine ? old('log_scope') : ($on ? $repository->log_scope : '')" :invalid="$mine && $errors->has('log_scope')" />
+                                @if ($mine)
+                                    <x-lifna::field-error :messages="$errors->get('log_scope')" />
+                                @endif
+                                <p class="mt-1 text-xs text-slate-500">A {{ $provider->name() }} search, as you would type it in its search bar. The agent only ever sees logs that match it.</p>
+                            </div>
+                            <div>
+                                <x-lifna::label for="log_errors-{{ $repository->id }}-{{ $key }}">What counts as an error</x-lifna::label>
+                                <x-lifna::input id="log_errors-{{ $repository->id }}-{{ $key }}" name="log_errors" maxlength="500" spellcheck="false" class="font-mono"
+                                    :value="$mine ? old('log_errors') : ($on ? $repository->log_errors : \App\Services\Logs\LogSearch::DEFAULT_ERRORS)" :invalid="$mine && $errors->has('log_errors')" />
+                                @if ($mine)
+                                    <x-lifna::field-error :messages="$errors->get('log_errors')" />
+                                @endif
+                                <p class="mt-1 text-xs text-slate-500">The default matches the usual level fields. Change it if your logs mark errors another way.</p>
+                            </div>
+                            <x-lifna::button variant="secondary" size="sm" icon="lucide:check">{{ $on ? 'Save filters' : 'Turn on log search' }}</x-lifna::button>
+                        </form>
+                        @if ($on)
+                            <form method="POST" action="{{ route('projects.repositories.logs', [$project, $repository]) }}" class="mt-2">
+                                @csrf
+                                @method('PUT')
+                                <input type="hidden" name="provider" value="{{ $key }}">
+                                <input type="hidden" name="enabled" value="0">
+                                <x-lifna::button variant="ghost" size="sm" icon="lucide:circle-off">Turn off log search</x-lifna::button>
+                            </form>
+                        @endif
+                    </div>
+                @endforeach
+            @endif
+        </x-lifna::card>
+    @endforeach
+</section>

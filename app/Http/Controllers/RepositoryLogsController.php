@@ -31,7 +31,7 @@ class RepositoryLogsController extends Controller
             $enabled ? trim($data['log_scope']) : null,
             $enabled ? (trim((string) ($data['log_errors'] ?? '')) ?: null) : null);
 
-        return redirect()->route('projects.repositories.settings', [$project, $repository])
+        return redirect()->to(route('projects.settings', $project).'#logs')
             ->with('status', $enabled ? 'The agent can now search this site\'s '.$provider->name().' errors.' : $provider->name().' log search turned off.');
     }
 }

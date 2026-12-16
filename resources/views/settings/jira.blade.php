@@ -115,35 +115,22 @@
             @endif
 
             @if ($organisation->hasJiraSite() && $projects->isNotEmpty())
-                <x-lifna::card title="Linked Jira projects" subtitle="Choose which Jira projects each Pilot project picks up tickets from, and what Pilot does with them.">
-                    <form method="POST" action="{{ route('settings.jira.projects') }}" class="space-y-6">
-                        @csrf
-                        @method('PUT')
-                        @foreach ($projects as $project)
-                            <section class="space-y-3 border-t border-slate-100 pt-5 first-of-type:border-t-0 first-of-type:pt-0" aria-labelledby="jira-project-{{ $project->id }}">
-                                <h3 id="jira-project-{{ $project->id }}" class="text-sm font-semibold text-slate-900">{{ $project->name }}</h3>
-                                @forelse ($project->jiraLinks as $i => $link)
-                                    @include('settings.partials.jira-link', ['index' => $i])
-                                @empty
-                                    <p class="text-sm text-slate-500">No Jira projects linked yet.</p>
-                                @endforelse
-                                <details class="rounded-lg border border-dashed border-slate-300 open:border-solid open:border-slate-200">
-                                    <summary class="flex cursor-pointer list-none items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-purple-700 hover:text-purple-900 [&::-webkit-details-marker]:hidden">
-                                        <iconify-icon icon="lucide:plus"></iconify-icon> Add a Jira project
-                                    </summary>
-                                    <div class="border-t border-slate-100">
-                                        @include('settings.partials.jira-link', ['index' => $project->jiraLinks->count(), 'link' => null])
-                                    </div>
-                                </details>
-                                @if ($project->repositories->count() > 1)
-                                    @include('settings.partials.jira-routes')
-                                @endif
-                            </section>
-                        @endforeach
-                        <p class="text-xs text-slate-500">When you pick up a ticket by hand, the list opens on the first Jira project set to build changes.</p>
-                        <x-lifna::field-error :messages="collect($errors->get('links.*'))->flatten()->unique()->all()" />
-                        <x-lifna::button icon="lucide:check">Save</x-lifna::button>
-                    </form>
+                <x-lifna::card title="Jira projects" subtitle="Each Pilot project chooses its Jira projects, pick-up rules, plan ahead and comments in its own settings." padding="p-0" data-jira-project-list>
+                    @foreach ($projects as $project)
+                        <div class="flex items-center gap-3 border-t border-slate-100 px-5 py-3 first:border-t-0">
+                            <div class="min-w-0 flex-1">
+                                <p class="truncate text-sm font-medium text-slate-800">{{ $project->name }}</p>
+                                <div class="mt-1 flex flex-wrap gap-1.5">
+                                    @forelse ($project->jiraLinks as $link)
+                                        <x-lifna::badge>{{ $link->jira_project_key }}</x-lifna::badge>
+                                    @empty
+                                        <span class="text-xs text-slate-500">No Jira projects linked yet.</span>
+                                    @endforelse
+                                </div>
+                            </div>
+                            <x-lifna::button variant="secondary" size="sm" icon="lucide:settings" :href="route('projects.settings', $project).'#jira'">Settings</x-lifna::button>
+                        </div>
+                    @endforeach
                 </x-lifna::card>
             @endif
         @endunless

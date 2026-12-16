@@ -32,10 +32,10 @@ class SiteWatchController extends Controller
                 'watch_sensitivity' => $data['watch_sensitivity'],
             ]);
         } catch (InvalidArgumentException $e) {
-            return back()->withErrors(['watch_site' => $e->getMessage()]);
+            return back()->withInput()->withErrors(['watch_site' => $e->getMessage()]);
         }
 
-        return redirect()->route('projects.repositories.settings', [$project, $repository])
+        return redirect()->to(route('projects.settings', $project).'#site-watch')
             ->with('status', $repository->watch_site ? 'Site watching is on. Pilot checks the live site every 15 minutes.' : 'Site watching is off.');
     }
 

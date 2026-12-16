@@ -12,7 +12,7 @@
 <p>An owner or admin opens <strong>Hosting</strong> in the sidebar, pastes the token and chooses <strong>Save and verify</strong>. Pilot checks the token with Upsun, stores it encrypted and only shows its last four characters.</p>
 
 <h2>3. Link each repository</h2>
-<p>On a project, open a repository's <strong>Settings</strong> and enter its Upsun project ID under <strong>Preview sites on Upsun</strong>. The ID is in the project's address in the Upsun Console, or run <code>upsun project:info id</code>.</p>
+<p>On a project's <strong>Settings</strong> tab, under <strong>Preview sites</strong>, enter each repository's <strong>Upsun project ID</strong>. The ID is in the project's address in the Upsun Console, or run <code>upsun project:info id</code>.</p>
 
 <h2>Seeing a preview</h2>
 <p>Once Pilot opens a pull request and Upsun builds it, the task shows a preview card with <strong>Open preview</strong>. Upsun names a pull request's environment <code>pr-</code> followed by its number. For these to exist, turn on <strong>Build pull requests</strong> in the Upsun project's GitHub integration. If a preview has a password, Pilot says so but never shows it.</p>
@@ -25,6 +25,6 @@
 <ol>
     <li>Vallic Cloud tokens can do whatever their user's role allows, so invite a separate user for Pilot with the <strong>Viewer</strong> role and limit it to the projects Pilot should see. Viewers can't deploy or change anything.</li>
     <li>Sign in as that user and create a token under <strong>Your account</strong>, then <strong>Access tokens</strong>. Tokens last 7, 30 or 90 days, so add a new one in Pilot before it expires. Vallic Cloud emails a reminder two weeks before.</li>
-    <li>In the repository's settings, enter the project's machine name under <strong>Preview sites on Vallic Cloud</strong>. It's in the console address and in <code>vallic.yaml</code>.</li>
+    <li>On the Pilot project's <strong>Settings</strong> tab, under <strong>Preview sites</strong>, enter the project's machine name as the repository's <strong>Vallic Cloud project ID</strong>. It's in the console address and in <code>vallic.yaml</code>.</li>
 </ol>
 <p>Vallic Cloud doesn't build an environment for each pull request. Instead, add a development environment for the branch with <strong>Deploy on push</strong> turned on, and Pilot shows it on the task. Site watching isn't available for Vallic Cloud yet.</p>

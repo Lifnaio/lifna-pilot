@@ -10,7 +10,7 @@
 <p>To add repositories from another GitHub account, or to change which repositories Pilot can see, choose <strong>Connect another GitHub account or change repository access</strong> on the same page. Owners and admins manage repositories.</p>
 
 <h2>Repository settings</h2>
-<p>Each repository on a project has a <strong>Settings</strong> page:</p>
+<p>Each repository on a project has its own settings, under <strong>Branches and workflow</strong> on the project's <strong>Settings</strong> tab:</p>
 <dl>
     <div><dt>Branch name pattern</dt><dd>How Pilot names branches, using <code>{task}</code>, <code>{slug}</code>, <code>{issue}</code> or <code>{jira}</code>. For example, <code>feature/{jira}-{slug}</code>.</dd></div>
     <div><dt>Base branch</dt><dd>The branch pull requests target. Leave it empty to use the repository's default branch.</dd></div>

@@ -433,7 +433,7 @@ test('a repository\'s ticket settings choose which issues appear', function () {
     fakeGitLabIssues();
 
     $this->actingAs($user)->put(route('projects.repositories.tickets', [$project, $repository]), ['show_issues' => '1', 'issue_labels' => 'Needs work, priority::high, Needs work'])
-        ->assertRedirect(route('projects.repositories.settings', [$project, $repository]));
+        ->assertRedirect(route('projects.settings', $project).'#tickets');
 
     expect($repository->fresh()->issueLabels())->toBe(['Needs work', 'priority::high'])
         ->and(AuditEvent::where('action', 'repository.ticket_settings_updated')->exists())->toBeTrue();
@@ -447,7 +447,7 @@ test('a repository\'s ticket settings choose which issues appear', function () {
     $this->get(route('projects.tickets', [$project, 'scope' => 'all']))->assertDontSee('Aliases break on save');
     Http::assertNothingSent();
 
-    $this->get(route('projects.repositories.settings', [$project, $repository]))->assertSee('Which of this repository&#039;s GitLab issues', false);
+    $this->get(route('projects.settings', $project))->assertSee('data-ticket-settings', false)->assertSee('lucide:gitlab', false)->assertSee($repository->full_name);
 });
 
 test('ticket settings refuse labels Pilot cannot search for, and only managers can change them', function () {

@@ -25,7 +25,7 @@ Until both are set, the Jira page in Pilot says it isn't set up.
 
 1. An owner or admin opens **Jira** in the sidebar and chooses **Connect Jira**. If their account can open several Jira sites, they pick the team's site.
 2. Everyone else opens the same page and chooses **Link my Atlassian account**.
-3. Under **Linked Jira projects** on the same page, owners and admins link one or more Jira projects to each Pilot project with **Add a Jira project**, and choose what Pilot does with each one's tickets: **Build changes** or **Triage support**. A team might link its development project to build changes and its service desk to triage support.
+3. On each Pilot project's **Settings** tab, under **Linked Jira projects**, owners and admins link one or more Jira projects with **Add a Jira project**, and choose what Pilot does with each one's tickets: **Build changes** or **Triage support**. A team might link its development project to build changes and its service desk to triage support.
 4. On a project, **Import → Jira ticket** lists tickets assigned to you that aren't done, starting in the project's first Jira project set to build changes. Filter by Jira project, status, current sprint or text. Once a Jira project is chosen, the status list includes that project's own workflow statuses. Owners and admins can also show everyone's tickets.
 
 Imported tasks keep the ticket key and link. Use `{jira}` in a repository's branch pattern or pull request title format, such as `feature/{jira}-{slug}`, and the pull request description links back to the ticket.

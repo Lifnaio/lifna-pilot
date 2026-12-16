@@ -126,7 +126,7 @@ test('an admin turns log search on for a repository after Logz.io accepts the fi
 
     $this->actingAs($user)->put(route('projects.repositories.logs', [$project, $repository]), [
         'provider' => 'logzio', 'enabled' => '1', 'log_scope' => 'type:drupal AND env:production', 'log_errors' => '',
-    ])->assertRedirect(route('projects.repositories.settings', [$project, $repository]));
+    ])->assertRedirect(route('projects.settings', $project).'#logs');
 
     expect($repository->fresh())
         ->log_provider->toBe('logzio')

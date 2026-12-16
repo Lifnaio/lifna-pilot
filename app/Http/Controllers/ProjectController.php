@@ -7,6 +7,7 @@ use App\Models\Project;
 use App\Services\Billing\Billing;
 use App\Services\CurrentOrganisation;
 use App\Services\ProjectService;
+use App\Services\ProjectSettings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -69,7 +70,7 @@ class ProjectController extends Controller
         ]);
     }
 
-    public function settings(Request $request, Project $project): View
+    public function settings(Request $request, Project $project, ProjectSettings $settings): View
     {
         $this->authorize('view', $project);
         $this->authorize('update', $project);
@@ -78,7 +79,7 @@ class ProjectController extends Controller
             'project' => $project,
             'canCreateTask' => $request->user()->can('createTask', $project),
             'taskCount' => $project->tasks()->count(),
-            'repositoryCount' => $project->repositories()->count(),
+            ...$settings->for($project, $request->user()),
         ]);
     }
 

@@ -26,7 +26,7 @@ class RepositoryHostingController extends Controller
         $provider = $providers->find($data['provider']);
         $connections->link($repository, $request->user(), $provider, $siteId === null ? null : strtolower($siteId));
 
-        return redirect()->route('projects.repositories.settings', [$project, $repository])
+        return redirect()->to(route('projects.settings', $project).'#hosting')
             ->with('status', $siteId === null ? $provider->name().' project unlinked.' : 'Linked to '.$repository->hosting_site_name.' on '.$provider->name().'.');
     }
 }

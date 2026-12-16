@@ -396,3 +396,30 @@ test('a plan already posted is not posted again when the stage is reached again'
 
     expect(jiraCommentsSent())->toHaveCount(1);
 });
+
+test('send to Jira posts the plan that was built even after a follow-up plan replaced it', function () {
+    [$owner, , $project, $task] = planCommentsTeam(['comment_on_plan_approved' => true]);
+    approvedPlan($task);
+    $task->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
+    $reply = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => "Follow-up.\n<plan>\nFix the review comment.\n</plan>"]);
+    app(PlanService::class)->recordFromReply($task, $reply);
+    fakeJiraComments();
+
+    $this->actingAs($owner)->post(route('projects.tasks.jira', [$project, $task]));
+
+    expect(jiraCommentsSent())->toBe(["Plan v1 was approved in Pilot by Sam Picker.\nChange the VAT rate in the basket.\n- Update the rate"]);
+});
+
+test('send to Jira says when plan comments are off, and plans Pilot approved itself are never posted', function () {
+    [$owner, , $project, $task] = planCommentsTeam();
+    approvedPlan($task)->update(['decided_by' => null, 'decision_note' => TaskPlan::AUTOMATIC_CHECKS_NOTE]);
+    Http::fake();
+
+    $this->actingAs($owner)->post(route('projects.tasks.jira', [$project, $task]))
+        ->assertSessionHas('status', fn ($status) => str_contains($status, 'plan comments are off for SHOP in Settings'));
+
+    $task->project->jiraLinks()->update(['comment_on_plan_approved' => true]);
+    $this->post(route('projects.tasks.jira', [$project, $task]));
+
+    expect(jiraCommentsSent())->toBe([]);
+});

@@ -19,8 +19,8 @@ class TaskJiraController extends Controller
         $this->authorize('approvePlan', $project);
         abort_if($task->isWaitingForPickup(), 403);
 
-        $this->jira->catchUp($task, $request->user());
+        $note = $this->jira->catchUp($task, $request->user());
 
-        return redirect()->route('projects.tasks.show', [$project, $task])->with('status', 'Sent to Jira. The Jira updates line shows how it went.');
+        return redirect()->route('projects.tasks.show', [$project, $task])->with('status', trim('Sent to Jira. The Jira updates line shows how it went. '.$note));
     }
 }

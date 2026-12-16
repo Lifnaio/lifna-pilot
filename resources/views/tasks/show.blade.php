@@ -127,6 +127,13 @@
                             @if (in_array($jiraUpdate['state'], ['unlinked', 'off'], true) && auth()->user()->can('update', $project))
                                 <a href="{{ route('projects.settings', $project) }}#jira" class="text-xs font-medium text-purple-700 hover:underline">Choose Jira updates in Settings</a>
                             @endif
+                            @if (in_array($jiraUpdate['state'], ['waiting', 'done', 'failed'], true) && $canApprove)
+                                <form method="POST" action="{{ route('projects.tasks.jira', [$project, $task]) }}" class="mt-2">
+                                    @csrf
+                                    <x-lifna::button type="submit" variant="secondary" size="sm" icon="lucide:send">Send to Jira</x-lifna::button>
+                                    <p class="mt-1 text-xs text-slate-500">Brings the ticket up to date with this task. Comments already posted aren't posted again.</p>
+                                </form>
+                            @endif
                         </dd></div>
                     @endif
                 </dl>

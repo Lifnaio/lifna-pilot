@@ -42,6 +42,7 @@ use App\Http\Controllers\SupportRequestController;
 use App\Http\Controllers\TaskCollaboratorController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TaskDeployController;
+use App\Http\Controllers\TaskJiraController;
 use App\Http\Controllers\TaskLiveSiteController;
 use App\Http\Controllers\TaskMessageController;
 use App\Http\Controllers\TaskPlanController;
@@ -135,6 +136,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/tasks/{task}/collaborators', [TaskCollaboratorController::class, 'store'])->scopeBindings()->name('projects.tasks.collaborators.store');
     Route::delete('/projects/{project}/tasks/{task}/collaborators/{collaborator}', [TaskCollaboratorController::class, 'destroy'])->scopeBindings()->name('projects.tasks.collaborators.destroy');
     Route::put('/projects/{project}/tasks/{task}/live-site', [TaskLiveSiteController::class, 'update'])->scopeBindings()->name('projects.tasks.live-site');
+    Route::post('/projects/{project}/tasks/{task}/jira', [TaskJiraController::class, 'store'])->scopeBindings()->name('projects.tasks.jira');
     Route::post('/projects/{project}/tasks/{task}/retry', [TaskMessageController::class, 'retry'])->scopeBindings()->name('projects.tasks.retry');
     Route::post('/projects/{project}/repositories/{repository}/scan', [RepositoryHealthController::class, 'scan'])->scopeBindings()->name('projects.repositories.scan');
     Route::post('/projects/{project}/repositories/{repository}/suggestions/{check}', [RepositoryHealthController::class, 'createTask'])->scopeBindings()->name('projects.repositories.suggestions.task');

@@ -296,6 +296,7 @@ test('the task page shows the last Jira update, or why it failed', function () {
         ->assertSee('data-jira-update="done"', false)
         ->assertSee('Commented with plan v1.');
 
+    approvedPlan($task, version: 2);
     app(JiraFollowThrough::class)->move($task, 'plan_approved');
 
     $this->get(route('projects.tasks.show', [$project, $task]))
@@ -339,6 +340,59 @@ test('a stage reached inside an after-response job of a console command still up
 
     $this->artisan('list')->assertSuccessful();
     app(Kernel::class)->terminate(null, 0);
+
+    expect(jiraCommentsSent())->toHaveCount(1);
+});
+
+test('send to Jira catches a ticket up with the plan, the pull request and its status, once', function () {
+    [$owner, , $project, $task, $link] = planCommentsTeam(['comment_on_plan_approved' => true, 'comment_on_pull_request' => true]);
+    $link->update(['status_moves' => ['picked_up' => '10001', 'pr_opened' => '10003']]);
+    approvedPlan($task);
+    $task->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
+    Http::fake([
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/comment' => Http::response(['id' => '901'], 201),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/transitions*' => Http::sequence()
+            ->push(['transitions' => [['id' => '31', 'name' => 'To UAT', 'to' => ['id' => '10003', 'name' => 'UAT']]]])
+            ->push(null, 204),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12?fields=status' => Http::sequence()
+            ->push(['fields' => ['status' => ['id' => '10001']]])
+            ->push(['fields' => ['status' => ['id' => '10003']]]),
+    ]);
+
+    $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Send to Jira');
+    $this->post(route('projects.tasks.jira', [$project, $task]))->assertRedirect(route('projects.tasks.show', [$project, $task]));
+    $this->post(route('projects.tasks.jira', [$project, $task]));
+
+    expect(jiraCommentsSent())->toBe([
+        "Plan v1 was approved in Pilot by Sam Picker.\nChange the VAT rate in the basket.\n- Update the rate",
+        'Pilot opened a pull request for this ticket: https://github.com/acme/shop/pull/7',
+    ])
+        ->and(AuditEvent::where('action', 'jira.status_moved')->sole()->metadata['to'])->toBe('10003')
+        ->and(AuditEvent::where('action', 'jira.caught_up')->count())->toBe(2);
+});
+
+test('only people who can approve plans can send a task to Jira, and never another team\'s', function () {
+    [, $organisation, $project, $task] = planCommentsTeam(['comment_on_plan_approved' => true]);
+    approvedPlan($task);
+    $viewer = User::factory()->create();
+    $organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+    [$outsider] = planCommentsTeam();
+    Http::fake();
+
+    $this->actingAs($viewer)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('Send to Jira');
+    $this->post(route('projects.tasks.jira', [$project, $task]))->assertForbidden();
+    $this->actingAs($outsider)->post(route('projects.tasks.jira', [$project, $task]))->assertNotFound();
+
+    Http::assertNothingSent();
+});
+
+test('a plan already posted is not posted again when the stage is reached again', function () {
+    [, , , $task] = planCommentsTeam(['comment_on_plan_approved' => true]);
+    approvedPlan($task);
+    fakeJiraComments();
+
+    app(JiraFollowThrough::class)->move($task, 'plan_approved');
+    app(JiraFollowThrough::class)->move($task, 'plan_approved');
 
     expect(jiraCommentsSent())->toHaveCount(1);
 });

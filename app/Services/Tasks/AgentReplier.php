@@ -78,7 +78,7 @@ class AgentReplier
         TXT;
 
     private const LIVE_SITE_OFF_INSTRUCTIONS = <<<'TXT'
-        This repository's live site has %s set up in Pilot, but the live site switch is off for this task, so you can't use them in this reply. If they would help, say so plainly and that anyone working on the task can turn on "Live site" in the task's sidebar. Until then, ask the team for what you need.
+        This repository's live site has %1$s set up in Pilot, but the "%2$s" switch is off for this task, so you can't use them in this reply. If they would help, say so plainly and that anyone working on the task can turn on "%2$s" in the task's sidebar. Until then, ask the team for what you need.
         TXT;
 
     private const QUESTION_INSTRUCTIONS = <<<'TXT'
@@ -463,7 +463,7 @@ class AgentReplier
         }
 
         return implode(' and ', array_filter([
-            $task->repository->log_scope !== null ? 'error log search' : null,
+            $task->repository->log_provider !== null ? 'error log search' : null,
             $task->repository->watch_site ? 'site watching' : null,
         ]));
     }
@@ -503,7 +503,7 @@ class AgentReplier
         }
 
         if ($liveSiteOff !== null) {
-            $instructions .= "\n\n".sprintf(self::LIVE_SITE_OFF_INSTRUCTIONS, $liveSiteOff);
+            $instructions .= "\n\n".sprintf(self::LIVE_SITE_OFF_INSTRUCTIONS, $liveSiteOff, $this->liveSite->label($task));
         } elseif ($logs !== null) {
             $instructions .= "\n\n".sprintf(self::LOG_INSTRUCTIONS, $logs);
         } elseif ($logsOff !== null) {

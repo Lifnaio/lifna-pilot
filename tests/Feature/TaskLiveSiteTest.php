@@ -40,10 +40,11 @@ test('a new team\'s tasks start with the live site off, and the sidebar says the
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
         ->assertSee('data-live-site="off"', false)
+        ->assertSee('Live site monitoring')
         ->assertSee('Off for this task')
         ->assertSee('Turned on, the agent can read what site watching has seen for Shop live.')
         ->assertSee('Set by the task\'s workflow.', false)
-        ->assertSee('Turn on');
+        ->assertSee('Turn on live site monitoring');
 });
 
 test('anyone working on a task turns the live site on and off, and each change is audited', function () {
@@ -53,13 +54,15 @@ test('anyone working on a task turns the live site on and off, and each change i
     changeWorkflow($repository, $user, ['plan' => ['live_site' => false]]);
 
     $this->actingAs($user)->put(route('projects.tasks.live-site', [$project, $task]), ['live_site' => '1'])
-        ->assertSessionHas('status', 'The agent can now look at the live site on this task.');
+        ->assertSessionHas('status', 'Turned on live server logs for this task.');
 
     expect($task->fresh()->live_site)->toBeTrue()
         ->and(app(TaskLiveSite::class)->isOn($task->fresh()))->toBeTrue();
 
     $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Live server logs (Logz.io)')
         ->assertSee('On for this task')
+        ->assertSee('Turn off live server logs')
         ->assertSee('The agent can search its error logs for Shop live.')
         ->assertDontSee('Set by the task\'s workflow.', false);
 
@@ -70,6 +73,22 @@ test('anyone working on a task turns the live site on and off, and each change i
     expect($task->fresh()->live_site)->toBeFalse()
         ->and(AuditEvent::where('organisation_id', $organisation->id)->where('action', 'like', 'task.live_site%')->orderBy('id')->pluck('action')->all())
         ->toBe(['task.live_site_on', 'task.live_site_off']);
+});
+
+test('the switch is named after what the repository has set up', function () {
+    [, , $project, $repository] = liveSiteTeam();
+    $task = liveSiteTask($project, $repository);
+    $liveSite = app(TaskLiveSite::class);
+
+    $repository->update(['log_provider' => 'logzio', 'log_scope' => 'env:production']);
+    expect($liveSite->label($task->fresh()))->toBe('Live server logs (Logz.io)')
+        ->and($liveSite->shortLabel($task->fresh()))->toBe('live server logs');
+
+    $repository->update(['watch_site' => true]);
+    expect($liveSite->label($task->fresh()))->toBe('Live server logs and monitoring');
+
+    $repository->update(['log_provider' => null]);
+    expect($liveSite->label($task->fresh()))->toBe('Live site monitoring');
 });
 
 test('a person\'s choice on the task wins over the workflow', function () {
@@ -108,6 +127,8 @@ test('another team can\'t change a task\'s live site', function () {
 
 test('there is no live site card when the repository has neither log search nor site watching', function () {
     [$user, , $project, $repository] = liveSiteTeam();
+    // Filters kept from when log search was on don't count while it's off.
+    $repository->update(['log_scope' => 'env:production', 'log_errors' => 'level:error']);
     $task = liveSiteTask($project, $repository);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))

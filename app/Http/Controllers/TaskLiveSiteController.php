@@ -18,8 +18,6 @@ class TaskLiveSiteController extends Controller
 
         $liveSite->set($task, $request->user(), (bool) $data['live_site']);
 
-        return back()->with('status', $data['live_site']
-            ? 'The agent can now look at the live site on this task.'
-            : 'The agent won\'t look at the live site on this task.');
+        return back()->with('status', ($data['live_site'] ? 'Turned on ' : 'Turned off ').$liveSite->shortLabel($task).' for this task.');
     }
 }

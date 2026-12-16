@@ -151,7 +151,30 @@ test('an admin turns log search on for a repository after Logz.io accepts the fi
     expect($event->metadata['enabled'])->toBeTrue()->and($event->metadata['scope'])->toBe('type:drupal AND env:production');
 
     $this->actingAs($user)->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '0']);
-    expect($repository->fresh()->log_provider)->toBeNull()->and($repository->fresh()->log_scope)->toBeNull();
+    expect($repository->fresh()->log_provider)->toBeNull();
+});
+
+test('turning log search off keeps the filters, so turning it back on starts from them', function () {
+    [$user, $organisation, $project, $repository] = logsTeam();
+    connectLogzio($organisation);
+    turnOnLogs($repository, 'type:whisky AND env:live');
+    $repository->update(['log_errors' => 'severity:fatal']);
+
+    $this->actingAs($user)->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '0'])->assertRedirect();
+
+    expect($repository->fresh())
+        ->log_provider->toBeNull()
+        ->log_scope->toBe('type:whisky AND env:live')
+        ->log_errors->toBe('severity:fatal')
+        ->and(app(LogSearch::class)->start(logTask($project, $repository)))->toBeNull()
+        ->and(AuditEvent::where('action', 'repository.log_search_updated')->sole()->metadata['enabled'])->toBeFalse();
+
+    $this->get(route('projects.settings', $project))
+        ->assertOk()
+        ->assertSee('value="type:whisky AND env:live"', false)
+        ->assertSee('value="severity:fatal"', false)
+        ->assertSee('Turn on log search')
+        ->assertDontSee('Turn off log search');
 });
 
 test('filters Logz.io can\'t run are refused', function () {

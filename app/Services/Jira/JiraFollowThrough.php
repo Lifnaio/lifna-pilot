@@ -34,6 +34,8 @@ class JiraFollowThrough
 
     private const UPDATE_ACTIONS = ['jira.status_moved', 'jira.plan_commented', 'jira.pull_request_commented', 'jira.test_steps_commented', 'jira.status_move_failed'];
 
+    private bool $finishing = false;
+
     public function __construct(
         private readonly JiraClient $jira,
         private readonly JiraConnectionService $connections,
@@ -42,15 +44,25 @@ class JiraFollowThrough
         private readonly WorkflowService $workflows,
     ) {}
 
+    /** Called as the request or command starts finishing, after its response has been sent. */
+    public function finishing(): void
+    {
+        $this->finishing = true;
+    }
+
     /** Called as a task reaches a stage. Does nothing unless the ticket's Jira project asked for something at it. */
     public function reached(Task $task, string $stage): void
     {
         $link = $this->linkFor($task);
 
         if ($link && ($link->statusFor($stage) !== null || $this->comments($task, $link, $stage) !== [])) {
+            $move = fn () => MoveJiraTicket::dispatchSync($task, $stage);
+
             // Deferred callbacks run before after-response jobs, so the agent's work, which can take minutes and be
             // cut off by the host, never holds this up. Always, because the change it reports has already been saved.
-            defer(fn () => MoveJiraTicket::dispatchSync($task, $stage), always: true);
+            // Once the request or command is finishing, deferred callbacks have already run, so a stage reached inside
+            // an after-response job (a pull request opening, a plan approved by Fix and push) moves the ticket now.
+            $this->finishing ? $move() : defer($move, always: true);
         }
     }
 

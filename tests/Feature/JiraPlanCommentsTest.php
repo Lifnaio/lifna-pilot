@@ -12,6 +12,7 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
+use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Tasks\PlanService;
 use Illuminate\Http\Client\Request;
@@ -228,4 +229,90 @@ test('a refused comment is explained in the task without stopping it', function 
 
     expect($task->messages()->reorder('id', 'desc')->first()->body)->toContain("I couldn't update SHOP-12 in Jira for \"plan approved\"")
         ->and(AuditEvent::where('action', 'jira.status_move_failed')->sole()->metadata['stage'])->toBe('plan_approved');
+});
+
+test('approving a plan updates Jira before the build starts, so a long or cut-off build never holds it up', function () {
+    [$picker, , $project, $task] = planCommentsTeam(['comment_on_plan_approved' => true]);
+    $plan = $task->plans()->create(['version' => 1, 'body' => 'Change the VAT rate in the basket.']);
+    $task->update(['status' => Task::STATUS_PLAN_READY]);
+    Bus::fake([ImplementApprovedPlan::class]);
+    fakeJiraComments();
+    $commentsWhenAfterResponseWorkStarted = null;
+    // Registered first, so it runs ahead of every after-response job, including the build.
+    app()->terminating(function () use (&$commentsWhenAfterResponseWorkStarted) {
+        $commentsWhenAfterResponseWorkStarted = count(jiraCommentsSent());
+    });
+
+    $this->actingAs($picker)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]));
+
+    expect($commentsWhenAfterResponseWorkStarted)->toBe(1)
+        ->and(jiraCommentsSent())->toHaveCount(1);
+    Bus::assertDispatchedAfterResponse(ImplementApprovedPlan::class);
+});
+
+test('an unexpected error while updating Jira is explained in the task and audited', function () {
+    [, , , $task] = planCommentsTeam(['comment_on_plan_approved' => true]);
+    approvedPlan($task);
+    $this->mock(JiraClient::class, fn ($mock) => $mock->shouldReceive('addComment')->andThrow(new RuntimeException('Unexpected reply')));
+
+    app(JiraFollowThrough::class)->move($task, 'plan_approved');
+
+    expect($task->messages()->reorder('id', 'desc')->first()->body)->toContain('Something went wrong while updating Jira.')
+        ->and(AuditEvent::where('action', 'jira.status_move_failed')->sole()->metadata['reason'])->toBe('Something went wrong while updating Jira.');
+});
+
+test('the task page says when Pilot won\'t change the ticket, and points owners to Settings', function () {
+    [$owner, $organisation, $project, $task] = planCommentsTeam();
+    $developer = User::factory()->create();
+    $organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer]);
+
+    $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('data-jira-update="off"', false)
+        ->assertSee('no status moves or comments are chosen for SHOP')
+        ->assertSee('Choose Jira updates in Settings');
+
+    $this->actingAs($developer)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('no status moves or comments are chosen for SHOP')
+        ->assertDontSee('Choose Jira updates in Settings');
+
+    $project->jiraLinks()->delete();
+
+    $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('data-jira-update="unlinked"', false)
+        ->assertSee('the SHOP Jira project isn\'t linked to this project', false);
+});
+
+test('the task page shows the last Jira update, or why it failed', function () {
+    [$owner, , $project, $task] = planCommentsTeam(['comment_on_plan_approved' => true]);
+    approvedPlan($task);
+
+    $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Nothing sent to Jira yet.');
+
+    Http::fake(['api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/comment' => Http::sequence()->push(['id' => '901'], 201)->push(null, 403)]);
+    app(JiraFollowThrough::class)->move($task, 'plan_approved');
+
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('data-jira-update="done"', false)
+        ->assertSee('Commented with plan v1.');
+
+    app(JiraFollowThrough::class)->move($task, 'plan_approved');
+
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('data-jira-update="failed"', false)
+        ->assertSee('Couldn&#039;t update the ticket for &quot;plan approved&quot;.', false)
+        ->assertSee('isn&#039;t allowed to change this ticket', false);
+});
+
+test('tasks not from Jira show no Jira updates', function () {
+    [$owner, , $project, $task] = planCommentsTeam();
+    $task->update(['source' => Task::SOURCE_MANUAL, 'external_id' => null, 'external_url' => null]);
+
+    $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-jira-update', false);
+});
+
+test('another team cannot see a task\'s Jira updates', function () {
+    [, , $project, $task] = planCommentsTeam(['comment_on_plan_approved' => true]);
+    [$outsider] = planCommentsTeam();
+
+    $this->actingAs($outsider)->get(route('projects.tasks.show', [$project, $task]))->assertNotFound();
 });

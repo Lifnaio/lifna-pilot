@@ -8,6 +8,7 @@ use App\Models\Task;
 use App\Models\User;
 use App\Services\Billing\Billing;
 use App\Services\Hosting\PreviewFinder;
+use App\Services\Jira\JiraFollowThrough;
 use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PullRequestSync;
@@ -29,6 +30,7 @@ class TaskController extends Controller
         private readonly PreviewFinder $previews,
         private readonly Billing $billing,
         private readonly TaskCollaborators $collaborators,
+        private readonly JiraFollowThrough $jira,
     ) {}
 
     public function create(Request $request, Project $project): View|RedirectResponse
@@ -76,6 +78,7 @@ class TaskController extends Controller
         return view('tasks.show', [
             ...$this->viewData($request, $project, $task),
             'preview' => $this->previews->for($task),
+            'jiraUpdate' => $this->jira->lastUpdate($task),
             'collaborators' => $this->collaborators->current($task),
             'canShare' => $canShare,
             'shareCandidates' => $canShare ? $this->collaborators->candidates($task) : collect(),

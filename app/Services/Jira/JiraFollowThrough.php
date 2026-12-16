@@ -3,6 +3,7 @@
 namespace App\Services\Jira;
 
 use App\Jobs\MoveJiraTicket;
+use App\Models\AuditEvent;
 use App\Models\JiraAppInstallation;
 use App\Models\JiraConnection;
 use App\Models\JiraProjectLink;
@@ -14,7 +15,11 @@ use App\Services\AuditLogger;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
+use Throwable;
+
+use function Illuminate\Support\defer;
 
 /**
  * Keeps a Jira ticket in step with its task: moves it to the status its Jira project chose for each stage, and can
@@ -26,6 +31,8 @@ use Illuminate\Support\Facades\Log;
 class JiraFollowThrough
 {
     private const MAX_COMMENT = 30000;
+
+    private const UPDATE_ACTIONS = ['jira.status_moved', 'jira.plan_commented', 'jira.pull_request_commented', 'jira.test_steps_commented', 'jira.status_move_failed'];
 
     public function __construct(
         private readonly JiraClient $jira,
@@ -41,7 +48,9 @@ class JiraFollowThrough
         $link = $this->linkFor($task);
 
         if ($link && ($link->statusFor($stage) !== null || $this->comments($task, $link, $stage) !== [])) {
-            MoveJiraTicket::dispatchAfterResponse($task, $stage);
+            // Deferred callbacks run before after-response jobs, so the agent's work, which can take minutes and be
+            // cut off by the host, never holds this up. Always, because the change it reports has already been saved.
+            defer(fn () => MoveJiraTicket::dispatchSync($task, $stage), always: true);
         }
     }
 
@@ -107,7 +116,57 @@ class JiraFollowThrough
             });
         } catch (ConnectionException) {
             $this->failed($task, $user, $stage, 'Jira could not be reached.');
+        } catch (Throwable $e) {
+            // Anything else would only reach the error log, leaving the team to wonder why Jira didn't change.
+            report($e);
+            $this->failed($task, $user, $stage, 'Something went wrong while updating Jira.');
         }
+    }
+
+    /**
+     * What Pilot does with this task's Jira ticket, for the task page: whether it updates the ticket at all, and how the
+     * last update went. Null for tasks that didn't come from Jira.
+     *
+     * @return array{state: 'unlinked'|'off'|'waiting'|'done'|'failed', key: string, text?: string, at?: Carbon}|null
+     */
+    public function lastUpdate(Task $task): ?array
+    {
+        if ($task->source !== Task::SOURCE_JIRA || ! $task->external_id || ! $task->project->organisation->hasJiraSite()) {
+            return null;
+        }
+
+        $key = (string) strstr($task->external_id, '-', true);
+        $link = $this->linkFor($task);
+
+        if (! $link) {
+            return ['state' => 'unlinked', 'key' => $key];
+        }
+
+        if (! $link->followsThrough()) {
+            return ['state' => 'off', 'key' => $key];
+        }
+
+        $event = AuditEvent::where('subject_type', $task->getMorphClass())->where('subject_id', $task->id)
+            ->whereIn('action', self::UPDATE_ACTIONS)->latest('id')->first();
+
+        if (! $event) {
+            return ['state' => 'waiting', 'key' => $key];
+        }
+
+        $stage = mb_strtolower(JiraProjectLink::STAGES[$event->metadata['stage'] ?? ''] ?? 'an update');
+
+        return [
+            'state' => $event->action === 'jira.status_move_failed' ? 'failed' : 'done',
+            'key' => $key,
+            'at' => $event->created_at,
+            'text' => match ($event->action) {
+                'jira.status_moved' => "Moved the ticket for \"{$stage}\".",
+                'jira.plan_commented' => 'Commented with plan v'.($event->metadata['version'] ?? '').'.',
+                'jira.pull_request_commented' => 'Commented with the pull request.',
+                'jira.test_steps_commented' => 'Commented with the test steps.',
+                default => "Couldn't update the ticket for \"{$stage}\". ".($event->metadata['reason'] ?? ''),
+            },
+        ];
     }
 
     /**

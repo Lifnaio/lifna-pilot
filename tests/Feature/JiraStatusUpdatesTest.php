@@ -17,6 +17,8 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 
+use function Illuminate\Support\defer;
+
 const MOVES_API = 'api.atlassian.com/ex/jira/cloud-1/rest/api/3';
 
 /** A team with a Jira site, a linked SHOP project and a task picked up from SHOP-12 by $user. */
@@ -264,6 +266,8 @@ test('picking a ticket up moves it, but importing it again does not', function (
 
     $importer->import($project, $picker, $connection, $project->repositories()->first(), 'SHOP-12');
     $importer->import($project, $picker, $connection, $project->repositories()->first(), 'SHOP-12');
+    // Jira updates wait for the end of the request or command, which this test stands in for.
+    defer()->invoke();
 
     Bus::assertDispatchedTimes(MoveJiraTicket::class, 1);
     Bus::assertDispatched(MoveJiraTicket::class, fn (MoveJiraTicket $job) => $job->stage === 'picked_up');

@@ -260,6 +260,22 @@ test('you cannot send a message while the agent is still replying', function () 
     expect($task->messages()->count())->toBe(1);
 });
 
+test('the chat box sends on Enter through its Send button, and an empty message is not sent', function () {
+    [$user, $project] = taskTeam();
+    $task = Task::factory()->for($project)->create();
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()
+        ->assertSee('data-submit-on-enter', false)
+        ->assertSee('data-send', false)
+        ->assertSee('Enter to send, Shift+Enter for a new line');
+
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => '   '])
+        ->assertSessionHasErrors('body');
+
+    expect($task->messages()->count())->toBe(0);
+});
+
 test('a task that reached its token limit stops calling Claude', function () {
     config(['pilot.ai.task_token_limit' => 1000]);
     [$user, $project] = taskTeam();

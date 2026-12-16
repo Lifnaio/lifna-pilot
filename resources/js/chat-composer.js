@@ -100,10 +100,16 @@ export function initChatComposer(root = document) {
         });
 
         form.addEventListener('submit', (event) => {
-            if (!body.value.trim() && !files.length) {
+            if ('sending' in form.dataset || (!body.value.trim() && !files.length)) {
                 event.preventDefault();
                 body.focus();
+                return;
             }
+            // A second Enter or click while the first send is still loading would post the message twice.
+            form.dataset.sending = '';
         });
+
+        // Coming back with the browser's Back button restores the page as it was, mid-send.
+        window.addEventListener('pageshow', () => delete form.dataset.sending);
     });
 }

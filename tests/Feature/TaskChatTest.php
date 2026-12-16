@@ -542,6 +542,48 @@ test('owners and admins always approve, even with nobody chosen', function () {
     $this->actingAs($admin)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
 });
 
+test('the approvers list shows owners and admins ticked and locked, and saving leaves them as they were', function () {
+    [$dev, $project] = taskWithPlan();
+    $organisation = $project->organisation;
+    $owner = User::factory()->create(['name' => 'Olive']);
+    $admin = User::factory()->create(['name' => 'Adam']);
+    $organisation->members()->attach($owner->id, ['role' => OrganisationRole::Owner]);
+    $organisation->members()->attach($admin->id, ['role' => OrganisationRole::Admin]);
+
+    $html = $this->actingAs($admin)->get('/settings/members')
+        ->assertSeeInOrder(['Approvers', 'Olive', 'Owner · always approves', 'Adam', 'Admin · always approves', 'Sam', 'Save approvers'])
+        ->getContent();
+
+    $card = str($html)->after('Choose approvers')->before('Save approvers');
+    expect(substr_count($card, 'checked disabled'))->toBe(2)
+        ->and((string) $card)->toContain('value="'.$dev->id.'"')
+        ->and((string) $card)->not->toContain('value="'.$owner->id.'"')
+        ->and((string) $card)->not->toContain('value="'.$admin->id.'"');
+
+    $this->actingAs($admin)->put(route('settings.approvals'), ['approvers' => [$dev->id]])->assertSessionHas('status');
+
+    expect(DB::table('organisation_user')->whereIn('user_id', [$owner->id, $admin->id])->pluck('approves_plans')->filter()->all())->toBe([])
+        ->and($organisation->canApprovePlans($owner))->toBeTrue()
+        ->and($organisation->canApprovePlans($admin))->toBeTrue();
+});
+
+test('a team of only owners and admins still lists them as approvers, with nothing to save', function () {
+    [$owner] = taskTeam(OrganisationRole::Owner);
+
+    $this->actingAs($owner)->get('/settings/members')
+        ->assertSeeInOrder(['Approvers', 'Sam', 'Owner · always approves', 'Developers and reviewers you invite can be chosen here too.'])
+        ->assertDontSee('Save approvers');
+});
+
+test('another team\'s owners never show in my approvers list', function () {
+    [$admin, $project] = taskTeam(OrganisationRole::Admin);
+    $outsider = User::factory()->create(['name' => 'Ozzy Outsider']);
+    $other = Organisation::factory()->create();
+    $other->members()->attach($outsider->id, ['role' => OrganisationRole::Owner]);
+
+    $this->actingAs($admin)->get('/settings/members')->assertSee('Admin · always approves')->assertDontSee('Ozzy Outsider');
+});
+
 test('only developers and reviewers in the team can be chosen as approvers', function () {
     [$dev, $project] = taskWithPlan();
     $organisation = $project->organisation;
@@ -1267,15 +1309,27 @@ test('other unexpected failures keep their details out of the reply', function (
     expect(TaskMessage::sole())->status->toBe(TaskMessage::STATUS_FAILED)->error_detail->toBeNull();
 });
 
-test('without log search turned on, the agent gets no log tool', function () {
+test('without log search turned on, the agent gets no log tool and says it is off for this repository', function () {
     [$user, $project, $repository] = taskTeam();
     $project->organisation->logConnections()->create(['provider' => 'logzio', 'region' => 'uk', 'credential' => 'logzio-token-abcdefghijklmnop', 'credential_hint' => 'mnop', 'verified_at' => now()]);
     $sent = fakeClaude(claudeReply('Which page?'));
 
     $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Checkout error', 'description' => 'Checkout breaks', 'repository_id' => $repository->id]);
 
+    $system = sentBody($sent, 0)['system'][0]['text'];
     expect(collect(sentBody($sent, 0)['tools'])->pluck('name')->all())->not->toContain('search_logs')
-        ->and(sentBody($sent, 0)['system'][0]['text'])->not->toContain('search_logs');
+        ->and($system)->not->toContain('search_logs')
+        ->toContain('The team has connected Logz.io, but log search is off for this repository')
+        ->toContain('under "Error logs on Logz.io"');
+});
+
+test('a team without a log service connected hears nothing about logs', function () {
+    [$user, $project, $repository] = taskTeam();
+    $sent = fakeClaude(claudeReply('Which page?'));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Checkout error', 'description' => 'Checkout breaks', 'repository_id' => $repository->id]);
+
+    expect(sentBody($sent, 0)['system'][0]['text'])->not->toContain('Logz.io')->not->toContain('log search');
 });
 
 test('repository tools never read secret files or leave the repository', function (string $tool, array $input) {

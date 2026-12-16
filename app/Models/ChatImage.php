@@ -2,10 +2,10 @@
 
 namespace App\Models;
 
+use App\Services\Tasks\ChatImages;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Support\Facades\Storage;
 
 /** A screenshot someone attached to a message in the task chat. The file lives on the private chat images disk. */
 #[Fillable(['task_id', 'task_message_id', 'user_id', 'filename', 'mime_type', 'size', 'width', 'height', 'path'])]
@@ -13,7 +13,7 @@ class ChatImage extends Model
 {
     protected static function booted(): void
     {
-        static::deleted(fn (ChatImage $image) => Storage::disk(config('pilot.chat_images.disk'))->delete($image->path));
+        static::deleted(fn (ChatImage $image) => ChatImages::disk()?->delete($image->path));
     }
 
     /** @return BelongsTo<Task, $this> */
@@ -36,6 +36,6 @@ class ChatImage extends Model
 
     public function contents(): ?string
     {
-        return Storage::disk(config('pilot.chat_images.disk'))->get($this->path);
+        return ChatImages::disk()?->get($this->path);
     }
 }

@@ -66,6 +66,21 @@ class LogSearch
         return $this;
     }
 
+    /**
+     * The service's name when the team has connected one but this task's repository hasn't turned log
+     * search on, so the agent can say so instead of claiming it can't reach the logs at all.
+     */
+    public function offFor(Task $task): ?string
+    {
+        if ($task->repository === null || $this->start($task) !== null) {
+            return null;
+        }
+
+        $connected = $task->project->organisation->logConnections()->pluck('provider');
+
+        return collect($this->providers->all())->first(fn (LogProvider $provider) => $connected->contains($provider->key()))?->name();
+    }
+
     public function providerName(): string
     {
         return $this->provider->name();

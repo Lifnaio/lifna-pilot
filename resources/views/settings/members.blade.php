@@ -119,32 +119,47 @@
         @if ($canManage)
             <x-lifna::card title="Approvers" subtitle="Who can approve a task's plan before code is written, and sign off UAT before a pull request is ready. Owners and admins always can.">
                 @php($candidates = $organisation->approverCandidates())
-                @if ($candidates->isEmpty())
-                    <p class="text-sm text-slate-600">Only owners and admins can approve. Developers and reviewers you invite can be chosen here.</p>
-                @else
-                    <form method="POST" action="{{ route('settings.approvals') }}" class="space-y-4">
-                        @csrf
-                        @method('PUT')
-                        <fieldset>
-                            <legend class="sr-only">Choose approvers</legend>
-                            <ul class="-my-2 divide-y divide-slate-100">
-                                @foreach ($candidates as $candidate)
-                                    <li>
-                                        <label class="flex cursor-pointer items-center gap-3 py-2.5">
-                                            <input type="checkbox" name="approvers[]" value="{{ $candidate->id }}" @checked($candidate->membership->approves_plans)
-                                                class="rounded border-slate-300 text-purple-700 focus:ring-purple-700">
-                                            <span class="min-w-0 flex-1">
-                                                <span class="block truncate text-sm font-medium text-slate-900">{{ $candidate->name }}</span>
-                                                <span class="block truncate text-xs text-slate-500">{{ $candidate->membership->role->label() }} · {{ $candidate->email }}</span>
-                                            </span>
-                                        </label>
-                                    </li>
-                                @endforeach
-                            </ul>
-                        </fieldset>
+                {{-- Listed so the card shows everyone who can approve; disabled, so they're never sent and the saved choice is untouched. --}}
+                @php($alwaysApprove = $members->filter(fn ($m) => $m->membership->role->canManageMembers())->sortBy(fn ($m) => [$m->membership->role !== \App\Enums\OrganisationRole::Owner, $m->name])->values())
+                <form method="POST" action="{{ route('settings.approvals') }}" class="space-y-4">
+                    @csrf
+                    @method('PUT')
+                    <fieldset>
+                        <legend class="sr-only">Choose approvers</legend>
+                        <ul class="-my-2 divide-y divide-slate-100">
+                            @foreach ($alwaysApprove as $member)
+                                <li>
+                                    <label class="flex items-center gap-3 py-2.5">
+                                        <input type="checkbox" checked disabled aria-describedby="always-approves-{{ $member->id }}"
+                                            class="rounded border-slate-300 text-purple-700 opacity-60">
+                                        <span class="min-w-0 flex-1">
+                                            <span class="block truncate text-sm font-medium text-slate-900">{{ $member->name }} @if ($member->is(auth()->user()))<span class="font-normal text-slate-400">(you)</span>@endif</span>
+                                            <span id="always-approves-{{ $member->id }}" class="block truncate text-xs text-slate-500">{{ $member->membership->role->label() }} · always approves · {{ $member->email }}</span>
+                                        </span>
+                                        <iconify-icon icon="lucide:lock" class="text-slate-400" aria-hidden="true"></iconify-icon>
+                                    </label>
+                                </li>
+                            @endforeach
+                            @foreach ($candidates as $candidate)
+                                <li>
+                                    <label class="flex cursor-pointer items-center gap-3 py-2.5">
+                                        <input type="checkbox" name="approvers[]" value="{{ $candidate->id }}" @checked($candidate->membership->approves_plans)
+                                            class="rounded border-slate-300 text-purple-700 focus:ring-purple-700">
+                                        <span class="min-w-0 flex-1">
+                                            <span class="block truncate text-sm font-medium text-slate-900">{{ $candidate->name }}</span>
+                                            <span class="block truncate text-xs text-slate-500">{{ $candidate->membership->role->label() }} · {{ $candidate->email }}</span>
+                                        </span>
+                                    </label>
+                                </li>
+                            @endforeach
+                        </ul>
+                    </fieldset>
+                    @if ($candidates->isEmpty())
+                        <p class="text-sm text-slate-600">Developers and reviewers you invite can be chosen here too.</p>
+                    @else
                         <x-lifna::button variant="secondary" icon="lucide:check">Save approvers</x-lifna::button>
-                    </form>
-                @endif
+                    @endif
+                </form>
                 <p class="mt-3 text-xs text-slate-500">Agencies often invite client contacts as reviewers and tick them here, so they can approve their own projects.</p>
             </x-lifna::card>
         @endif

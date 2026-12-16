@@ -315,3 +315,43 @@ test('a note to a teammate cannot carry a screenshot', function () {
     expect(ChatImage::count())->toBe(0)
         ->and(TaskMessage::count())->toBe(0);
 });
+
+test('a message without screenshots is sent when the screenshot disk is not configured', function () {
+    config()->set('pilot.chat_images.disk', 'chat-images');
+    [$user, $project, $task] = screenshotTeam();
+    screenshotClaude(screenshotReply('Noted.'));
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'The total is off by one'])
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]).'#latest')
+        ->assertSessionMissing('error');
+
+    expect($task->messages()->where('role', TaskMessage::ROLE_USER)->sole()->body)->toBe('The total is off by one');
+});
+
+test('a screenshot is refused with a clear reason when the screenshot disk is not configured', function () {
+    config()->set('pilot.chat_images.disk', 'chat-images');
+    [$user, $project, $task] = screenshotTeam();
+    $sent = screenshotClaude();
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), [
+        'body' => 'This is what I see',
+        'images' => [screenshotUpload()],
+    ])->assertRedirect()->assertSessionHas('error', fn ($error) => str_contains($error, 'screenshot storage isn\'t set up'));
+
+    expect($task->messages()->count())->toBe(0)
+        ->and(ChatImage::count())->toBe(0)
+        ->and($sent)->toHaveCount(0);
+});
+
+test('a task with screenshots can still be deleted and shown when the screenshot disk goes missing', function () {
+    [$user, $project, $task] = screenshotTeam();
+    screenshotClaude(screenshotReply());
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Look', 'images' => [screenshotUpload()]]);
+    $image = ChatImage::sole();
+
+    config()->set('pilot.chat_images.disk', 'chat-images');
+
+    $this->get(route('projects.tasks.images.show', [$project, $task, $image]))->assertNotFound();
+    $task->delete();
+    expect(ChatImage::count())->toBe(0);
+});

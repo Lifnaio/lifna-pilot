@@ -340,3 +340,27 @@ test('people added to a task see it under Needs you and are emailed too, but not
     Notification::assertSentToTimes($client, TaskNeedsYouNotification::class, 1);
     Notification::assertNotSentTo($leaver, TaskNeedsYouNotification::class);
 });
+
+test('owners and admins nobody ticked as approvers are still told a plan needs them, and emailed when on the task', function () {
+    Notification::fake();
+    [$owner, $project] = attentionTeam(OrganisationRole::Owner);
+    $admin = User::factory()->create();
+    $otherOwner = User::factory()->create();
+    $project->organisation->members()->attach($admin->id, ['role' => OrganisationRole::Admin, 'approves_plans' => false]);
+    $project->organisation->members()->attach($otherOwner->id, ['role' => OrganisationRole::Owner, 'approves_plans' => false]);
+    $task = attentionTask($project, $owner, 'Add VAT', Task::STATUS_PLAN_READY);
+    $task->collaborators()->attach($admin->id, ['added_by' => $owner->id]);
+
+    foreach ([$owner, $admin, $otherOwner] as $person) {
+        $this->actingAs($person)->get(route('projects.show', $project))->assertSee('title="1 task needs you"', false);
+    }
+
+    $emails = app(AttentionEmails::class);
+    $emails->run();
+    $this->travel(AttentionEmails::DELAY_MINUTES + 1)->minutes();
+    $emails->run();
+
+    // Emails go to the people on the task, the same as for chosen approvers.
+    Notification::assertSentTo([$owner, $admin], TaskNeedsYouNotification::class, fn ($n) => $n->task->is($task));
+    Notification::assertNotSentTo($otherOwner, TaskNeedsYouNotification::class);
+});

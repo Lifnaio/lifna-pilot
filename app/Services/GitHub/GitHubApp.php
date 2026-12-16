@@ -411,6 +411,92 @@ class GitHubApp
     }
 
     /**
+     * Every submitted review on a pull request, oldest first, so missed reviews can be caught up
+     * without a webhook. Pending (unsubmitted) reviews are left out.
+     *
+     * @return list<array{id: int, state: string, body: string, user: array{login: string, type: string}, author_association: string, submitted_at: ?string}>
+     */
+    public function pullRequestReviews(int $installationId, string $fullName, int $number): array
+    {
+        return collect($this->repo($installationId)
+            ->get("/repos/{$fullName}/pulls/{$number}/reviews", ['per_page' => 100])
+            ->throw()
+            ->json() ?? [])
+            ->filter(fn ($review) => is_array($review) && strtoupper((string) ($review['state'] ?? '')) !== 'PENDING')
+            ->map(fn (array $review) => [
+                'id' => (int) $review['id'],
+                'state' => strtolower((string) ($review['state'] ?? '')),
+                'body' => (string) ($review['body'] ?? ''),
+                'user' => ['login' => (string) data_get($review, 'user.login', ''), 'type' => (string) data_get($review, 'user.type', '')],
+                'author_association' => (string) ($review['author_association'] ?? ''),
+                'submitted_at' => $review['submitted_at'] ?? null,
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Every inline comment on a pull request's code, with the review each belongs to.
+     *
+     * @return list<array{id: int, review_id: ?int, path: string, line: ?int, body: string, user: array{login: string, type: string}, author_association: string, created_at: ?string}>
+     */
+    public function pullRequestCodeComments(int $installationId, string $fullName, int $number): array
+    {
+        return collect($this->repo($installationId)
+            ->get("/repos/{$fullName}/pulls/{$number}/comments", ['per_page' => 100])
+            ->throw()
+            ->json() ?? [])
+            ->filter(fn ($comment) => is_array($comment))
+            ->map(fn (array $comment) => [
+                'id' => (int) $comment['id'],
+                'review_id' => isset($comment['pull_request_review_id']) ? (int) $comment['pull_request_review_id'] : null,
+                'path' => (string) ($comment['path'] ?? ''),
+                'line' => isset($comment['line']) ? (int) $comment['line'] : (isset($comment['original_line']) ? (int) $comment['original_line'] : null),
+                'body' => (string) ($comment['body'] ?? ''),
+                'user' => ['login' => (string) data_get($comment, 'user.login', ''), 'type' => (string) data_get($comment, 'user.type', '')],
+                'author_association' => (string) ($comment['author_association'] ?? ''),
+                'created_at' => $comment['created_at'] ?? null,
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The conversation comments on a pull request (GitHub keeps them as issue comments).
+     *
+     * @return list<array{id: int, body: string, user: array{login: string, type: string}, author_association: string, created_at: ?string}>
+     */
+    public function pullRequestConversation(int $installationId, string $fullName, int $number): array
+    {
+        return collect($this->repo($installationId)
+            ->get("/repos/{$fullName}/issues/{$number}/comments", ['per_page' => 100])
+            ->throw()
+            ->json() ?? [])
+            ->filter(fn ($comment) => is_array($comment))
+            ->map(fn (array $comment) => [
+                'id' => (int) $comment['id'],
+                'body' => (string) ($comment['body'] ?? ''),
+                'user' => ['login' => (string) data_get($comment, 'user.login', ''), 'type' => (string) data_get($comment, 'user.type', '')],
+                'author_association' => (string) ($comment['author_association'] ?? ''),
+                'created_at' => $comment['created_at'] ?? null,
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * A person's access to a repository: admin, maintain, write, triage, read or none. Needs only
+     * the Metadata permission every GitHub App has.
+     */
+    public function collaboratorPermission(int $installationId, string $fullName, string $login): ?string
+    {
+        $response = $this->repo($installationId)->get("/repos/{$fullName}/collaborators/".rawurlencode($login).'/permission');
+
+        // GitHub answers 404 for someone who isn't a collaborator at all.
+        return $response->successful() ? ($response->json('permission') ?: null) : null;
+    }
+
+    /**
      * Every check run on a commit (the latest run of each), with what each one reported. Throws
      * a 403 RequestException when the App can't read Checks.
      *

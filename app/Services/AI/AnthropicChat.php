@@ -37,11 +37,12 @@ class AnthropicChat
      *
      * @param  list<array{text: string, cache?: bool|string}>  $system
      * @param  list<array{role: string, content: string|list<array<string, mixed>>}>  $messages
+     * @param  list<array<string, mixed>>|null  $tools
      */
-    public function stream(#[\SensitiveParameter] string $apiKey, string $model, array $system, array $messages, int $maxTokens, bool $fallback = true, ?array $outputConfig = null): BetaMessage
+    public function stream(#[\SensitiveParameter] string $apiKey, string $model, array $system, array $messages, int $maxTokens, bool $fallback = true, ?array $outputConfig = null, ?array $tools = null, ?array $toolChoice = null): BetaMessage
     {
         $events = $this->client($apiKey, self::STREAM_TIMEOUT)->beta->messages->createStream(
-            ...$this->params($model, $system, $messages, $maxTokens, $fallback, outputConfig: $outputConfig),
+            ...$this->params($model, $system, $messages, $maxTokens, $fallback, outputConfig: $outputConfig, tools: $tools, toolChoice: $toolChoice),
             betas: $fallback ? [self::FALLBACK_BETA] : null,
         );
 

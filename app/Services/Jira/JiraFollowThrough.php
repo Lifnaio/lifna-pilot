@@ -75,9 +75,41 @@ class JiraFollowThrough
             return;
         }
 
-        $target = $link->statusFor($stage);
-        $comments = $this->comments($task, $link, $stage);
+        $this->send($task, $link, $stage, $link->statusFor($stage), $this->comments($task, $link, $stage));
+    }
 
+    /**
+     * Brings a ticket up to date with every stage its task has reached, for tasks whose updates were missed or came
+     * before the Jira project asked for them. Moves only to the furthest stage's status and never back, and skips
+     * comments already posted, so pressing it twice changes nothing.
+     */
+    public function catchUp(Task $task, User $actor): void
+    {
+        $task = $task->fresh(['project.organisation', 'creator', 'repository']);
+        $link = $task && ! $task->isWaitingForPickup() ? $this->linkFor($task) : null;
+
+        if (! $link) {
+            return;
+        }
+
+        $reached = array_values(array_filter($link->stages(), fn (string $stage) => match ($stage) {
+            JiraProjectLink::STAGE_PICKED_UP => true,
+            JiraProjectLink::STAGE_PLAN_APPROVED => $task->plans()->where('status', TaskPlan::STATUS_APPROVED)->exists(),
+            JiraProjectLink::STAGE_PR_OPENED => $task->pull_request_url !== null,
+            JiraProjectLink::STAGE_MERGED => $task->merged_at !== null,
+            JiraProjectLink::STAGE_COMMENT_POSTED => $task->jiraComments()->whereNotNull('posted_at')->exists(),
+            default => false,
+        }));
+        $furthest = collect($reached)->reverse()->first(fn (string $stage) => $link->statusFor($stage) !== null) ?? end($reached);
+        $comments = array_merge(...array_map(fn (string $stage) => $this->comments($task, $link, $stage), $reached));
+
+        $this->audit->record($task->project->organisation, $actor, 'jira.caught_up', $task, ['key' => $task->external_id]);
+        $this->send($task, $link, $furthest, $link->statusFor($furthest), $comments);
+    }
+
+    /** @param  list<array{0: string, 1: string, 2: ?TaskPlan}>  $comments */
+    private function send(Task $task, JiraProjectLink $link, string $stage, ?string $target, array $comments): void
+    {
         if ($target === null && $comments === []) {
             return;
         }
@@ -194,12 +226,12 @@ class JiraFollowThrough
             $plan = $task->plans()->where('status', TaskPlan::STATUS_APPROVED)->reorder('version', 'desc')->first();
 
             // Plans Pilot approved itself only fix failing checks, which testers and ticket watchers don't need.
-            if ($plan && ! $plan->wasApprovedAutomatically()) {
+            if ($plan && ! $plan->wasApprovedAutomatically() && ! $this->posted($task, 'jira.plan_commented', $plan->version)) {
                 $comments[] = ['jira.plan_commented', $this->clip("Plan v{$plan->version} was approved in Pilot by {$plan->approverName()}.\n\n{$plan->body}"), $plan];
             }
         }
 
-        if ($stage === JiraProjectLink::STAGE_PR_OPENED && $link->commentsOnPullRequest() && $task->pull_request_url) {
+        if ($stage === JiraProjectLink::STAGE_PR_OPENED && $link->commentsOnPullRequest() && $task->pull_request_url && ! $this->posted($task, 'jira.pull_request_commented')) {
             $comments[] = ['jira.pull_request_commented', "Pilot opened a pull request for this ticket: {$task->pull_request_url}", null];
         }
 
@@ -212,6 +244,13 @@ class JiraFollowThrough
         }
 
         return $comments;
+    }
+
+    /** True when Pilot already posted this comment to the ticket, so a repeated or caught-up stage never posts it twice. */
+    private function posted(Task $task, string $action, ?int $version = null): bool
+    {
+        return AuditEvent::where('subject_type', $task->getMorphClass())->where('subject_id', $task->id)->where('action', $action)
+            ->get(['metadata'])->contains(fn (AuditEvent $event) => $version === null || (int) ($event->metadata['version'] ?? 0) === $version);
     }
 
     /** UAT starts when the pull request opens, unless the task's workflow tests after merging or not at all. */

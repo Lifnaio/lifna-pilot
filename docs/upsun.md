@@ -22,13 +22,15 @@ In a project, open a repository's **Settings** and enter its Upsun project ID un
 
 ## How previews are matched
 
-Upsun's GitHub integration names a pull request's environment `pr-<number>`, and a branch's environment takes the branch name. Pilot looks for the pull request's environment first, then the branch's. For pull request environments to exist, the Upsun project's GitHub integration must have **Build pull requests** turned on.
+Upsun's GitHub integration names a pull request's environment `pr-<number>`, and a branch's environment takes the branch name. Pilot looks for the pull request's environment first, then the branch's. For pull request environments to exist, the Upsun project's GitHub integration must have **Build pull requests** turned on. If **Build draft pull requests** is off, Upsun only builds the environment once the pull request is ready for review.
+
+Until the pull request's environment is running, the task's preview card says what it's waiting for: a pull request, a draft pull request to be marked ready for review (with a link to it), or Upsun to build one for a pull request that's ready. Pilot learns that a pull request is a draft or ready for review from GitHub's `ready_for_review` and `converted_to_draft` webhooks, and checks again when someone opens the task. It doesn't use the branch's own environment for this, because Upsun keeps one switched off for every branch.
 
 Pilot asks Upsun when someone opens a task page, and remembers the answer for a minute.
 
 ## Deploy activity and logs
 
-The preview card links **Deploy logs in Upsun** to the environment's page in the Upsun Console, where Upsun keeps every activity and its full log. To build that address, Pilot reads the project's organisation and the organisation's name once a day; if the token can't read the organisation, the link uses the organisation's ID instead. If the environment is switched off, the card says so and links to the same page, where it can be activated.
+The preview card links **Deploy logs in Upsun** to the environment's page in the Upsun Console, where Upsun keeps every activity and its full log. To build that address, Pilot reads the project's organisation and the organisation's name once a day; if the token can't read the organisation, the link uses the organisation's ID instead. If a pull request's environment is switched off, the card says so and links to the same page, where it can be activated.
 
 Owners, admins and developers can also open **Recent deploys in Pilot** from the card. Pilot asks Upsun for that environment's last five deploys, with their result and the end of each build and deploy log (up to 300 lines). Each time someone opens the page, it's recorded on the team's audit trail. Viewers can't open it.
 

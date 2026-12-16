@@ -33,6 +33,10 @@ class GitHubWebhookController extends Controller
             );
         }
 
+        if ($event === 'pull_request' && in_array($request->input('action'), ['ready_for_review', 'converted_to_draft'], true)) {
+            $pullRequests->draftChanged((int) $request->input('repository.id'), (int) $request->input('pull_request.number'), $request->input('action') === 'converted_to_draft');
+        }
+
         // Follow-up on Pilot's own pull requests. Nothing is pushed from here: the agent drafts a
         // plan and a person approves it first.
         if (in_array($event, ['pull_request_review', 'issue_comment', 'check_suite', 'workflow_run'], true)) {

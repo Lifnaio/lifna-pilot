@@ -91,6 +91,41 @@ test('a webhook for a pull request in another repository leaves tasks alone', fu
     expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
 });
 
+test('marking a pull request ready for review, or back to draft, is remembered on its task only', function () {
+    [, $project, $task] = mergeSetup();
+    $task->update(['pull_request_draft' => true]);
+    $other = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/blog', 'github_repository_id' => 999]);
+    $elsewhere = Task::factory()->for($project)->create(['project_repository_id' => $other->id, 'status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7, 'pull_request_draft' => true]);
+
+    [$body, $headers] = signedWebhook(['action' => 'ready_for_review', 'repository' => ['id' => 555], 'pull_request' => ['number' => 7, 'draft' => false]]);
+    $this->call('POST', route('github.webhook'), [], [], [], $this->transformHeadersToServerVars($headers), $body)->assertNoContent();
+
+    expect($task->fresh()->pull_request_draft)->toBeFalse()
+        ->and($elsewhere->fresh()->pull_request_draft)->toBeTrue();
+
+    [$body, $headers] = signedWebhook(['action' => 'converted_to_draft', 'repository' => ['id' => 555], 'pull_request' => ['number' => 7, 'draft' => true]]);
+    $this->call('POST', route('github.webhook'), [], [], [], $this->transformHeadersToServerVars($headers), $body)->assertNoContent();
+
+    expect($task->fresh()->pull_request_draft)->toBeTrue();
+});
+
+test('opening a task notices a pull request marked ready for review even if the webhook was missed', function () {
+    [$user, $project, $task] = mergeSetup();
+    $task->update(['pull_request_draft' => true]);
+    $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+    openssl_pkey_export($key, $pem);
+    config()->set('services.github', [...config('services.github'), 'app_id' => '1', 'app_slug' => 'pilot', 'client_id' => 'Iv1', 'client_secret' => 'x', 'private_key' => base64_encode($pem), 'api_url' => 'https://api.github.com']);
+    Http::fake([
+        'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'ghs'], 201),
+        'api.github.com/repos/acme/shop/pulls/7' => Http::response(['state' => 'open', 'merged' => false, 'draft' => false, 'head' => [], 'base' => ['ref' => 'main']]),
+    ]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+
+    expect($task->fresh()->pull_request_draft)->toBeFalse()
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
+});
+
 test('opening a task notices a merge even if the webhook was missed', function () {
     [$user, $project, $task] = mergeSetup();
     $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);

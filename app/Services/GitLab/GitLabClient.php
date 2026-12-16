@@ -315,10 +315,10 @@ class GitLabClient
 
         $mergeRequest = $response->json();
 
-        return ['number' => (int) $mergeRequest['iid'], 'url' => (string) $mergeRequest['web_url']];
+        return ['number' => (int) $mergeRequest['iid'], 'url' => (string) $mergeRequest['web_url'], 'draft' => (bool) ($mergeRequest['draft'] ?? $draft)];
     }
 
-    /** @return array{state: string, merged_at: ?string, merged_by: ?string}|null */
+    /** @return array{state: string, merged_at: ?string, merged_by: ?string, draft: bool}|null */
     public function mergeRequest(GitLabConnection $connection, int $projectId, int $iid): ?array
     {
         $response = $this->for($connection)->get("/projects/{$projectId}/merge_requests/{$iid}");
@@ -333,6 +333,7 @@ class GitLabClient
             'state' => (string) $mergeRequest['state'],
             'merged_at' => $mergeRequest['merged_at'] ?? null,
             'merged_by' => $mergeRequest['merged_by']['username'] ?? $mergeRequest['merge_user']['username'] ?? null,
+            'draft' => (bool) ($mergeRequest['draft'] ?? $mergeRequest['work_in_progress'] ?? false),
         ];
     }
 

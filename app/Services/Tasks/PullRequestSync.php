@@ -53,6 +53,16 @@ class PullRequestSync
         return $tasks->count();
     }
 
+    /** Called for a pull_request "ready_for_review" or "converted_to_draft" webhook. Returns the number of tasks updated. */
+    public function draftChanged(int $githubRepositoryId, int $number, bool $draft): int
+    {
+        return Task::query()
+            ->whereNotIn('status', Task::FINISHED)
+            ->where('pull_request_number', $number)
+            ->whereHas('repository', fn ($q) => $q->where('github_repository_id', $githubRepositoryId))
+            ->update(['pull_request_draft' => $draft]);
+    }
+
     /** Looks the pull request up on GitHub at most every couple of minutes per task. */
     public function refresh(Task $task): void
     {
@@ -87,7 +97,14 @@ class PullRequestSync
             return;
         }
 
-        if (! $pr || ! $pr['head_sha']) {
+        if (! $pr) {
+            return;
+        }
+
+        // Upsun can be set to build previews only once a pull request is ready for review, so the task page says which it is.
+        $this->rememberDraft($task, $pr['draft']);
+
+        if (! $pr['head_sha']) {
             return;
         }
 
@@ -126,6 +143,19 @@ class PullRequestSync
         if ($mergeRequest && in_array($mergeRequest['state'], ['merged', 'closed'], true)) {
             $merged = $mergeRequest['state'] === 'merged';
             $this->finish($task, $merged, $merged && $mergeRequest['merged_at'] ? Carbon::parse($mergeRequest['merged_at']) : now(), $mergeRequest['merged_by']);
+
+            return;
+        }
+
+        if ($mergeRequest) {
+            $this->rememberDraft($task, $mergeRequest['draft']);
+        }
+    }
+
+    private function rememberDraft(Task $task, bool $draft): void
+    {
+        if ($task->pull_request_draft !== $draft) {
+            $task->update(['pull_request_draft' => $draft]);
         }
     }
 

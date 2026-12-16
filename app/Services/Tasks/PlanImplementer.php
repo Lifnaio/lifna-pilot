@@ -61,6 +61,12 @@ class PlanImplementer
 
     private const CHOOSE_TOOL = 'choose_files';
 
+    // Opus 5.5 and Sonnet 5.5 think before each lookup, and that counts towards this, so 4,000 could
+    // run out before the agent named its files.
+    private const CHOOSE_MAX_TOKENS = 16_000;
+
+    private const CHOOSE_NUDGE = 'Pilot: your last turn ended without calling choose_files. Call choose_files now with the files you have found. If you cannot carry out the plan, call it with no files to write and say why in note.';
+
     private const LOOKUP_INSTRUCTIONS = <<<'TXT'
         First find the files the plan touches. The repository context shows only folders and file counts, so use list_directory, find_files, search_code and read_file to find the real paths and read what you need, rather than guessing.
         When you know which files to change, call choose_files once. List the existing files you need to read and every file you will create or change. If you can't carry out the plan, call choose_files with no files to write and explain why in note, so the team can adjust the plan.
@@ -457,10 +463,12 @@ class PlanImplementer
             ],
         ]];
         $messages = [['role' => 'user', 'content' => $planText]];
+        $said = '';
+        $nudged = false;
 
-        for ($round = 1; $round <= self::MAX_LOOKUP_ROUNDS + 1; $round++) {
+        for ($round = 1; ; $round++) {
             try {
-                $response = $this->chat->send($credential->api_key, $credential->chatModel(), $system, $messages, 4000,
+                $response = $this->chat->send($credential->api_key, $credential->chatModel(), $system, $messages, self::CHOOSE_MAX_TOKENS,
                     outputConfig: ['effort' => config('pilot.ai.agent_effort')], tools: $definitions);
             } catch (AuthenticationException) {
                 throw new PlanImplementationFailed('Anthropic rejected the Claude API key. An owner or admin can replace it under AI providers.');
@@ -484,8 +492,21 @@ class PlanImplementer
                 ];
             }
 
-            if ($calls->isEmpty() || $round > self::MAX_LOOKUP_ROUNDS) {
+            $text = trim(collect($response->content)->filter(fn ($b) => ($b->type ?? null) === 'text')->map(fn ($b) => $b->text)->implode("\n\n"));
+            $said = $text ?: $said;
+
+            // An agent that explains why it stopped has given the team its answer.
+            if ($nudged || $round > self::MAX_LOOKUP_ROUNDS || ($calls->isEmpty() && $text !== '' && $response->stopReason === 'end_turn')) {
                 break;
+            }
+
+            if ($calls->isEmpty() || $response->stopReason !== 'tool_use') {
+                // The turn ended with only thinking, or ran out of room, so ask once more. That turn is
+                // left out: it holds no lookups to answer, and the API accepts two user turns in a row.
+                $nudged = true;
+                $messages[] = ['role' => 'user', 'content' => [['type' => 'text', 'text' => self::CHOOSE_NUDGE]]];
+
+                continue;
             }
 
             $last = $round === self::MAX_LOOKUP_ROUNDS;
@@ -496,9 +517,10 @@ class PlanImplementer
         }
 
         // The agent stopped without choosing; what it said is the best explanation the team can get.
-        $said = trim(collect($response->content)->filter(fn ($b) => ($b->type ?? null) === 'text')->map(fn ($b) => $b->text)->implode("\n\n"));
+        $looked = $tools->summary();
 
-        return ['read' => [], 'write' => [], 'note' => $said];
+        return ['read' => [], 'write' => [], 'note' => $said !== '' ? $said
+            : 'The agent looked through the repository but stopped without naming the files to change.'.($looked ? "\n\n{$looked}" : '')];
     }
 
     /** @return array<string, mixed> */
@@ -524,6 +546,10 @@ class PlanImplementer
     {
         return collect($response->content)
             ->map(fn ($block) => match ($block->type ?? null) {
+                // Thinking must go back unchanged with the lookups it led to, as in AgentReplier;
+                // without it the agent lost track of what it had already found.
+                'thinking' => ['type' => 'thinking', 'thinking' => $block->thinking, 'signature' => $block->signature],
+                'redacted_thinking' => ['type' => 'redacted_thinking', 'data' => $block->data],
                 'text' => ['type' => 'text', 'text' => $block->text],
                 // An empty input must still serialise as a JSON object.
                 'tool_use' => ['type' => 'tool_use', 'id' => $block->id, 'name' => $block->name, 'input' => $block->input ?: new \stdClass],

@@ -1682,6 +1682,45 @@ test('the implementer must name its files once its lookups run out', function ()
         ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
 });
 
+test('an implementer that stops with only thinking is asked once to name its files', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    $thinking = ['type' => 'thinking', 'thinking' => 'The docs file is the one to change.', 'signature' => 'sig-1'];
+    $sent = fakeClaude(
+        claudeReply('', ['content' => [$thinking, ['type' => 'tool_use', 'id' => 'toolu_0', 'name' => 'find_files', 'input' => ['pattern' => '*.json']]], 'stop_reason' => 'tool_use']),
+        claudeReply('', ['content' => [['type' => 'thinking', 'thinking' => 'Done looking.', 'signature' => 'sig-2']]]),
+        claudeChooseFiles(['CLAUDE.md']),
+        implementationReplies()[1],
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    $nudge = sentBody($sent, 2)['messages'];
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and(sentBody($sent, 0)['max_tokens'])->toBe(16000)
+        // Thinking goes back with the lookup it led to.
+        ->and(sentBody($sent, 1)['messages'][1]['content'][0])->toBe($thinking)
+        // The empty turn is left out, and the nudge follows the tool results.
+        ->and($nudge)->toHaveCount(4)
+        ->and(collect($nudge)->pluck('role')->all())->toBe(['user', 'assistant', 'user', 'user'])
+        ->and($nudge[3]['content'][0]['text'])->toContain('Call choose_files now');
+});
+
+test('an implementer that stops silently twice says it looked but named no files', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    $silent = fn () => claudeReply('', ['content' => [['type' => 'thinking', 'thinking' => 'Hmm.', 'signature' => 'sig']]]);
+    $sent = fakeClaude($silent(), $silent());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($sent)->toHaveCount(2)
+        ->and($last->error)->toStartWith('The agent did not name any files to change.')
+        ->and($last->body)->toContain('stopped without naming the files to change')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
+});
+
 test('live replies keep the repository context cached for an hour and price those writes', function () {
     [$user, $project, $repository] = taskTeam();
     $sent = fakeClaude(claudeReply('Which provider?', [

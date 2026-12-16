@@ -67,13 +67,13 @@ test('owners can turn on plan and test step comments for a Jira project, and the
         'api.atlassian.com/ex/jira/cloud-1/rest/api/3/project/SHOP/statuses' => Http::response([]),
     ]);
 
-    $this->actingAs($owner)->get(route('settings.jira'))
+    $this->actingAs($owner)->get(route('projects.settings', $project))
         ->assertSee('Comment with the plan once someone approves it')
         ->assertSee('Comment with plain-English test steps when UAT starts');
 
-    $this->put(route('settings.jira.projects'), ['links' => [$project->id => [[
+    $this->put(route('projects.jira', $project), ['links' => [$project->id => [[
         'key' => 'SHOP', 'purpose' => 'work', 'comment_on_plan' => '1', 'comment_test_steps' => '1',
-    ]]]])->assertRedirect(route('settings.jira'));
+    ]]]])->assertRedirect(route('projects.settings', $project).'#jira');
 
     $link = $project->jiraLinks()->sole();
     expect($link->commentsOnPlanApproved())->toBeTrue()
@@ -93,7 +93,7 @@ test('an owner of one team cannot turn on plan comments for another team\'s Jira
     [, , $theirProject] = planCommentsTeam();
     [$owner] = planCommentsTeam();
 
-    $this->actingAs($owner)->put(route('settings.jira.projects'), ['links' => [$theirProject->id => [['key' => 'SHOP', 'comment_on_plan' => '1', 'comment_test_steps' => '1']]]]);
+    $this->actingAs($owner)->put(route('projects.jira', $theirProject), ['links' => [$theirProject->id => [['key' => 'SHOP', 'comment_on_plan' => '1', 'comment_test_steps' => '1']]]]);
 
     $link = $theirProject->jiraLinks()->sole();
     expect($link->comment_on_plan_approved)->toBeFalse()->and($link->comment_test_steps)->toBeFalse();

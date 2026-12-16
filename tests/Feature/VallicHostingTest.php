@@ -248,8 +248,8 @@ test('site watching says Vallic Cloud is not supported yet', function () {
     connectVallic($organisation);
     linkVallic($repository);
 
-    $this->actingAs($user)->get(route('projects.repositories.settings', [$project, $repository]))
+    $this->actingAs($user)->get(route('projects.settings', $project))
         ->assertOk()
-        ->assertSee('Preview sites on Vallic Cloud')
+        ->assertSee('Vallic Cloud project ID')
         ->assertSee('Pilot can\'t read live site numbers from Vallic Cloud yet', false);
 });

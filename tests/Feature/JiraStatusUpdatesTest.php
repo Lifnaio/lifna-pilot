@@ -68,17 +68,17 @@ test('owners map each stage to one of the Jira project\'s statuses, and the chan
         ]]]),
     ]);
 
-    $this->actingAs($owner)->get(route('settings.jira'))
+    $this->actingAs($owner)->get(route('projects.settings', $project))
         ->assertSee('Update the Jira ticket as the task moves on')
         ->assertSee('Pull request merged')
         ->assertSee('Move to In review')
         ->assertSee('Comment on the ticket with the pull request link when one opens');
 
-    $this->put(route('settings.jira.projects'), ['links' => [$project->id => [[
+    $this->put(route('projects.jira', $project), ['links' => [$project->id => [[
         'key' => 'SHOP', 'purpose' => 'work',
         'moves' => ['picked_up' => '', 'plan_approved' => '10002', 'merged' => '10003'],
         'comment_on_pr' => '1',
-    ]]]])->assertRedirect(route('settings.jira'));
+    ]]]])->assertRedirect(route('projects.settings', $project).'#jira');
 
     $link = $project->jiraLinks()->sole();
     expect($link->statusMoves())->toBe(['plan_approved' => '10002', 'merged' => '10003'])
@@ -86,15 +86,15 @@ test('owners map each stage to one of the Jira project\'s statuses, and the chan
         ->and(AuditEvent::where('action', 'project.jira_links_changed')->latest('id')->first()->metadata['to'])
         ->toBe(['SHOP work plan_approved->10002 merged->10003 comment-on-pr']);
 
-    $this->actingAs($owner)->get(route('settings.jira'))->assertSee('<option value="10002" selected>Move to In review</option>', false);
+    $this->actingAs($owner)->get(route('projects.settings', $project))->assertSee('<option value="10002" selected>Move to In review</option>', false);
 });
 
 test('unknown stages and made-up status ids are refused', function () {
     [$owner, , $project] = movesTeam();
 
-    $this->actingAs($owner)->put(route('settings.jira.projects'), ['links' => [$project->id => [['key' => 'SHOP', 'moves' => ['deployed' => '10002']]]]])
+    $this->actingAs($owner)->put(route('projects.jira', $project), ['links' => [$project->id => [['key' => 'SHOP', 'moves' => ['deployed' => '10002']]]]])
         ->assertSessionHasErrors();
-    $this->put(route('settings.jira.projects'), ['links' => [$project->id => [['key' => 'SHOP', 'moves' => ['merged' => 'Done OR 1=1']]]]])
+    $this->put(route('projects.jira', $project), ['links' => [$project->id => [['key' => 'SHOP', 'moves' => ['merged' => 'Done OR 1=1']]]]])
         ->assertSessionHasErrors();
 
     expect($project->jiraLinks()->sole()->statusMoves())->toBe([]);
@@ -104,7 +104,7 @@ test('an owner of one team cannot set status updates on another team\'s Jira pro
     [, , $theirProject] = movesTeam();
     [$owner] = movesTeam();
 
-    $this->actingAs($owner)->put(route('settings.jira.projects'), ['links' => [$theirProject->id => [['key' => 'SHOP', 'moves' => ['merged' => '10003']]]]]);
+    $this->actingAs($owner)->put(route('projects.jira', $theirProject), ['links' => [$theirProject->id => [['key' => 'SHOP', 'moves' => ['merged' => '10003']]]]]);
 
     expect($theirProject->jiraLinks()->sole()->statusMoves())->toBe([]);
 });

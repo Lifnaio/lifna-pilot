@@ -8,7 +8,7 @@
 <p>Pilot stores the sign-in Atlassian gives it, encrypted, and never sees your Atlassian password. If you revoke Pilot in your Atlassian account, Pilot unlinks you and asks you to link again.</p>
 
 <h2>Link Jira projects to Pilot projects</h2>
-<p>Under <strong>Linked Jira projects</strong>, owners and admins choose <strong>Add a Jira project</strong> for each Pilot project, and what Pilot does with its tickets:</p>
+<p>On each Pilot project's <strong>Settings</strong> tab, under <strong>Linked Jira projects</strong>, owners and admins choose <strong>Add a Jira project</strong>, and what Pilot does with its tickets:</p>
 <dl>
     @foreach (\App\Models\JiraProjectLink::PURPOSES as $value => $label)
         <div><dt>{{ $label }}</dt><dd>{{ \App\Models\JiraProjectLink::PURPOSE_HINTS[$value] }}</dd></div>

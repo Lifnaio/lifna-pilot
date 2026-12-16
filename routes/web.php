@@ -27,6 +27,7 @@ use App\Http\Controllers\MemberController;
 use App\Http\Controllers\OrganisationSwitchController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\ProjectGitLabController;
+use App\Http\Controllers\ProjectJiraController;
 use App\Http\Controllers\ProjectRepositoryController;
 use App\Http\Controllers\PullRequestConflictController;
 use App\Http\Controllers\RepositoryHealthController;
@@ -110,6 +111,7 @@ Route::middleware('auth')->group(function () {
 
     Route::resource('projects', ProjectController::class)->only(['index', 'create', 'store', 'show', 'destroy']);
     Route::get('/projects/{project}/settings', [ProjectController::class, 'settings'])->name('projects.settings');
+    Route::put('/projects/{project}/jira', [ProjectJiraController::class, 'update'])->name('projects.jira');
     Route::resource('projects.tasks', TaskController::class)->only(['create', 'store', 'show'])->scoped();
     Route::get('/projects/{project}/issues', [GitHubIssueController::class, 'index'])->name('projects.issues.index');
     Route::post('/projects/{project}/issues', [GitHubIssueController::class, 'store'])->name('projects.issues.store');
@@ -186,7 +188,6 @@ Route::middleware('auth')->group(function () {
     Route::get('/settings/jira', [JiraConnectionController::class, 'show'])->name('settings.jira');
     Route::post('/settings/jira/site', [JiraConnectionController::class, 'chooseSite'])->name('settings.jira.site');
     Route::delete('/settings/jira/site', [JiraConnectionController::class, 'disconnectSite'])->name('settings.jira.site.destroy');
-    Route::put('/settings/jira/projects', [JiraConnectionController::class, 'linkProjects'])->name('settings.jira.projects');
     Route::delete('/settings/jira/link', [JiraConnectionController::class, 'unlink'])->name('settings.jira.unlink');
     Route::post('/settings/jira/app', [JiraAppController::class, 'enable'])->name('settings.jira.app');
     Route::delete('/settings/jira/app', [JiraAppController::class, 'disable'])->name('settings.jira.app.destroy');

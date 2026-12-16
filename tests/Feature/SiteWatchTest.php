@@ -259,11 +259,11 @@ test('the scheduled run checks only watched repositories linked to a site', func
 test('an admin turns site watching on with a level and sensitivity, and it is audited', function () {
     [$user, , $project, $repository] = watchTeam(watching: false);
 
-    $this->actingAs($user)->get(route('projects.repositories.settings', [$project, $repository]))
+    $this->actingAs($user)->get(route('projects.settings', $project))
         ->assertOk()->assertSee('Watch the live site')->assertSee('Errors and above');
 
     $this->put(route('projects.repositories.watch', [$project, $repository]), ['watch_site' => '1', 'watch_log_level' => 'warning', 'watch_sensitivity' => 'high'])
-        ->assertRedirect(route('projects.repositories.settings', [$project, $repository]));
+        ->assertRedirect(route('projects.settings', $project).'#site-watch');
 
     $repository->refresh();
     expect($repository->watch_site)->toBeTrue()
@@ -276,7 +276,7 @@ test('site watching needs a linked hosting project and valid settings', function
     [$user, , $project, $repository] = watchTeam(watching: false);
     $repository->update(['hosting_provider' => null, 'hosting_site_id' => null]);
 
-    $this->actingAs($user)->get(route('projects.repositories.settings', [$project, $repository]))->assertSee('Link this repository to an Upsun project above first.');
+    $this->actingAs($user)->get(route('projects.settings', $project))->assertSee('Link this repository to an Upsun project above first.');
 
     $this->put(route('projects.repositories.watch', [$project, $repository]), ['watch_site' => '1', 'watch_log_level' => 'error', 'watch_sensitivity' => 'normal'])
         ->assertSessionHasErrors('watch_site');

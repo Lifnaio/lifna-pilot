@@ -133,14 +133,14 @@ test('a repository links to an Upsun project its team token can see', function (
     fakeUpsun();
 
     $this->actingAs($user)->put(route('projects.repositories.hosting', [$project, $repository]), ['provider' => 'upsun', 'site_id' => strtoupper(UPSUN_PROJECT)])
-        ->assertRedirect(route('projects.repositories.settings', [$project, $repository]));
+        ->assertRedirect(route('projects.settings', $project).'#hosting');
 
     $repository->refresh();
     expect($repository->hosting_site_id)->toBe(UPSUN_PROJECT)
         ->and($repository->hosting_site_name)->toBe('Auctioneer')
         ->and(AuditEvent::where('action', 'repository.hosting_linked')->value('metadata'))->toEqual(['from' => null, 'to' => 'upsun:'.UPSUN_PROJECT]);
 
-    $this->get(route('projects.repositories.settings', [$project, $repository]))->assertOk()->assertSee('Linked to');
+    $this->get(route('projects.settings', $project))->assertOk()->assertSee('Auctioneer on Upsun');
 
     $this->put(route('projects.repositories.hosting', [$project, $repository]), ['provider' => 'upsun', 'site_id' => ''])->assertRedirect();
     expect($repository->refresh()->hosting_site_id)->toBeNull();

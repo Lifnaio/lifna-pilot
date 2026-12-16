@@ -34,7 +34,7 @@ Upsun's REST API doesn't offer application or PHP logs: those need SSH, so they'
 
 ## Watching the live site
 
-An owner or admin can turn on **Watch the live site** in a linked repository's settings. Every 15 minutes Pilot reads these numbers for the project's production environment from Upsun's observability API, with the same token:
+An owner or admin can turn on **Watch the live site** for a linked repository on its project's **Settings** tab. Every 15 minutes Pilot reads these numbers for the project's production environment from Upsun's observability API, with the same token:
 
 - CPU and memory per container, against their limits (`/observability/resources/summary`)
 - disk use per mount, and how much it grew over the last day

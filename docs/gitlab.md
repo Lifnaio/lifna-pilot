@@ -25,7 +25,7 @@ Drupal.org's GitLab has rules that shape what Pilot does there:
 
 ## Issues
 
-Open issues from linked GitLab repositories appear on the Tickets tab, read with the token that linked the repository. "Assigned to me" uses the viewer's own GitLab username, so it needs their own token on that site. Each repository's settings choose whether its issues appear and which labels they must all have (GitHub repositories use the same settings). Picking an issue up starts a task with the issue text as untrusted task text; Pilot never writes to the issue.
+Open issues from linked GitLab repositories appear on the Tickets tab, read with the token that linked the repository. "Assigned to me" uses the viewer's own GitLab username, so it needs their own token on that site. The project's **Settings** tab chooses, for each repository, whether its issues appear and which labels they must all have (GitHub repositories use the same settings). Picking an issue up starts a task with the issue text as untrusted task text; Pilot never writes to the issue.
 
 Drupal.org is moving every project's issues to GitLab issues, so there is no separate drupal.org issue queue importer.
 

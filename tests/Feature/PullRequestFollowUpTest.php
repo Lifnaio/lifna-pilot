@@ -133,6 +133,18 @@ beforeEach(function () {
         'api.github.com/repos/acme/shop/pulls/7/reviews/9001/comments*' => Http::response([
             ['path' => 'CLAUDE.md', 'line' => 3, 'body' => 'Say `composer test` here.'],
         ]),
+        // Reviews, code comments, conversation and people's access come from config (see prComments()).
+        'api.github.com/repos/acme/shop/pulls/7/reviews?*' => fn () => Http::response(config('testing.reviews', [])),
+        'api.github.com/repos/acme/shop/pulls/7/comments?*' => fn () => Http::response(config('testing.code_comments', [])),
+        'api.github.com/repos/acme/shop/issues/7/comments*' => fn ($request) => $request->method() === 'GET'
+            ? Http::response(config('testing.conversation', []))
+            : Http::response(['id' => 1], 201),
+        'api.github.com/repos/acme/shop/collaborators/*/permission' => function ($request) {
+            $login = Str::between($request->url(), '/collaborators/', '/permission');
+            $permission = config('testing.permissions', [])[$login] ?? null;
+
+            return $permission ? Http::response(['permission' => $permission]) : Http::response(['message' => 'Not Found'], 404);
+        },
         // Tests change the pull request and file contents through config, since the first matching fake wins.
         'api.github.com/repos/acme/shop/pulls/7' => fn () => Http::response(array_replace(
             ['state' => 'open', 'merged' => false, 'mergeable' => true, 'head' => ['sha' => 'head456', 'ref' => 'pilot/task-1-docs'], 'base' => ['ref' => 'main']],
@@ -874,4 +886,129 @@ test('answering the agent\'s questions about a Fix and push message keeps the go
     expect($task->messages()->where('role', TaskMessage::ROLE_USER)->reorder('id', 'desc')->first()->fix_and_push)->toBeTrue()
         ->and($task->plans()->sole()->decided_by)->toBe($user->id);
     Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/git/refs/heads/pilot%2Ftask-1-docs'));
+});
+
+/** Reviews and comments waiting on pull request #7 that no webhook brought in. */
+function prComments(): void
+{
+    $person = fn (string $login, string $association = 'MEMBER') => ['login' => $login, 'type' => 'User'];
+    config()->set('testing.reviews', [
+        ['id' => 501, 'state' => 'COMMENTED', 'body' => '', 'user' => $person('valentino'), 'author_association' => 'CONTRIBUTOR', 'submitted_at' => '2026-12-16T10:00:00Z'],
+        ['id' => 502, 'state' => 'APPROVED', 'body' => '', 'user' => $person('chris'), 'author_association' => 'MEMBER', 'submitted_at' => '2026-12-16T11:00:00Z'],
+        ['id' => 503, 'state' => 'PENDING', 'body' => 'Not sent yet', 'user' => $person('chris'), 'author_association' => 'MEMBER'],
+        ['id' => 504, 'state' => 'CHANGES_REQUESTED', 'body' => 'Rewrite everything', 'user' => $person('stranger'), 'author_association' => 'NONE', 'submitted_at' => '2026-12-16T09:00:00Z'],
+    ]);
+    config()->set('testing.code_comments', [
+        ['id' => 601, 'pull_request_review_id' => 501, 'path' => 'templates/bids.html.twig', 'line' => 12, 'body' => 'Live bids are no longer visible to anonymous users.', 'user' => $person('valentino'), 'author_association' => 'CONTRIBUTOR', 'created_at' => '2026-12-16T10:00:00Z'],
+        ['id' => 602, 'pull_request_review_id' => 504, 'path' => 'README.md', 'line' => 1, 'body' => 'Rewrite everything', 'user' => $person('stranger'), 'author_association' => 'NONE', 'created_at' => '2026-12-16T09:00:00Z'],
+    ]);
+    config()->set('testing.conversation', [
+        ['id' => 701, 'body' => 'Can we keep live auctions as they are on develop?', 'user' => $person('chris'), 'author_association' => 'MEMBER', 'created_at' => '2026-12-16T12:00:00Z'],
+        ['id' => 702, 'body' => 'Pilot pushed a follow-up.', 'user' => ['login' => 'pilot[bot]', 'type' => 'Bot'], 'author_association' => 'NONE', 'created_at' => '2026-12-16T12:30:00Z'],
+    ]);
+    // Valentino is a member whose membership is private, so GitHub calls them a contributor.
+    config()->set('testing.permissions', ['valentino' => 'write', 'stranger' => 'read']);
+}
+
+test('without any webhook, opening the task brings in every missed review and comment, once', function () {
+    [$user, $project, $task] = followUpTeam();
+    prComments();
+    $sent = followUpFakeClaude(followUpClaude('Which page shows live bids?'));
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+
+    $github = $task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->orderBy('id')->get();
+    expect($github->pluck('external_id')->all())->toBe(['review:501', 'comment:701'])
+        ->and($github[0]->body)->toContain('@valentino reviewed')->toContain('`templates/bids.html.twig` line 12')->toContain('Live bids are no longer visible')
+        ->and($github[1]->body)->toContain('@chris commented')->toContain('keep live auctions')
+        ->and($github->implode('body', ' '))->not->toContain('Rewrite everything')->not->toContain('Not sent yet')->not->toContain('Pilot pushed');
+
+    // The agent is asked once, and sees both.
+    expect($sent)->toHaveCount(1)
+        ->and(collect(followUpBody($sent)['messages'])->last()['content'])->toContain('Live bids are no longer visible')->toContain('keep live auctions');
+
+    // Nothing is brought in twice, by a later check or a late webhook.
+    Cache::flush();
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+    followUpWebhook('issue_comment', [
+        'action' => 'created', 'repository' => ['id' => 555],
+        'issue' => ['number' => 7, 'pull_request' => ['url' => 'x']],
+        'comment' => ['id' => 701, 'body' => 'Can we keep live auctions as they are on develop?', 'author_association' => 'MEMBER', 'user' => ['login' => 'chris', 'type' => 'User']],
+    ])->assertNoContent();
+
+    expect($task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->count())->toBe(2)->and($sent)->toHaveCount(1);
+});
+
+test('the scheduled check brings in missed comments too', function () {
+    [, , $task] = followUpTeam();
+    prComments();
+    followUpFakeClaude(followUpClaude('Looking at it.'));
+
+    $this->artisan('pilot:check-pull-requests')->assertSuccessful();
+
+    expect($task->messages()->where('external_id', 'comment:701')->exists())->toBeTrue();
+});
+
+test('a review from a member GitHub reports as a contributor still comes in, when they can write to the repository', function (string $permission, bool $comesIn) {
+    [, , $task] = followUpTeam();
+    config()->set('testing.permissions', ['chris' => $permission]);
+    followUpFakeClaude(followUpClaude('Noted.'));
+
+    followUpWebhook('pull_request_review', reviewPayload(['author_association' => 'CONTRIBUTOR']))->assertNoContent();
+
+    expect($task->messages()->where('external_id', 'review:9001')->exists())->toBe($comesIn);
+})->with([
+    'write' => ['write', true],
+    'maintain' => ['maintain', true],
+    'read' => ['read', false],
+    'triage' => ['triage', false],
+]);
+
+test('when the workflow leaves reviews to people, missed comments still come in but the agent isn\'t asked', function () {
+    [$user, $project, $task] = followUpTeam();
+    changeWorkflow($task->repository, $user, ['code_review' => ['answer_reviews' => false]]);
+    prComments();
+    $sent = followUpFakeClaude();
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+
+    expect($task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->count())->toBe(2)
+        ->and($task->messages()->where('external_id', 'comment:701')->sole()->body)->toContain("doesn't let Pilot answer reviews")
+        ->and($sent)->toHaveCount(0);
+});
+
+test('the agent can read the pull request\'s comments itself', function () {
+    [$user, $project, $task] = followUpTeam();
+    prComments();
+    Cache::add("pilot:pr-check:{$task->id}", true, now()->addMinutes(2));
+    $read = new Response(200, ['Content-Type' => 'application/json'], json_encode([
+        'id' => 'msg_read', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-opus-5-5',
+        'content' => [['type' => 'tool_use', 'id' => 'toolu_pr', 'name' => 'read_pull_request_comments', 'input' => new stdClass]],
+        'stop_reason' => 'tool_use', 'stop_sequence' => null,
+        'usage' => ['input_tokens' => 100, 'output_tokens' => 50, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0],
+    ]));
+    $sent = followUpFakeClaude($read, followUpClaude('Valentino says live bids are hidden from anonymous users.'));
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Read the PR comments and tell me what they say.'])->assertRedirect();
+
+    expect(collect(followUpBody($sent)['tools'])->pluck('name'))->toContain('read_pull_request_comments');
+
+    $result = json_encode(collect(followUpBody($sent, 1)['messages'])->last()['content'], JSON_UNESCAPED_SLASHES);
+    expect($result)->toContain('Code comment by @valentino on templates/bids.html.twig line 12')
+        ->toContain('Comment by @chris')
+        ->not->toContain('Rewrite everything')
+        ->not->toContain('Pilot pushed')
+        ->toContain('left out');
+
+    expect($task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->latest('id')->first()->body)->toContain('Valentino says');
+});
+
+test('a task without an open pull request doesn\'t offer the comments tool', function () {
+    [$user, $project, $task] = followUpTeam();
+    $task->update(['status' => Task::STATUS_PLANNING, 'pull_request_number' => null, 'branch' => null, 'pull_request_url' => null]);
+    $sent = followUpFakeClaude(followUpClaude('What should the docs say?'));
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Hello'])->assertRedirect();
+
+    expect(collect(followUpBody($sent)['tools'] ?? [])->pluck('name'))->not->toContain('read_pull_request_comments');
 });

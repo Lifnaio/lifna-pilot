@@ -24,8 +24,6 @@ use Throwable;
 class PullRequestFeedback
 {
     /** People who can push to the repository. Anyone else's comments are ignored, so drive-by comments on public repositories can't spend the team's budget. */
-    private const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
-
     /** Failed CI runs Pilot will answer on its own per pull request before leaving it to people. */
     public const MAX_CI_ATTEMPTS = 3;
 
@@ -43,6 +41,7 @@ class PullRequestFeedback
         private readonly AuditLogger $audit,
         private readonly ConflictResolver $conflicts,
         private readonly WorkflowService $workflows,
+        private readonly PullRequestAuthors $authors,
     ) {}
 
     /** @param array<string, mixed> $payload a pull_request_review webhook */
@@ -52,13 +51,13 @@ class PullRequestFeedback
 
         $action = $payload['action'] ?? null;
 
-        if (! in_array($action, ['submitted', 'dismissed'], true) || ! $this->trusted($review)) {
+        if (! in_array($action, ['submitted', 'dismissed'], true)) {
             return null;
         }
 
         $task = $this->openTask((int) data_get($payload, 'repository.id'), (int) data_get($payload, 'pull_request.number'), data_get($payload, 'pull_request.head.ref'));
 
-        if (! $task) {
+        if (! $task || ! $this->trusted($review, $task)) {
             return null;
         }
 
@@ -75,6 +74,19 @@ class PullRequestFeedback
             Log::info('Could not read review comments', ['task_id' => $task->id, 'error' => $e->getMessage()]);
         }
 
+        $text = $this->reviewText($task, $review, $comments);
+
+        return $text === null ? null : $this->record($task, 'review:'.$review['id'], $text, ask: $this->workflows->settingsFor($task)->answerReviews);
+    }
+
+    /**
+     * A review as it reads in the chat, or null when there is nothing to act on.
+     *
+     * @param  array<string, mixed>  $review
+     * @param  list<array{path: string, line: ?int, body: string}>  $comments
+     */
+    private function reviewText(Task $task, array $review, array $comments): ?string
+    {
         $body = trim((string) ($review['body'] ?? ''));
         $state = strtolower((string) ($review['state'] ?? ''));
 
@@ -83,7 +95,7 @@ class PullRequestFeedback
             return null;
         }
 
-        $who = '@'.data_get($review, 'user.login', 'someone');
+        $who = '@'.(data_get($review, 'user.login') ?: 'someone');
         $heading = match ($state) {
             'changes_requested' => "{$who} requested changes",
             'approved' => "{$who} approved, with comments",
@@ -101,7 +113,63 @@ class PullRequestFeedback
             $text .= "\n\n**{$where}:**\n".$this->quote($comment['body']);
         }
 
-        return $this->record($task, 'review:'.$review['id'], $this->unanswered($text, $task), ask: $this->workflows->settingsFor($task)->answerReviews);
+        return $this->unanswered($text, $task);
+    }
+
+    /**
+     * Brings in every review and comment on the pull request that hasn't reached the chat yet, for
+     * when GitHub didn't send the webhook (events not subscribed, a lost delivery). Called with the
+     * regular pull request check, so comments arrive within minutes either way. The agent is asked
+     * once for the lot. Returns how many were brought in.
+     */
+    public function catchUp(Task $task): int
+    {
+        $task->loadMissing('repository.installation', 'project.organisation');
+        $installationId = (int) $task->repository->installation->installation_id;
+        $fullName = $task->repository->full_name;
+
+        try {
+            $reviews = $this->github->pullRequestReviews($installationId, $fullName, $task->pull_request_number);
+            $code = collect($this->github->pullRequestCodeComments($installationId, $fullName, $task->pull_request_number));
+            $conversation = $this->github->pullRequestConversation($installationId, $fullName, $task->pull_request_number);
+        } catch (Throwable $e) {
+            Log::info('Could not read pull request comments', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+
+            return 0;
+        }
+
+        $known = $task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->whereNotNull('external_id')->pluck('external_id')->flip();
+        $new = collect();
+
+        foreach ($reviews as $review) {
+            if (isset($known['review:'.$review['id']]) || ! in_array($review['state'], ['approved', 'changes_requested', 'commented'], true)) {
+                continue;
+            }
+
+            $comments = $code->where('review_id', $review['id'])->values()->all();
+
+            if (($text = $this->reviewText($task, $review, $comments)) !== null && $this->trusted($review, $task)) {
+                $new->push(['at' => (string) $review['submitted_at'], 'id' => 'review:'.$review['id'], 'text' => $text]);
+            }
+        }
+
+        foreach ($conversation as $comment) {
+            if (isset($known['comment:'.$comment['id']]) || trim($comment['body']) === '') {
+                continue;
+            }
+
+            if ($this->trusted($comment, $task)) {
+                $new->push(['at' => (string) $comment['created_at'], 'id' => 'comment:'.$comment['id'], 'text' => $this->commentText($task, $comment)]);
+            }
+        }
+
+        $recorded = $new->sortBy('at')->filter(fn (array $item) => $this->record($task, $item['id'], $item['text'], ask: false) !== null)->count();
+
+        if ($recorded > 0 && $this->workflows->settingsFor($task)->answerReviews && ! $this->busy($task)) {
+            $this->tasks->askAgent($task);
+        }
+
+        return $recorded;
     }
 
     /**
@@ -140,22 +208,25 @@ class PullRequestFeedback
         $comment = (array) ($payload['comment'] ?? []);
 
         // Issue comments arrive for issues too; only those on a pull request matter here.
-        if (($payload['action'] ?? null) !== 'created' || ! data_get($payload, 'issue.pull_request') || ! $this->trusted($comment)) {
+        if (($payload['action'] ?? null) !== 'created' || ! data_get($payload, 'issue.pull_request')) {
             return null;
         }
 
         $task = $this->openTask((int) data_get($payload, 'repository.id'), (int) data_get($payload, 'issue.number'));
-        $body = trim((string) ($comment['body'] ?? ''));
 
-        if (! $task || $body === '') {
+        if (! $task || trim((string) ($comment['body'] ?? '')) === '' || ! $this->trusted($comment, $task)) {
             return null;
         }
 
-        $who = '@'.data_get($comment, 'user.login', 'someone');
+        return $this->record($task, 'comment:'.$comment['id'], $this->commentText($task, $comment), ask: $this->workflows->settingsFor($task)->answerReviews);
+    }
 
-        $text = "**{$who} commented** on [pull request #{$task->pull_request_number}]({$task->pull_request_url}).\n\n".$this->quote($body);
+    /** @param array<string, mixed> $comment */
+    private function commentText(Task $task, array $comment): string
+    {
+        $who = '@'.(data_get($comment, 'user.login') ?: 'someone');
 
-        return $this->record($task, 'comment:'.$comment['id'], $this->unanswered($text, $task), ask: $this->workflows->settingsFor($task)->answerReviews);
+        return $this->unanswered("**{$who} commented** on [pull request #{$task->pull_request_number}]({$task->pull_request_url}).\n\n".$this->quote(trim((string) $comment['body'])), $task);
     }
 
     /** @param array<string, mixed> $payload a check_suite webhook */
@@ -417,10 +488,9 @@ class PullRequestFeedback
     }
 
     /** @param array<string, mixed> $author a review or comment */
-    private function trusted(array $author): bool
+    private function trusted(array $author, Task $task): bool
     {
-        return data_get($author, 'user.type') !== 'Bot'
-            && in_array($author['author_association'] ?? null, self::TRUSTED_ASSOCIATIONS, true);
+        return $this->authors->trusted($author, $task->repository);
     }
 
     /** @param array{id: int, name: string, app: string, title: string, summary: string, text: string} $run */

@@ -115,6 +115,9 @@ class PullRequestSync
 
         // Checks are read here too, so the task shows failures even when no webhook arrives.
         $this->feedback->checkHead($task, $pr['head_sha']);
+
+        // Reviews and comments too, so none are missed when GitHub doesn't send the webhook.
+        $this->feedback->catchUp($task->refresh());
     }
 
     /** Checks every open pull request Pilot opened, for merges and conflicts nobody has looked at. Returns how many were checked. */

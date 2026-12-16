@@ -37,6 +37,7 @@ class User extends Authenticatable
             'last_seen_at' => 'datetime',
             'email_when_needed' => 'boolean',
             'blocked_at' => 'datetime',
+            'erased_at' => 'datetime',
         ];
     }
 
@@ -69,6 +70,12 @@ class User extends Authenticatable
     public function isBlocked(): bool
     {
         return $this->blocked_at !== null;
+    }
+
+    // Erased accounts are anonymised, not deleted, so the audit trail keeps pointing at a row.
+    public function isErased(): bool
+    {
+        return $this->erased_at !== null;
     }
 
     /** @return BelongsToMany<Organisation, $this, Membership, 'membership'> */

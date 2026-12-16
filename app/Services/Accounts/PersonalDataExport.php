@@ -1,0 +1,93 @@
+<?php
+
+namespace App\Services\Accounts;
+
+use App\Models\AuditEvent;
+use App\Models\ChatImage;
+use App\Models\GitLabConnection;
+use App\Models\JiraConnection;
+use App\Models\SupportRequest;
+use App\Models\Task;
+use App\Models\TaskMessage;
+use App\Models\TaskNote;
+use App\Models\User;
+
+/**
+ * Everything Pilot holds about one person, for a GDPR access request. Tokens and password hashes are
+ * left out: they are credentials, not information about the person, and must never leave Pilot.
+ */
+class PersonalDataExport
+{
+    /** @return array<string, mixed> */
+    public function build(User $user): array
+    {
+        $date = fn ($value) => $value?->toIso8601String();
+
+        return [
+            'exported_at' => now()->toIso8601String(),
+            'account' => [
+                'name' => $user->name,
+                'email' => $user->email,
+                'email_when_needed' => (bool) $user->email_when_needed,
+                'github_username' => $user->github_username,
+                'github_linked_at' => $date($user->github_linked_at),
+                'created_at' => $date($user->created_at),
+                'last_seen_at' => $date($user->last_seen_at),
+            ],
+            'teams' => $user->organisations()->orderBy('name')->get()->map(fn ($team) => [
+                'name' => $team->name,
+                'personal' => (bool) $team->personal,
+                'role' => $team->membership->role->value,
+                'joined_at' => $date($team->membership->created_at),
+            ])->all(),
+            'connections' => [
+                'jira' => JiraConnection::with('organisation')->where('user_id', $user->id)->get()->map(fn ($c) => [
+                    'team' => $c->organisation?->name,
+                    'connected_at' => $date($c->created_at),
+                ])->all(),
+                'gitlab' => GitLabConnection::with('organisation')->where('user_id', $user->id)->get()->map(fn ($c) => [
+                    'team' => $c->organisation?->name,
+                    'host' => $c->host,
+                    'username' => $c->gitlab_username,
+                    'connected_at' => $date($c->created_at),
+                ])->all(),
+            ],
+            'tasks_started' => Task::withTrashed()->with('project')->where('created_by', $user->id)->orderBy('id')->get()->map(fn ($t) => [
+                'project' => $t->project?->name,
+                'title' => $t->title,
+                'description' => $t->description,
+                'status' => $t->status,
+                'created_at' => $date($t->created_at),
+            ])->all(),
+            'chat_messages' => TaskMessage::with('task')->where('user_id', $user->id)->where('role', TaskMessage::ROLE_USER)->orderBy('id')->get()->map(fn ($m) => [
+                'task' => $m->task?->title,
+                'body' => $m->body,
+                'sent_at' => $date($m->created_at),
+            ])->all(),
+            'chat_images' => ChatImage::with('task')->where('user_id', $user->id)->orderBy('id')->get()->map(fn ($i) => [
+                'task' => $i->task?->title,
+                'filename' => $i->filename,
+                'type' => $i->mime_type,
+                'size' => $i->size,
+                'sent_at' => $date($i->created_at),
+            ])->all(),
+            'task_notes' => TaskNote::with('task')->where('user_id', $user->id)->orderBy('id')->get()->map(fn ($n) => [
+                'task' => $n->task?->title,
+                'body' => $n->body,
+                'written_at' => $date($n->created_at),
+            ])->all(),
+            'support_requests' => SupportRequest::where('user_id', $user->id)->orderBy('id')->get()->map(fn ($r) => [
+                'topic' => $r->topic,
+                'subject' => $r->subject,
+                'body' => $r->body,
+                'sent_at' => $date($r->created_at),
+            ])->all(),
+            // Only what they did and when: metadata can name other people, whose data isn't theirs to receive.
+            'activity' => AuditEvent::with('organisation')->where('actor_id', $user->id)->orderBy('id')->get()->map(fn ($e) => [
+                'action' => $e->action,
+                'team' => $e->organisation?->name,
+                'at' => $date($e->created_at),
+            ])->all(),
+        ];
+    }
+}

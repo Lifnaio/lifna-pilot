@@ -253,7 +253,7 @@ class PlanImplementer
             throw $e;
         }
 
-        $task->update(['status' => Task::STATUS_PR_OPEN, 'branch' => $branch, 'pull_request_number' => $pr['number'], 'pull_request_url' => $pr['url'],
+        $task->update(['status' => Task::STATUS_PR_OPEN, 'branch' => $branch, 'pull_request_number' => $pr['number'], 'pull_request_url' => $pr['url'], 'pull_request_draft' => $pr['draft'],
             // Ticket comments from now on are feedback on this pull request.
             'jira_comments_since' => $task->source === Task::SOURCE_JIRA ? now() : null]);
         $this->followThrough->reached($task, JiraProjectLink::STAGE_PR_OPENED);
@@ -357,7 +357,7 @@ class PlanImplementer
             throw $this->gitlabRefusal($e, $connection) ?? $e;
         }
 
-        $task->update(['status' => Task::STATUS_PR_OPEN, 'branch' => $branch, 'pull_request_number' => $mergeRequest['number'], 'pull_request_url' => $mergeRequest['url']]);
+        $task->update(['status' => Task::STATUS_PR_OPEN, 'branch' => $branch, 'pull_request_number' => $mergeRequest['number'], 'pull_request_url' => $mergeRequest['url'], 'pull_request_draft' => $mergeRequest['draft']]);
         $this->followThrough->reached($task, JiraProjectLink::STAGE_PR_OPENED);
 
         return "I've opened [merge request !{$mergeRequest['number']}]({$mergeRequest['url']}) on `{$branch}` as {$connection->gitlab_username}, with these changes:\n\n"

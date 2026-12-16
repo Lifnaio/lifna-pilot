@@ -304,7 +304,7 @@ class GitHubApp
         return (string) $commit;
     }
 
-    /** @return array{state: string, merged: bool, merged_at: ?string, merged_by: ?string, head_sha: ?string, head_ref: ?string, base_ref: ?string, mergeable: ?bool}|null */
+    /** @return array{state: string, merged: bool, merged_at: ?string, merged_by: ?string, head_sha: ?string, head_ref: ?string, base_ref: ?string, mergeable: ?bool, draft: bool}|null */
     public function pullRequest(int $installationId, string $fullName, int $number): ?array
     {
         $response = $this->repo($installationId)->get("/repos/{$fullName}/pulls/{$number}");
@@ -323,6 +323,7 @@ class GitHubApp
             'head_sha' => $pr['head']['sha'] ?? null,
             'head_ref' => $pr['head']['ref'] ?? null,
             'base_ref' => $pr['base']['ref'] ?? null,
+            'draft' => (bool) ($pr['draft'] ?? false),
             // Null while GitHub is still working it out after a push.
             'mergeable' => $pr['mergeable'] ?? null,
         ];
@@ -496,7 +497,7 @@ class GitHubApp
         $this->repo($installationId)->post("/repos/{$fullName}/issues/{$number}/comments", ['body' => $body])->throw();
     }
 
-    /** @return array{number: int, url: string} */
+    /** @return array{number: int, url: string, draft: bool} */
     public function openPullRequest(int $installationId, string $fullName, string $head, string $base, string $title, string $body, bool $draft = true): array
     {
         $api = $this->repo($installationId);
@@ -505,12 +506,12 @@ class GitHubApp
 
         // Some plans don't allow draft pull requests on private repositories; open a normal one instead.
         if ($draft && $response->status() === 422 && str_contains(strtolower($response->body()), 'draft')) {
-            $response = $api->post("/repos/{$fullName}/pulls", [...$payload, 'draft' => false]);
+            $response = $api->post("/repos/{$fullName}/pulls", $payload = [...$payload, 'draft' => false]);
         }
 
         $response->throw();
 
-        return ['number' => (int) $response->json('number'), 'url' => (string) $response->json('html_url')];
+        return ['number' => (int) $response->json('number'), 'url' => (string) $response->json('html_url'), 'draft' => (bool) ($response->json('draft') ?? $payload['draft'])];
     }
 
     /** @return array{number: int, title: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string} */

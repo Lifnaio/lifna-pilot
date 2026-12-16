@@ -2,12 +2,13 @@
     use App\Services\Hosting\HostingEnvironment;
     use App\Services\Hosting\PreviewFinder;
     $environment = $preview['environment'];
+    $pullRequestName = ($task->repository?->isGitLab() ? 'merge request !' : 'pull request #').$task->pull_request_number;
 @endphp
 @if ($preview['state'] !== PreviewFinder::NOT_LINKED && ! $task->isTriage())
     <x-lifna::card title="Preview site" :subtitle="$preview['site'] && $preview['site'] !== $preview['provider'] ? 'On '.$preview['provider'].' · '.$preview['site'] : 'On '.$preview['provider']" data-preview-state="{{ $preview['state'] }}">
         @if ($preview['state'] === PreviewFinder::FOUND)
             @php
-                [$tone, $label] = match ($environment->status) {
+                [$tone, $label] = $preview['waiting_for'] ? ['neutral', 'Not built yet'] : match ($environment->status) {
                     HostingEnvironment::STATUS_ACTIVE => $environment->lastDeploySucceeded === false ? ['danger', 'Last deploy failed'] : ['success', 'Live'],
                     HostingEnvironment::STATUS_BUILDING => ['running', 'Deploying'],
                     HostingEnvironment::STATUS_PAUSED => ['warning', 'Paused'],
@@ -28,7 +29,9 @@
                 @else
                     <p class="flex items-start gap-1 break-all font-mono text-xs text-slate-500"><iconify-icon icon="lucide:git-branch" class="mt-0.5 shrink-0"></iconify-icon> {{ $environment->name }}</p>
                 @endif
-                @if ($environment->status === HostingEnvironment::STATUS_INACTIVE)
+                @if ($preview['waiting_for'])
+                    @include('tasks.partials.preview-waiting')
+                @elseif ($environment->status === HostingEnvironment::STATUS_INACTIVE)
                     <p class="text-xs text-slate-600" data-preview-inactive>{{ $preview['provider'] }} has this environment but it's switched off, so there's no site to open.
                         @if ($environment->consoleUrl)
                             <a href="{{ $environment->consoleUrl }}" target="_blank" rel="noopener noreferrer" class="font-medium text-purple-700 hover:underline">Activate it in {{ $preview['provider'] }}</a> to build it.
@@ -59,6 +62,8 @@
                     </a>
                 @endif
             </div>
+        @elseif ($preview['waiting_for'])
+            @include('tasks.partials.preview-waiting')
         @elseif ($preview['state'] === PreviewFinder::WAITING)
             <p class="text-sm text-slate-600">The preview appears here once Pilot opens a pull request and {{ $preview['provider'] }} builds it.</p>
         @elseif ($preview['state'] === PreviewFinder::NOT_FOUND)

@@ -13,7 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       mysql:
-        image: mysql:8.0
+        # AWS's mirror of the official image: Docker Hub rate-limits shared runners' anonymous pulls.
+        image: public.ecr.aws/docker/library/mysql:8.0
         env:
           MYSQL_DATABASE: pilot
           MYSQL_ROOT_PASSWORD: password

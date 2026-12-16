@@ -720,6 +720,7 @@ test('approving a plan writes the files and opens a draft pull request', functio
     expect($task->status)->toBe(Task::STATUS_PR_OPEN)
         ->and($task->pull_request_number)->toBe(7)
         ->and($task->pull_request_url)->toBe('https://github.com/acme/shop/pull/7')
+        ->and($task->pull_request_draft)->toBeTrue()
         ->and($task->branch)->toBe("pilot/task-{$task->id}-docs");
 
     $last = $task->messages()->reorder('id', 'desc')->first();
@@ -804,6 +805,7 @@ test('approving a plan on a GitLab repository commits the files and opens a draf
     expect($task->status)->toBe(Task::STATUS_PR_OPEN)
         ->and($task->pull_request_number)->toBe(5)
         ->and($task->pull_request_url)->toBe('https://git.drupalcode.org/project/shop/-/merge_requests/5')
+        ->and($task->pull_request_draft)->toBeTrue()
         ->and($task->branch)->toBe("pilot/task-{$task->id}-docs");
 
     $last = $task->messages()->reorder('id', 'desc')->first();
@@ -986,7 +988,7 @@ test('a draft pull request falls back to a normal one when drafts are not allowe
 
     $pr = app(GitHubApp::class)->openPullRequest(1, 'acme/nodraft', 'pilot/x', 'main', 'T', 'B');
 
-    expect($pr)->toBe(['number' => 8, 'url' => 'https://github.com/acme/nodraft/pull/8']);
+    expect($pr)->toBe(['number' => 8, 'url' => 'https://github.com/acme/nodraft/pull/8', 'draft' => false]);
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/acme/nodraft/pulls') && $r['draft'] === false);
 });
 

@@ -226,8 +226,8 @@ test('a failed deploy, a missing environment and an unreachable Upsun each read 
     fakeUpsun([upsunEnvironment(['deployment_state' => ['last_deployment_successful' => false]])]);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $failed]))->assertSee('Last deploy failed');
-    $this->get(route('projects.tasks.show', [$project, $missing]))->assertSee('no environment for this pull request');
-    $this->get(route('projects.tasks.show', [$project, $waiting]))->assertSee('once Pilot opens a pull request');
+    $this->get(route('projects.tasks.show', [$project, $missing]))->assertSee("Upsun hasn't built a preview for pull request #99", false);
+    $this->get(route('projects.tasks.show', [$project, $waiting]))->assertSee('builds the preview once Pilot opens one');
 
     Http::fake([UpsunProvider::AUTH_URL => fn () => throw new ConnectionException('down')]);
     $unreachable = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'pull_request_number' => 7]);
@@ -268,12 +268,12 @@ test('a GitLab branch links to its tree on the GitLab host', function () {
     expect($repository->branchUrl('feature/cart #2'))->toBe('https://gitlab.example.com/acme/shop/-/tree/feature/cart%20%232');
 });
 
-test('a switched-off environment says why there is nothing to open and how to start it', function () {
+test('a switched-off pull request environment says why there is nothing to open and how to start it', function () {
     [$user, $organisation, $project, $repository] = upsunTeam();
     connectUpsun($organisation);
     linkUpsun($repository);
-    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'pilot/7-banner']);
-    fakeUpsun([upsunEnvironment(['id' => 'pilot/7-banner', 'name' => 'pilot/7-banner', 'status' => 'inactive', 'is_pr' => false])], organisationStatus: 403);
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'pilot/7-banner', 'pull_request_number' => 7, 'pull_request_draft' => false]);
+    fakeUpsun([upsunEnvironment(['id' => 'pr-7', 'name' => 'pr-7', 'status' => 'inactive'])], organisationStatus: 403);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
@@ -281,8 +281,49 @@ test('a switched-off environment says why there is nothing to open and how to st
         ->assertSee('it\'s switched off, so there\'s no site to open', false)
         ->assertSee('Activate it in Upsun')
         // The token couldn't read the organisation, so its ID stands in for the name, as the Upsun CLI does.
-        ->assertSee('href="https://console.upsun.com/01ACMEORG/'.UPSUN_PROJECT.'/pilot%2F7-banner"', false)
+        ->assertSee('href="https://console.upsun.com/01ACMEORG/'.UPSUN_PROJECT.'/pr-7"', false)
         ->assertDontSee('Open preview');
+});
+
+test('a draft pull request says Upsun builds the preview once it is ready for review, and links the pull request', function () {
+    [$user, $organisation, $project, $repository] = upsunTeam();
+    connectUpsun($organisation);
+    linkUpsun($repository);
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'pilot/task-5-on-hold', 'pull_request_number' => 5,
+        'pull_request_url' => 'https://github.com/acme/auctioneer/pull/5', 'pull_request_draft' => true]);
+    // Upsun keeps a switched-off environment for every branch; the pull request's own one only appears once it's built.
+    fakeUpsun([upsunEnvironment(['id' => 'pilot/task-5-on-hold', 'name' => 'pilot/task-5-on-hold', 'status' => 'inactive', 'is_pr' => false])]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()
+        ->assertSee('Not built yet')
+        ->assertDontSee('Not active')
+        ->assertSee('data-preview-waiting="draft"', false)
+        ->assertSee('<a href="https://github.com/acme/auctioneer/pull/5" target="_blank" rel="noopener noreferrer" class="font-medium text-purple-700 hover:underline">Pull request #5</a> is still a draft.', false)
+        ->assertSee('Upsun builds the preview once it\'s marked ready for review.', false)
+        ->assertDontSee('switched off')
+        ->assertDontSee('Activate it in Upsun');
+});
+
+test('without a pull request, or with one ready for review that Upsun has not built, the card says so', function () {
+    [$user, $organisation, $project, $repository] = upsunTeam();
+    connectUpsun($organisation);
+    linkUpsun($repository);
+    $none = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'pilot/7-banner']);
+    $ready = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'pilot/8-footer', 'pull_request_number' => 8,
+        'pull_request_url' => 'https://github.com/acme/auctioneer/pull/8', 'pull_request_draft' => false]);
+    fakeUpsun([upsunEnvironment(['id' => 'pilot/7-banner', 'name' => 'pilot/7-banner', 'status' => 'inactive', 'is_pr' => false])]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $none]))
+        ->assertOk()
+        ->assertSee('There\'s no pull request yet. Upsun builds the preview once Pilot opens one and it\'s ready for review.', false)
+        ->assertDontSee('switched off');
+
+    $this->get(route('projects.tasks.show', [$project, $ready]))
+        ->assertOk()
+        ->assertSee('data-preview-waiting="ready"', false)
+        ->assertSee('href="https://github.com/acme/auctioneer/pull/8"', false)
+        ->assertSee('once the pull request is ready for review');
 });
 
 test('an unreachable Upsun Console lookup still shows the preview, without the Console links', function () {

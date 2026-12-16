@@ -20,6 +20,12 @@ class PreviewFinder
 
     public const FOUND = 'found';
 
+    public const WAIT_NO_PULL_REQUEST = 'no_pull_request';
+
+    public const WAIT_DRAFT = 'draft';
+
+    public const WAIT_READY = 'ready';
+
     // Long enough that reloading a task page doesn't call the platform each time, short enough to catch a finished deploy.
     private const CACHE_SECONDS = 60;
 
@@ -31,7 +37,7 @@ class PreviewFinder
         return $task->repository?->hosting_site_id ? $this->providers->find($task->repository->hosting_provider) : null;
     }
 
-    /** @return array{state: string, provider: ?string, site: ?string, environment: ?HostingEnvironment} */
+    /** @return array{state: string, provider: ?string, site: ?string, environment: ?HostingEnvironment, waiting_for: ?string} */
     public function for(Task $task): array
     {
         $repository = $task->repository;
@@ -41,7 +47,7 @@ class PreviewFinder
             return $this->result(self::NOT_LINKED);
         }
 
-        $result = fn (string $state, ?HostingEnvironment $environment = null) => $this->result($state, $provider->name(), $repository->hosting_site_name, $environment);
+        $result = fn (string $state, ?HostingEnvironment $environment = null) => $this->result($state, $provider->name(), $repository->hosting_site_name, $environment, $this->pullRequestWait($task, $provider, $state, $environment));
 
         // Always the repository's own team: a repository can't borrow another team's token.
         $connection = $repository->project->organisation->hostingConnections()->where('provider', $provider->key())->first();
@@ -72,9 +78,32 @@ class PreviewFinder
         return $result($environment ? self::FOUND : self::NOT_FOUND, $environment);
     }
 
-    /** @return array{state: string, provider: ?string, site: ?string, environment: ?HostingEnvironment} */
-    private function result(string $state, ?string $provider = null, ?string $site = null, ?HostingEnvironment $environment = null): array
+    /**
+     * What a pull request preview is waiting for, on a platform that builds one per pull request.
+     * Upsun does, and can be set to skip drafts, so until the pull request's own environment is
+     * running, the branch's environment (which Upsun keeps switched off) says nothing useful.
+     * Vallic Cloud and Lifna build per branch, so they get null.
+     */
+    private function pullRequestWait(Task $task, HostingProvider $provider, string $state, ?HostingEnvironment $environment): ?string
     {
-        return ['state' => $state, 'provider' => $provider, 'site' => $site, 'environment' => $environment];
+        if ($provider->key() !== 'upsun' || ! in_array($state, [self::WAITING, self::NOT_FOUND, self::FOUND], true)) {
+            return null;
+        }
+
+        if ($environment && ($environment->status !== HostingEnvironment::STATUS_INACTIVE || $environment->name === 'pr-'.$task->pull_request_number)) {
+            return null;
+        }
+
+        return match (true) {
+            ! $task->pull_request_number => self::WAIT_NO_PULL_REQUEST,
+            $task->pull_request_draft === true => self::WAIT_DRAFT,
+            default => self::WAIT_READY,
+        };
+    }
+
+    /** @return array{state: string, provider: ?string, site: ?string, environment: ?HostingEnvironment, waiting_for: ?string} */
+    private function result(string $state, ?string $provider = null, ?string $site = null, ?HostingEnvironment $environment = null, ?string $waitingFor = null): array
+    {
+        return ['state' => $state, 'provider' => $provider, 'site' => $site, 'environment' => $environment, 'waiting_for' => $waitingFor];
     }
 }

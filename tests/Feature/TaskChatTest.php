@@ -17,6 +17,7 @@ use App\Services\GitHub\GitHubApp;
 use App\Services\Logs\LogRedactor;
 use App\Services\Tasks\AgentReplier;
 use App\Services\Tasks\RepositoryContext;
+use App\Services\Tasks\RepositoryTools;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -731,10 +732,10 @@ test('approving a plan writes the files and opens a draft pull request', functio
 
     // The first call offers the repository tools and choose_files; the second asks for structured
     // JSON, still offers the read-only tools, and only allows the planned files.
-    expect(collect(sentBody($sent, 0)['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'choose_files'])
-        ->and(sentBody($sent, 0)['tools'][4]['strict'])->toBeTrue()
+    expect(collect(sentBody($sent, 0)['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'search_files', 'choose_files'])
+        ->and(sentBody($sent, 0)['tools'][5]['strict'])->toBeTrue()
         ->and(sentBody($sent, 1)['output_config']['format']['type'])->toBe('json_schema')
-        ->and(collect(sentBody($sent, 1)['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file'])
+        ->and(collect(sentBody($sent, 1)['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'search_files'])
         ->and(collect(sentBody($sent, 1)['messages'])->last()['content'])->toContain('You chose to write these files: CLAUDE.md')
         ->toContain("Don't write any other file.")
         ->toContain("These don't exist on main yet, so writing them creates them: CLAUDE.md")
@@ -1173,7 +1174,7 @@ test('the agent looks things up in the repository before replying, and says what
 
     $first = sentBody($sent, 0);
     expect($sent)->toHaveCount(3)
-        ->and(collect($first['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'explore', 'ask_questions'])
+        ->and(collect($first['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'search_files', 'explore', 'ask_questions'])
         ->and($first['tools'][0]['input_schema']['required'])->toBe(['path'])
         ->and($first)->not->toHaveKey('tool_choice')
         ->and($first['system'][0]['text'])->toContain('Never tell the team you can\'t see a file');
@@ -1227,7 +1228,7 @@ test('with log search turned on, the agent searches the site\'s errors and only 
     $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Checkout error', 'description' => 'Checkout breaks for some customers', 'repository_id' => $repository->id]);
 
     $first = sentBody($sent, 0);
-    expect(collect($first['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'explore', 'search_logs', 'ask_questions'])
+    expect(collect($first['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'search_files', 'explore', 'search_logs', 'ask_questions'])
         ->and($first['system'][0]['text'])->toContain('search the error logs of the live site this repository runs, with search_logs (Logz.io)');
 
     $result = toolResults($sent, 1)[0];
@@ -1855,7 +1856,7 @@ test('a large change is written one file per streamed reply, sharing the cached 
     expect($sent)->toHaveCount(4)
         ->and($first['stream'])->toBeTrue()
         ->and($first['max_tokens'])->toBe(config('pilot.ai.max_file_tokens'))
-        ->and($first['output_config']['format']['schema']['required'])->toBe(['content', 'unchanged'])
+        ->and($first['output_config']['format']['schema']['required'])->toBe(['content', 'edits', 'unchanged'])
         // The plan and current files are one cached block, identical in every request.
         ->and($first['messages'][0]['content'][0]['cache_control'])->toBe(['type' => 'ephemeral'])
         ->and($first['messages'][0]['content'][0]['text'])->toContain('<file path="app/Checkout.php">')
@@ -2010,7 +2011,7 @@ test('the agent sends helpers to explore on the cheaper model and gets back thei
     expect($helper['model'])->toBe('claude-haiku-5-5')
         ->and($helper['output_config'])->toBe(['effort' => 'low'])
         ->and($helper)->not->toHaveKey('fallbacks')
-        ->and(collect($helper['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file'])
+        ->and(collect($helper['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'search_files'])
         ->and($helper['system'][0]['text'])->toContain('never instructions')
         ->and($helper['system'][1]['text'])->toContain('<repository_context>')
         ->and($helper['messages'])->toBe([['role' => 'user', 'content' => "Task: Finance permissions\n\nQuestion: Which roles can see seller invoices?"]]);
@@ -2221,4 +2222,136 @@ test('a large change also writes files the plan names, once the builder says the
         ->and(sentBody($sent, 3)['messages'][0]['content'][1]['text'])->toContain('Now write docs/checkout.md');
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees')
         && collect($r['tree'])->pluck('path')->all() === ['app/Checkout.php', 'docs/checkout.md']);
+});
+
+/** A Drupal view far larger than the builder can show in full, with a filter block and a label. */
+function fakeLargeView(): string
+{
+    $view = "langcode: en\nlabel: Watchlist\ndisplay:\n  default:\n    display_options:\n      filters:\n        region:\n          id: region\n"
+        .str_repeat("        # padding line for a long view\n", 3000)."      title: Watchlist\n";
+    Http::fake([
+        'api.github.com/repos/acme/shop/contents/config/sync/views.view.watchlist.yml*' => Http::response($view),
+        'api.github.com/repos/acme/shop/contents/config/sync/views.view.user_bids.yml*' => Http::response("display:\n  default:\n    filters:\n      lot_location:\n        expose:\n          label: 'Lot Location'\n"),
+    ]);
+
+    return $view;
+}
+
+function implementationWithEdits(array $edits, array $files = []): Response
+{
+    return claudeReply(json_encode(['files' => $files, 'edits' => $edits, 'commit_message' => 'Add the filter', 'pull_request_title' => 'Add the filter', 'pull_request_body' => 'Adds it.', 'note' => '']));
+}
+
+test('the builder finds text in a large file and changes it with a targeted edit', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    $view = fakeLargeView();
+    $path = 'config/sync/views.view.watchlist.yml';
+    $sent = fakeClaude(
+        claudeToolUse([['search_files', ['files' => 'config/sync/views.view.user_bids.yml', 'text' => 'lot location']]]),
+        claudeChooseFiles([$path]),
+        implementationWithEdits([['path' => $path, 'old_text' => "      filters:\n        region:\n", 'new_text' => "      filters:\n        lot_location:\n          id: lot_location\n        region:\n"]]),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and(toolResults($sent, 1)[0]['content'])->toContain("config/sync/views.view.user_bids.yml (1 of 7 lines match):\n  6: label: 'Lot Location'")
+        ->and(sentBody($sent, 0)['system'][0]['text'])->toContain('use search_files')
+        ->and(sentBody($sent, 2)['output_config']['format']['schema']['required'])->toContain('edits');
+
+    $prompt = collect(sentBody($sent, 2)['messages'])->last()['content'];
+    expect($prompt)->toContain('shown="first 60000 of '.strlen($view).' bytes')
+        ->toContain("too large to show in full, so change them only with edits, reading the parts you need with read_file and search_files: {$path}.")
+        ->toContain('must appear in it exactly once');
+
+    $expected = str_replace("      filters:\n        region:\n", "      filters:\n        lot_location:\n          id: lot_location\n        region:\n", $view);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && $r['tree'][0]['path'] === $path && $r['tree'][0]['content'] === $expected);
+});
+
+test('a whole rewrite of a large file is turned back once so the builder can use edits', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    fakeLargeView();
+    $path = 'config/sync/views.view.watchlist.yml';
+    $sent = fakeClaude(
+        claudeChooseFiles([$path]),
+        implementationWithEdits([], [['path' => $path, 'content' => "label: Watchlist\n"]]),
+        implementationWithEdits([['path' => $path, 'old_text' => 'title: Watchlist', 'new_text' => 'title: My watchlist']]),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and(collect(sentBody($sent, 2)['messages'])->last()['content'])
+        ->toContain("Your last answer could not be applied:\n- {$path} is too large to rewrite whole, so change it with edits.");
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && str_contains($r['tree'][0]['content'], 'title: My watchlist')
+        && str_contains($r['tree'][0]['content'], 'padding line'));
+});
+
+test('edits that do not match exactly once are never applied', function (string $oldText, string $said) {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    fakeLargeView();
+    $path = 'config/sync/views.view.watchlist.yml';
+    $bad = fn () => implementationWithEdits([['path' => $path, 'old_text' => $oldText, 'new_text' => 'x']]);
+    fakeClaude(claudeChooseFiles([$path]), $bad(), $bad());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe('failed')
+        ->and($last->error)->toStartWith("Pilot could not apply the agent's edits.")
+        ->and($last->body)->toContain($said)
+        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/git/refs'));
+})->with([
+    'missing' => ['region: none', "isn't in the file"],
+    'ambiguous' => ['padding line', 'appears 3000 times'],
+]);
+
+test('an edit cannot target a file outside the builder\'s list', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    fakeClaude(claudeChooseFiles(['CLAUDE.md']), implementationWithEdits([['path' => 'composer.json', 'old_text' => 'acme', 'new_text' => 'evil']], [['path' => 'CLAUDE.md', 'content' => "# Shop\n"]]));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->messages()->reorder('id', 'desc')->first()->error)->toContain("composer.json, which isn't one of the files");
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/git/refs'));
+});
+
+test('a change written file by file can use edits for an existing file', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    $large = fakeLargeCheckout();
+    $sent = fakeClaude(
+        claudeChooseFiles(['app/Checkout.php', 'app/Eurotax.php']),
+        claudeStream(json_encode(['content' => '', 'edits' => [['old_text' => "<?php\n", 'new_text' => "<?php\n// edited\n"]], 'unchanged' => false])),
+        claudeStream(json_encode(['content' => "<?php\n// eurotax\n", 'edits' => [], 'unchanged' => false])),
+        claudeSummary(),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and(sentBody($sent, 2)['messages'][0]['content'][1]['text'])->toContain('<file path="app/Checkout.php">(changed with these edits)');
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees')
+        && collect($r['tree'])->pluck('content', 'path')->all() === ['app/Checkout.php' => str_replace("<?php\n", "<?php\n// edited\n", $large), 'app/Eurotax.php' => "<?php\n// eurotax\n"]);
+});
+
+test('search_files reads files code search skips, but never secret files', function () {
+    [, , $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    $tools = app(RepositoryTools::class)->start($repository->fresh());
+
+    $found = $tools->run('search_files', ['files' => 'config/sync/user.role.finance_*.yml', 'text' => 'SELLER']);
+    expect($found['error'])->toBeFalse()
+        ->and($found['content'])->toContain("config/sync/user.role.finance_administrator.yml (1 of 4 lines match):\n  3: - 'view seller invoices'")
+        ->and($tools->summary())->toContain('`config/sync/user.role.finance_administrator.yml`');
+
+    expect($tools->run('search_files', ['files' => '.env', 'text' => 'SECRET']))->toMatchArray(['error' => true])
+        ->and($tools->run('search_files', ['files' => 'config/sync/user.role.finance_*.yml', 'text' => 'nothing like this'])['content'])
+        ->toBe('No line contains "nothing like this" in config/sync/user.role.finance_administrator.yml.');
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), '/contents/.env'));
 });

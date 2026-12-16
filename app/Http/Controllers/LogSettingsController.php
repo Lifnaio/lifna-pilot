@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Organisation;
+use App\Models\ProjectRepository;
 use App\Services\CurrentOrganisation;
 use App\Services\Logs\LogConnectionService;
 use App\Services\Logs\LogProvider;
@@ -27,6 +28,12 @@ class LogSettingsController extends Controller
             'organisation' => $organisation,
             'providers' => $this->providers->all(),
             'connections' => $organisation->logConnections()->get()->keyBy('provider'),
+            // Connecting the token isn't enough on its own, so the page shows where search is actually on.
+            'repositories' => ProjectRepository::query()
+                ->whereIn('project_id', $organisation->projects()->select('id'))
+                ->with('project')
+                ->orderBy('full_name')
+                ->get(),
         ]);
     }
 

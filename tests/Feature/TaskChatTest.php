@@ -1230,15 +1230,27 @@ test('with log search turned on, the agent searches the site\'s errors and only 
         ->and(AuditEvent::where('action', 'logs.searched')->sole()->metadata['text'])->toBe('Checkout');
 });
 
-test('without log search turned on, the agent gets no log tool', function () {
+test('without log search turned on, the agent gets no log tool and says it is off for this repository', function () {
     [$user, $project, $repository] = taskTeam();
     $project->organisation->logConnections()->create(['provider' => 'logzio', 'region' => 'uk', 'credential' => 'logzio-token-abcdefghijklmnop', 'credential_hint' => 'mnop', 'verified_at' => now()]);
     $sent = fakeClaude(claudeReply('Which page?'));
 
     $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Checkout error', 'description' => 'Checkout breaks', 'repository_id' => $repository->id]);
 
+    $system = sentBody($sent, 0)['system'][0]['text'];
     expect(collect(sentBody($sent, 0)['tools'])->pluck('name')->all())->not->toContain('search_logs')
-        ->and(sentBody($sent, 0)['system'][0]['text'])->not->toContain('search_logs');
+        ->and($system)->not->toContain('search_logs')
+        ->toContain('The team has connected Logz.io, but log search is off for this repository')
+        ->toContain('under "Error logs on Logz.io"');
+});
+
+test('a team without a log service connected hears nothing about logs', function () {
+    [$user, $project, $repository] = taskTeam();
+    $sent = fakeClaude(claudeReply('Which page?'));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Checkout error', 'description' => 'Checkout breaks', 'repository_id' => $repository->id]);
+
+    expect(sentBody($sent, 0)['system'][0]['text'])->not->toContain('Logz.io')->not->toContain('log search');
 });
 
 test('repository tools never read secret files or leave the repository', function (string $tool, array $input) {

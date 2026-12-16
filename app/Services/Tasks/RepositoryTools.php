@@ -25,6 +25,13 @@ class RepositoryTools
 
     private const READ_WINDOW_LINES = 400;
 
+    // search_files reads every file it searches, so a pattern has to narrow things down first.
+    private const MAX_SEARCH_FILES = 20;
+
+    private const MAX_SEARCH_MATCHES = 150;
+
+    private const MAX_MATCHES_PER_FILE = 40;
+
     private const MAX_READ_BYTES = 40_000;
 
     // Across one reply, so a curious agent can't pour a whole repository into the prompt.
@@ -99,6 +106,14 @@ class RepositoryTools
                     'start_line' => ['type' => 'integer', 'minimum' => 1],
                 ], 'required' => ['path']],
             ],
+            [
+                'name' => 'search_files',
+                'description' => 'Find every line containing some text in one file, or in up to '.self::MAX_SEARCH_FILES.' files matching a find_files pattern, with line numbers. Unlike search_code it reads the files themselves, so it works for very large files such as Drupal config YAML that code search does not index. Matching ignores case. Then use read_file with start_line to read around a match.',
+                'inputSchema' => ['type' => 'object', 'properties' => [
+                    'files' => ['type' => 'string', 'description' => 'A file path, or a pattern such as config/sync/views.view.*.yml'],
+                    'text' => ['type' => 'string', 'description' => 'Plain text to look for, e.g. Lot Location'],
+                ], 'required' => ['files', 'text']],
+            ],
         ];
     }
 
@@ -116,6 +131,7 @@ class RepositoryTools
                 'find_files' => $this->findFiles((string) ($input['pattern'] ?? '')),
                 'search_code' => $this->searchCode((string) ($input['query'] ?? ''), (string) ($input['path'] ?? '')),
                 'read_file' => $this->readFile((string) ($input['path'] ?? ''), max(1, (int) ($input['start_line'] ?? 1))),
+                'search_files' => $this->searchFiles((string) ($input['files'] ?? ''), (string) ($input['text'] ?? '')),
                 default => $this->error("There is no tool called {$name}."),
             };
         } catch (RepositoryUnavailable $e) {
@@ -247,7 +263,7 @@ class RepositoryTools
         $found = $this->provider->searchCode($this->repository, $query);
 
         if ($found['items'] === []) {
-            return $this->result('No matches. Code search does not index every file, so try find_files or read_file if you know where to look.');
+            return $this->result('No matches. Code search does not index every file, and skips very large ones, so try search_files on the files you expect it in.');
         }
 
         $lines = ["{$found['total']} matching files".($found['total'] > count($found['items']) ? ', first '.count($found['items']).' shown' : '').':'];
@@ -325,6 +341,102 @@ class RepositoryTools
             : "{$path} (lines {$startLine} to {$last} of {$total}".($last < $total ? '; pass start_line '.($last + 1).' to read on' : '').')';
 
         return $this->result("<file path=\"{$path}\">\n{$header}\n".implode("\n", $window)."\n</file>");
+    }
+
+    /** @return array{content: string, error: bool} */
+    private function searchFiles(string $pattern, string $text): array
+    {
+        $pattern = trim(str_replace('\\', '/', $pattern), " \t\n/");
+        $text = trim($text);
+
+        if ($pattern === '' || strlen($pattern) > 200) {
+            return $this->error('Give a file path or a pattern such as config/sync/views.view.*.yml.');
+        }
+
+        if ($text === '' || mb_strlen($text) > 200) {
+            return $this->error('Give some text to look for, up to 200 characters.');
+        }
+
+        $tree = $this->tree ??= $this->provider->tree($this->repository, $this->ref());
+        $wildcard = str_contains($pattern, '*') || str_contains($pattern, '?');
+
+        if (! $wildcard && in_array($pattern, $tree['paths'], true)) {
+            $files = [$pattern];
+        } else {
+            $regex = $this->patternRegex($pattern);
+            $byName = ! str_contains($pattern, '/');
+            $files = array_values(array_filter($tree['paths'], fn (string $path) => preg_match($regex, $byName ? basename($path) : $path)));
+            // A very large repository's file list can be cut short, so a plain path is still tried.
+            $files = $files === [] && ! $wildcard ? [$pattern] : $files;
+        }
+
+        $files = array_values(array_filter($files, fn (string $path) => RepositoryPaths::clean($path) !== null));
+
+        if ($files === []) {
+            return $this->error("No files match {$pattern}. Use find_files to look for them.");
+        }
+
+        if (count($files) > self::MAX_SEARCH_FILES) {
+            return $this->error(count($files).' files match '.$pattern.'. Narrow the pattern to '.self::MAX_SEARCH_FILES.' files or fewer.');
+        }
+
+        if ($this->bytesRead >= self::REPLY_READ_BUDGET) {
+            return $this->error('You have read as much as one reply allows. Answer with what you have, and say what you would check next.');
+        }
+
+        $this->searches++;
+        $out = [];
+        $total = 0;
+        $missing = [];
+
+        foreach ($files as $path) {
+            $content = $this->provider->fileContent($this->repository, $path, $this->ref());
+
+            if ($content === null || str_contains(substr($content, 0, 8000), "\0")) {
+                $missing[] = $path;
+
+                continue;
+            }
+
+            $lines = explode("\n", str_replace("\r\n", "\n", $content));
+            $hits = [];
+
+            foreach ($lines as $i => $line) {
+                if (mb_stripos($line, $text) !== false) {
+                    $hits[] = '  '.($i + 1).': '.trim(mb_strcut($line, 0, 300));
+                }
+            }
+
+            if ($hits === []) {
+                continue;
+            }
+
+            $shown = array_slice($hits, 0, min(self::MAX_MATCHES_PER_FILE, self::MAX_SEARCH_MATCHES - $total));
+            $total += count($shown);
+            $out[] = "{$path} (".count($hits).' of '.count($lines).' lines match'.(count($hits) > count($shown) ? ', first '.count($shown).' shown' : '').'):';
+            array_push($out, ...$shown);
+
+            if (! in_array($path, $this->read, true)) {
+                $this->read[] = $path;
+            }
+
+            if ($total >= self::MAX_SEARCH_MATCHES) {
+                $out[] = '(more matches not shown; search for more specific text)';
+
+                break;
+            }
+        }
+
+        if ($missing === $files) {
+            return $this->error(count($files) === 1 ? "{$files[0]} does not exist on {$this->ref()} or is not a text file." : 'None of those files could be read.');
+        }
+
+        $content = $out === []
+            ? 'No line contains "'.$text.'" in '.(count($files) === 1 ? $files[0] : count($files).' files').'.'
+            : implode("\n", $out);
+        $this->bytesRead += strlen($content);
+
+        return $this->result($content);
     }
 
     private function patternRegex(string $pattern): string

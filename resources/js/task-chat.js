@@ -2,14 +2,7 @@ import { initQuestionCards } from './question-card';
 
 // Refreshes the chat while the agent is replying, and sends on Enter.
 export function initTaskChat() {
-    document.querySelectorAll('[data-submit-on-enter]').forEach((field) => {
-        field.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-                event.preventDefault();
-                field.form.requestSubmit();
-            }
-        });
-    });
+    document.querySelectorAll('[data-submit-on-enter]').forEach(sendOnEnter);
 
     const poll = async () => {
         const chat = document.getElementById('task-chat');
@@ -39,4 +32,28 @@ export function initTaskChat() {
     };
 
     setTimeout(poll, 2500);
+}
+
+function sendOnEnter(field) {
+    // Safari fires the Enter that confirms an IME candidate after compositionend, with
+    // isComposing false, so track composition ourselves and also honour keyCode 229.
+    let composing = false;
+    field.addEventListener('compositionstart', () => { composing = true; });
+    field.addEventListener('compositionend', () => { composing = false; });
+
+    field.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || event.shiftKey || event.altKey) return;
+        if (event.isComposing || composing || event.keyCode === 229) return;
+        event.preventDefault();
+
+        const form = field.form;
+        if (!form || 'sending' in form.dataset) return;
+
+        // Clicking Send, rather than requestSubmit(), runs the same path as the button and
+        // still works in browsers without requestSubmit(), where Enter used to do nothing.
+        const send = form.querySelector('[data-send]');
+        if (send) send.click();
+        else if (form.requestSubmit) form.requestSubmit();
+        else form.submit();
+    });
 }

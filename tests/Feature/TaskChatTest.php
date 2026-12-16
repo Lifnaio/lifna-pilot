@@ -538,6 +538,48 @@ test('owners and admins always approve, even with nobody chosen', function () {
     $this->actingAs($admin)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
 });
 
+test('the approvers list shows owners and admins ticked and locked, and saving leaves them as they were', function () {
+    [$dev, $project] = taskWithPlan();
+    $organisation = $project->organisation;
+    $owner = User::factory()->create(['name' => 'Olive']);
+    $admin = User::factory()->create(['name' => 'Adam']);
+    $organisation->members()->attach($owner->id, ['role' => OrganisationRole::Owner]);
+    $organisation->members()->attach($admin->id, ['role' => OrganisationRole::Admin]);
+
+    $html = $this->actingAs($admin)->get('/settings/members')
+        ->assertSeeInOrder(['Approvers', 'Olive', 'Owner · always approves', 'Adam', 'Admin · always approves', 'Sam', 'Save approvers'])
+        ->getContent();
+
+    $card = str($html)->after('Choose approvers')->before('Save approvers');
+    expect(substr_count($card, 'checked disabled'))->toBe(2)
+        ->and((string) $card)->toContain('value="'.$dev->id.'"')
+        ->and((string) $card)->not->toContain('value="'.$owner->id.'"')
+        ->and((string) $card)->not->toContain('value="'.$admin->id.'"');
+
+    $this->actingAs($admin)->put(route('settings.approvals'), ['approvers' => [$dev->id]])->assertSessionHas('status');
+
+    expect(DB::table('organisation_user')->whereIn('user_id', [$owner->id, $admin->id])->pluck('approves_plans')->filter()->all())->toBe([])
+        ->and($organisation->canApprovePlans($owner))->toBeTrue()
+        ->and($organisation->canApprovePlans($admin))->toBeTrue();
+});
+
+test('a team of only owners and admins still lists them as approvers, with nothing to save', function () {
+    [$owner] = taskTeam(OrganisationRole::Owner);
+
+    $this->actingAs($owner)->get('/settings/members')
+        ->assertSeeInOrder(['Approvers', 'Sam', 'Owner · always approves', 'Developers and reviewers you invite can be chosen here too.'])
+        ->assertDontSee('Save approvers');
+});
+
+test('another team\'s owners never show in my approvers list', function () {
+    [$admin, $project] = taskTeam(OrganisationRole::Admin);
+    $outsider = User::factory()->create(['name' => 'Ozzy Outsider']);
+    $other = Organisation::factory()->create();
+    $other->members()->attach($outsider->id, ['role' => OrganisationRole::Owner]);
+
+    $this->actingAs($admin)->get('/settings/members')->assertSee('Admin · always approves')->assertDontSee('Ozzy Outsider');
+});
+
 test('only developers and reviewers in the team can be chosen as approvers', function () {
     [$dev, $project] = taskWithPlan();
     $organisation = $project->organisation;

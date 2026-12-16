@@ -20,5 +20,6 @@
             <a href="{{ route('privacy') }}" class="font-medium text-slate-600 underline-offset-2 hover:text-purple-700 hover:underline">Privacy</a>
         </p>
     </main>
+    <x-form-errors />
 </body>
 </html>

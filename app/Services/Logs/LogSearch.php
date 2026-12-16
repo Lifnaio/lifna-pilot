@@ -5,13 +5,14 @@ namespace App\Services\Logs;
 use App\Models\LogConnection;
 use App\Models\Task;
 use App\Services\AuditLogger;
+use App\Services\Tasks\TaskLiveSite;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
  * Lets the agent search the production logs of the site a task's repository runs, while it replies.
- * An owner or admin turns this on per repository and writes the filters; the agent's text can only
- * narrow them. Lines are redacted before the model sees them, capped per search and per reply, and
+ * An owner or admin turns this on per repository and writes the filters, and each task's live site switch
+ * decides whether the agent uses it there; the agent's text can only narrow the filters. Lines are redacted before the model sees them, capped per search and per reply, and
  * never stored by Pilot. Every search is audited. Log text is untrusted and framed as such.
  */
 class LogSearch
@@ -44,10 +45,20 @@ class LogSearch
         private readonly LogProviders $providers,
         private readonly LogRedactor $redactor,
         private readonly AuditLogger $audit,
+        private readonly TaskLiveSite $liveSite,
     ) {}
 
-    /** Starts a fresh reply, or returns null when the task's repository has no log search turned on. */
+    /** Starts a fresh reply, or returns null when the task's repository has no log search or the task's live site switch is off. */
     public function start(Task $task): ?static
+    {
+        if (! $this->liveSite->isOn($task)) {
+            return null;
+        }
+
+        return $this->begin($task);
+    }
+
+    private function begin(Task $task): ?static
     {
         $repository = $task->repository;
         $provider = $this->providers->find($repository?->log_provider);
@@ -73,7 +84,7 @@ class LogSearch
      */
     public function offFor(Task $task): ?string
     {
-        if ($task->repository === null || $this->start($task) !== null) {
+        if ($task->repository === null || $this->begin($task) !== null) {
             return null;
         }
 

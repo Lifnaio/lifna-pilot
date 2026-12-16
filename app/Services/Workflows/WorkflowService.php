@@ -31,8 +31,17 @@ class WorkflowService
             Organisation::query()->whereKey($organisation->id)->lockForUpdate()->first();
 
             return $organisation->workflows()->where('is_default', true)->first()
-                ?? $this->make($organisation, null, Workflow::DEFAULT_NAME, new WorkflowSettings, default: true);
+                ?? $this->make($organisation, null, Workflow::DEFAULT_NAME, new WorkflowSettings(liveSite: $this->usesLiveSite($organisation)), default: true);
         });
+    }
+
+    // A team that already set up log search or site watching keeps the agent using them until someone changes the workflow.
+    private function usesLiveSite(Organisation $organisation): bool
+    {
+        return ProjectRepository::query()
+            ->whereHas('project', fn ($query) => $query->where('organisation_id', $organisation->id))
+            ->where(fn ($query) => $query->whereNotNull('log_scope')->orWhere('watch_site', true))
+            ->exists();
     }
 
     public function workflowFor(ProjectRepository $repository): Workflow

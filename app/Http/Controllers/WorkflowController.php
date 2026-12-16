@@ -56,6 +56,7 @@ class WorkflowController extends Controller
 
         $data = $request->validateWithBag('workflow'.$workflow->id, [
             'name' => ['required', 'string', 'max:80', Rule::unique('workflows')->where('organisation_id', $organisation->id)->ignore($workflow->id)],
+            'live_site' => ['boolean'],
             'answer_reviews' => ['boolean'],
             'fix_failed_checks' => ['boolean'],
             'resolve_conflicts' => ['boolean'],
@@ -69,6 +70,7 @@ class WorkflowController extends Controller
             resolveConflicts: $request->boolean('resolve_conflicts'),
             uat: $request->boolean('uat'),
             uatBeforeMerge: $request->boolean('uat_before_merge'),
+            liveSite: $request->boolean('live_site'),
         ));
 
         return redirect()->to(route('settings.workflows').'#workflow-'.$workflow->id)->with('status', "{$workflow->name} saved. New tasks follow it; tasks already under way keep the rules they started with.");

@@ -7,6 +7,7 @@ use App\Models\AuditEvent;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
+use App\Models\SiteFinding;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\User;
@@ -1321,6 +1322,47 @@ test('without log search turned on, the agent gets no log tool and says it is of
         ->and($system)->not->toContain('search_logs')
         ->toContain('The team has connected Logz.io, but log search is off for this repository')
         ->toContain('under "Error logs on Logz.io"');
+});
+
+test('with the live site switched off for a task, the agent gets no log tool and says how to turn it on', function () {
+    [$user, $project, $repository] = taskTeam();
+    $project->organisation->logConnections()->create(['provider' => 'logzio', 'region' => 'uk', 'credential' => 'logzio-token-abcdefghijklmnop', 'credential_hint' => 'mnop', 'verified_at' => now()]);
+    $repository->update(['log_provider' => 'logzio', 'log_scope' => 'env:production', 'log_errors' => 'log_level:ERROR']);
+    changeWorkflow($repository, $user, ['plan' => ['live_site' => false]]);
+    $sent = fakeClaude(claudeReply('Which page?'));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Checkout error', 'description' => 'Checkout breaks', 'repository_id' => $repository->id]);
+
+    $system = sentBody($sent, 0)['system'][0]['text'];
+    expect(collect(sentBody($sent, 0)['tools'])->pluck('name')->all())->not->toContain('search_logs')->not->toContain('read_site_health')
+        ->and($system)->not->toContain('search_logs')
+        ->toContain('has error log search set up in Pilot, but the live site switch is off for this task')
+        ->toContain('turn on "Live site" in the task\'s sidebar');
+});
+
+test('with the live site on and site watching set up, the agent reads site watching\'s findings and numbers', function () {
+    [$user, $project, $repository] = taskTeam();
+    $repository->update(['hosting_site_name' => 'Shop live', 'watch_site' => true, 'watch_checked_at' => now()]);
+    SiteFinding::factory()->create(['project_repository_id' => $repository->id, 'title' => 'Memory nearly full', 'summary' => 'The app container used 94% of its memory.', 'environment' => 'main',
+        'evidence' => ['memory_p95_bytes' => 940, 'memory_limit_bytes' => 1000], 'opened_at' => now()->subDay(), 'last_seen_at' => now()]);
+    SiteFinding::factory()->create(['project_repository_id' => $repository->id, 'title' => 'Old disk warning', 'opened_at' => now()->subDays(20), 'last_seen_at' => now()->subDays(10)]);
+    $sent = fakeClaude(
+        claudeToolUse([['read_site_health', []]]),
+        claudeReply('Memory is nearly full on the live site.'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Site is slow', 'description' => 'Pages time out', 'repository_id' => $repository->id]);
+
+    expect(collect(sentBody($sent, 0)['tools'])->pluck('name')->all())->toContain('read_site_health')
+        ->and(sentBody($sent, 0)['system'][0]['text'])->toContain('with read_site_health');
+
+    $result = toolResults($sent, 1)[0]['content'];
+    expect($result)->toContain('Site watching on Shop live.')
+        ->toContain('[open] Memory nearly full (main environment')
+        ->toContain('"memory_p95_bytes":940')
+        ->not->toContain('Old disk warning');
+
+    expect(Task::sole()->messages()->sole()->body)->toContain('_Checked site watching._');
 });
 
 test('a team without a log service connected hears nothing about logs', function () {

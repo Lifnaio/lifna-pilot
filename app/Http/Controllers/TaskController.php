@@ -13,6 +13,7 @@ use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PullRequestSync;
 use App\Services\Tasks\TaskCollaborators;
+use App\Services\Tasks\TaskLiveSite;
 use App\Services\Tasks\TaskProgress;
 use App\Services\Tasks\TaskService;
 use Illuminate\Http\RedirectResponse;
@@ -31,6 +32,7 @@ class TaskController extends Controller
         private readonly Billing $billing,
         private readonly TaskCollaborators $collaborators,
         private readonly JiraFollowThrough $jira,
+        private readonly TaskLiveSite $liveSite,
     ) {}
 
     public function create(Request $request, Project $project): View|RedirectResponse
@@ -145,6 +147,7 @@ class TaskController extends Controller
             // Provider error text can name request internals, so only people who manage the project see it.
             'canSeeErrorDetail' => $request->user()->can('update', $project),
             'canSeeSpend' => $request->user()->can('update', $project) || $task->involves($request->user()),
+            'liveSite' => $this->liveSite->available($task) ? $this->liveSite->isOn($task) : null,
         ];
     }
 }

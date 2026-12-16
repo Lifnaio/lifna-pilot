@@ -38,7 +38,7 @@
                                 <x-lifna::label for="log_scope-{{ $repository->id }}-{{ $key }}">Which logs belong to this site</x-lifna::label>
                                 <x-lifna::input id="log_scope-{{ $repository->id }}-{{ $key }}" name="log_scope" maxlength="500" spellcheck="false" class="font-mono" required
                                     placeholder="For example type:drupal AND env:production"
-                                    :value="$mine ? old('log_scope') : ($on ? $repository->log_scope : '')" :invalid="$mine && $errors->has('log_scope')" />
+                                    :value="$mine ? old('log_scope') : ($repository->log_scope ?? '')" :invalid="$mine && $errors->has('log_scope')" />
                                 @if ($mine)
                                     <x-lifna::field-error :messages="$errors->get('log_scope')" />
                                 @endif
@@ -47,7 +47,7 @@
                             <div>
                                 <x-lifna::label for="log_errors-{{ $repository->id }}-{{ $key }}">What counts as an error</x-lifna::label>
                                 <x-lifna::input id="log_errors-{{ $repository->id }}-{{ $key }}" name="log_errors" maxlength="500" spellcheck="false" class="font-mono"
-                                    :value="$mine ? old('log_errors') : ($on ? $repository->log_errors : \App\Services\Logs\LogSearch::DEFAULT_ERRORS)" :invalid="$mine && $errors->has('log_errors')" />
+                                    :value="$mine ? old('log_errors') : ($repository->log_errors ?? \App\Services\Logs\LogSearch::DEFAULT_ERRORS)" :invalid="$mine && $errors->has('log_errors')" />
                                 @if ($mine)
                                     <x-lifna::field-error :messages="$errors->get('log_errors')" />
                                 @endif

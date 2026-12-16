@@ -62,7 +62,7 @@ class LogSearch
     {
         $repository = $task->repository;
         $provider = $this->providers->find($repository?->log_provider);
-        $connection = $provider && $repository->log_scope
+        $connection = $provider && $repository->log_scope !== null
             ? $task->project->organisation->logConnections()->where('provider', $provider->key())->first()
             : null;
 

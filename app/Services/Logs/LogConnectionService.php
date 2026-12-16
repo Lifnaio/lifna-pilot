@@ -72,7 +72,8 @@ class LogConnectionService
         $warning = null;
 
         if ($scope === null) {
-            $repository->update(['log_provider' => null, 'log_scope' => null, 'log_errors' => null]);
+            // The filters stay, so turning log search back on starts from what the team wrote.
+            $repository->update(['log_provider' => null]);
         } else {
             $connection = $organisation->logConnections()->where('provider', $provider->key())->first();
 

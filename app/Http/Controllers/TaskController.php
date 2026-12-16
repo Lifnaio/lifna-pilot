@@ -148,6 +148,8 @@ class TaskController extends Controller
             'canSeeErrorDetail' => $request->user()->can('update', $project),
             'canSeeSpend' => $request->user()->can('update', $project) || $task->involves($request->user()),
             'liveSite' => $this->liveSite->available($task) ? $this->liveSite->isOn($task) : null,
+            'liveSiteLabel' => $this->liveSite->label($task),
+            'liveSiteShortLabel' => $this->liveSite->shortLabel($task),
         ];
     }
 }

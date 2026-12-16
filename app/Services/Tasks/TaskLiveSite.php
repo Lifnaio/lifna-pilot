@@ -5,6 +5,7 @@ namespace App\Services\Tasks;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Logs\LogProviders;
 use App\Services\Workflows\WorkflowService;
 
 /**
@@ -17,6 +18,7 @@ class TaskLiveSite
     public function __construct(
         private readonly WorkflowService $workflows,
         private readonly AuditLogger $audit,
+        private readonly LogProviders $logProviders,
     ) {}
 
     public function isOn(Task $task): bool
@@ -29,7 +31,26 @@ class TaskLiveSite
     {
         $repository = $task->repository;
 
-        return $repository !== null && ($repository->log_scope !== null || $repository->watch_site);
+        return $repository !== null && ($repository->log_provider !== null || $repository->watch_site);
+    }
+
+    /** What the switch is called on this task, naming only what its repository has set up. */
+    public function label(Task $task): string
+    {
+        $repository = $task->repository;
+        $logs = $repository?->log_provider !== null;
+
+        return match (true) {
+            $logs && $repository->watch_site => 'Live server logs and monitoring',
+            $logs => 'Live server logs ('.($this->logProviders->find($repository->log_provider)?->name() ?? 'logs').')',
+            default => 'Live site monitoring',
+        };
+    }
+
+    /** The label for a sentence or a button, such as "live server logs" in "Turn on live server logs". */
+    public function shortLabel(Task $task): string
+    {
+        return lcfirst(preg_replace('/ \(.*\)$/', '', $this->label($task)));
     }
 
     public function set(Task $task, User $actor, bool $on): void

@@ -40,7 +40,7 @@ class WorkflowService
     {
         return ProjectRepository::query()
             ->whereHas('project', fn ($query) => $query->where('organisation_id', $organisation->id))
-            ->where(fn ($query) => $query->whereNotNull('log_scope')->orWhere('watch_site', true))
+            ->where(fn ($query) => $query->whereNotNull('log_provider')->orWhere('watch_site', true))
             ->exists();
     }
 

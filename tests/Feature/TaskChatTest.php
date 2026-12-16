@@ -1337,8 +1337,8 @@ test('with the live site switched off for a task, the agent gets no log tool and
     $system = sentBody($sent, 0)['system'][0]['text'];
     expect(collect(sentBody($sent, 0)['tools'])->pluck('name')->all())->not->toContain('search_logs')->not->toContain('read_site_health')
         ->and($system)->not->toContain('search_logs')
-        ->toContain('has error log search set up in Pilot, but the live site switch is off for this task')
-        ->toContain('turn on "Live site" in the task\'s sidebar');
+        ->toContain('has error log search set up in Pilot, but the "Live server logs (Logz.io)" switch is off for this task')
+        ->toContain('turn on "Live server logs (Logz.io)" in the task\'s sidebar');
 });
 
 test('with the live site on and site watching set up, the agent reads site watching\'s findings and numbers', function () {

@@ -121,6 +121,8 @@ class LogConnectionService
         } catch (LogQueryRejected $e) {
             $which = $field === 'log_scope' ? '"Which logs belong to this site"' : '"What counts as an error"';
             $why = $e->getMessage() !== '' ? ' It said: '.$e->getMessage() : '';
+            // Logz.io often gives no more than "Bad Request", so say what usually causes it.
+            $why .= ' Check the brackets and quotes, and that each field name is one your logs use.';
 
             throw ValidationException::withMessages([$field => $provider->name().' could not run '.$which.'.'.$why]);
         } catch (LogCredentialRejected) {

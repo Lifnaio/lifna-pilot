@@ -17,10 +17,7 @@ final readonly class WorkflowSettings
         public bool $liveSite = false,
     ) {}
 
-    /**
-     * Unknown keys are dropped and missing ones take today's behaviour, so old versions keep working.
-     * Versions saved before the live site option let the agent use whatever the repository had set up.
-     */
+    /** Unknown keys are dropped and missing ones take today's behaviour, so old versions keep working. */
     public static function fromArray(array $settings): self
     {
         $flag = fn (string $path, bool $default): bool => (bool) data_get($settings, $path, $default);
@@ -31,7 +28,7 @@ final readonly class WorkflowSettings
             resolveConflicts: $flag('code_review.resolve_conflicts', true),
             uat: $flag('uat.enabled', true),
             uatBeforeMerge: $flag('uat.before_merge', true),
-            liveSite: $flag('plan.live_site', true),
+            liveSite: $flag('plan.live_site', false),
         );
     }
 

@@ -2,7 +2,7 @@
     <div>
         <h2 id="logs-heading" class="text-base font-semibold text-slate-900">Error logs</h2>
         <p class="mt-1 text-sm text-slate-600">
-            Let the agent search each site's errors while it plans, so it can find the cause of a bug.
+            Tell Pilot which logs belong to each site. Log search is off on every task until someone turns on live server logs in the task's sidebar.
             The team's log tokens are in <a href="{{ route('settings.logs') }}" class="font-medium text-purple-700 hover:underline">Logs settings</a>.
         </p>
     </div>
@@ -17,7 +17,7 @@
             @else
                 <div class="px-5 pb-5">
                     <x-lifna::alert tone="info">
-                        When log search is on, matching log lines are sent to the team's AI provider during live replies. Pilot masks email addresses, IP addresses, tokens, passwords, query strings, card and phone numbers and long ids first, sends at most a few searches of up to 20 grouped errors per reply, and never stores log text. Every search is on the audit trail.
+                        When live server logs are on for a task, matching log lines are sent to the team's AI provider during live replies. Pilot masks email addresses, IP addresses, tokens, passwords, query strings, card and phone numbers and long ids first, sends at most a few searches of up to 20 grouped errors per reply, and never stores log text. Every search is on the audit trail.
                     </x-lifna::alert>
                 </div>
                 @foreach ($repositories as $repository)
@@ -26,7 +26,7 @@
                     <div class="border-t border-slate-100 px-5 py-5">
                         <h3 class="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900">
                             <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-slate-400"></iconify-icon>{{ $repository->full_name }}
-                            <x-lifna::badge :tone="$on ? 'success' : 'neutral'">{{ $on ? 'On' : 'Off' }}</x-lifna::badge>
+                            <x-lifna::badge :tone="$on ? 'success' : 'neutral'">{{ $on ? 'Set up' : 'Not set up' }}</x-lifna::badge>
                         </h3>
                         <form method="POST" action="{{ route('projects.repositories.logs', [$project, $repository]) }}" class="space-y-4">
                             @csrf
@@ -53,7 +53,7 @@
                                 @endif
                                 <p class="mt-1 text-xs text-slate-500">The default matches the usual level fields. Change it if your logs mark errors another way.</p>
                             </div>
-                            <x-lifna::button variant="secondary" size="sm" icon="lucide:check">{{ $on ? 'Save filters' : 'Turn on log search' }}</x-lifna::button>
+                            <x-lifna::button variant="secondary" size="sm" icon="lucide:check">Save filters</x-lifna::button>
                         </form>
                         @if ($on)
                             <form method="POST" action="{{ route('projects.repositories.logs', [$project, $repository]) }}" class="mt-2">
@@ -61,7 +61,7 @@
                                 @method('PUT')
                                 <input type="hidden" name="provider" value="{{ $key }}">
                                 <input type="hidden" name="enabled" value="0">
-                                <x-lifna::button variant="ghost" size="sm" icon="lucide:circle-off">Turn off log search</x-lifna::button>
+                                <x-lifna::button variant="ghost" size="sm" icon="lucide:trash-2">Remove filters</x-lifna::button>
                             </form>
                         @endif
                     </div>

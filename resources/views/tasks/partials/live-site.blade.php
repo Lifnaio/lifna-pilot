@@ -21,7 +21,7 @@
                 </form>
             @endif
             @if ($task->live_site === null)
-                <p class="text-xs text-slate-500">Set by the task's workflow.</p>
+                <p class="text-xs text-slate-500">{{ $liveSite ? 'Turned on by the task\'s workflow.' : 'Off by default.' }}</p>
             @endif
         </div>
     </x-lifna::card>

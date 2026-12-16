@@ -69,9 +69,9 @@
                                 <label class="mt-2 flex items-start gap-2 text-sm text-slate-700">
                                     <input type="hidden" name="live_site" value="0">
                                     <input type="checkbox" name="live_site" value="1" @checked($settings->liveSite) class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
-                                    <span>Let the agent look at the live site on new tasks: search its error logs and read what site watching has seen, where the repository has them set up.</span>
+                                    <span>Turn on live server logs and monitoring for every new task, so the agent can search the site's error logs and read what site watching has seen, where the repository has them set up.</span>
                                 </label>
-                                <p class="mt-1 pl-6 text-xs text-slate-500">Turned off, anyone working on a task can still turn it on from the task's sidebar.</p>
+                                <p class="mt-1 pl-6 text-xs text-slate-500">Off by default: anyone working on a task can turn it on from the task's sidebar when it's needed.</p>
                             </li>
                             <li>
                                 <span class="absolute -left-3 flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 ring-4 ring-white"><iconify-icon icon="lucide:user-check" class="text-sm text-slate-500"></iconify-icon></span>

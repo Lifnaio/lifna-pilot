@@ -7,7 +7,9 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\User;
 use GdImage;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Number;
 use Illuminate\Support\Str;
@@ -52,7 +54,18 @@ class ChatImages
     /** @param  list<array{filename: string, mime_type: string, bytes: string, width: int, height: int}>  $prepared */
     public function store(TaskMessage $message, User $actor, array $prepared): void
     {
-        $disk = Storage::disk(config('pilot.chat_images.disk'));
+        if ($prepared === []) {
+            return;
+        }
+
+        $disk = self::disk();
+
+        if (! $disk) {
+            Log::error('Screenshot not saved: PILOT_CHAT_IMAGES_DISK names a disk that is not configured.', ['disk' => config('pilot.chat_images.disk')]);
+
+            throw new InvalidArgumentException('Pilot can\'t keep screenshots yet because its screenshot storage isn\'t set up. Send the message without the screenshot, and ask whoever runs Pilot to check PILOT_CHAT_IMAGES_DISK.');
+        }
+
         $task = $message->task;
 
         foreach ($prepared as $image) {
@@ -73,6 +86,17 @@ class ChatImages
                 'path' => $path,
             ]);
         }
+    }
+
+    /**
+     * The chat images disk, or null when PILOT_CHAT_IMAGES_DISK names a disk that isn't configured. Laravel throws
+     * for an unknown disk, which would otherwise break every message and question answer, not just screenshots.
+     */
+    public static function disk(): ?Filesystem
+    {
+        $name = (string) config('pilot.chat_images.disk');
+
+        return config("filesystems.disks.{$name}.driver") ? Storage::disk($name) : null;
     }
 
     /** Deletes a task's screenshots and their files, once the task is done. */

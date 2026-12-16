@@ -332,3 +332,18 @@ test('overnight replies are not offered the tool, since batch requests cannot us
     expect($params)->not->toHaveKey('tools')
         ->and($params['system'][0]['text'])->not->toContain('ask_questions');
 });
+
+test('answering works when the screenshot disk is not configured', function () {
+    config()->set('pilot.chat_images.disk', 'chat-images');
+    [$user, $project] = questionTeam();
+    questionClaude(askingReply(eurotaxQuestions()), questionResponse([['type' => 'text', 'text' => 'Thanks, planning now.']]));
+    $task = startQuestionTask($this, $user, $project);
+    $asked = $task->messages()->sole();
+
+    $this->post(route('projects.tasks.messages.answer', [$project, $task, $asked]), ['answers' => [['choice' => '0']]])
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]).'#latest')
+        ->assertSessionMissing('question_error');
+
+    expect($task->messages()->where('role', TaskMessage::ROLE_USER)->count())->toBe(1)
+        ->and($asked->fresh()->hasOpenQuestions())->toBeFalse();
+});

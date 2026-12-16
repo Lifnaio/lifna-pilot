@@ -49,7 +49,7 @@ function fakeJiraComments(): void
 function jiraCommentsSent(): array
 {
     return Http::recorded(fn (Request $request) => $request->method() === 'POST' && str_ends_with($request->url(), '/comment'))
-        ->map(fn ($pair) => collect($pair[0]->data()['body']['content'])->flatMap(fn ($paragraph) => collect($paragraph['content'])->pluck('text')->filter())->implode("\n"))
+        ->map(fn ($pair) => app(JiraClient::class)->adfToText($pair[0]->data()['body']))
         ->values()->all();
 }
 
@@ -133,7 +133,7 @@ test('approving a plan posts it to the ticket as the person who picked the ticke
     fakeJiraComments();
     app(JiraFollowThrough::class)->move($task, 'plan_approved');
 
-    expect(jiraCommentsSent())->toBe(["Plan v1 was approved in Pilot by Alex Approver.\nChange the VAT rate in the basket."]);
+    expect(jiraCommentsSent())->toBe(["Plan v1 was approved in Pilot by Alex Approver.\n\nChange the VAT rate in the basket."]);
     Http::assertSent(fn (Request $request) => $request->hasHeader('Authorization', 'Bearer at-live'));
     $event = AuditEvent::where('action', 'jira.plan_commented')->sole();
     expect($event->actor_id)->toBe($picker->id)
@@ -162,7 +162,7 @@ test('test steps are posted once when the pull request opens, for teams that tes
     app(JiraFollowThrough::class)->move($task, 'pr_opened');
     app(JiraFollowThrough::class)->move($task, 'pr_opened');
 
-    expect(jiraCommentsSent())->toBe(["Ready for testing. Steps to check this change:\n1. Open the basket.\n2. Check the VAT line shows 20%."])
+    expect(jiraCommentsSent())->toBe(["Ready for testing. Steps to check this change:\n\n- Open the basket.\n- Check the VAT line shows 20%."])
         ->and($plan->fresh()->test_steps_posted_at)->not->toBeNull()
         ->and(AuditEvent::where('action', 'jira.test_steps_commented')->sole()->metadata)->toMatchArray(['key' => 'SHOP-12', 'version' => 1]);
 
@@ -200,7 +200,7 @@ test('the latest approved plan with test steps is used, and nothing is posted wi
     fakeJiraComments();
 
     app(JiraFollowThrough::class)->move($task, 'pr_opened');
-    expect(jiraCommentsSent())->toBe(["Ready for testing. Steps to check this change:\n1. New steps."]);
+    expect(jiraCommentsSent())->toBe(["Ready for testing. Steps to check this change:\n\n- New steps."]);
 
     [, , , $quiet] = planCommentsTeam();
     approvedPlan($quiet);
@@ -364,7 +364,7 @@ test('send to Jira catches a ticket up with the plan, the pull request and its s
     $this->post(route('projects.tasks.jira', [$project, $task]));
 
     expect(jiraCommentsSent())->toBe([
-        "Plan v1 was approved in Pilot by Sam Picker.\nChange the VAT rate in the basket.\n- Update the rate",
+        "Plan v1 was approved in Pilot by Sam Picker.\n\nChange the VAT rate in the basket.\n\n- Update the rate",
         'Pilot opened a pull request for this ticket: https://github.com/acme/shop/pull/7',
     ])
         ->and(AuditEvent::where('action', 'jira.status_moved')->sole()->metadata['to'])->toBe('10003')
@@ -407,7 +407,7 @@ test('send to Jira posts the plan that was built even after a follow-up plan rep
 
     $this->actingAs($owner)->post(route('projects.tasks.jira', [$project, $task]));
 
-    expect(jiraCommentsSent())->toBe(["Plan v1 was approved in Pilot by Sam Picker.\nChange the VAT rate in the basket.\n- Update the rate"]);
+    expect(jiraCommentsSent())->toBe(["Plan v1 was approved in Pilot by Sam Picker.\n\nChange the VAT rate in the basket.\n\n- Update the rate"]);
 });
 
 test('send to Jira says when plan comments are off, and plans Pilot approved itself are never posted', function () {
@@ -422,4 +422,17 @@ test('send to Jira says when plan comments are off, and plans Pilot approved its
     $this->post(route('projects.tasks.jira', [$project, $task]));
 
     expect(jiraCommentsSent())->toBe([]);
+});
+
+test('an approved plan is posted to Jira formatted, not as raw markdown', function () {
+    [, , , $task] = planCommentsTeam(['comment_on_plan_approved' => true]);
+    $plan = approvedPlan($task);
+    $plan->update(['body' => "**Summary**\nAdd a filter.\n\n- `src/Report.php`"]);
+    fakeJiraComments();
+
+    app(JiraFollowThrough::class)->move($task, 'plan_approved');
+
+    $body = Http::recorded(fn (Request $request) => str_ends_with($request->url(), '/comment'))->first()[0]->data()['body'];
+    expect(json_encode($body))->not->toContain('**')
+        ->and(collect($body['content'])->pluck('type')->all())->toBe(['paragraph', 'paragraph', 'bulletList']);
 });

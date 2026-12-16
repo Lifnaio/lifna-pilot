@@ -1,0 +1,54 @@
+<?php
+
+use App\Services\Jira\JiraMarkdown;
+
+function adf(string $markdown): array
+{
+    return (new JiraMarkdown)->toAdf($markdown)['content'];
+}
+
+test('plan markdown becomes Jira formatting: headings, bold, italics, code and links', function () {
+    expect(adf("## Files\n\n**Summary**\nThe *report* (`wa_promotions`) changes. See https://github.com/acme/shop/pull/7."))->toBe([
+        ['type' => 'heading', 'attrs' => ['level' => 2], 'content' => [['type' => 'text', 'text' => 'Files']]],
+        ['type' => 'paragraph', 'content' => [
+            ['type' => 'text', 'text' => 'Summary', 'marks' => [['type' => 'strong']]],
+            ['type' => 'hardBreak'],
+            ['type' => 'text', 'text' => 'The '],
+            ['type' => 'text', 'text' => 'report', 'marks' => [['type' => 'em']]],
+            ['type' => 'text', 'text' => ' ('],
+            ['type' => 'text', 'text' => 'wa_promotions', 'marks' => [['type' => 'code']]],
+            ['type' => 'text', 'text' => ') changes. See '],
+            ['type' => 'text', 'text' => 'https://github.com/acme/shop/pull/7', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'https://github.com/acme/shop/pull/7']]]],
+            ['type' => 'text', 'text' => '.'],
+        ]],
+    ]);
+});
+
+test('bullet and numbered lists, nested lists and code blocks become Jira lists and code', function () {
+    expect(adf("- `web/a.php`\n  - nested\n\n3. Open the basket\n4. Check VAT\n\n```php\necho 1;\n```"))->toBe([
+        ['type' => 'bulletList', 'content' => [
+            ['type' => 'listItem', 'content' => [
+                ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'web/a.php', 'marks' => [['type' => 'code']]]]],
+                ['type' => 'bulletList', 'content' => [['type' => 'listItem', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'nested']]]]]]],
+            ]],
+        ]],
+        ['type' => 'orderedList', 'attrs' => ['order' => 3], 'content' => [
+            ['type' => 'listItem', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Open the basket']]]]],
+            ['type' => 'listItem', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Check VAT']]]]],
+        ]],
+        ['type' => 'codeBlock', 'attrs' => ['language' => 'php'], 'content' => [['type' => 'text', 'text' => 'echo 1;']]],
+    ]);
+});
+
+test('agent markdown cannot add script links or HTML, and headings inside lists stay valid for Jira', function () {
+    expect(adf("[docs](javascript:alert(1)) <b>x</b>\n\n- # Big"))->toBe([
+        ['type' => 'paragraph', 'content' => [
+            ['type' => 'text', 'text' => 'docs'],
+            ['type' => 'text', 'text' => ' '],
+            ['type' => 'text', 'text' => '<b>'],
+            ['type' => 'text', 'text' => 'x'],
+            ['type' => 'text', 'text' => '</b>'],
+        ]],
+        ['type' => 'bulletList', 'content' => [['type' => 'listItem', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Big', 'marks' => [['type' => 'strong']]]]]]]]],
+    ]);
+});

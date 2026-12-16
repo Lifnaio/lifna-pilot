@@ -308,27 +308,10 @@ class JiraClient
             ->json('permissions.ADMINISTER.havePermission');
     }
 
-    /** Plain text to Atlassian Document Format: blank lines split paragraphs, single newlines become line breaks. */
+    /** Plans and replies are written in Markdown, which Jira only shows as formatting once it is Atlassian Document Format. */
     public function textToAdf(string $text): array
     {
-        $paragraphs = [];
-
-        foreach (preg_split('/\R{2,}/', trim($text)) as $block) {
-            $content = [];
-
-            foreach (preg_split('/\R/', $block) as $i => $line) {
-                if ($i > 0) {
-                    $content[] = ['type' => 'hardBreak'];
-                }
-                if ($line !== '') {
-                    $content[] = ['type' => 'text', 'text' => $line];
-                }
-            }
-
-            $paragraphs[] = ['type' => 'paragraph', 'content' => $content];
-        }
-
-        return ['type' => 'doc', 'version' => 1, 'content' => $paragraphs];
+        return (new JiraMarkdown)->toAdf($text);
     }
 
     /** Atlassian Document Format to plain text, keeping paragraphs, lists and code readable. */

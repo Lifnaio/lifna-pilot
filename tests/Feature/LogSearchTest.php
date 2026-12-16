@@ -166,6 +166,75 @@ test('filters Logz.io can\'t run are refused', function () {
     expect($repository->fresh()->log_provider)->toBeNull();
 });
 
+/**
+ * Answers like Logz.io's Search API: a query_string without allow_leading_wildcard set to false is refused,
+ * and the type field tells sites apart. $errorsMatch decides whether the error filter finds anything.
+ */
+function fakeLogzioSearch(bool $errorsMatch = true, ?string $refuseErrors = null): void
+{
+    Http::preventStrayRequests();
+    Http::fake([LOGZIO_SEARCH => function (Request $request) use ($errorsMatch, $refuseErrors) {
+        $filters = $request['query']['bool']['filter'] ?? [];
+        $strings = collect($filters)->pluck('query_string')->filter();
+
+        if ($strings->contains(fn ($q) => ($q['allow_leading_wildcard'] ?? null) !== false)) {
+            return Http::response(['message' => 'allow_leading_wildcard must be false'], 400);
+        }
+
+        if ($refuseErrors !== null && $strings->count() > 1) {
+            return Http::response(['message' => $refuseErrors], 400);
+        }
+
+        $site = $strings->first()['query'] === 'type:drupal-RMW';
+        $hit = ['_source' => ['@timestamp' => '2026-12-16T10:00:00Z', 'message' => 'Klaviyo request failed']];
+
+        return Http::response(['hits' => ['hits' => $site && ($strings->count() === 1 || $errorsMatch) ? [$hit] : []]]);
+    }]);
+}
+
+test('a site picked by its Logz.io type turns on, with every query_string allowed by Logz.io', function () {
+    [$user, $organisation, $project, $repository] = logsTeam();
+    connectLogzio($organisation);
+    fakeLogzioSearch();
+
+    $this->actingAs($user)->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '1', 'log_scope' => 'type:drupal-RMW'])
+        ->assertSessionHasNoErrors()
+        ->assertSessionHas('status', 'The agent can now search this site\'s Logz.io errors.');
+
+    expect($repository->fresh()->log_scope)->toBe('type:drupal-RMW');
+    // The site filter is tried alone, then with the error filter, over Logz.io's two-day window.
+    Http::assertSentCount(2);
+    Http::assertSent(fn (Request $r) => count($r['query']['bool']['filter']) === 2 && $r['query']['bool']['filter'][1]['range']['@timestamp']['gte'] === 'now-48h');
+});
+
+test('a refused filter names the field and says what Logz.io said', function () {
+    [$user, $organisation, $project, $repository] = logsTeam();
+    connectLogzio($organisation);
+    fakeLogzioSearch(refuseErrors: "Failed to parse query [level:(error]\n");
+
+    $this->actingAs($user)->from(route('projects.settings', $project))
+        ->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '1', 'log_scope' => 'type:drupal-RMW', 'log_errors' => 'level:(error'])
+        ->assertSessionHasErrors(['log_errors' => 'Logz.io could not run "What counts as an error". It said: Failed to parse query [level:(error]'])
+        ->assertSessionDoesntHaveErrors('log_scope');
+
+    expect($repository->fresh()->log_provider)->toBeNull();
+});
+
+test('filters that work but match nothing recently are saved with a warning', function (string $scope, bool $errorsMatch, string $warning) {
+    [$user, $organisation, $project, $repository] = logsTeam();
+    connectLogzio($organisation);
+    fakeLogzioSearch(errorsMatch: $errorsMatch);
+
+    $this->actingAs($user)->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '1', 'log_scope' => $scope])
+        ->assertSessionHasNoErrors();
+
+    expect(session('status'))->toContain($warning)
+        ->and($repository->fresh()->log_provider)->toBe('logzio');
+})->with([
+    'no logs for the site' => ['type:drupal-nope', true, 'No logs in the last 48 hours match "Which logs belong to this site"'],
+    'no errors among them' => ['type:drupal-RMW', false, 'none in the last 48 hours match "What counts as an error"'],
+]);
+
 test('developers can\'t turn log search on, and nobody can without the team\'s token', function () {
     [$developer, $organisation, $project, $repository] = logsTeam(OrganisationRole::Developer);
     fakeLogzio();
@@ -213,9 +282,9 @@ test('a search keeps the admin\'s filters and the agent\'s text in separate clau
         $bool = $r['query']['bool'];
 
         return $r->url() === LOGZIO_SEARCH
-            && $bool['filter'][0] === ['query_string' => ['query' => 'type:drupal AND env:production']]
+            && $bool['filter'][0] === ['query_string' => ['query' => 'type:drupal AND env:production', 'allow_leading_wildcard' => false]]
             && $bool['filter'][1]['range']['@timestamp']['gte'] === 'now-48h'
-            && $bool['filter'][2] === ['query_string' => ['query' => LogSearch::DEFAULT_ERRORS]]
+            && $bool['filter'][2] === ['query_string' => ['query' => LogSearch::DEFAULT_ERRORS, 'allow_leading_wildcard' => false]]
             // Free text only matches the message field and can't drop a filter.
             && $bool['must'][0]['simple_query_string'] === ['query' => 'OrderForm OR *:*', 'fields' => ['message'], 'default_operator' => 'and']
             && $r['_source']['includes'] === ['@timestamp', 'message', 'log_level', 'level', 'severity', 'level_name'];

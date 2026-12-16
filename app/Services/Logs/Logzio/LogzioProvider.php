@@ -62,12 +62,12 @@ class LogzioProvider implements LogProvider
     {
         // Each filter is its own clause, so neither the free text nor one filter can widen another.
         $filter = [
-            ['query_string' => ['query' => $scope]],
+            $this->queryString($scope),
             ['range' => ['@timestamp' => ['gte' => 'now-'.max(1, min(48, $hours)).'h', 'lte' => 'now']]],
         ];
 
         if ($errors !== null && trim($errors) !== '') {
-            $filter[] = ['query_string' => ['query' => $errors]];
+            $filter[] = $this->queryString($errors);
         }
 
         $bool = ['filter' => $filter];
@@ -88,6 +88,17 @@ class LogzioProvider implements LogProvider
             ->filter()
             ->values()
             ->all();
+    }
+
+    /**
+     * Logz.io refuses a query_string search unless it explicitly turns leading wildcards off, even
+     * when the query has none.
+     *
+     * @return array<string, mixed>
+     */
+    private function queryString(string $query): array
+    {
+        return ['query_string' => ['query' => $query, 'allow_leading_wildcard' => false]];
     }
 
     /** @param  array<string, mixed>  $source */
@@ -132,12 +143,23 @@ class LogzioProvider implements LogProvider
         return $this->body($response);
     }
 
+    /** Logz.io's own explanation of a refused search, kept short and plain so it can be shown in a form. */
+    private function reason(Response $response): string
+    {
+        $json = $response->json();
+        $reason = is_array($json) ? ($json['message'] ?? $json['errorMessage'] ?? $json['error'] ?? null) : null;
+        $reason = is_string($reason) ? $reason : $response->body();
+        $reason = trim(preg_replace('/\s+/', ' ', preg_replace('/[\x00-\x1F\x7F]/u', ' ', $reason) ?? '') ?? '');
+
+        return mb_substr($reason, 0, 200);
+    }
+
     /** @return array<string, mixed> */
     private function body(Response $response): array
     {
         return match (true) {
             in_array($response->status(), [401, 403], true) => throw new LogCredentialRejected('Logz.io rejected the API token.'),
-            $response->status() === 400 => throw new LogQueryRejected('Logz.io could not run that search.'),
+            $response->status() === 400 => throw new LogQueryRejected($this->reason($response)),
             $response->failed() || $response->redirect() => throw new LogsUnavailable('Logz.io returned an error ('.$response->status().').'),
             default => (array) $response->json(),
         };

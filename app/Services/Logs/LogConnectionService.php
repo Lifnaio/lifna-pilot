@@ -64,10 +64,12 @@ class LogConnectionService
      * Turns log search on for a repository, or off when $scope is null. Both filters are tried with
      * the team's own token first, so a mistyped query is caught here rather than in the agent's reply.
      */
-    public function link(ProjectRepository $repository, User $actor, LogProvider $provider, ?string $scope, ?string $errors): void
+    /** @return string|null a warning when the filters work but match nothing recently */
+    public function link(ProjectRepository $repository, User $actor, LogProvider $provider, ?string $scope, ?string $errors): ?string
     {
         $organisation = $repository->project->organisation;
         $before = $repository->only(['log_provider', 'log_scope', 'log_errors']);
+        $warning = null;
 
         if ($scope === null) {
             $repository->update(['log_provider' => null, 'log_scope' => null, 'log_errors' => null]);
@@ -80,15 +82,15 @@ class LogConnectionService
 
             $errors ??= LogSearch::DEFAULT_ERRORS;
 
-            try {
-                $provider->search($connection, $scope, $errors, null, 1, 1);
-            } catch (LogQueryRejected) {
-                throw ValidationException::withMessages(['log_scope' => $provider->name().' could not run these filters. Check the query syntax and field names.']);
-            } catch (LogCredentialRejected) {
-                throw ValidationException::withMessages(['log_scope' => $provider->name().' no longer accepts the team\'s token. Replace it in Logs settings.']);
-            } catch (LogsUnavailable) {
-                throw ValidationException::withMessages(['log_scope' => $provider->name().' could not be reached to check the filters. Please try again.']);
-            }
+            // Each filter is tried on its own first, so a refusal points at the field that caused it.
+            $siteLogs = $this->check($provider, $connection, $scope, null, 'log_scope');
+            $siteErrors = $this->check($provider, $connection, $scope, $errors, 'log_errors');
+
+            $warning = match (true) {
+                $siteLogs === 0 => 'No logs in the last 48 hours match "Which logs belong to this site". Check the field name and value, for example type:my-site.',
+                $siteErrors === 0 => 'This site has logs, but none in the last 48 hours match "What counts as an error". If your logs mark errors with another field, change that filter.',
+                default => null,
+            };
 
             $repository->update(['log_provider' => $provider->key(), 'log_scope' => $scope, 'log_errors' => $errors]);
         }
@@ -102,6 +104,29 @@ class LogConnectionService
                 'scope' => $after['log_scope'],
                 'errors' => $after['log_errors'],
             ]);
+        }
+
+        return $warning;
+    }
+
+    /**
+     * How many recent entries match, or a validation error on $field saying why the service refused.
+     *
+     * @throws ValidationException
+     */
+    private function check(LogProvider $provider, LogConnection $connection, string $scope, ?string $errors, string $field): int
+    {
+        try {
+            return count($provider->search($connection, $scope, $errors, null, 48, 1));
+        } catch (LogQueryRejected $e) {
+            $which = $field === 'log_scope' ? '"Which logs belong to this site"' : '"What counts as an error"';
+            $why = $e->getMessage() !== '' ? ' It said: '.$e->getMessage() : '';
+
+            throw ValidationException::withMessages([$field => $provider->name().' could not run '.$which.'.'.$why]);
+        } catch (LogCredentialRejected) {
+            throw ValidationException::withMessages([$field => $provider->name().' no longer accepts the team\'s token. Replace it in Logs settings.']);
+        } catch (LogsUnavailable) {
+            throw ValidationException::withMessages([$field => $provider->name().' could not be reached to check the filters. Please try again.']);
         }
     }
 }

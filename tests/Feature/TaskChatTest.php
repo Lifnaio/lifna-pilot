@@ -11,7 +11,9 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\User;
 use App\Services\AI\AnthropicChat;
+use App\Services\AI\AnthropicFailure;
 use App\Services\GitHub\GitHubApp;
+use App\Services\Logs\LogRedactor;
 use App\Services\Tasks\AgentReplier;
 use App\Services\Tasks\RepositoryContext;
 use GuzzleHttp\Client;
@@ -19,8 +21,10 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 
 function claudeReply(string $text, array $overrides = []): Response
 {
@@ -1228,6 +1232,81 @@ test('with log search turned on, the agent searches the site\'s errors and only 
     $reply = Task::sole()->messages()->sole();
     expect($reply->body)->toContain('_Searched the logs once._')
         ->and(AuditEvent::where('action', 'logs.searched')->sole()->metadata['text'])->toBe('Checkout');
+});
+
+/** Log search turned on for the task team's repository, with Logz.io answering one error line. */
+function withLogSearch(Project $project, ProjectRepository $repository): void
+{
+    $project->organisation->logConnections()->create(['provider' => 'logzio', 'region' => 'uk', 'credential' => 'logzio-token-abcdefghijklmnop', 'credential_hint' => 'mnop', 'verified_at' => now()]);
+    $repository->update(['log_provider' => 'logzio', 'log_scope' => 'env:production', 'log_errors' => 'log_level:ERROR']);
+    Http::fake(['https://api-uk.logz.io/v1/search' => Http::response(['hits' => ['hits' => [
+        ['_source' => ['@timestamp' => '2026-12-14T09:00:00Z', 'log_level' => 'ERROR', 'message' => 'Checkout failed']],
+    ]]])]);
+}
+
+test('a lookup that breaks unexpectedly is reported to the agent, and the reply still arrives', function () {
+    [$user, $project, $repository] = taskTeam();
+    withLogSearch($project, $repository);
+    app()->instance(LogRedactor::class, new class extends LogRedactor
+    {
+        public function redact(string $line): string
+        {
+            throw new RuntimeException('Redactor exploded');
+        }
+    });
+    $sent = fakeClaude(
+        claudeToolUse([['search_logs', ['text' => 'Checkout']]]),
+        claudeReply('I couldn\'t read the logs, but checkout looks at the basket total.'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Checkout error', 'description' => 'Checkout breaks', 'repository_id' => $repository->id]);
+
+    expect(toolResults($sent, 1)[0])->toMatchArray(['tool_use_id' => 'toolu_0', 'is_error' => true, 'content' => 'The search_logs lookup failed. Carry on with what you have.'])
+        ->and(TaskMessage::sole())->status->toBe(TaskMessage::STATUS_COMPLETE)
+        ->body->toStartWith('I couldn\'t read the logs');
+});
+
+test('when Anthropic rejects a live reply, owners and admins see its reason and developers see only the summary', function () {
+    [$admin, $project, $repository] = taskTeam(OrganisationRole::Admin);
+    $developer = User::factory()->create();
+    $project->organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer]);
+    fakeClaude(new Response(400, ['Content-Type' => 'application/json', 'request-id' => 'req_live'], json_encode([
+        'type' => 'error', 'error' => ['type' => 'invalid_request_error', 'message' => 'tools.5.input_schema: Invalid schema'],
+    ])));
+
+    $this->actingAs($admin)->post(route('projects.tasks.store', $project), ['title' => 'Checkout error', 'description' => 'Checkout breaks', 'repository_id' => $repository->id]);
+
+    $reply = TaskMessage::sole();
+    $reason = 'Anthropic returned 400 (invalid_request_error): tools.5.input_schema: Invalid schema. Request ID req_live.';
+    expect($reply->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($reply->error)->toBe('The agent could not reply just now. Try again in a moment.')
+        ->and($reply->error_detail)->toBe($reason);
+
+    $task = Task::sole();
+    $this->actingAs($admin)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee($reason);
+    $this->actingAs($developer)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertSee('The agent could not reply just now.')->assertDontSee('tools.5.input_schema');
+});
+
+test('a failure on a table whose migration has not run tells admins to run the migrations', function () {
+    Schema::drop('task_helper_runs');
+
+    try {
+        Task::factory()->create()->tokensUsed();
+        $this->fail('The query should have failed.');
+    } catch (QueryException $e) {
+        expect(AnthropicFailure::describe($e))->toBe("Pilot's database is missing the task_helper_runs table. The server operator needs to run the database migrations (php artisan migrate).");
+    }
+});
+
+test('other unexpected failures keep their details out of the reply', function () {
+    [$admin, $project, $repository] = taskTeam(OrganisationRole::Admin);
+    withLogSearch($project, $repository);
+    fakeClaude(claudeToolUse([['search_logs', ['text' => 'Checkout']]]), new Response(200, ['Content-Type' => 'application/json'], 'not json'));
+
+    $this->actingAs($admin)->post(route('projects.tasks.store', $project), ['title' => 'Checkout error', 'description' => 'Checkout breaks', 'repository_id' => $repository->id]);
+
+    expect(TaskMessage::sole())->status->toBe(TaskMessage::STATUS_FAILED)->error_detail->toBeNull();
 });
 
 test('without log search turned on, the agent gets no log tool and says it is off for this repository', function () {

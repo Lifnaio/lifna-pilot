@@ -2,14 +2,13 @@
 
 namespace App\Services\Tasks;
 
-use Anthropic\Core\Exceptions\APIConnectionException;
-use Anthropic\Core\Exceptions\APIStatusException;
 use Anthropic\Core\Exceptions\AuthenticationException;
 use App\Jobs\GenerateAgentReply;
 use App\Models\AiCredential;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Services\AI\AnthropicChat;
+use App\Services\AI\AnthropicFailure;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -47,7 +46,7 @@ class OvernightPlanner
 
             return;
         } catch (Throwable $e) {
-            $detail = $this->describe($e);
+            $detail = AnthropicFailure::describe($e);
             Log::warning('Overnight request could not be queued', ['task_id' => $reply->task_id, 'error' => $e->getMessage(), 'detail' => $detail]);
             $this->replier->fail($reply, 'The overnight request could not be queued. Try again.', $detail);
 
@@ -178,29 +177,6 @@ class OvernightPlanner
 
             return true;
         });
-    }
-
-    /**
-     * Anthropic's own reason, for owners and admins. Only API responses are passed on: other exceptions
-     * can carry internal paths or request details, so those stay in the log.
-     */
-    private function describe(Throwable $e): ?string
-    {
-        if ($e instanceof APIConnectionException) {
-            return 'Pilot could not reach Anthropic.';
-        }
-
-        if (! $e instanceof APIStatusException) {
-            return null;
-        }
-
-        $reason = trim(implode(' ', array_filter([
-            "Anthropic returned {$e->status}".($e->getType() ? " ({$e->getType()})" : '').':',
-            rtrim($e->getAPIMessage() ?? 'no reason given', '.').'.',
-            $e->getRequestID() ? "Request ID {$e->getRequestID()}." : null,
-        ])));
-
-        return Str::limit($reason, 1000);
     }
 
     private function describeResult(object $result): ?string

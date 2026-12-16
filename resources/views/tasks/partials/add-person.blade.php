@@ -1,9 +1,9 @@
 {{-- Beside Send, so bringing a teammate in doesn't mean leaving the chat. Each person submits a form
      outside the message form (forms can't nest), so it works without JavaScript too. --}}
 <details class="relative" data-add-person>
-    <summary class="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-purple-700 [&::-webkit-details-marker]:hidden" title="Bring a teammate into this task">
-        <iconify-icon icon="lucide:user-plus"></iconify-icon>
-        <span>Add person</span>
+    <summary class="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-purple-700 [&::-webkit-details-marker]:hidden" title="Add a teammate to this task">
+        <iconify-icon icon="lucide:user-plus" class="text-lg" aria-hidden="true"></iconify-icon>
+        <span class="sr-only">Add person</span>
     </summary>
     <div class="absolute bottom-full right-0 z-20 mb-2 w-72 rounded-xl bg-white p-2 shadow-xl ring-1 ring-slate-200">
         <p class="px-2 pb-1 pt-1 text-xs font-medium text-slate-500">Work on this task with</p>

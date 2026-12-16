@@ -682,12 +682,13 @@ test('approving a plan writes the files and opens a draft pull request', functio
         ->and($last->output_tokens)->toBe(160);
 
     // The first call offers the repository tools and choose_files; the second asks for structured
-    // JSON and only allows the planned files.
+    // JSON, still offers the read-only tools, and only allows the planned files.
     expect(collect(sentBody($sent, 0)['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'choose_files'])
         ->and(sentBody($sent, 0)['tools'][4]['strict'])->toBeTrue()
         ->and(sentBody($sent, 1)['output_config']['format']['type'])->toBe('json_schema')
-        ->and(sentBody($sent, 1))->not->toHaveKey('tools')
-        ->and(collect(sentBody($sent, 1)['messages'])->last()['content'])->toContain('You may write only these files: CLAUDE.md')
+        ->and(collect(sentBody($sent, 1)['tools'])->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file'])
+        ->and(collect(sentBody($sent, 1)['messages'])->last()['content'])->toContain('You chose to write these files: CLAUDE.md')
+        ->toContain("Don't write any other file.")
         ->toContain("These don't exist on main yet, so writing them creates them: CLAUDE.md")
         ->toContain('<file path="composer.json">');
 
@@ -1440,7 +1441,7 @@ test('the implementer finds the plan\'s files with the repository tools before n
     expect(toolResults($sent, 1)[0]['content'])->toContain('user.role.finance_administrator.yml (70 bytes)')
         ->and(toolResults($sent, 2)[0]['content'])->toContain("3:   - 'view seller invoices'")
         ->and(sentBody($sent, 0)['system'][0]['text'])->toContain('call choose_files once')
-        ->and(collect(sentBody($sent, 3)['messages'])->last()['content'])->toContain("You may write only these files: {$role}")
+        ->and(collect(sentBody($sent, 3)['messages'])->last()['content'])->toContain("You chose to write these files: {$role}")
         ->toContain("<file path=\"{$role}\">")
         ->not->toContain("don't exist on");
 
@@ -1893,4 +1894,112 @@ test('operators can turn helpers off', function () {
 
     expect(collect(sentBody($sent, 0)['tools'])->pluck('name')->all())->not->toContain('explore')
         ->and(sentBody($sent, 0)['system'][0]['text'])->not->toContain('explore tool');
+});
+
+function finalImplementation(array $files): Response
+{
+    return claudeReply(json_encode(['files' => $files, 'commit_message' => 'Update', 'pull_request_title' => 'Update', 'pull_request_body' => 'Updates.', 'note' => '']));
+}
+
+test('while writing, the builder can read files it did not choose beforehand', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    Http::fake(['api.github.com/repos/acme/shop/contents/app/Checkout.php*' => Http::response("<?php\n// checkout\n")]);
+    $sent = fakeClaude(
+        claudeChooseFiles(['CLAUDE.md']),
+        claudeToolUse([['read_file', ['path' => 'app/Checkout.php']]]),
+        finalImplementation([['path' => 'CLAUDE.md', 'content' => "# Shop\n"]]),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and(toolResults($sent, 2)[0]['content'])->toContain('// checkout')
+        ->and(sentBody($sent, 2)['output_config']['format']['type'])->toBe('json_schema')
+        ->and($task->messages()->reorder('id', 'desc')->first()->body)->toContain('`app/Checkout.php`');
+});
+
+test('the builder can write a file the approved plan names even if it did not choose it', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $task->plans()->sole()->update(['body' => '**Plan:** add CLAUDE.md, and describe the change in docs/features/order-workflows.md and `README.md`.']);
+    fakeGitHubWrites();
+    Http::fake([
+        'api.github.com/repos/acme/shop/contents/docs/features/order-workflows.md*' => Http::response('', 404),
+        'api.github.com/repos/acme/shop/contents/README.md*' => Http::response("# Shop\n"),
+    ]);
+    $sent = fakeClaude(
+        claudeChooseFiles(['CLAUDE.md']),
+        finalImplementation([['path' => 'CLAUDE.md', 'content' => "# Shop\n"], ['path' => 'docs/features/order-workflows.md', 'content' => "# Order workflows\n"]]),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and(collect(sentBody($sent, 1)['messages'])->last()['content'])
+        ->toContain('The approved plan also names these files, so you may create or change them too where the plan needs it: README.md, docs/features/order-workflows.md.')
+        ->toContain("These don't exist on main yet, so writing them creates them: CLAUDE.md, docs/features/order-workflows.md.")
+        ->toContain('<file path="README.md">');
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees')
+        && collect($r['tree'])->pluck('path')->all() === ['CLAUDE.md', 'docs/features/order-workflows.md']);
+});
+
+test('naming a secret or a workflow in the plan does not let the builder write it', function (string $path) {
+    [$user, $project, $task] = taskWithPlan();
+    $task->plans()->sole()->update(['body' => "**Plan:** add CLAUDE.md and update `{$path}`."]);
+    fakeGitHubWrites();
+    fakeClaude(
+        claudeChooseFiles(['CLAUDE.md']),
+        finalImplementation([['path' => 'CLAUDE.md', 'content' => "# Shop\n"], ['path' => $path, 'content' => 'x']]),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->messages()->reorder('id', 'desc')->first()->status)->toBe('failed')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/git/refs'));
+})->with(['.env', '.github/workflows/deploy.yml']);
+
+test('the builder gets a limited number of lookups while writing, then must answer', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    $sent = fakeClaude(
+        ...[
+            claudeChooseFiles(['CLAUDE.md']),
+            // Fresh responses: a Guzzle response body can only be read once.
+            ...array_map(fn () => claudeToolUse([['read_file', ['path' => 'composer.json']]]), range(1, 8)),
+            finalImplementation([['path' => 'CLAUDE.md', 'content' => "# Shop\n"]]),
+        ],
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($sent)->toHaveCount(10)
+        ->and(sentBody($sent, 8))->not->toHaveKey('tool_choice')
+        ->and(toolResults($sent, 9)[0]['content'])->toContain('That was your last lookup. Write your answer now')
+        ->and(sentBody($sent, 9)['tool_choice'])->toBe(['type' => 'none']);
+});
+
+test('a large change also writes files the plan names, once the builder says they need it', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $task->plans()->sole()->update(['body' => '**Plan:** rework app/Checkout.php, document it in `docs/checkout.md`, and see `docs/old.md`.']);
+    fakeGitHubWrites();
+    fakeLargeCheckout();
+    Http::fake(['api.github.com/repos/acme/shop/contents/docs/*' => Http::response('', 404)]);
+    $sent = fakeClaude(
+        claudeChooseFiles(['app/Checkout.php']),
+        claudeStream(json_encode(['content' => "<?php\n// new checkout\n", 'unchanged' => false])),
+        claudeReply(json_encode(['paths' => ['docs/checkout.md', 'app/Evil.php']])),
+        claudeStream(json_encode(['content' => "# Checkout\n", 'unchanged' => false])),
+        claudeSummary(),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($sent)->toHaveCount(5)
+        ->and(sentBody($sent, 2)['messages'][0]['content'][1]['text'])->toContain('docs/checkout.md, docs/old.md')
+        ->and(sentBody($sent, 3)['messages'][0]['content'][1]['text'])->toContain('Now write docs/checkout.md');
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees')
+        && collect($r['tree'])->pluck('path')->all() === ['app/Checkout.php', 'docs/checkout.md']);
 });

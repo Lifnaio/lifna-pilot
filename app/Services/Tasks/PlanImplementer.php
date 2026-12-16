@@ -56,6 +56,9 @@ class PlanImplementer
     // Rounds of repository lookups before the agent must name its files.
     private const MAX_LOOKUP_ROUNDS = 12;
 
+    // Rounds of lookups while writing: the files are already chosen, so these are for checking details.
+    private const MAX_WRITE_LOOKUP_ROUNDS = 8;
+
     private const CHOOSE_TOOL = 'choose_files';
 
     private const LOOKUP_INSTRUCTIONS = <<<'TXT'
@@ -156,38 +159,44 @@ class PlanImplementer
             throw new PlanImplementationFailed('The agent did not name any files to change. Reply in the chat to adjust the plan, or try again.', $this->explanation($choice['note']));
         }
 
-        $toRead = array_slice(array_values(array_unique(array_filter(array_map(fn ($p) => $this->cleanPath((string) $p), [...$write, ...$choice['read']])))), 0, self::MAX_FILES);
+        // Files the approved plan names are covered by its approval (A12) even when the lookup step
+        // left them out, which it often does for docs; the agent decides while writing whether they need a change.
+        $alsoNamed = array_slice(array_values(array_diff($this->pathsNamedIn($plan->body), $write)), 0, max(0, self::MAX_FILES - count($write)));
+        $writable = [...$write, ...$alsoNamed];
+
+        $toRead = array_slice(array_values(array_unique(array_filter(array_map(fn ($p) => $this->cleanPath((string) $p), [...$writable, ...$choice['read']])))), 0, self::MAX_FILES);
 
         $sources = [];
-        $missing = [];
+        $exists = [];
         $writeBytes = 0;
         foreach ($toRead as $path) {
-            $content = $gitlab
-                ? $this->gitlab->fileContent($gitlab, $repository->gitlab_project_id, $path, $baseSha)
-                : $this->github->fileContent($installationId, $repository->full_name, $path, $baseSha);
+            $content = $this->fileAt($gitlab, $installationId, $repository, $path, $baseSha);
+            $exists[$path] = $content !== null;
             if ($content !== null) {
                 $sources[] = "<file path=\"{$path}\">\n".mb_strcut($content, 0, self::MAX_READ_BYTES)."\n</file>";
                 $writeBytes += in_array($path, $write, true) ? strlen($content) : 0;
-            } elseif (in_array($path, $write, true)) {
-                $missing[] = $path;
             }
         }
+        $new = array_values(array_filter($writable, fn ($p) => ($exists[$p] ?? null) === false));
 
         $context = $planText
             ."\n\nCurrent contents of the relevant files (files that don't exist yet are not listed):\n".implode("\n\n", $sources)
-            ."\n\nYou may write only these files: ".implode(', ', $write).'.'
-            .($missing ? "\nThese don't exist on {$base} yet, so writing them creates them: ".implode(', ', $missing).'.' : '');
+            ."\n\nYou chose to write these files: ".implode(', ', $write).'.'
+            .($alsoNamed ? "\nThe approved plan also names these files, so you may create or change them too where the plan needs it: ".implode(', ', $alsoNamed).'.' : '')
+            ."\nDon't write any other file."
+            .($new ? "\nThese don't exist on {$base} yet, so writing them creates them: ".implode(', ', $new).'.' : '')
+            ."\nYou can still read and search any file in the repository with list_directory, find_files, search_code and read_file, to check how existing code works before you write. Look up what you need instead of saying you can't see a file.";
 
         // Step 2: the edits themselves. A small change is written in one reply. A large one, or one
         // that turns out not to fit, is written a file at a time, so no reply has to hold all of it.
-        $result = $writeBytes <= self::ONE_REPLY_BYTES ? $this->writeInOneReply($credential, $system, $context, $followUp, $usage) : null;
-        $result ??= $this->writeFileByFile($credential, $system, $context, $write, $followUp, $progress, $usage);
+        $result = $writeBytes <= self::ONE_REPLY_BYTES ? $this->writeInOneReply($credential, $system, $context, $followUp, $tools, $usage) : null;
+        $result ??= $this->writeFileByFile($credential, $system, $context, $write, $alsoNamed, $followUp, $tools, $progress, $usage);
 
         $files = [];
         foreach ($result['files'] ?? [] as $file) {
             $path = $this->cleanPath((string) ($file['path'] ?? ''));
-            if ($path === null || ! in_array($path, $write, true)) {
-                throw new PlanImplementationFailed("The agent tried to write {$file['path']}, which isn't one of the files it planned to change.");
+            if ($path === null || ! in_array($path, $writable, true)) {
+                throw new PlanImplementationFailed("The agent tried to write {$file['path']}, which isn't one of the files it planned to change or the approved plan names.");
             }
             if (strlen((string) $file['content']) > self::MAX_WRITE_BYTES) {
                 throw new PlanImplementationFailed("{$path} is too large for Pilot to commit this way.");
@@ -197,6 +206,15 @@ class PlanImplementer
 
         if ($files === []) {
             throw new PlanImplementationFailed('The agent made no file changes. Reply in the chat to adjust the plan, or try again.', $this->explanation((string) ($result['note'] ?? '')));
+        }
+
+        // GitLab has to be told which files are new, including any the plan named that weren't read above.
+        $missing = [];
+        foreach (array_keys($files) as $path) {
+            $exists[$path] ??= $this->fileAt($gitlab, $installationId, $repository, $path, $baseSha) !== null;
+            if (! $exists[$path]) {
+                $missing[] = $path;
+            }
         }
 
         if ($gitlab) {
@@ -484,13 +502,13 @@ class PlanImplementer
     }
 
     /** @return array<string, mixed> */
-    private function toolResult(RepositoryTools $tools, object $block, bool $last): array
+    private function toolResult(RepositoryTools $tools, object $block, bool $last, string $lastNote = 'Call choose_files now with what you have found.'): array
     {
         $result = $tools->run($block->name, (array) $block->input);
         $content = $result['content'];
 
         if ($last) {
-            $content .= "\n\nThat was your last lookup. Call choose_files now with what you have found.";
+            $content .= "\n\nThat was your last lookup. {$lastNote}";
         }
 
         return array_filter([
@@ -521,7 +539,7 @@ class PlanImplementer
      * @param  array<string, mixed>  $usage
      * @return array<string, mixed>|null null when the change didn't fit in one reply
      */
-    private function writeInOneReply(AiCredential $credential, array $system, string $context, bool $followUp, array &$usage): ?array
+    private function writeInOneReply(AiCredential $credential, array $system, string $context, bool $followUp, RepositoryTools $tools, array &$usage): ?array
     {
         return $this->ask($credential, $system, $context
             .($followUp
@@ -540,7 +558,7 @@ class PlanImplementer
                 ],
                 'required' => ['files', ...array_keys(self::SUMMARY_PROPERTIES)],
                 'additionalProperties' => false,
-            ], (int) config('pilot.ai.max_edit_tokens'), $usage);
+            ], (int) config('pilot.ai.max_edit_tokens'), $usage, tools: $tools);
     }
 
     /**
@@ -550,18 +568,19 @@ class PlanImplementer
      *
      * @param  list<array{text: string, cache?: bool|string}>  $system
      * @param  list<string>  $write
+     * @param  list<string>  $alsoNamed  files the plan names that the agent may write too
      * @param  array<string, mixed>  $usage
      * @return array<string, mixed>
      */
-    private function writeFileByFile(AiCredential $credential, array $system, string $context, array $write, bool $followUp, TaskMessage $progress, array &$usage): array
+    private function writeFileByFile(AiCredential $credential, array $system, string $context, array $write, array $alsoNamed, bool $followUp, RepositoryTools $tools, TaskMessage $progress, array &$usage): array
     {
         $shared = ['type' => 'text', 'text' => $context, 'cacheControl' => ['type' => 'ephemeral']];
         $files = [];
         $written = '';
 
-        foreach ($write as $i => $path) {
+        $writeOne = function (string $path, string $step) use ($credential, $system, $shared, $tools, $progress, &$usage, &$files, &$written) {
             // Also shows the stall check that a long build is still going (TaskService::recoverStalled).
-            $progress->update(['body' => "Writing {$path} (".($i + 1).' of '.count($write).')']);
+            $progress->update(['body' => "Writing {$path} ({$step})"]);
 
             $result = $this->ask($credential, $system, [$shared, ['type' => 'text', 'text' => ($written !== '' ? "You have already written these files for this change:\n{$written}\n" : '')
                 ."Now write {$path}. Return its complete new contents in content. If the plan turns out not to need a change to it, set unchanged to true and leave content empty."]], [
@@ -569,12 +588,32 @@ class PlanImplementer
                     'properties' => ['content' => ['type' => 'string'], 'unchanged' => ['type' => 'boolean']],
                     'required' => ['content', 'unchanged'],
                     'additionalProperties' => false,
-                ], (int) config('pilot.ai.max_file_tokens'), $usage, stream: true)
+                ], (int) config('pilot.ai.max_file_tokens'), $usage, stream: true, tools: $tools)
                 ?? throw new PlanImplementationFailed("{$path} is too long for Pilot to write as a whole file. Split it into smaller files in the plan, or make that part of the change by hand.");
 
             if (! ($result['unchanged'] ?? false)) {
                 $files[] = ['path' => $path, 'content' => (string) ($result['content'] ?? '')];
                 $written .= "<file path=\"{$path}\">\n{$result['content']}\n</file>\n";
+            }
+        };
+
+        foreach ($write as $i => $path) {
+            $writeOne($path, ($i + 1).' of '.count($write));
+        }
+
+        if ($alsoNamed !== []) {
+            // Asking first keeps a plan that only mentions files for context from costing a reply per file.
+            $wanted = $this->ask($credential, $system, [$shared, ['type' => 'text', 'text' => ($written !== '' ? "You have written these files for this change:\n{$written}\n" : '')
+                .'Which of these files that the approved plan names does the change still need you to create or change: '.implode(', ', $alsoNamed).'? List them in paths, or none.']], [
+                    'type' => 'object',
+                    'properties' => ['paths' => ['type' => 'array', 'items' => ['type' => 'string']]],
+                    'required' => ['paths'],
+                    'additionalProperties' => false,
+                ], 4000, $usage, tools: $tools)['paths'] ?? [];
+
+            $extra = array_values(array_intersect($alsoNamed, array_map(fn ($p) => $this->cleanPath((string) $p), (array) $wanted)));
+            foreach ($extra as $i => $path) {
+                $writeOne($path, 'also named in the plan, '.($i + 1).' of '.count($extra));
             }
         }
 
@@ -606,25 +645,42 @@ class PlanImplementer
      * @param  string|list<array<string, mixed>>  $content
      * @param  array<string, mixed>  $schema
      * @param  array<string, mixed>  $usage
+     *                                       With tools, the agent may look things up in the repository before it answers, for a few rounds.
      * @return array<string, mixed>|null null when the reply reached max_tokens before it was finished
      */
-    private function ask(AiCredential $credential, array $system, string|array $content, array $schema, int $maxTokens, array &$usage, bool $stream = false): ?array
+    private function ask(AiCredential $credential, array $system, string|array $content, array $schema, int $maxTokens, array &$usage, bool $stream = false, ?RepositoryTools $tools = null): ?array
     {
         $messages = [['role' => 'user', 'content' => $content]];
         $outputConfig = ['effort' => config('pilot.ai.agent_effort'), 'format' => ['type' => 'json_schema', 'schema' => $schema]];
+        $definitions = $tools?->definitions();
 
-        try {
-            $response = $stream
-                ? $this->chat->stream($credential->api_key, $credential->chatModel(), $system, $messages, $maxTokens, outputConfig: $outputConfig)
-                : $this->chat->send($credential->api_key, $credential->chatModel(), $system, $messages, $maxTokens, outputConfig: $outputConfig);
-        } catch (AuthenticationException) {
-            throw new PlanImplementationFailed('Anthropic rejected the Claude API key. An owner or admin can replace it under AI providers.');
-        }
+        for ($round = 1; ; $round++) {
+            // After the last lookup round the agent must answer, so tools stay listed but can't be called.
+            $toolChoice = $definitions && $round > self::MAX_WRITE_LOOKUP_ROUNDS ? ['type' => 'none'] : null;
 
-        $this->addUsage($usage, $response);
+            try {
+                $response = $stream
+                    ? $this->chat->stream($credential->api_key, $credential->chatModel(), $system, $messages, $maxTokens, outputConfig: $outputConfig, tools: $definitions, toolChoice: $toolChoice)
+                    : $this->chat->send($credential->api_key, $credential->chatModel(), $system, $messages, $maxTokens, outputConfig: $outputConfig, tools: $definitions, toolChoice: $toolChoice);
+            } catch (AuthenticationException) {
+                throw new PlanImplementationFailed('Anthropic rejected the Claude API key. An owner or admin can replace it under AI providers.');
+            }
 
-        if ($response->stopReason === 'refusal') {
-            throw new PlanImplementationFailed('Claude declined to make this change.');
+            $this->addUsage($usage, $response);
+
+            if ($response->stopReason === 'refusal') {
+                throw new PlanImplementationFailed('Claude declined to make this change.');
+            }
+
+            $calls = collect($response->content)->filter(fn ($b) => ($b->type ?? null) === 'tool_use');
+
+            if (! $tools || $response->stopReason !== 'tool_use' || $calls->isEmpty()) {
+                break;
+            }
+
+            $last = $round === self::MAX_WRITE_LOOKUP_ROUNDS;
+            $messages[] = ['role' => 'assistant', 'content' => $this->assistantBlocks($response)];
+            $messages[] = ['role' => 'user', 'content' => $calls->map(fn ($block) => $this->toolResult($tools, $block, $last, 'Write your answer now with what you have found.'))->values()->all()];
         }
 
         if ($response->stopReason === 'max_tokens') {
@@ -650,6 +706,34 @@ class PlanImplementer
         $usage['cache_read_tokens'] += $response->usage->cacheReadInputTokens ?? 0;
         $usage['cache_write_tokens'] += $response->usage->cacheCreationInputTokens ?? 0;
         $usage['cache_write_1h_tokens'] += $response->usage->cacheCreation?->ephemeral1hInputTokens ?? 0;
+    }
+
+    private function fileAt(?GitLabConnection $gitlab, int $installationId, ProjectRepository $repository, string $path, string $sha): ?string
+    {
+        return $gitlab
+            ? $this->gitlab->fileContent($gitlab, $repository->gitlab_project_id, $path, $sha)
+            : $this->github->fileContent($installationId, $repository->full_name, $path, $sha);
+    }
+
+    /**
+     * File paths written in a plan: anything in backticks that looks like a file, and bare paths with
+     * a folder and an extension. Each still goes through cleanPath(), so secrets and workflows stay out.
+     *
+     * @return list<string>
+     */
+    private function pathsNamedIn(string $text): array
+    {
+        preg_match_all('~`([^`\s]+)`~', $text, $quoted);
+        preg_match_all('~(?<![\w./:@-])((?:[\w.-]+/)+[\w.-]*\w\.[A-Za-z0-9]+)(?![\w/])~', $text, $bare);
+
+        return collect([...$quoted[1], ...$bare[1]])
+            ->map(fn ($p) => rtrim($p, '.,:;'))
+            ->filter(fn ($p) => preg_match('~^[\w.@+/-]+$~', $p) && preg_match('~(/|\.[A-Za-z0-9]+$)~', $p) && ! str_contains($p, '://'))
+            ->map(fn ($p) => $this->cleanPath($p))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
     }
 
     private function cleanPath(string $path): ?string

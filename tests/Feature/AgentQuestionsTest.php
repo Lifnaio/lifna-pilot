@@ -126,6 +126,17 @@ test('the task page shows the questions as an answer card and the Progress panel
         ->assertSee('href="#questions"', false);
 });
 
+test('the box for writing your own answer sits under the Something else option, not inside it', function () {
+    [$user, $project] = questionTeam();
+    questionClaude(askingReply(eurotaxQuestions()));
+    $task = startQuestionTask($this, $user, $project);
+
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()
+        ->assertSeeInOrder(['data-other-choice', 'Something else</span>', '</label>', 'name="answers[0][other]"', 'data-other-text'], false)
+        ->assertSee('aria-label="Your own answer"', false);
+});
+
 test('answering sends every answer back to the agent as one message', function () {
     [$user, $project] = questionTeam();
     $sent = questionClaude(askingReply(eurotaxQuestions()), questionResponse([['type' => 'text', 'text' => 'Thanks, planning now.']]));
@@ -162,7 +173,7 @@ test('questions left blank are left to the agent, but an empty answer is refused
     $asked = $task->messages()->sole();
 
     $this->post(route('projects.tasks.messages.answer', [$project, $task, $asked]), ['answers' => [['choice' => 'other', 'other' => '  ']]])
-        ->assertSessionHas('error', 'Pick an answer to at least one question, or add a note.');
+        ->assertSessionHas('question_error', 'Pick an answer to at least one question, or add a note.');
     expect($task->messages()->count())->toBe(1);
 
     $this->post(route('projects.tasks.messages.answer', [$project, $task, $asked]), ['answers' => [1 => ['choice' => '1']]]);
@@ -170,6 +181,35 @@ test('questions left blank are left to the agent, but an empty answer is refused
     expect($task->messages()->where('role', TaskMessage::ROLE_USER)->sole()->body)
         ->toContain("1. Should QTYTYP be units or litres?\n   No answer: use your judgement and say what you assumed.")
         ->toContain("2. Check other fields as well?\n   Answer: No");
+});
+
+test('when answers cannot be sent, the reason shows on the card and the answers are kept', function () {
+    [$user, $project] = questionTeam();
+    questionClaude(askingReply(eurotaxQuestions()));
+    $task = startQuestionTask($this, $user, $project);
+    $asked = $task->messages()->sole();
+
+    $this->from(route('projects.tasks.show', [$project, $task]))
+        ->post(route('projects.tasks.messages.answer', [$project, $task, $asked]), ['answers' => [['choice' => 'other', 'other' => '  ']], 'note' => ''])
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]).'#questions');
+
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSeeInOrder(['data-question-card', 'data-question-error', 'Pick an answer to at least one question, or add a note.', 'Should QTYTYP be units or litres?'], false);
+});
+
+test('an answer that fails validation is explained on the card too', function () {
+    [$user, $project] = questionTeam();
+    questionClaude(askingReply(eurotaxQuestions()));
+    $task = startQuestionTask($this, $user, $project);
+    $asked = $task->messages()->sole();
+
+    $this->post(route('projects.tasks.messages.answer', [$project, $task, $asked]), ['answers' => [['choice' => 'other', 'other' => str_repeat('a', 2001)]]])
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]).'#questions')
+        ->assertSessionHas('question_error')
+        ->assertSessionHasInput('answers');
+
+    expect($task->messages()->count())->toBe(1);
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-question-error', false);
 });
 
 test('questions can only be answered once', function () {
@@ -180,7 +220,7 @@ test('questions can only be answered once', function () {
 
     $this->post(route('projects.tasks.messages.answer', [$project, $task, $asked]), ['answers' => [['choice' => '0']]]);
     $this->post(route('projects.tasks.messages.answer', [$project, $task, $asked]), ['answers' => [['choice' => '1']]])
-        ->assertSessionHas('error', 'These questions have already been answered.');
+        ->assertSessionHas('question_error', 'These questions have already been answered.');
 
     expect($task->messages()->where('role', TaskMessage::ROLE_USER)->count())->toBe(1);
 });

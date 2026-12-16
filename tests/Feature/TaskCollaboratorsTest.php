@@ -258,6 +258,17 @@ test('people can be added from beside Send in the chat box, landing back at the 
     expect($task->involves($people['priya']))->toBeTrue();
 });
 
+test('the chat bar keeps to one calm row: icon buttons, faces for the people involved and a short hint', function () {
+    [$project, $task, $people] = sharedTaskTeam();
+    $task->collaborators()->attach($people['rae']->id);
+
+    $page = $this->actingAs($people['sam'])->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+
+    $page->assertSeeInOrder(['data-composer-bar', '<span class="sr-only">Attach screenshots</span>', 'title="Working on this: Sam and Rae"', 'data-composer-people', 'Enter to send, Shift+Enter for a new line', '<span class="sr-only">Add person</span>', 'Send'], false)
+        ->assertDontSee('Paste or drop screenshots here.');
+    expect(substr_count($page->getContent(), 'data-composer-person='))->toBe(2);
+});
+
 test('the chat box offers no Add person to someone who cannot share the task', function () {
     [$project, $task, $people] = sharedTaskTeam();
     $dev = User::factory()->create();

@@ -36,17 +36,26 @@
                     <input type="file" name="images[]" id="chat-images" accept="image/png,image/jpeg,image/gif,image/webp" multiple class="sr-only" data-chat-images>
                     <ul class="flex flex-wrap gap-2 px-2 empty:hidden" data-chat-image-previews></ul>
                     <p class="hidden px-2 pt-1 text-xs text-red-700" data-chat-image-error role="alert"></p>
-                    <div class="flex items-center justify-between gap-2 px-2 pb-1">
-                        <div class="flex min-w-0 items-center gap-3">
-                            <label for="chat-images" class="inline-flex flex-shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900" title="Attach screenshots">
-                                <iconify-icon icon="lucide:image-plus" class="text-base"></iconify-icon> Screenshot
+                    <div class="flex items-center justify-between gap-2 px-1 pb-0.5" data-composer-bar>
+                        <div class="flex min-w-0 items-center gap-2">
+                            <label for="chat-images" class="inline-flex h-8 w-8 flex-shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900" title="Attach screenshots. You can also paste or drop them here.">
+                                <iconify-icon icon="lucide:image-plus" class="text-lg" aria-hidden="true"></iconify-icon>
+                                <span class="sr-only">Attach screenshots</span>
                             </label>
-                            <p class="hidden text-xs text-slate-400 sm:block">
-                                @if ($collaborators->isNotEmpty())
-                                    <span class="inline-flex items-center gap-1 text-slate-500" data-composer-people><iconify-icon icon="lucide:users"></iconify-icon> {{ Arr::join($collaborators->pluck('name')->prepend($task->creator?->name ?? 'A former member')->all(), ', ', ' and ') }}</span> ·
-                                @endif
-                                Enter to send, Shift+Enter for a new line. Paste or drop screenshots here.
-                            </p>
+                            @if ($collaborators->isNotEmpty())
+                                @php($people = collect([$task->creator])->concat($collaborators)->filter()->values())
+                                @php($peopleNames = Arr::join($collaborators->pluck('name')->prepend($task->creator?->name ?? 'A former member')->all(), ', ', ' and '))
+                                <span class="flex flex-shrink-0 -space-x-1.5" title="Working on this: {{ $peopleNames }}" data-composer-people>
+                                    @foreach ($people->take(4) as $person)
+                                        <x-avatar :user="$person" class="h-6 w-6 rounded-full bg-slate-100 text-[10px] font-semibold text-slate-700 ring-2 ring-white" aria-hidden="true" data-composer-person />
+                                    @endforeach
+                                    @if ($people->count() > 4)
+                                        <span class="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-[10px] font-semibold text-slate-600 ring-2 ring-white" aria-hidden="true">+{{ $people->count() - 4 }}</span>
+                                    @endif
+                                    <span class="sr-only">Working on this: {{ $peopleNames }}</span>
+                                </span>
+                            @endif
+                            <p class="hidden truncate text-xs text-slate-400 md:block" data-composer-hint>Enter to send, Shift+Enter for a new line</p>
                         </div>
                         <div class="flex flex-shrink-0 items-center gap-1">
                             @if ($canShare && $shareCandidates->isNotEmpty())

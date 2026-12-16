@@ -43,12 +43,13 @@ function linkUpsun(ProjectRepository $repository): void
 }
 
 /** @param  list<array<string, mixed>>  $environments */
-function fakeUpsun(array $environments = [], int $authStatus = 200, array $activities = []): void
+function fakeUpsun(array $environments = [], int $authStatus = 200, array $activities = [], int $organisationStatus = 200): void
 {
     Http::preventStrayRequests();
     Http::fake([
         UpsunProvider::AUTH_URL => Http::response($authStatus === 200 ? ['access_token' => 'short-lived', 'expires_in' => 900] : ['error' => 'invalid_grant'], $authStatus),
-        UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT => Http::response(['id' => UPSUN_PROJECT, 'title' => 'Auctioneer']),
+        UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT => Http::response(['id' => UPSUN_PROJECT, 'title' => 'Auctioneer', 'organization' => '01ACMEORG']),
+        UpsunProvider::API_URL.'/organizations/01ACMEORG' => Http::response($organisationStatus === 200 ? ['id' => '01ACMEORG', 'name' => 'acme-agency'] : ['message' => 'Forbidden'], $organisationStatus),
         UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT.'/environments' => Http::response($environments),
         UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT.'/environments/*/activities' => Http::response($activities),
         UpsunProvider::API_URL.'/projects/*' => Http::response(['message' => 'Not found'], 404),
@@ -212,7 +213,7 @@ test('the task page links the preview, caches it, and never shows access passwor
         ->assertDontSee('hunter2-secret');
 
     $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee('Open preview');
-    Http::assertSentCount(2); // one token exchange and one environment list, then the cache answers
+    Http::assertSentCount(4); // a token exchange, the environment list and the project and organisation for the Console link, then the cache answers
 });
 
 test('a failed deploy, a missing environment and an unreachable Upsun each read clearly', function () {
@@ -231,6 +232,75 @@ test('a failed deploy, a missing environment and an unreachable Upsun each read 
     Http::fake([UpsunProvider::AUTH_URL => fn () => throw new ConnectionException('down')]);
     $unreachable = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'pull_request_number' => 7]);
     $this->get(route('projects.tasks.show', [$project, $unreachable]))->assertOk()->assertSee('couldn\'t reach Upsun', false);
+});
+
+test('the preview card names its provider, links the branch and sends deploy logs to the Upsun Console', function () {
+    [$user, $organisation, $project, $repository] = upsunTeam();
+    connectUpsun($organisation);
+    linkUpsun($repository);
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'pilot/task-5-on-hold', 'pull_request_number' => 5, 'pull_request_url' => 'https://github.com/acme/auctioneer/pull/5']);
+    fakeUpsun([upsunEnvironment(['id' => 'pilot/task-5-on-hold', 'name' => 'pilot/task-5-on-hold', 'is_pr' => false])]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()
+        ->assertSee('On Upsun · Auctioneer')
+        ->assertSee('href="https://github.com/acme/auctioneer/tree/pilot/task-5-on-hold"', false)
+        ->assertSee('href="https://console.upsun.com/acme-agency/'.UPSUN_PROJECT.'/pilot%2Ftask-5-on-hold"', false)
+        ->assertSee('Deploy logs in Upsun')
+        ->assertSee('Recent deploys in Pilot');
+});
+
+test('a pull request environment links to the pull request', function () {
+    [$user, $organisation, $project, $repository] = upsunTeam();
+    connectUpsun($organisation);
+    linkUpsun($repository);
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'pilot/42-fix', 'pull_request_number' => 42, 'pull_request_url' => 'https://github.com/acme/auctioneer/pull/42']);
+    fakeUpsun([upsunEnvironment()]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()
+        ->assertSee('href="https://github.com/acme/auctioneer/pull/42" target="_blank" rel="noopener noreferrer" class="flex items-start', false);
+});
+
+test('a GitLab branch links to its tree on the GitLab host', function () {
+    $repository = ProjectRepository::factory()->make(['provider' => ProjectRepository::PROVIDER_GITLAB, 'gitlab_host' => 'gitlab.example.com', 'full_name' => 'acme/shop']);
+
+    expect($repository->branchUrl('feature/cart #2'))->toBe('https://gitlab.example.com/acme/shop/-/tree/feature/cart%20%232');
+});
+
+test('a switched-off environment says why there is nothing to open and how to start it', function () {
+    [$user, $organisation, $project, $repository] = upsunTeam();
+    connectUpsun($organisation);
+    linkUpsun($repository);
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'pilot/7-banner']);
+    fakeUpsun([upsunEnvironment(['id' => 'pilot/7-banner', 'name' => 'pilot/7-banner', 'status' => 'inactive', 'is_pr' => false])], organisationStatus: 403);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()
+        ->assertSee('Not active')
+        ->assertSee('it\'s switched off, so there\'s no site to open', false)
+        ->assertSee('Activate it in Upsun')
+        // The token couldn't read the organisation, so its ID stands in for the name, as the Upsun CLI does.
+        ->assertSee('href="https://console.upsun.com/01ACMEORG/'.UPSUN_PROJECT.'/pilot%2F7-banner"', false)
+        ->assertDontSee('Open preview');
+});
+
+test('an unreachable Upsun Console lookup still shows the preview, without the Console links', function () {
+    [$user, $organisation, $project, $repository] = upsunTeam();
+    connectUpsun($organisation);
+    linkUpsun($repository);
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'pull_request_number' => 42]);
+    Http::preventStrayRequests();
+    Http::fake([
+        UpsunProvider::AUTH_URL => Http::response(['access_token' => 'short-lived', 'expires_in' => 900]),
+        UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT.'/environments' => Http::response([upsunEnvironment()]),
+        UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT => Http::response(['message' => 'Server error'], 500),
+    ]);
+
+    $preview = app(PreviewFinder::class)->for($task);
+
+    expect($preview['state'])->toBe(PreviewFinder::FOUND)
+        ->and($preview['environment']->consoleUrl)->toBeNull();
 });
 
 test('only https preview addresses from Upsun become links', function () {
@@ -297,7 +367,7 @@ test('a developer requests a preview environment\'s deploy activity and logs, an
         upsunActivity(['id' => 'act3', 'type' => 'environment.backup', 'text' => 'Backup taken']),
     ]);
 
-    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Deploy activity and logs');
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Recent deploys in Pilot');
 
     $this->get(route('projects.tasks.deploys', [$project, $task]))
         ->assertOk()

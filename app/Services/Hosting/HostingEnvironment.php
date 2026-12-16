@@ -26,6 +26,7 @@ final readonly class HostingEnvironment
         public bool $passwordProtected = false,
         public ?bool $lastDeploySucceeded = null,
         public ?CarbonImmutable $lastDeployAt = null,
+        public ?string $consoleUrl = null,
     ) {}
 
     /** @return array<string, mixed> */
@@ -39,6 +40,7 @@ final readonly class HostingEnvironment
             'password_protected' => $this->passwordProtected,
             'last_deploy_succeeded' => $this->lastDeploySucceeded,
             'last_deploy_at' => $this->lastDeployAt?->toIso8601String(),
+            'console_url' => $this->consoleUrl,
         ];
     }
 
@@ -53,6 +55,8 @@ final readonly class HostingEnvironment
             passwordProtected: $data['password_protected'],
             lastDeploySucceeded: $data['last_deploy_succeeded'],
             lastDeployAt: $data['last_deploy_at'] ? CarbonImmutable::parse($data['last_deploy_at']) : null,
+            // Absent from entries cached before Pilot knew the hosting console's address.
+            consoleUrl: $data['console_url'] ?? null,
         );
     }
 }

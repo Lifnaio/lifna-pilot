@@ -4,7 +4,7 @@
     $environment = $preview['environment'];
 @endphp
 @if ($preview['state'] !== PreviewFinder::NOT_LINKED && ! $task->isTriage())
-    <x-lifna::card title="Preview site" data-preview-state="{{ $preview['state'] }}">
+    <x-lifna::card title="Preview site" :subtitle="$preview['site'] && $preview['site'] !== $preview['provider'] ? 'On '.$preview['provider'].' · '.$preview['site'] : 'On '.$preview['provider']" data-preview-state="{{ $preview['state'] }}">
         @if ($preview['state'] === PreviewFinder::FOUND)
             @php
                 [$tone, $label] = match ($environment->status) {
@@ -13,9 +13,30 @@
                     HostingEnvironment::STATUS_PAUSED => ['warning', 'Paused'],
                     default => ['neutral', 'Not active'],
                 };
+                // A pull request environment (Upsun's pr-42) is the pull request's; a branch environment is the branch's.
+                $codeUrl = $task->repository && $task->branch && $environment->name === $task->branch
+                    ? $task->repository->branchUrl($task->branch)
+                    : ($task->pull_request_url ?: ($task->repository && $task->branch ? $task->repository->branchUrl($task->branch) : null));
+                $codeIcon = $codeUrl && $codeUrl === $task->pull_request_url ? 'lucide:git-pull-request' : 'lucide:git-branch';
             @endphp
             <div class="space-y-2 text-sm">
-                <p class="flex items-center gap-2 text-slate-800"><x-lifna::status-dot :tone="$tone" /> {{ $label }} <span class="font-mono text-xs text-slate-500">{{ $environment->name }}</span></p>
+                <p class="flex items-center gap-2 text-slate-800"><x-lifna::status-dot :tone="$tone" /> {{ $label }}</p>
+                @if ($codeUrl)
+                    <a href="{{ $codeUrl }}" target="_blank" rel="noopener noreferrer" class="flex items-start gap-1 break-all font-mono text-xs text-purple-700 hover:underline" data-preview-code-link>
+                        <iconify-icon icon="{{ $codeIcon }}" class="mt-0.5 shrink-0"></iconify-icon> {{ $environment->name }}
+                    </a>
+                @else
+                    <p class="flex items-start gap-1 break-all font-mono text-xs text-slate-500"><iconify-icon icon="lucide:git-branch" class="mt-0.5 shrink-0"></iconify-icon> {{ $environment->name }}</p>
+                @endif
+                @if ($environment->status === HostingEnvironment::STATUS_INACTIVE)
+                    <p class="text-xs text-slate-600" data-preview-inactive>{{ $preview['provider'] }} has this environment but it's switched off, so there's no site to open.
+                        @if ($environment->consoleUrl)
+                            <a href="{{ $environment->consoleUrl }}" target="_blank" rel="noopener noreferrer" class="font-medium text-purple-700 hover:underline">Activate it in {{ $preview['provider'] }}</a> to build it.
+                        @else
+                            Activate it in {{ $preview['provider'] }} to build it.
+                        @endif
+                    </p>
+                @endif
                 @if ($environment->url && $environment->status !== HostingEnvironment::STATUS_INACTIVE)
                     <a href="{{ $environment->url }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 break-all font-medium text-purple-700 hover:underline">
                         <iconify-icon icon="lucide:external-link"></iconify-icon> Open preview
@@ -27,9 +48,14 @@
                 @if ($environment->passwordProtected)
                     <p class="text-xs text-slate-500">Password protected: the sign-in details are in {{ $preview['provider'] }}.</p>
                 @endif
+                @if ($environment->consoleUrl)
+                    <a href="{{ $environment->consoleUrl }}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1 text-xs font-medium text-purple-700 hover:underline" data-preview-console-link>
+                        <iconify-icon icon="lucide:scroll-text"></iconify-icon> Deploy logs in {{ $preview['provider'] }}
+                    </a>
+                @endif
                 @if ($canStartTasks)
-                    <a href="{{ route('projects.tasks.deploys', [$project, $task]) }}" class="inline-flex items-center gap-1 text-xs font-medium text-purple-700 hover:underline">
-                        <iconify-icon icon="lucide:scroll-text"></iconify-icon> Deploy activity and logs
+                    <a href="{{ route('projects.tasks.deploys', [$project, $task]) }}" class="flex items-center gap-1 text-xs font-medium text-purple-700 hover:underline">
+                        <iconify-icon icon="lucide:history"></iconify-icon> {{ $environment->consoleUrl ? 'Recent deploys in Pilot' : 'Deploy activity and logs' }}
                     </a>
                 @endif
             </div>

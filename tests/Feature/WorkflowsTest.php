@@ -51,6 +51,7 @@ test('every team starts with a default workflow that keeps today\'s behaviour', 
     expect($workflow->is_default)->toBeTrue()
         ->and($workflow->latestVersion->version)->toBe(1)
         ->and($workflow->latestVersion->settings()->toArray())->toBe([
+            'plan' => ['live_site' => false],
             'code_review' => ['answer_reviews' => true, 'fix_failed_checks' => true, 'resolve_conflicts' => true],
             'uat' => ['enabled' => true, 'before_merge' => true],
         ]);

@@ -14,9 +14,13 @@ final readonly class WorkflowSettings
         public bool $resolveConflicts = true,
         public bool $uat = true,
         public bool $uatBeforeMerge = true,
+        public bool $liveSite = false,
     ) {}
 
-    /** Unknown keys are dropped and missing ones take today's behaviour, so old versions keep working. */
+    /**
+     * Unknown keys are dropped and missing ones take today's behaviour, so old versions keep working.
+     * Versions saved before the live site option let the agent use whatever the repository had set up.
+     */
     public static function fromArray(array $settings): self
     {
         $flag = fn (string $path, bool $default): bool => (bool) data_get($settings, $path, $default);
@@ -27,13 +31,15 @@ final readonly class WorkflowSettings
             resolveConflicts: $flag('code_review.resolve_conflicts', true),
             uat: $flag('uat.enabled', true),
             uatBeforeMerge: $flag('uat.before_merge', true),
+            liveSite: $flag('plan.live_site', true),
         );
     }
 
-    /** @return array{code_review: array{answer_reviews: bool, fix_failed_checks: bool, resolve_conflicts: bool}, uat: array{enabled: bool, before_merge: bool}} */
+    /** @return array{plan: array{live_site: bool}, code_review: array{answer_reviews: bool, fix_failed_checks: bool, resolve_conflicts: bool}, uat: array{enabled: bool, before_merge: bool}} */
     public function toArray(): array
     {
         return [
+            'plan' => ['live_site' => $this->liveSite],
             'code_review' => [
                 'answer_reviews' => $this->answerReviews,
                 'fix_failed_checks' => $this->fixFailedChecks,

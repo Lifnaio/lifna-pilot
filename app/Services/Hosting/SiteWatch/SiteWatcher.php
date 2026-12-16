@@ -143,6 +143,8 @@ class SiteWatcher
         ]));
 
         $task = $this->tasks->create($repository->project, $actor, $finding->title, $description, $repository);
+        // A task about a live site problem starts with the agent able to look at the live site.
+        $task->update(['live_site' => true]);
         $finding->update(['task_id' => $task->id]);
 
         return $task;

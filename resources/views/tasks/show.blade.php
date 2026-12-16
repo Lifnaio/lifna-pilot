@@ -91,6 +91,7 @@
                 @include('tasks.partials.ticket-files')
             @endif
             @include('tasks.partials.preview')
+            @include('tasks.partials.live-site')
             <x-lifna::card title="Details">
                 <dl class="space-y-3 text-sm">
                     @if ($task->pull_request_url)

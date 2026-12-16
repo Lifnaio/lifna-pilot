@@ -103,6 +103,31 @@
                             {{ $task->sourceLabel() }}
                         @endif
                     </dd></div>
+                    @if ($jiraUpdate)
+                        <div data-jira-update="{{ $jiraUpdate['state'] }}"><dt class="text-xs text-slate-500">Jira updates</dt><dd class="text-slate-800">
+                            @switch ($jiraUpdate['state'])
+                                @case ('unlinked')
+                                    <p>Pilot won't change this ticket: the {{ $jiraUpdate['key'] }} Jira project isn't linked to this project.</p>
+                                    @break
+                                @case ('off')
+                                    <p>Pilot won't change this ticket: no status moves or comments are chosen for {{ $jiraUpdate['key'] }}.</p>
+                                    @break
+                                @case ('waiting')
+                                    <p>Nothing sent to Jira yet.</p>
+                                    @break
+                                @case ('failed')
+                                    <p class="flex items-start gap-1 text-red-700"><iconify-icon icon="lucide:triangle-alert" class="mt-0.5 shrink-0"></iconify-icon> <span>{{ $jiraUpdate['text'] }}</span></p>
+                                    <p class="text-xs text-slate-500">{{ $jiraUpdate['at']->diffForHumans() }}</p>
+                                    @break
+                                @default
+                                    <p class="flex items-start gap-1"><iconify-icon icon="lucide:check" class="mt-0.5 shrink-0 text-emerald-600"></iconify-icon> <span>{{ $jiraUpdate['text'] }}</span></p>
+                                    <p class="text-xs text-slate-500">{{ $jiraUpdate['at']->diffForHumans() }}</p>
+                            @endswitch
+                            @if (in_array($jiraUpdate['state'], ['unlinked', 'off'], true) && auth()->user()->can('update', $project))
+                                <a href="{{ route('projects.settings', $project) }}#jira" class="text-xs font-medium text-purple-700 hover:underline">Choose Jira updates in Settings</a>
+                            @endif
+                        </dd></div>
+                    @endif
                 </dl>
             </x-lifna::card>
             @if ($canSeeSpend)

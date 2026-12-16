@@ -29,7 +29,19 @@ Pilot asks Vallic Cloud when someone opens a task page, and remembers the answer
 
 Owners, admins and developers can open **Deploy activity and logs** from a task's preview card. Pilot lists that environment's last five builds and deploys from `GET /tasks`, with their result and the end of each log (up to 300 lines, from `GET /tasks/{id}/log`). Each time someone opens the page, it's recorded on the team's audit trail. Viewers can't open it.
 
-Vallic Cloud doesn't store application logs, so there are none to show.
+## Error logs
+
+Vallic Cloud keeps a site's logs for seven days on the machine it runs on, but its API doesn't serve them: they can only be read with `vallic logs` over SSH or from the console, which need the Developer role or above. Pilot's token is a Viewer and Pilot never opens SSH from the web app, so Pilot doesn't read logs from Vallic Cloud directly.
+
+To let the agent search a Vallic Cloud site's error logs, forward them to Logz.io and connect Logz.io to Pilot:
+
+1. In Logz.io, create a sub account for the site's logs, as in [Connecting Logz.io](logs.md).
+2. In the Vallic Cloud console, an Admin adds a Logz.io collector under **Integrations** with that sub account's log shipping token (not an API token), then picks it as the destination on the project's configuration page. Forwarding is a free add-on but isn't offered on the entry line of machines.
+3. Wait for a few minutes of traffic, find one of the site's entries in Logz.io and note the fields that name the project, environment and level. Use them in the repository's **Error logs on Logz.io** settings, for example limiting it to the production environment.
+
+Drupal's core syslog module logs nowhere on Vallic Cloud, because containers have no syslog daemon. Write Drupal's log to a file in `/var/log/app` (also in `VALLIC_LOG_DIR`), for example with the Monolog module, so its errors are forwarded.
+
+On machines your team owns, the forwarded logs include the proxy's access log, and with full access logging on, visitor addresses. Pilot masks IP addresses before the agent sees a line, but leaving access logs out with your filter keeps them out of Pilot's searches altogether.
 
 ## Site watching
 

@@ -13,6 +13,8 @@ Logz.io API tokens can't be limited to reading, so don't use your main account's
 
 Rotate the token now and then. If it leaks, delete it in Logz.io and add a new one in Pilot.
 
+Sites on Vallic Cloud can forward their logs to Logz.io: see [Connecting Vallic Cloud](vallic.md#error-logs).
+
 ## 2. Add the token to Pilot
 
 An owner or admin opens **Team → Logs**, chooses the account's region (the address you sign in at shows it, for example `app-eu.logz.io`), pastes the token and chooses **Save and verify**. Pilot runs an empty search to check the token, stores it encrypted and only ever shows its last four characters.

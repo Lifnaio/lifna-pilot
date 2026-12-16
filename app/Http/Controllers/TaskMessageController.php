@@ -13,6 +13,7 @@ use App\Services\Tasks\TaskService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Number;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\HeaderUtils;
@@ -63,17 +64,27 @@ class TaskMessageController extends Controller
     {
         $this->authorize('view', $project);
         $this->authorize('chat', $task);
-        $data = $request->validate([
+        // Errors go back to the card itself: shown at the top of a long chat, they looked like nothing happened.
+        $toCard = fn (string $error) => redirect()->to(route('projects.tasks.show', [$project, $task]).'#questions')
+            ->withInput()->with('question_error', $error);
+
+        $validator = Validator::make($request->all(), [
             'answers' => ['array', 'max:'.AgentQuestions::MAX_QUESTIONS],
             'answers.*.choice' => ['nullable', 'string', 'max:10'],
             'answers.*.other' => ['nullable', 'string', 'max:2000'],
             'note' => ['nullable', 'string', 'max:5000'],
         ]);
 
+        if ($validator->fails()) {
+            return $toCard($validator->errors()->first());
+        }
+
+        $data = $validator->validated();
+
         try {
             $this->tasks->answerQuestions($task, $message, $request->user(), $data['answers'] ?? [], $data['note'] ?? null);
         } catch (InvalidArgumentException $e) {
-            return back()->withInput()->with('error', $e->getMessage());
+            return $toCard($e->getMessage());
         }
 
         return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest');

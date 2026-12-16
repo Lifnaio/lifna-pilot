@@ -13,6 +13,7 @@ use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Workflows\WorkflowService;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Carbon;
@@ -83,18 +84,18 @@ class JiraFollowThrough
      * before the Jira project asked for them. Moves only to the furthest stage's status and never back, and skips
      * comments already posted, so pressing it twice changes nothing.
      */
-    public function catchUp(Task $task, User $actor): void
+    public function catchUp(Task $task, User $actor): ?string
     {
         $task = $task->fresh(['project.organisation', 'creator', 'repository']);
         $link = $task && ! $task->isWaitingForPickup() ? $this->linkFor($task) : null;
 
         if (! $link) {
-            return;
+            return null;
         }
 
         $reached = array_values(array_filter($link->stages(), fn (string $stage) => match ($stage) {
             JiraProjectLink::STAGE_PICKED_UP => true,
-            JiraProjectLink::STAGE_PLAN_APPROVED => $task->plans()->where('status', TaskPlan::STATUS_APPROVED)->exists(),
+            JiraProjectLink::STAGE_PLAN_APPROVED => $this->approvedPlans($task)->exists(),
             JiraProjectLink::STAGE_PR_OPENED => $task->pull_request_url !== null,
             JiraProjectLink::STAGE_MERGED => $task->merged_at !== null,
             JiraProjectLink::STAGE_COMMENT_POSTED => $task->jiraComments()->whereNotNull('posted_at')->exists(),
@@ -105,6 +106,21 @@ class JiraFollowThrough
 
         $this->audit->record($task->project->organisation, $actor, 'jira.caught_up', $task, ['key' => $task->external_id]);
         $this->send($task, $link, $furthest, $link->statusFor($furthest), $comments);
+
+        return in_array(JiraProjectLink::STAGE_PLAN_APPROVED, $reached, true) && ! $link->commentsOnPlanApproved()
+            ? "The plan wasn't posted because plan comments are off for {$link->jira_project_key} in Settings."
+            : null;
+    }
+
+    /**
+     * Plans a person or the team's rules approved, including ones a later plan has since replaced: the work they
+     * approved still happened, so a ticket caught up after a follow-up plan still gets the plan that was built.
+     *
+     * @return HasMany<TaskPlan, Task>
+     */
+    private function approvedPlans(Task $task): HasMany
+    {
+        return $task->plans()->whereIn('status', [TaskPlan::STATUS_APPROVED, TaskPlan::STATUS_SUPERSEDED])->whereNotNull('decided_at');
     }
 
     /** @param  list<array{0: string, 1: string, 2: ?TaskPlan}>  $comments */
@@ -223,10 +239,11 @@ class JiraFollowThrough
         $comments = [];
 
         if ($stage === JiraProjectLink::STAGE_PLAN_APPROVED && $link->commentsOnPlanApproved()) {
-            $plan = $task->plans()->where('status', TaskPlan::STATUS_APPROVED)->reorder('version', 'desc')->first();
-
             // Plans Pilot approved itself only fix failing checks, which testers and ticket watchers don't need.
-            if ($plan && ! $plan->wasApprovedAutomatically() && ! $this->posted($task, 'jira.plan_commented', $plan->version)) {
+            $plan = $this->approvedPlans($task)->where(fn ($query) => $query->whereNotNull('decided_by')->orWhere('decision_note', '!=', TaskPlan::AUTOMATIC_CHECKS_NOTE))
+                ->reorder('version', 'desc')->first();
+
+            if ($plan && ! $this->posted($task, 'jira.plan_commented', $plan->version)) {
                 $comments[] = ['jira.plan_commented', $this->clip("Plan v{$plan->version} was approved in Pilot by {$plan->approverName()}.\n\n{$plan->body}"), $plan];
             }
         }
@@ -236,7 +253,7 @@ class JiraFollowThrough
         }
 
         if ($stage === $this->uatStage($task) && $link->commentsTestSteps() && ! $task->plans()->whereNotNull('test_steps_posted_at')->exists()) {
-            $plan = $task->plans()->where('status', TaskPlan::STATUS_APPROVED)->whereNotNull('test_steps')->reorder('version', 'desc')->first();
+            $plan = $this->approvedPlans($task)->whereNotNull('test_steps')->reorder('version', 'desc')->first();
 
             if ($plan) {
                 $comments[] = ['jira.test_steps_commented', $this->clip("Ready for testing. Steps to check this change:\n\n{$plan->test_steps}"), $plan];

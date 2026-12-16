@@ -196,6 +196,7 @@ test('the preview is the environment built for the task branch', function (): vo
         ->and($preview->status)->toBe(HostingEnvironment::STATUS_ACTIVE)
         ->and($preview->url)->toBe('https://feature-cart.acme.lifna.example.com')
         ->and($preview->lastDeploySucceeded)->toBeTrue()
+        ->and($preview->consoleUrl)->toBe(LIFNA_URL.'/sites/acme-shop/environments/feature-cart')
         ->and($provider->preview($connection, 'acme-shop', 'feature/js', null)->url)->toBeNull()
         ->and($provider->preview($connection, 'acme-shop', 'nope', null))->toBeNull()
         ->and($provider->preview($connection, '../etc', 'main', null))->toBeNull();

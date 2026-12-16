@@ -28,7 +28,9 @@ Pilot asks Upsun when someone opens a task page, and remembers the answer for a 
 
 ## Deploy activity and logs
 
-Owners, admins and developers can open **Deploy activity and logs** from a task's preview card. Pilot asks Upsun for that environment's last five deploys, with their result and the end of each build and deploy log (up to 300 lines). Each time someone opens the page, it's recorded on the team's audit trail. Viewers can't open it.
+The preview card links **Deploy logs in Upsun** to the environment's page in the Upsun Console, where Upsun keeps every activity and its full log. To build that address, Pilot reads the project's organisation and the organisation's name once a day; if the token can't read the organisation, the link uses the organisation's ID instead. If the environment is switched off, the card says so and links to the same page, where it can be activated.
+
+Owners, admins and developers can also open **Recent deploys in Pilot** from the card. Pilot asks Upsun for that environment's last five deploys, with their result and the end of each build and deploy log (up to 300 lines). Each time someone opens the page, it's recorded on the team's audit trail. Viewers can't open it.
 
 Upsun's REST API doesn't offer application or PHP logs: those need SSH, so they're not shown.
 

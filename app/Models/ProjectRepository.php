@@ -72,6 +72,14 @@ class ProjectRepository extends Model
         return 'https://'.($this->isGitLab() ? $this->gitlab_host : 'github.com').'/'.$this->full_name;
     }
 
+    public function branchUrl(string $branch): string
+    {
+        // Branch names keep their slashes in the address, so each part is encoded on its own.
+        $path = implode('/', array_map('rawurlencode', explode('/', $branch)));
+
+        return $this->webUrl().($this->isGitLab() ? '/-/tree/' : '/tree/').$path;
+    }
+
     public function pullRequestBase(): string
     {
         return $this->base_branch ?: $this->default_branch;

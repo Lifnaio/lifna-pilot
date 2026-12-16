@@ -16,6 +16,7 @@ use App\Services\Hosting\SiteSignals;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 /**
@@ -29,6 +30,8 @@ class UpsunProvider implements HostingProvider, ProvidesDeployments, ProvidesPre
     public const AUTH_URL = 'https://auth.upsun.com/oauth2/token';
 
     public const API_URL = 'https://api.upsun.com';
+
+    public const CONSOLE_URL = 'https://console.upsun.com';
 
     /** @var array<string, string> access tokens for this request, by a hash of the API token */
     private array $accessTokens = [];
@@ -77,7 +80,34 @@ class UpsunProvider implements HostingProvider, ProvidesDeployments, ProvidesPre
         $match = ($pullRequest ? $environments->first(fn (array $e) => ($e['name'] ?? null) === 'pr-'.$pullRequest) : null)
             ?? ($branch ? $environments->first(fn (array $e) => ($e['name'] ?? null) === $branch) : null);
 
-        return $match ? $this->environment($match) : null;
+        return $match ? $this->environment($match, $this->consoleUrl($connection, $siteId)) : null;
+    }
+
+    /**
+     * The project's address in the Upsun Console, built as the Upsun CLI builds it: organisation name, then
+     * project ID. The organisation's ID stands in for its name when the token can't read the organisation.
+     */
+    private function consoleUrl(HostingConnection $connection, string $siteId): ?string
+    {
+        // A project rarely changes organisation, so this saves two calls each time a preview is looked up.
+        return Cache::remember('upsun-console:'.$connection->id.':'.$siteId, now()->addDay(), function () use ($connection, $siteId) {
+            try {
+                $organisation = $this->get($connection, '/projects/'.$siteId)['organization'] ?? null;
+
+                if (! is_string($organisation) || preg_match('/^[A-Za-z0-9]+$/', $organisation) !== 1) {
+                    return null;
+                }
+
+                $name = $this->get($connection, '/organizations/'.$organisation)['name'] ?? null;
+            } catch (HostingUnavailable) {
+                // The preview is still worth showing without the link.
+                return null;
+            }
+
+            $segment = is_string($name) && preg_match('/^[a-z0-9-]+$/', $name) === 1 ? $name : $organisation;
+
+            return self::CONSOLE_URL.'/'.$segment.'/'.$siteId;
+        });
     }
 
     // Activity types that build or deploy code, so backups, variable changes and the like are left out.
@@ -317,7 +347,7 @@ class UpsunProvider implements HostingProvider, ProvidesDeployments, ProvidesPre
     }
 
     /** @param  array<string, mixed>  $environment */
-    private function environment(array $environment): HostingEnvironment
+    private function environment(array $environment, ?string $projectConsoleUrl = null): HostingEnvironment
     {
         $deployment = is_array($environment['deployment_state'] ?? null) ? $environment['deployment_state'] : [];
         $access = is_array($environment['http_access'] ?? null) ? $environment['http_access'] : [];
@@ -337,6 +367,8 @@ class UpsunProvider implements HostingProvider, ProvidesDeployments, ProvidesPre
             passwordProtected: ! empty($access['is_enabled']) && ! empty($access['basic_auth']),
             lastDeploySucceeded: isset($deployment['last_deployment_successful']) ? (bool) $deployment['last_deployment_successful'] : null,
             lastDeployAt: ! empty($deployment['last_deployment_at']) ? CarbonImmutable::parse($deployment['last_deployment_at']) : null,
+            // The Console shows an environment's activity log, including each deploy's log, on its page.
+            consoleUrl: $projectConsoleUrl ? $projectConsoleUrl.'/'.rawurlencode((string) ($environment['id'] ?? $environment['name'])) : null,
         );
     }
 

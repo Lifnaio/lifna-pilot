@@ -61,7 +61,7 @@ class LifnaProvider implements HostingProvider, ProvidesDeployments, ProvidesPre
         $match = collect(is_array($environments) ? $environments : [])
             ->first(fn ($environment) => is_array($environment) && ($environment['branch'] ?? null) === $branch && ($environment['status'] ?? null) !== 'deleting');
 
-        return $match ? $this->environment($match) : null;
+        return $match ? $this->environment($match, LifnaCredential::fromConnection($connection)->baseUrl.'/sites/'.$siteId) : null;
     }
 
     public function deployments(HostingConnection $connection, string $siteId, HostingEnvironment $environment, int $limit = 5): array
@@ -105,7 +105,7 @@ class LifnaProvider implements HostingProvider, ProvidesDeployments, ProvidesPre
     }
 
     /** @param  array<string, mixed>  $environment */
-    private function environment(array $environment): HostingEnvironment
+    private function environment(array $environment, ?string $siteConsoleUrl = null): HostingEnvironment
     {
         $latest = is_array($environment['latest_deployment'] ?? null) ? $environment['latest_deployment'] : null;
         $url = $environment['url'] ?? null;
@@ -127,6 +127,8 @@ class LifnaProvider implements HostingProvider, ProvidesDeployments, ProvidesPre
                 default => null,
             } : null,
             lastDeployAt: ! empty($latest['finished_at'] ?? $latest['started_at'] ?? null) ? CarbonImmutable::parse($latest['finished_at'] ?? $latest['started_at']) : null,
+            // Lifna's environment page lists its deploys and their logs.
+            consoleUrl: $siteConsoleUrl ? $siteConsoleUrl.'/environments/'.rawurlencode((string) $environment['slug']) : null,
         );
     }
 }

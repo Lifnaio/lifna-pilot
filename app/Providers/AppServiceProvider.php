@@ -7,10 +7,13 @@ use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\CurrentOrganisation;
+use App\Services\Jira\JiraFollowThrough;
 use App\Services\Tasks\TaskAttention;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Foundation\Events\Terminating;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
@@ -22,10 +25,15 @@ class AppServiceProvider extends ServiceProvider
     {
         // routes/web.php adds the webhook only when billing is on, and always checks Stripe's signature.
         Cashier::ignoreRoutes();
+
+        // Scoped, so whether this request or command is finishing never carries over to the next one.
+        $this->app->scoped(JiraFollowThrough::class);
     }
 
     public function boot(): void
     {
+        Event::listen(Terminating::class, fn () => $this->app->make(JiraFollowThrough::class)->finishing());
+
         // Teams pay, not people. Stripe retries a failed payment for a while, so the team keeps its plan meanwhile.
         Cashier::useCustomerModel(Organisation::class);
         Cashier::calculateTaxes();

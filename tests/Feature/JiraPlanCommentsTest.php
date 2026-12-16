@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Tasks\PlanService;
+use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
@@ -315,4 +316,29 @@ test('another team cannot see a task\'s Jira updates', function () {
     [$outsider] = planCommentsTeam();
 
     $this->actingAs($outsider)->get(route('projects.tasks.show', [$project, $task]))->assertNotFound();
+});
+
+test('a stage reached inside an after-response job, such as a plan approved by Fix and push, still updates Jira', function () {
+    [$picker, , $project, $task] = planCommentsTeam(['comment_on_plan_approved' => true]);
+    approvedPlan($task);
+    fakeJiraComments();
+    // Stands in for the agent's reply or the build, which run after the response, when deferred callbacks have already run.
+    app()->terminating(fn () => app(JiraFollowThrough::class)->reached($task, 'plan_approved'));
+
+    $this->actingAs($picker)->get(route('projects.show', $project));
+
+    expect(jiraCommentsSent())->toHaveCount(1)
+        ->and(AuditEvent::where('action', 'jira.plan_commented')->count())->toBe(1);
+});
+
+test('a stage reached inside an after-response job of a console command still updates Jira', function () {
+    [, , , $task] = planCommentsTeam(['comment_on_plan_approved' => true]);
+    approvedPlan($task);
+    fakeJiraComments();
+    app()->terminating(fn () => app(JiraFollowThrough::class)->reached($task, 'plan_approved'));
+
+    $this->artisan('list')->assertSuccessful();
+    app(Kernel::class)->terminate(null, 0);
+
+    expect(jiraCommentsSent())->toHaveCount(1);
 });

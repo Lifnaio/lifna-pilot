@@ -27,11 +27,11 @@ class RepositoryLogsController extends Controller
 
         $provider = $providers->find($data['provider']);
         $enabled = (bool) $data['enabled'];
-        $connections->link($repository, $request->user(), $provider,
+        $warning = $connections->link($repository, $request->user(), $provider,
             $enabled ? trim($data['log_scope']) : null,
             $enabled ? (trim((string) ($data['log_errors'] ?? '')) ?: null) : null);
 
         return redirect()->to(route('projects.settings', $project).'#logs')
-            ->with('status', $enabled ? 'The agent can now search this site\'s '.$provider->name().' errors.' : $provider->name().' log search turned off.');
+            ->with('status', $enabled ? trim('The agent can now search this site\'s '.$provider->name().' errors. '.$warning) : $provider->name().' log search turned off.');
     }
 }

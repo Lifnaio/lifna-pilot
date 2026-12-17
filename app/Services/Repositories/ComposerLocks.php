@@ -1,0 +1,186 @@
+<?php
+
+namespace App\Services\Repositories;
+
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
+use Symfony\Component\Process\PhpExecutableFinder;
+
+/**
+ * Regenerates a repository's composer.lock with Composer, so a change to composer.json ships with
+ * a matching lock instead of a hand-edited one (decision A40). Composer resolves versions only: it
+ * runs with --no-install, --no-scripts and --no-plugins, in an empty folder holding just the two
+ * files, with none of Pilot's environment, and may fetch only from the registries the operator
+ * allows. Nothing from the repository runs and no credentials are offered, so private packages are
+ * left to people.
+ */
+class ComposerLocks
+{
+    public static function enabled(): bool
+    {
+        return (bool) config('pilot.composer.enabled');
+    }
+
+    public static function isLock(string $path): bool
+    {
+        return basename($path) === 'composer.lock';
+    }
+
+    public static function isManifest(string $path): bool
+    {
+        return basename($path) === 'composer.json';
+    }
+
+    public static function lockFor(string $manifest): string
+    {
+        $dir = dirname($manifest);
+
+        return $dir === '.' ? 'composer.lock' : $dir.'/composer.lock';
+    }
+
+    /**
+     * Packages whose requirement was added, removed or changed between two versions of composer.json.
+     *
+     * @return list<string>
+     */
+    public function changedPackages(?string $before, string $after): array
+    {
+        $old = json_decode((string) $before, true);
+        $new = json_decode($after, true);
+        $requirements = fn ($json) => is_array($json) ? [...(array) ($json['require'] ?? []), ...(array) ($json['require-dev'] ?? [])] : [];
+        [$old, $new] = [$requirements($old), $requirements($new)];
+
+        $changed = array_keys(array_diff_assoc($new, $old) + array_diff_key($old, $new));
+
+        // Platform requirements such as php or ext-gd aren't packages Composer can update.
+        return array_values(array_filter($changed, fn ($name) => is_string($name) && str_contains($name, '/')));
+    }
+
+    /**
+     * The new composer.lock for $manifest, with $packages updated (and what they depend on). With no
+     * packages, only the lock's content hash is brought up to date.
+     *
+     * @param  list<string>  $packages
+     *
+     * @throws ComposerLockFailed
+     */
+    public function refresh(string $manifest, string $lock, array $packages): string
+    {
+        if (! self::enabled()) {
+            throw new ComposerLockFailed('Updating composer.lock with Composer is turned off on this installation, so a person needs to run composer update and push the result.');
+        }
+
+        $json = json_decode($manifest, true);
+        if (! is_array($json) || ! json_decode($manifest) instanceof \stdClass) {
+            throw new ComposerLockFailed('composer.json isn\'t valid JSON, so Composer can\'t read it.');
+        }
+
+        $this->checkSources($json);
+
+        foreach ($packages as $package) {
+            if (! preg_match('/^[a-z0-9_.*-]+\/[a-z0-9_.*-]+$/i', $package)) {
+                throw new ComposerLockFailed("\"{$package}\" isn't a package name Composer can update.");
+            }
+        }
+
+        // Only config.platform changes which versions are chosen, and it's the only config in the
+        // lock's content hash. Everything else, such as cache-dir, auth or secure-http, is dropped.
+        // Decoded as objects, so an empty {} stays one and the hash still matches the repository's.
+        $safe = json_decode($manifest);
+        $platform = $safe->config->platform ?? null;
+        unset($safe->config, $safe->scripts);
+        if (is_object($platform)) {
+            $safe->config = (object) ['platform' => $platform];
+        }
+
+        $dir = sys_get_temp_dir().'/pilot-composer-'.Str::random(16);
+        File::ensureDirectoryExists($dir.'/home', 0700);
+
+        try {
+            File::put($dir.'/composer.json', json_encode($safe, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            File::put($dir.'/composer.lock', $lock);
+
+            $result = Process::path($dir)
+                ->env($this->environment($dir))
+                ->timeout((int) config('pilot.composer.timeout'))
+                ->run([
+                    (new PhpExecutableFinder)->find(false) ?: 'php',
+                    '-d', 'memory_limit='.config('pilot.composer.memory_limit'),
+                    base_path('vendor/composer/composer/bin/composer'),
+                    'update', ...($packages === [] ? ['--lock'] : [...$packages, '--with-all-dependencies']),
+                    '--no-install', '--no-scripts', '--no-plugins', '--no-interaction', '--no-progress', '--no-audit',
+                    // Pilot's own PHP extensions say nothing about the site's servers.
+                    '--ignore-platform-req=ext-*',
+                ]);
+
+            if (! $result->successful()) {
+                throw new ComposerLockFailed("Composer couldn't update composer.lock:\n\n```\n".$this->tail($result->errorOutput() ?: $result->output())."\n```");
+            }
+
+            return File::get($dir.'/composer.lock');
+        } finally {
+            File::deleteDirectory($dir);
+        }
+    }
+
+    /**
+     * Only public registries the operator allows: anything else could make Composer clone
+     * repositories, read local paths or reach private hosts.
+     *
+     * @param  array<string, mixed>  $json
+     */
+    private function checkSources(array $json): void
+    {
+        if (isset($json['extra']['merge-plugin'])) {
+            throw new ComposerLockFailed('composer.json uses the merge plugin, which Pilot doesn\'t run, so the lock it made would be wrong. A person needs to run composer update and push the result.');
+        }
+
+        $allowed = (array) config('pilot.composer.registries');
+
+        foreach ((array) ($json['repositories'] ?? []) as $repository) {
+            // { "packagist.org": false } turns a registry off, which is always safe.
+            if ($repository === false || (is_array($repository) && array_values($repository) === [false])) {
+                continue;
+            }
+
+            $type = is_array($repository) ? ($repository['type'] ?? null) : null;
+            $url = is_array($repository) ? (string) ($repository['url'] ?? '') : '';
+            $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+
+            if ($type !== 'composer' || parse_url($url, PHP_URL_SCHEME) !== 'https' || ! collect($allowed)->contains(fn ($a) => $host === $a || str_ends_with($host, '.'.$a))) {
+                $where = $url !== '' ? $url : ($type ?? 'an unnamed repository');
+
+                throw new ComposerLockFailed("composer.json lists a package source Pilot can't use ({$where}). Pilot only fetches from ".implode(', ', $allowed).', so a person needs to run composer update and push the result.');
+            }
+        }
+    }
+
+    /**
+     * None of Pilot's own environment (database, app key, API keys) reaches Composer, apart from
+     * the path and any proxy the operator set.
+     *
+     * @return array<string, string|false>
+     */
+    private function environment(string $dir): array
+    {
+        $inherited = array_keys([...getenv(), ...$_ENV, ...array_filter($_SERVER, 'is_string')]);
+        $keep = ['PATH', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy'];
+
+        return [
+            ...array_fill_keys(array_diff($inherited, $keep), false),
+            'HOME' => $dir.'/home',
+            'COMPOSER_HOME' => $dir.'/home',
+            // Holds only public package metadata, so teams can share it.
+            'COMPOSER_CACHE_DIR' => storage_path('framework/cache/composer'),
+            'COMPOSER_NO_INTERACTION' => '1',
+            'COMPOSER_ALLOW_SUPERUSER' => '1',
+            'COMPOSER_DISABLE_XDEBUG_WARN' => '1',
+        ];
+    }
+
+    private function tail(string $output): string
+    {
+        return str_replace('```', "'''", trim(mb_substr(trim(preg_replace('/\e\[[0-9;]*m/', '', $output)), -3000)));
+    }
+}

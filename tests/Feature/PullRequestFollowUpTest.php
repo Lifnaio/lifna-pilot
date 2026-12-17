@@ -1166,6 +1166,8 @@ test('a plan that only refreshes the lock pushes the lock Composer made', functi
     $last = $task->messages()->reorder('id', 'desc')->first();
     expect($last->status)->toBe(TaskMessage::STATUS_COMPLETE)
         ->and($last->body)->toContain('`composer.lock`')->toContain('Composer regenerated `composer.lock`')->toContain('nothing was installed');
+    // DRUPAL_MANIFEST sets config.platform.php, so that is what Composer resolves for.
+    expect(json_decode($runs[0]['manifest'], true)['config']['platform']['php'])->toBe('8.3.0');
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], 'Composer regenerated'));
 });
 
@@ -1265,4 +1267,20 @@ test('changing a module\'s composer.json that the merge plugin includes refreshe
         ->and(json_decode($runs[0]['manifest'], true)['require'])->toBe(['drupal/core' => '^11', 'drupal/geofield' => '^1.62']);
     Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/git/trees')
         && collect($r['tree'])->pluck('path')->sort()->values()->all() === ['composer.lock', 'web/modules/custom/maps/composer.json']);
+});
+
+test('a lock refresh resolves for the PHP the site runs, read from the repository', function () {
+    [$user, $project, $task, $plan] = lockFollowUp();
+    config()->set('testing.files', [
+        'composer.json@head456' => '{"require": {"drupal/core-recommended": "^11", "php": ">=8.1"}}',
+        'composer.lock@head456' => '{"content-hash": "old"}',
+        '.ddev/config.yaml@head456' => "name: shop\nphp_version: \"8.3\"\n",
+    ]);
+    $runs = fakeComposer();
+    followUpFakeClaude(chooseWithComposer([], [['composer_json' => 'composer.json', 'packages' => ['drupal/core-*']]]));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
+
+    expect(json_decode($runs[0]['manifest'], true)['config'])->toBe(['platform' => ['php' => '8.3.99']])
+        ->and($task->messages()->reorder('id', 'desc')->first()->body)->toContain('for PHP 8.3 (from .ddev/config.yaml)');
 });

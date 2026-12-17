@@ -180,3 +180,22 @@ test('every package source Pilot can\'t use is named at once', function () {
         ['type' => 'path', 'url' => 'web/modules/custom/*'],
     ]]), '{}', []))->toThrow(ComposerLockFailed::class, "sources Pilot can't use:\n\n- vcs https://github.com/acme/fork\n- path web/modules/custom/*");
 });
+
+test('Composer resolves for the site\'s PHP, and the lock records no platform the site didn\'t set', function () {
+    $runs = fakeComposer("{\n    \"content-hash\": \"0123456789abcdef0123456789abcdef\",\n    \"platform-dev\": {},\n    \"platform-overrides\": {\n        \"php\": \"8.3.99\"\n    },\n    \"plugin-api-version\": \"2.6.0\"\n}\n");
+    $manifest = '{"require": {"drupal/core": "^11"}}';
+
+    $lock = app(ComposerLocks::class)->refresh($manifest, '{}', ['drupal/core'], php: '8.3');
+
+    expect(json_decode($runs[0]['manifest'], true)['config'])->toBe(['platform' => ['php' => '8.3.99']])
+        ->and($lock)->not->toContain('platform-overrides')
+        ->and(json_decode($lock, true))->toBe(['content-hash' => Locker::getContentHash($manifest), 'platform-dev' => [], 'plugin-api-version' => '2.6.0']);
+});
+
+test('a platform set in composer.json wins over the site\'s PHP', function () {
+    $runs = fakeComposer();
+
+    app(ComposerLocks::class)->refresh(DRUPAL_MANIFEST, '{}', [], php: '8.4');
+
+    expect(json_decode($runs[0]['manifest'], true)['config'])->toBe(['platform' => ['php' => '8.3.0']]);
+});

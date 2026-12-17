@@ -26,6 +26,8 @@ use Throwable;
  */
 class PullRequestSync
 {
+    public const POSTPONE_SECONDS = 30;
+
     public function __construct(
         private readonly GitHubApp $github,
         private readonly AuditLogger $audit,
@@ -64,6 +66,15 @@ class PullRequestSync
     }
 
     /** Looks the pull request up on GitHub at most every couple of minutes per task. */
+    /**
+     * Holds off the next check for a short while. Just after a message is sent the chat refreshes
+     * itself until the agent replies, and that refresh runs the check without keeping the page waiting.
+     */
+    public function postpone(Task $task): void
+    {
+        Cache::put("pilot:pr-check:{$task->id}", true, now()->addSeconds(self::POSTPONE_SECONDS));
+    }
+
     public function refresh(Task $task): void
     {
         if (! $task->hasOpenPullRequest() || ! $task->repository || (! $task->repository->isGitLab() && ! $this->github->isConfigured())) {

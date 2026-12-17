@@ -8,6 +8,7 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Services\Tasks\AgentQuestions;
 use App\Services\Tasks\OvernightPlanner;
+use App\Services\Tasks\PullRequestSync;
 use App\Services\Tasks\TaskMentions;
 use App\Services\Tasks\TaskService;
 use Illuminate\Http\RedirectResponse;
@@ -20,7 +21,11 @@ use Symfony\Component\HttpFoundation\HeaderUtils;
 
 class TaskMessageController extends Controller
 {
-    public function __construct(private readonly TaskService $tasks, private readonly TaskMentions $mentions) {}
+    public function __construct(
+        private readonly TaskService $tasks,
+        private readonly TaskMentions $mentions,
+        private readonly PullRequestSync $pullRequests,
+    ) {}
 
     public function store(Request $request, Project $project, Task $task): RedirectResponse
     {
@@ -60,6 +65,9 @@ class TaskMessageController extends Controller
             return $toComposer($e->getMessage());
         }
 
+        // The page this redirects to would otherwise ask GitHub about the pull request before showing the message.
+        $this->pullRequests->postpone($task);
+
         return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest');
     }
 
@@ -89,6 +97,8 @@ class TaskMessageController extends Controller
         } catch (InvalidArgumentException $e) {
             return $toCard($e->getMessage());
         }
+
+        $this->pullRequests->postpone($task);
 
         return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest');
     }

@@ -6,6 +6,17 @@
     <title>{{ $title ?? 'Dashboard' }} · Lifna Pilot</title>
     <x-favicon />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    {{-- Browsers that support it start loading a page while the pointer rests on its link, so the click
+         itself is near instant. Links that sign in, connect an app or open a file are left alone. --}}
+    @verbatim
+    <script type="speculationrules">
+        {"prefetch": [{"source": "document", "eagerness": "moderate", "where": {"and": [
+            {"href_matches": "/*"},
+            {"not": {"href_matches": ["/logout", "/login/*", "/github/*", "/invitations/*", "/*/callback", "/*/*/callback", "/*/*/*/callback", "/projects/*/tasks/*/images/*"]}},
+            {"not": {"selector_matches": "[data-no-prefetch], [target=_blank], [download]"}}
+        ]}}]}
+    </script>
+    @endverbatim
 </head>
 <body class="min-h-screen bg-canvas font-sans text-slate-900 antialiased">
     <div class="flex min-h-screen">

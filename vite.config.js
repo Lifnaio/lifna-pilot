@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import laravel from 'laravel-vite-plugin';
 import { bunny } from 'laravel-vite-plugin/fonts';
+import lucideSubset from './vite-plugins/lucide-subset.js';
 
 export default defineConfig({
     plugins: [
@@ -12,6 +13,9 @@ export default defineConfig({
                     weights: [400, 500, 600, 700],
                 }),
             ],
+        }),
+        lucideSubset({
+            scan: ['resources', 'app', 'config', 'node_modules/@lifnaio/ui/resources', 'vendor/lifnaio/lifna-ui/resources'],
         }),
     ],
     server: {

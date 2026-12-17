@@ -27,7 +27,7 @@ class AttentionEmails
     {
         $sent = 0;
 
-        Task::query()->pickedUp()
+        Task::query()->pickedUp()->notArchived()
             ->whereNotIn('status', [...Task::FINISHED, Task::STATUS_COMMENT_POSTED])
             ->with('latestMessage:id,task_id,role,status', 'project.organisation', 'creator', 'collaborators')
             ->chunkById(200, function ($tasks) use (&$sent) {

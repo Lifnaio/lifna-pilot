@@ -18,4 +18,10 @@ class TaskPolicy
 
         return $role !== null && ($role->canCreateTasks() || ($role === OrganisationRole::Reviewer && $task->involves($user)));
     }
+
+    /** Archiving only tidies a task away, so anyone who can start tasks may do it and undo it. */
+    public function archive(User $user, Task $task): bool
+    {
+        return $task->project->organisation->roleOf($user)?->canCreateTasks() ?? false;
+    }
 }

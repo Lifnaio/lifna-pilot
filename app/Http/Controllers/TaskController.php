@@ -83,6 +83,7 @@ class TaskController extends Controller
             'jiraUpdate' => $this->jira->lastUpdate($task),
             'collaborators' => $this->collaborators->current($task),
             'canShare' => $canShare,
+            'canArchive' => $request->user()->can('archive', $task),
             'shareCandidates' => $canShare ? $this->collaborators->candidates($task) : collect(),
             'mentionPeople' => $this->mentionPeople($request, $task, $canShare),
         ]);

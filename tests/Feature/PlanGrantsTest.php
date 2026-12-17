@@ -170,7 +170,8 @@ test('a discount for a team on Starter is a Stripe coupon kept for its checkout'
         ->and($team->discount_percent)->toBe(50)
         ->and($team->discount_months)->toBe(3)
         ->and($team->auditEvents()->where('action', 'platform.discount_granted')->sole()->metadata)
-        ->toBe(['percent' => 50, 'months' => 3, 'applied_to_subscription' => false, 'replaced_percent' => null]);
+        // MySQL's JSON columns don't keep key order.
+        ->toEqual(['percent' => 50, 'months' => 3, 'applied_to_subscription' => false, 'replaced_percent' => null]);
 });
 
 test('checkout carries the team\'s coupon to Stripe', function () {
@@ -220,7 +221,7 @@ test('a discount for a paying team goes onto its subscription, and replacing it 
         ->and($team->discount_percent)->toBe(100)
         ->and($team->discount_months)->toBeNull()
         ->and($team->auditEvents()->where('action', 'platform.discount_granted')->latest('id')->first()->metadata)
-        ->toBe(['percent' => 100, 'months' => null, 'applied_to_subscription' => true, 'replaced_percent' => 20]);
+        ->toEqual(['percent' => 100, 'months' => null, 'applied_to_subscription' => true, 'replaced_percent' => 20]);
 });
 
 test('removing a discount takes it off the subscription and deletes the coupon', function () {

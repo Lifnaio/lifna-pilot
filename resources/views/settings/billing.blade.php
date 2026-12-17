@@ -17,7 +17,19 @@
             </x-lifna::alert>
         @endif
 
-        @if ($onTeamPlan)
+        @if ($freePlan)
+            <x-lifna::card title="Team plan" subtitle="Unlimited projects and tasks, Jira and GitHub pickup, and pull request follow-ups.">
+                <div class="flex flex-wrap items-center gap-3">
+                    <x-lifna::badge tone="success" icon="lucide:gift">Free</x-lifna::badge>
+                    <p class="text-sm text-slate-700" data-plan-summary>
+                        Your team has the Team plan at no charge{{ $organisation->free_plan_ends_at ? ' until '.$organisation->free_plan_ends_at->format('j F Y') : '' }}. There is nothing to pay and no card to add.
+                    </p>
+                </div>
+                @if ($organisation->free_plan_ends_at)
+                    <p class="mt-3 text-sm text-slate-500">After that, choose a Team plan here to keep the limits lifted. If you don't, Starter applies to new work and nothing is deleted.</p>
+                @endif
+            </x-lifna::card>
+        @elseif ($onTeamPlan)
             <x-lifna::card title="Team plan" subtitle="Unlimited projects and tasks, Jira and GitHub pickup, and pull request follow-ups.">
                 <div class="flex flex-wrap items-center gap-3">
                     <x-lifna::badge tone="success" icon="lucide:check">Active</x-lifna::badge>
@@ -26,6 +38,9 @@
                         at {{ $money($yearly ? $seatPrice['yearly'] : $seatPrice['monthly']) }} a seat a month, paid {{ $yearly ? 'yearly' : 'monthly' }}.
                     </p>
                 </div>
+                @if ($organisation->hasDiscount())
+                    <p class="mt-3 text-sm text-slate-700" data-discount>Includes {{ $organisation->discount_percent }}% off{{ $organisation->discount_months ? ' for your first '.trans_choice(':count month|:count months', $organisation->discount_months) : '' }}. Your invoices show the discount.</p>
+                @endif
                 @if ($subscription->onGracePeriod())
                     <p class="mt-3 text-sm text-amber-800">Cancelled. The Team plan ends on {{ $subscription->ends_at->format('j F Y') }}, then this team moves to Starter. Nothing is deleted.</p>
                 @endif
@@ -51,6 +66,12 @@
                     <x-lifna::usage-meter label="Tasks this month" :used="$usage['tasks']['used']" :quota="$usage['tasks']['limit']" unit="" :decimals="0" />
                 </div>
             </x-lifna::card>
+
+            @if ($organisation->hasDiscount())
+                <x-lifna::alert tone="info" :title="$organisation->discount_percent.'% off'" data-discount>
+                    Your team has {{ $organisation->discount_percent }}% off the Team plan{{ $organisation->discount_months ? ' for the first '.trans_choice(':count month|:count months', $organisation->discount_months) : '' }}. Checkout and your invoices show it; the prices below are before the discount.
+                </x-lifna::alert>
+            @endif
 
             <div class="grid gap-4 sm:grid-cols-2">
                 @foreach (['monthly' => 'Monthly', 'yearly' => 'Yearly'] as $interval => $label)

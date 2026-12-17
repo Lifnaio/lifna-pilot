@@ -29,6 +29,7 @@ class BillingController extends Controller
         return view('settings.billing', [
             'organisation' => $organisation,
             'onTeamPlan' => $this->billing->onTeamPlan($organisation),
+            'freePlan' => $organisation->hasFreePlan() && ! $this->billing->paying($organisation),
             'subscription' => $subscription,
             'yearly' => $subscription?->hasPrice((string) config('pilot.billing.prices.yearly')) ?? false,
             'paidSeats' => $this->billing->paidSeats($organisation),

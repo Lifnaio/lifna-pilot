@@ -39,7 +39,15 @@
                                     <div class="flex items-center gap-2">
                                         <iconify-icon icon="{{ $team->personal ? 'lucide:user-round' : 'lucide:building-2' }}" class="flex-shrink-0 text-slate-400" aria-label="{{ $team->personal ? 'Personal workspace' : 'Team' }}"></iconify-icon>
                                         <div class="min-w-0">
-                                            <a href="{{ route('admin.teams.show', $team) }}" class="block truncate text-slate-900 hover:text-purple-700 hover:underline">{{ $team->name }}</a>
+                                            <div class="flex items-center gap-2">
+                                                <a href="{{ route('admin.teams.show', $team) }}" class="block truncate text-slate-900 hover:text-purple-700 hover:underline">{{ $team->name }}</a>
+                                                @if ($team->hasFreePlan())
+                                                    <x-lifna::badge tone="success" data-free-plan>Free plan</x-lifna::badge>
+                                                @endif
+                                                @if ($team->hasDiscount())
+                                                    <x-lifna::badge tone="info" data-discount>{{ $team->discount_percent }}% off</x-lifna::badge>
+                                                @endif
+                                            </div>
                                             @if ($personal && $team->members->isNotEmpty())
                                                 <p class="truncate text-xs text-slate-500">{{ $team->members->first()->email }}</p>
                                             @endif

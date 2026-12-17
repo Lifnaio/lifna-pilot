@@ -15,6 +15,15 @@ The limits apply to starting new things: projects, paid members and tasks. Work 
 
 A failed payment keeps the Team plan while Stripe retries (`Cashier::keepPastDueSubscriptionsActive()`), and the billing page asks the owner to update their card.
 
+## Free plans and discounts
+
+A super admin can give a team or personal workspace the Team plan for free, or a discount on it, from the team's page in the super admin area (decision A39).
+
+- **Free plan**: Pilot treats the team as on the Team plan until the end date, if one was set, with no card and nothing in Stripe. When it ends, Starter applies to new work and nothing is deleted. A team paying through Stripe must cancel there first, or get a 100% discount instead, so it is never charged for a free plan.
+- **Discount**: a percentage off for a number of months (up to 36) or for as long as the team pays. Pilot creates a Stripe coupon for that team only and puts it on the team's subscription, or keeps it for its next checkout. A new discount replaces the old one; removing it takes it off the subscription and deletes the coupon. The owner sees it on the billing page and on Stripe's invoices.
+
+Every change is in the team's audit trail as `platform.free_plan_granted`, `…_ended`, `platform.discount_granted` or `…_removed`. The super admin overview counts free plans and discounts, and recurring revenue takes running discounts off.
+
 ## How it fits together
 
 - `App\Services\Billing\Billing` holds the plan checks, seat count and the Stripe calls. Services call its `assert…` methods, which throw `PlanLimitReached`. It is never reported as an error: it renders as a "This needs the Team plan" message on the page the person came from, with a link to Billing for owners and "ask an owner" for everyone else. The new project and new task pages show it before the form when the team is already at the limit.

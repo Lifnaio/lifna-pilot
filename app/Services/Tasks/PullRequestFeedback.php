@@ -25,8 +25,6 @@ class PullRequestFeedback
 {
     /** People who can push to the repository. Anyone else's comments are ignored, so drive-by comments on public repositories can't spend the team's budget. */
     /** Failed CI runs Pilot will answer on its own per pull request before leaving it to people. */
-    public const MAX_CI_ATTEMPTS = 3;
-
     private const MAX_COMMENT_CHARS = 4000;
 
     private const MAX_FAILED_CHECKS = 5;
@@ -250,8 +248,8 @@ class PullRequestFeedback
     /**
      * Reads the checks on the pull request's latest commit, keeps the task's checks state up to
      * date, and once every check has finished with a failure, brings the failures into the chat.
-     * The agent answers, and a plan that only fixes them is approved automatically (A17), at most
-     * MAX_CI_ATTEMPTS times per pull request. Called from webhooks and from the regular check, so
+     * The agent answers, and a plan that only fixes them is approved automatically (A17), every time
+     * until the checks pass. Called from webhooks and from the regular check, so
      * a missed or never-sent webhook can't hide a failure.
      */
     public function checkHead(Task $task, string $sha): ?TaskMessage
@@ -305,14 +303,7 @@ class PullRequestFeedback
             return $this->record($task, $externalId, $text."\n\n_This task's workflow doesn't let Pilot fix failed checks on its own. Ask in the chat if you want it to try._", ask: false);
         }
 
-        $attempts = $task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->where('external_id', 'like', 'checks:%')->count();
-        $giveUp = $attempts >= self::MAX_CI_ATTEMPTS;
-
-        if ($giveUp) {
-            $text .= "\n\n_Pilot has answered failed checks ".self::MAX_CI_ATTEMPTS.' times on this pull request, so it won\'t fix them on its own again. Ask in the chat if you want it to try again._';
-        }
-
-        return $this->record($task, $externalId, $text, ask: ! $giveUp);
+        return $this->record($task, $externalId, $text);
     }
 
     /**
@@ -348,19 +339,20 @@ class PullRequestFeedback
     /**
      * The pull request can't merge cleanly any more. The team lets Pilot resolve conflicts without
      * approval (A17), so it starts straight away when nothing else is running; otherwise, or if it
-     * fails, the notice offers a Resolve conflicts button. Once per head commit, so a failed
-     * attempt isn't repeated on its own.
+     * fails, the notice offers a Resolve conflicts button. Once for each pair of head and base
+     * commits, so a failed attempt isn't repeated on its own until either branch moves. When the
+     * team asked for it in the chat ($asked), an earlier failed attempt doesn't stand in the way.
      */
-    public function conflicts(Task $task, string $headSha, string $base): ?TaskMessage
+    public function conflicts(Task $task, string $headSha, string $base, ?string $baseSha = null, bool $asked = false): ?TaskMessage
     {
         $task->loadMissing('project.organisation');
         $automatic = $this->workflows->settingsFor($task)->resolveConflicts;
 
-        $notice = $this->record($task, 'conflicts:'.$headSha, "**Pull request #{$task->pull_request_number} has merge conflicts** with `{$base}`. ".($automatic
+        $notice = $this->record($task, 'conflicts:'.$headSha.($baseSha ? ':'.$baseSha : ''), "**Pull request #{$task->pull_request_number} has merge conflicts** with `{$base}`. ".($automatic
             ? 'Pilot brings the latest changes into the branch and resolves them, or you can resolve them on GitHub.'
             : 'Resolve them on GitHub, or ask Pilot to resolve them here.'), ask: false);
 
-        if ($notice && $automatic && ! $this->busy($task)) {
+        if (($notice || $asked) && $automatic && ! $this->busy($task->fresh())) {
             try {
                 $this->conflicts->start($task->fresh(), null);
             } catch (InvalidArgumentException) {
@@ -384,7 +376,7 @@ class PullRequestFeedback
             return;
         }
 
-        if (str_starts_with((string) $last->external_id, 'conflicts:') || $this->ciLimitReached($task, $last)) {
+        if (str_starts_with((string) $last->external_id, 'conflicts:')) {
             return;
         }
 
@@ -439,15 +431,6 @@ class PullRequestFeedback
     {
         return $task->status === Task::STATUS_IMPLEMENTING
             || $task->messages()->whereIn('status', [TaskMessage::STATUS_PENDING, TaskMessage::STATUS_QUEUED])->exists();
-    }
-
-    private function ciLimitReached(Task $task, TaskMessage $last): bool
-    {
-        if (! str_starts_with((string) $last->external_id, 'checks:')) {
-            return false;
-        }
-
-        return $task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->where('external_id', 'like', 'checks:%')->count() > self::MAX_CI_ATTEMPTS;
     }
 
     /**

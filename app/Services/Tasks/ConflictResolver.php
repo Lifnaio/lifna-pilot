@@ -12,6 +12,11 @@ use App\Services\AI\AnthropicChat;
 use App\Services\AuditLogger;
 use App\Services\GitHub\GitHubApp;
 use App\Services\Reports\BudgetGuard;
+use App\Services\Repositories\ComposerLockFailed;
+use App\Services\Repositories\ComposerLocks;
+use App\Services\Repositories\ComposerMerge;
+use App\Services\Repositories\GitProviders;
+use App\Services\Repositories\SitePhpVersion;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -48,6 +53,9 @@ class ConflictResolver
         private readonly GitHubApp $github,
         private readonly BudgetGuard $budget,
         private readonly AuditLogger $audit,
+        private readonly ComposerLocks $composer,
+        private readonly GitProviders $providers,
+        private readonly SitePhpVersion $sitePhp,
     ) {}
 
     /** A person at the team's approver role asked, or with no actor, Pilot noticed the conflicts itself. */
@@ -133,54 +141,29 @@ class ConflictResolver
 
         $installationId = (int) $repository->installation->installation_id;
         $fullName = $repository->full_name;
-        $pr = $this->github->pullRequest($installationId, $fullName, $task->pull_request_number);
+        $survey = $this->survey($task);
+        ['base' => $base, 'head_sha' => $headSha, 'base_sha' => $baseSha, 'both' => $both, 'locks' => $locks] = $survey;
 
-        if (! $pr || $pr['state'] !== 'open' || ! $pr['head_sha']) {
-            throw new PlanImplementationFailed("Pull request #{$task->pull_request_number} is no longer open.");
-        }
-
-        $headSha = $pr['head_sha'];
-        $base = $pr['base_ref'] ?: $repository->pullRequestBase();
-        $baseSha = $this->github->branchHead($installationId, $fullName, $base);
-
-        $ours = $this->github->compare($installationId, $fullName, $baseSha, $headSha);
-        $theirs = $this->github->compare($installationId, $fullName, $headSha, $baseSha);
-
-        if (in_array($theirs['status'], ['identical', 'behind'], true) || $theirs['files'] === []) {
+        if ($survey['state'] === 'up_to_date') {
             return "Pull request #{$task->pull_request_number} is already up to date with {$base}, so there was nothing to resolve.";
         }
 
-        if (! $ours['complete'] || ! $theirs['complete']) {
-            throw new PlanImplementationFailed('Too many files changed for Pilot to bring the branches together this way. Resolve the conflicts on GitHub.');
+        if ($survey['blocker'] !== null) {
+            throw new PlanImplementationFailed($survey['blocker']);
         }
 
-        // A merge commit that changes workflow files needs a permission Pilot deliberately doesn't have.
-        if (collect($theirs['files'])->contains(fn ($f) => str_starts_with($f['path'], '.github/workflows/') || str_starts_with((string) $f['previous'], '.github/workflows/'))) {
-            throw new PlanImplementationFailed("{$base} changed workflow files since this pull request started, and Pilot isn't allowed to commit those. Use Update branch on GitHub instead.");
-        }
-
-        $ourFiles = collect($ours['files'])->keyBy('path');
-        $ourPaths = $ourFiles->keys()->merge($ourFiles->pluck('previous')->filter())->unique();
-        $both = collect($theirs['files'])->filter(fn ($f) => $ourPaths->contains($f['path']) || ($f['previous'] && $ourPaths->contains($f['previous'])));
-
-        if ($both->isEmpty()) {
+        if ($survey['state'] === 'behind') {
             $this->github->updatePullRequestBranch($installationId, $fullName, $task->pull_request_number, $headSha);
 
             return "I brought {$base} into pull request #{$task->pull_request_number} with GitHub's Update branch. No files needed resolving.";
         }
 
-        $awkward = $both->filter(fn ($f) => $f['status'] !== 'modified' || ($ourFiles[$f['path']]['status'] ?? 'renamed') !== 'modified');
-        if ($awkward->isNotEmpty() || $both->count() > self::MAX_FILES) {
-            throw new PlanImplementationFailed('These conflicts need a person: '.($awkward->isNotEmpty()
-                ? 'files were renamed or deleted on one side ('.$awkward->pluck('path')->implode(', ').')'
-                : $both->count().' files changed on both sides').'. Resolve them on GitHub.');
-        }
-
-        $paths = $both->pluck('path')->values()->all();
+        // Lock files are Composer's to write (A40), so Claude only merges the rest.
+        $paths = array_values(array_diff($both, $locks));
         $sources = [];
         foreach ($paths as $path) {
             $versions = [
-                'ancestor' => $this->github->fileContent($installationId, $fullName, $path, $ours['merge_base']),
+                'ancestor' => $this->github->fileContent($installationId, $fullName, $path, $survey['merge_base']),
                 'pull_request' => $this->github->fileContent($installationId, $fullName, $path, $headSha),
                 'base' => $this->github->fileContent($installationId, $fullName, $path, $baseSha),
             ];
@@ -196,7 +179,7 @@ class ConflictResolver
                 ."\n</file>";
         }
 
-        $result = $this->ask($credential, "Pull request #{$task->pull_request_number} ({$task->branch}) conflicts with {$base} in these files:\n\n"
+        $result = $paths === [] ? ['files' => [], 'note' => ''] : $this->ask($credential, "Pull request #{$task->pull_request_number} ({$task->branch}) conflicts with {$base} in these files:\n\n"
             .implode("\n\n", $sources)
             ."\n\nReturn the complete merged contents of every one of these files: ".implode(', ', $paths).'. If you can\'t merge one safely, return no files and explain why in note.', $usage);
 
@@ -228,22 +211,166 @@ class ConflictResolver
             $modes = [];
         }
 
-        $sha = $this->commit($installationId, $task, $headSha, $baseSha, $base, $theirs['files'], $resolved, $modes);
+        $lockNote = '';
+        if ($locks !== []) {
+            $resolved = [...$resolved, ...$this->regenerateLocks($task, $survey, $resolved)];
+            $lockNote = "\n\nComposer regenerated ".collect($locks)->map(fn ($p) => "`{$p}`")->implode(' and ')
+                ." from {$base}'s copy, updating the packages this pull request changed. It only resolved versions: nothing was installed and no package scripts ran.";
+        }
+
+        $sha = $this->commit($installationId, $task, $headSha, $baseSha, $base, $survey['base_changes'], $resolved, $modes);
         $task->setApprovalsAside();
         $task->update(['checks_state' => Task::CHECKS_PENDING, 'checks_sha' => $sha, 'checks_failing' => null]);
         $short = substr($sha, 0, 7);
-        $list = collect($paths)->map(fn ($p) => "- `{$p}`")->implode("\n");
+        $list = collect([...$paths, ...$locks])->map(fn ($p) => "- `{$p}`")->implode("\n");
 
         try {
             $this->github->commentOnPullRequest($installationId, $fullName, $task->pull_request_number,
-                "Lifna Pilot merged {$base} into this branch in {$short} and resolved conflicts in:\n\n{$list}\n\n"
-                .'Pilot wrote the resolved files without running any code or tests, so please review and test before merging.');
+                "Lifna Pilot merged {$base} into this branch in {$short} and resolved conflicts in:\n\n{$list}{$lockNote}\n\n"
+                .'Pilot wrote the resolved files without running any code or tests itself. The checks on GitHub run again on this commit and Pilot follows them, so please review before merging.');
         } catch (Throwable $e) {
             Log::info('Conflict resolution comment failed', ['task_id' => $task->id, 'error' => $e->getMessage()]);
         }
 
-        return "I merged {$base} into [pull request #{$task->pull_request_number}]({$task->pull_request_url}) in `{$short}` and resolved conflicts in:\n\n{$list}\n\n"
+        return "I merged {$base} into [pull request #{$task->pull_request_number}]({$task->pull_request_url}) in `{$short}` and resolved conflicts in:\n\n{$list}{$lockNote}\n\n"
             .'No code or tests were run here. Any checks on GitHub run again on the new commit.';
+    }
+
+    /**
+     * How the pull request stands against its base branch, without changing anything: what each
+     * side changed since they split, the files both changed, and why Pilot can't bring them
+     * together when it can't. The agent reads this, and resolving starts from it.
+     *
+     * @return array{base: string, head_sha: string, base_sha: string, merge_base: string, mergeable: ?bool, state: 'up_to_date'|'behind'|'conflicts', both: list<string>, locks: list<string>, base_changes: list<array{path: string, status: string, previous: ?string, sha: ?string}>, blocker: ?string}
+     */
+    public function survey(Task $task): array
+    {
+        $repository = $task->repository;
+        $installationId = (int) $repository->installation->installation_id;
+        $fullName = $repository->full_name;
+        $pr = $this->github->pullRequest($installationId, $fullName, $task->pull_request_number);
+
+        if (! $pr || $pr['state'] !== 'open' || ! $pr['head_sha']) {
+            throw new PlanImplementationFailed("Pull request #{$task->pull_request_number} is no longer open.");
+        }
+
+        $headSha = $pr['head_sha'];
+        $base = $pr['base_ref'] ?: $repository->pullRequestBase();
+        $baseSha = $this->github->branchHead($installationId, $fullName, $base);
+
+        $ours = $this->github->compare($installationId, $fullName, $baseSha, $headSha);
+        $theirs = $this->github->compare($installationId, $fullName, $headSha, $baseSha);
+
+        $survey = [
+            'base' => $base, 'head_sha' => $headSha, 'base_sha' => $baseSha, 'merge_base' => $ours['merge_base'], 'mergeable' => $pr['mergeable'],
+            'state' => 'conflicts', 'both' => [], 'locks' => [], 'base_changes' => $theirs['files'], 'blocker' => null,
+        ];
+
+        if (in_array($theirs['status'], ['identical', 'behind'], true) || $theirs['files'] === []) {
+            return [...$survey, 'state' => 'up_to_date'];
+        }
+
+        if (! $ours['complete'] || ! $theirs['complete']) {
+            return [...$survey, 'blocker' => 'Too many files changed for Pilot to bring the branches together this way. Resolve the conflicts on GitHub.'];
+        }
+
+        // A merge commit that changes workflow files needs a permission Pilot deliberately doesn't have.
+        if (collect($theirs['files'])->contains(fn ($f) => str_starts_with($f['path'], '.github/workflows/') || str_starts_with((string) $f['previous'], '.github/workflows/'))) {
+            return [...$survey, 'blocker' => "{$base} changed workflow files since this pull request started, and Pilot isn't allowed to commit those. Use Update branch on GitHub instead."];
+        }
+
+        $ourFiles = collect($ours['files'])->keyBy('path');
+        $ourPaths = $ourFiles->keys()->merge($ourFiles->pluck('previous')->filter())->unique();
+        $both = collect($theirs['files'])->filter(fn ($f) => $ourPaths->contains($f['path']) || ($f['previous'] && $ourPaths->contains($f['previous'])));
+
+        if ($both->isEmpty()) {
+            return [...$survey, 'state' => 'behind'];
+        }
+
+        $survey['both'] = $both->pluck('path')->values()->all();
+        $survey['locks'] = array_values(array_filter($survey['both'], [ComposerLocks::class, 'isLock']));
+
+        $awkward = $both->filter(fn ($f) => $f['status'] !== 'modified' || ($ourFiles[$f['path']]['status'] ?? 'renamed') !== 'modified');
+        $written = count($survey['both']) - count($survey['locks']);
+
+        if ($awkward->isNotEmpty() || $written > self::MAX_FILES) {
+            return [...$survey, 'blocker' => 'These conflicts need a person: '.($awkward->isNotEmpty()
+                ? 'files were renamed or deleted on one side ('.$awkward->pluck('path')->implode(', ').')'
+                : $written.' files changed on both sides').'. Resolve them on GitHub.'];
+        }
+
+        if ($survey['locks'] !== [] && ! ComposerLocks::enabled()) {
+            return [...$survey, 'blocker' => collect($survey['locks'])->implode(' and ').' changed on both sides. A lock file is never merged by hand, and updating it with Composer is turned off on this installation, '
+                ."so a person needs to merge {$base}, run composer update and push the result."];
+        }
+
+        return $survey;
+    }
+
+    /**
+     * A lock both sides changed is never merged by hand (A40): Pilot takes the base branch's copy and has
+     * Composer update what this pull request changed, in composer.json or in the lock itself.
+     *
+     * @param  array<string, mixed>  $survey
+     * @param  array<string, string>  $resolved  the files Claude merged
+     * @return array<string, string> lock path => new contents
+     */
+    private function regenerateLocks(Task $task, array $survey, array $resolved): array
+    {
+        $repository = $task->repository;
+        $installationId = (int) $repository->installation->installation_id;
+        $at = fn (string $path, string $sha) => $this->github->fileContent($installationId, $repository->full_name, $path, $sha);
+        $baseChanges = collect($survey['base_changes'])->keyBy('path');
+
+        // The repository as the merge commit will leave it.
+        $merged = function (string $path) use ($resolved, $baseChanges, $survey, $at): ?string {
+            return match (true) {
+                isset($resolved[$path]) => $resolved[$path],
+                ! $baseChanges->has($path) => $at($path, $survey['head_sha']),
+                $baseChanges[$path]['status'] === 'removed' => null,
+                default => $at($path, $survey['base_sha']),
+            };
+        };
+
+        $tree = null;
+        $merge = new ComposerMerge($merged, function () use (&$tree, $repository, $survey, $baseChanges) {
+            $tree ??= $this->providers->for($repository)->tree($repository, $survey['head_sha']);
+
+            return ['paths' => array_values(array_unique([...$tree['paths'], ...$baseChanges->keys()->all()])), 'truncated' => $tree['truncated']];
+        });
+
+        $locks = [];
+        foreach ($survey['locks'] as $lock) {
+            $manifestPath = dirname($lock) === '.' ? 'composer.json' : dirname($lock).'/composer.json';
+            $manifest = $merged($manifestPath);
+            $baseLock = $at($lock, $survey['base_sha']);
+
+            if ($manifest === null || $baseLock === null) {
+                throw new PlanImplementationFailed("There is no composer.json beside {$lock} to update it from. Resolve the conflicts on GitHub.");
+            }
+
+            $packages = array_values(array_unique([
+                ...$this->composer->changedPackages($at($manifestPath, $survey['base_sha']), $manifest),
+                // A pull request can update packages without touching composer.json, so the lock is compared too.
+                ...array_intersect(
+                    $this->composer->changedLockPackages($at($lock, $survey['merge_base']), (string) $at($lock, $survey['head_sha'])),
+                    $this->composer->lockedPackages($baseLock),
+                ),
+            ]));
+
+            $decoded = json_decode($manifest, true);
+            $site = is_array($decoded) && ! isset($decoded['config']['platform'])
+                ? $this->sitePhp->detect($decoded, $merged, dirname($manifestPath) === '.' ? '' : dirname($manifestPath))
+                : null;
+
+            try {
+                $locks[$lock] = $this->composer->refresh($manifest, $baseLock, $packages, $manifestPath, $merge, $site['version'] ?? null);
+            } catch (ComposerLockFailed $e) {
+                throw new PlanImplementationFailed("Pilot couldn't regenerate {$lock}, so nothing was pushed.", $e->getMessage());
+            }
+        }
+
+        return $locks;
     }
 
     /**

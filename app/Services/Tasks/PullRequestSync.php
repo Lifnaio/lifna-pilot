@@ -110,7 +110,20 @@ class PullRequestSync
 
         if ($pr['mergeable'] === false) {
             // GitHub sends no pull request event when the base branch moves, so conflicts are noticed here.
-            $this->feedback->conflicts($task, $pr['head_sha'], $pr['base_ref'] ?? $repository->pullRequestBase());
+            $base = $pr['base_ref'] ?? $repository->pullRequestBase();
+
+            try {
+                // So a failed attempt is tried again once the base branch has moved on.
+                $baseSha = $this->github->branchHead((int) $repository->installation->installation_id, $repository->full_name, $base);
+            } catch (Throwable) {
+                $baseSha = null;
+            }
+
+            $this->feedback->conflicts($task, $pr['head_sha'], $base, $baseSha);
+        } elseif ($pr['mergeable'] === null) {
+            // GitHub is still working out whether it merges, and answers within seconds: look again
+            // on the next visit rather than leaving conflicts unnoticed for the usual two minutes.
+            Cache::forget("pilot:pr-check:{$task->id}");
         }
 
         // Checks are read here too, so the task shows failures even when no webhook arrives.

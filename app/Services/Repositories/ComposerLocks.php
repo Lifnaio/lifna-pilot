@@ -137,14 +137,16 @@ class ComposerLocks
     }
 
     /**
-     * Only public registries the operator allows: anything else could make Composer clone
-     * repositories, read local paths or reach private hosts.
+     * Only public registries the operator allows, and inline package definitions: anything else
+     * could make Composer clone repositories, read local paths or reach private hosts. Every
+     * source Pilot can't use is named at once, so the team sees the whole list in one go.
      *
      * @param  array<string, mixed>  $json
      */
     private function checkSources(array $json): void
     {
         $allowed = (array) config('pilot.composer.registries');
+        $refused = [];
 
         foreach ((array) ($json['repositories'] ?? []) as $repository) {
             // { "packagist.org": false } turns a registry off, which is always safe.
@@ -153,14 +155,26 @@ class ComposerLocks
             }
 
             $type = is_array($repository) ? ($repository['type'] ?? null) : null;
+
+            // A "package" repository is the package's metadata written out in composer.json. Its dist
+            // and source URLs are only fetched when installing, which Pilot never does.
+            if ($type === 'package') {
+                continue;
+            }
+
             $url = is_array($repository) ? (string) ($repository['url'] ?? '') : '';
             $host = strtolower((string) parse_url($url, PHP_URL_HOST));
 
             if ($type !== 'composer' || parse_url($url, PHP_URL_SCHEME) !== 'https' || ! collect($allowed)->contains(fn ($a) => $host === $a || str_ends_with($host, '.'.$a))) {
-                $where = $url !== '' ? $url : ($type ?? 'an unnamed repository');
-
-                throw new ComposerLockFailed("composer.json lists a package source Pilot can't use ({$where}). Pilot only fetches from ".implode(', ', $allowed).', so a person needs to run composer update and push the result.');
+                $refused[] = $url !== '' ? "{$type} {$url}" : ($type ?? 'an unnamed repository');
             }
+        }
+
+        if ($refused !== []) {
+            $refused = array_values(array_unique($refused));
+
+            throw new ComposerLockFailed((count($refused) === 1 ? "composer.json lists a package source Pilot can't use: {$refused[0]}." : "composer.json lists package sources Pilot can't use:\n\n- ".implode("\n- ", $refused)."\n\n")
+                .' Pilot only fetches from '.implode(', ', $allowed).' and package definitions written into composer.json, so a person needs to run composer update and push the result.');
         }
     }
 

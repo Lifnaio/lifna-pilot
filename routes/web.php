@@ -174,6 +174,7 @@ Route::middleware('auth')->group(function () {
     Route::put('/settings/ai', [AiSettingsController::class, 'update'])->name('settings.ai.update');
     Route::put('/settings/ai/model', [AiSettingsController::class, 'updateModel'])->name('settings.ai.model');
     Route::put('/settings/ai/plan-detail', [AiSettingsController::class, 'updatePlanDetail'])->name('settings.ai.plan-detail');
+    Route::put('/settings/ai/task-token-limit', [AiSettingsController::class, 'updateTaskTokenLimit'])->name('settings.ai.task-token-limit');
     Route::delete('/settings/ai', [AiSettingsController::class, 'destroy'])->name('settings.ai.destroy');
 
     Route::get('/settings/workflows', [WorkflowController::class, 'index'])->name('settings.workflows');

@@ -99,7 +99,7 @@ class CodeExplorer
             return ['content' => 'Give at least one question.', 'error' => true, 'helpers' => 0, 'files_read' => 0];
         }
 
-        $limit = (int) config('pilot.ai.task_token_limit');
+        $limit = $task->project->organisation->taskTokenLimit();
 
         if ($limit > 0 && $task->tokensUsed() + $unsaved >= $limit) {
             return ['content' => 'The task has reached its token limit, so no helpers can be sent. Reply with what you have.', 'error' => true, 'helpers' => 0, 'files_read' => 0];

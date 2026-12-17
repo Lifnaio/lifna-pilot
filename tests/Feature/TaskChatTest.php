@@ -289,6 +289,85 @@ test('a task that reached its token limit stops calling Claude', function () {
         ->and($sent)->toHaveCount(0);
 });
 
+test('a team\'s own task token limit replaces the default, and a blocked task carries on after it is raised', function () {
+    config(['pilot.ai.task_token_limit' => 1000000]);
+    [$user, $project] = taskTeam();
+    $project->organisation->update(['task_token_limit' => 1000]);
+    $task = Task::factory()->for($project)->create();
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'body' => 'Earlier', 'input_tokens' => 900, 'output_tokens' => 200]);
+    $sent = fakeClaude(claudeReply('Carrying on'));
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'More please']);
+
+    expect($task->messages()->reorder('id', 'desc')->first()->error)->toContain('token limit of 1,000')->toContain('AI providers')->not->toContain('PILOT_')
+        ->and($sent)->toHaveCount(0);
+
+    $project->organisation->update(['task_token_limit' => 200000]);
+    $this->post(route('projects.tasks.retry', [$project, $task]))->assertRedirect();
+
+    expect($sent)->toHaveCount(1)
+        ->and($task->messages()->reorder('id', 'desc')->first()->body)->toBe('Carrying on');
+});
+
+test('teams without their own task token limit use the installation default', function () {
+    config(['pilot.ai.task_token_limit' => 1234567]);
+    $organisation = Organisation::factory()->create();
+
+    expect($organisation->taskTokenLimit())->toBe(1234567);
+
+    $organisation->update(['task_token_limit' => 300000]);
+    expect($organisation->fresh()->taskTokenLimit())->toBe(300000);
+});
+
+test('owners and admins can set the task token limit on the AI page, or clear it back to the default', function () {
+    config(['pilot.ai.task_token_limit' => 2000000]);
+    [$admin, $project] = taskTeam(OrganisationRole::Admin);
+    $organisation = $project->organisation;
+
+    $this->actingAs($admin)->get(route('settings.ai'))->assertOk()
+        ->assertSee('Task token limit')
+        ->assertSee('placeholder="2000000"', false)
+        ->assertSee('default (2,000,000 tokens)', false);
+
+    $this->put(route('settings.ai.task-token-limit'), ['task_token_limit' => 50000])->assertSessionHasErrors('task_token_limit');
+    $this->put(route('settings.ai.task-token-limit'), ['task_token_limit' => 60000000])->assertSessionHasErrors('task_token_limit');
+    $this->put(route('settings.ai.task-token-limit'), ['task_token_limit' => 'lots'])->assertSessionHasErrors('task_token_limit');
+    expect($organisation->fresh()->task_token_limit)->toBeNull();
+
+    $this->put(route('settings.ai.task-token-limit'), ['task_token_limit' => 5000000])->assertRedirect(route('settings.ai'));
+    expect($organisation->fresh()->taskTokenLimit())->toBe(5000000)
+        ->and(AuditEvent::where('action', 'ai.task_token_limit.changed')->first()->metadata)->toMatchArray(['from' => null, 'to' => 5000000]);
+
+    $this->get(route('settings.ai'))->assertSee('value="5000000"', false);
+
+    $this->put(route('settings.ai.task-token-limit'), ['task_token_limit' => ''])->assertRedirect(route('settings.ai'));
+    expect($organisation->fresh()->task_token_limit)->toBeNull()
+        ->and($organisation->fresh()->taskTokenLimit())->toBe(2000000);
+});
+
+test('developers cannot change the task token limit', function () {
+    [$dev, $project] = taskTeam();
+
+    $this->actingAs($dev)->put(route('settings.ai.task-token-limit'), ['task_token_limit' => 9000000])->assertForbidden();
+    expect($project->organisation->fresh()->task_token_limit)->toBeNull();
+});
+
+test('one team\'s task token limit does not change another team\'s', function () {
+    config(['pilot.ai.task_token_limit' => 1000]);
+    [$admin] = taskTeam(OrganisationRole::Admin);
+    [$other, $otherProject] = taskTeam();
+    $task = Task::factory()->for($otherProject)->create();
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'body' => 'Earlier', 'input_tokens' => 900, 'output_tokens' => 200]);
+    $sent = fakeClaude(claudeReply('Hi'));
+
+    $this->actingAs($admin)->put(route('settings.ai.task-token-limit'), ['task_token_limit' => 9000000])->assertRedirect();
+    $this->actingAs($other)->post(route('projects.tasks.messages.store', [$otherProject, $task]), ['body' => 'More please']);
+
+    expect($otherProject->organisation->fresh()->task_token_limit)->toBeNull()
+        ->and($task->messages()->reorder('id', 'desc')->first()->error)->toContain('token limit')
+        ->and($sent)->toHaveCount(0);
+});
+
 test('agent replies are rendered as Markdown with any HTML escaped', function () {
     [$user, $project] = taskTeam();
     $task = Task::factory()->for($project)->create();

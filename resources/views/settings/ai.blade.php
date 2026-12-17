@@ -46,7 +46,7 @@
                         @endforeach
                     </fieldset>
                     <x-lifna::field-error :messages="$errors->get('chat_model')" />
-                    <p class="text-xs text-slate-500">Pilot caches the project and repository context between replies, so follow-up messages cost much less than the first. Each reply is capped at {{ number_format(config('pilot.ai.max_reply_tokens')) }} output tokens and each task at {{ number_format(config('pilot.ai.task_token_limit')) }} tokens.</p>
+                    <p class="text-xs text-slate-500">Pilot caches the project and repository context between replies, so follow-up messages cost much less than the first. Each reply is capped at {{ number_format(config('pilot.ai.max_reply_tokens')) }} output tokens and each task by the task token limit below.</p>
                     <x-lifna::button variant="secondary" icon="lucide:check">Save model</x-lifna::button>
                 </form>
             </x-lifna::card>
@@ -71,6 +71,20 @@
                 <x-lifna::field-error :messages="$errors->get('plan_detail')" />
                 <p class="text-xs text-slate-500">More detail makes plans longer, so they take a little longer to write and use more tokens. Plans already written are not changed.</p>
                 <x-lifna::button variant="secondary" icon="lucide:check">Save plan detail</x-lifna::button>
+            </form>
+        </x-lifna::card>
+        @php($defaultLimit = (int) config('pilot.ai.task_token_limit'))
+        <x-lifna::card title="Task token limit" subtitle="The most tokens one task can use, across all its replies, plans and helpers, before the agent stops. Applies to every task in this organisation, including ones already running.">
+            <form method="POST" action="{{ route('settings.ai.task-token-limit') }}" class="space-y-4">
+                @csrf
+                @method('PUT')
+                <div>
+                    <x-lifna::label for="task_token_limit">Tokens per task</x-lifna::label>
+                    <x-lifna::input id="task_token_limit" name="task_token_limit" type="number" inputmode="numeric" min="{{ \App\Http\Controllers\AiSettingsController::MIN_TASK_TOKENS }}" max="{{ \App\Http\Controllers\AiSettingsController::MAX_TASK_TOKENS }}" step="1" :value="old('task_token_limit', $organisation->task_token_limit)" placeholder="{{ $defaultLimit > 0 ? $defaultLimit : 'No limit' }}" :invalid="$errors->has('task_token_limit')" />
+                    <x-lifna::field-error :messages="$errors->get('task_token_limit')" />
+                    <p class="mt-1 text-xs text-slate-500">Leave empty to use this installation's default ({{ $defaultLimit > 0 ? number_format($defaultLimit).' tokens' : 'no limit' }}). Use between {{ number_format(\App\Http\Controllers\AiSettingsController::MIN_TASK_TOKENS) }} and {{ number_format(\App\Http\Controllers\AiSettingsController::MAX_TASK_TOKENS) }}. Cached project context counts towards it, but costs much less than new text. When a task reaches its limit, raise it here and press Try again in the task to carry on.</p>
+                </div>
+                <x-lifna::button variant="secondary" icon="lucide:check">Save limit</x-lifna::button>
             </form>
         </x-lifna::card>
     </div>

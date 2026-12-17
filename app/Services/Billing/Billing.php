@@ -18,7 +18,13 @@ class Billing
         return (bool) config('pilot.billing.enabled');
     }
 
+    /** A free plan from a super admin counts as the Team plan, with no Stripe subscription behind it. */
     public function onTeamPlan(Organisation $organisation): bool
+    {
+        return $this->paying($organisation) || $organisation->hasFreePlan();
+    }
+
+    public function paying(Organisation $organisation): bool
     {
         return $organisation->subscribed(self::SUBSCRIPTION);
     }
@@ -119,6 +125,7 @@ class Billing
     {
         $checkout = $organisation->newSubscription(self::SUBSCRIPTION, config("pilot.billing.prices.{$interval}"))
             ->quantity(max(1, $this->paidSeats($organisation)))
+            ->withCoupon($organisation->hasDiscount() ? $organisation->stripe_coupon_id : null)
             ->collectTaxIds()
             ->checkout([
                 'success_url' => route('settings.billing', ['checkout' => 'done']),

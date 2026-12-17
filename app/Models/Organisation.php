@@ -24,7 +24,18 @@ class Organisation extends Model
 
     protected function casts(): array
     {
-        return ['personal' => 'boolean', 'monthly_ai_budget' => 'decimal:2', 'pause_at_budget' => 'boolean', 'trial_ends_at' => 'datetime', 'jira_app_enabled_at' => 'datetime'];
+        return ['personal' => 'boolean', 'monthly_ai_budget' => 'decimal:2', 'pause_at_budget' => 'boolean', 'trial_ends_at' => 'datetime', 'jira_app_enabled_at' => 'datetime', 'free_plan_granted_at' => 'datetime', 'free_plan_ends_at' => 'datetime', 'discount_percent' => 'integer', 'discount_months' => 'integer', 'discount_granted_at' => 'datetime'];
+    }
+
+    /** Granted by a super admin, with no payment. Not fillable, so only PlanGrants can set it. */
+    public function hasFreePlan(): bool
+    {
+        return $this->free_plan_granted_at !== null && ($this->free_plan_ends_at === null || $this->free_plan_ends_at->isFuture());
+    }
+
+    public function hasDiscount(): bool
+    {
+        return $this->discount_percent !== null && $this->stripe_coupon_id !== null;
     }
 
     /** @return BelongsToMany<User, $this, Membership, 'membership'> */

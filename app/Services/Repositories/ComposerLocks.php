@@ -9,7 +9,7 @@ use Symfony\Component\Process\PhpExecutableFinder;
 
 /**
  * Regenerates a repository's composer.lock with Composer, so a change to composer.json ships with
- * a matching lock instead of a hand-edited one (decision A39). Composer resolves versions only: it
+ * a matching lock instead of a hand-edited one (decision A40). Composer resolves versions only: it
  * runs with --no-install, --no-scripts and --no-plugins, in an empty folder holding just the two
  * files, with none of Pilot's environment, and may fetch only from the registries the operator
  * allows. Nothing from the repository runs and no credentials are offered, so private packages are

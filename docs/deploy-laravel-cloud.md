@@ -50,7 +50,7 @@ php artisan migrate --force
 | `PILOT_OPERATOR_NAME` | `Lifna` | Names who runs this installation on the privacy page, and makes the Help page say "Contact Lifna support" instead of "Ask whoever runs this Pilot installation" |
 | `PILOT_AI_CURRENCY`, `PILOT_AI_USD_RATE` | `gbp` and what one US dollar buys in pounds, such as `0.79` | AI cost estimates and budgets are shown and entered in this currency. Anthropic charges in US dollars, so the rate is fixed here and never fetched; update it now and then. Budgets already set are read in the new currency, so check them after switching |
 | `PILOT_CHAT_IMAGES_DISK` | `chat-images`, the private bucket's disk name | Where screenshots attached in the task chat are kept. Must be private: Pilot serves them itself, only to the task's team |
-| `PILOT_COMPOSER_LOCKS` | `true` | Lets Pilot regenerate `composer.lock` with Composer when a change needs it (A39). Composer runs in the app container, so give it room: resolving a Drupal site can use up to 2 GB (`PILOT_COMPOSER_MEMORY`) |
+| `PILOT_COMPOSER_LOCKS` | `true` | Lets Pilot regenerate `composer.lock` with Composer when a change needs it (A40). Composer runs in the app container, so give it room: resolving a Drupal site can use up to 2 GB (`PILOT_COMPOSER_MEMORY`) |
 | `MAIL_MAILER` | `smtp` | |
 | `MAIL_SCHEME` | `smtps` | |
 | `MAIL_HOST` | `smtp.resend.com` | Resend over SMTP; no extra package needed |

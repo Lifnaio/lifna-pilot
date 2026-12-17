@@ -121,7 +121,7 @@ return [
         'max_side' => 8000,
     ],
 
-    // Lets Pilot regenerate composer.lock with Composer when a change needs it (decision A39). Composer only
+    // Lets Pilot regenerate composer.lock with Composer when a change needs it (decision A40). Composer only
     // resolves versions (no installs, scripts or plugins) and only fetches from these registries, so it is
     // off unless the operator turns it on: it is the one place Pilot reaches package registries itself.
     'composer' => [

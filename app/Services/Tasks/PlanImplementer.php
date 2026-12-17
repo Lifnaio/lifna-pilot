@@ -186,7 +186,7 @@ class PlanImplementer
 
         $write = array_slice(array_values(array_unique(array_filter(array_map(fn ($p) => $this->cleanPath((string) $p), $choice['write'])))), 0, self::MAX_FILES);
 
-        // Lock files are Composer's to write (A39): a lock the agent names is regenerated instead.
+        // Lock files are Composer's to write (A40): a lock the agent names is regenerated instead.
         $locks = [];
         if (ComposerLocks::enabled()) {
             foreach ($choice['composer'] as $update) {
@@ -620,7 +620,7 @@ class PlanImplementer
     }
 
     /**
-     * Regenerates each lock the change needs with Composer (A39): the ones asked for, and any beside a
+     * Regenerates each lock the change needs with Composer (A40): the ones asked for, and any beside a
      * composer.json the agent changed, for the packages whose requirements changed. A repository
      * without a lock beside its composer.json doesn't keep one, so none is made.
      *

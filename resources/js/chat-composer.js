@@ -1,6 +1,7 @@
 // Lets people attach screenshots to a chat message by paste, drag and drop, or the file picker.
 // The chosen files live in the form's file input, so the message still posts as a normal form.
 const TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const EMPTY = 'Write a message or attach a screenshot first.';
 
 export function initChatComposer(root = document) {
     root.querySelectorAll('form[data-chat-composer]').forEach((form) => {
@@ -100,13 +101,23 @@ export function initChatComposer(root = document) {
         });
 
         form.addEventListener('submit', (event) => {
-            if ('sending' in form.dataset || (!body.value.trim() && !files.length)) {
+            if ('sending' in form.dataset) {
                 event.preventDefault();
+                return;
+            }
+            // Fix and push needs no words: pressing it is the go-ahead, and the server fills in the message.
+            if (!event.submitter?.hasAttribute('data-fix-and-push') && !body.value.trim() && !files.length) {
+                event.preventDefault();
+                say(EMPTY);
                 body.focus();
                 return;
             }
             // A second Enter or click while the first send is still loading would post the message twice.
             form.dataset.sending = '';
+        });
+
+        body.addEventListener('input', () => {
+            if (body.value.trim() && error.textContent === EMPTY) say('');
         });
 
         // Coming back with the browser's Back button restores the page as it was, mid-send.

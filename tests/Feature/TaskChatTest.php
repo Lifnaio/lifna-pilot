@@ -255,7 +255,7 @@ test('you cannot send a message while the agent is still replying', function () 
     $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
 
     $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'hello?'])
-        ->assertSessionHas('error', 'Wait for the agent to finish replying first.');
+        ->assertSessionHas('composer_error', 'Wait for the agent to finish replying first.');
 
     expect($task->messages()->count())->toBe(1);
 });

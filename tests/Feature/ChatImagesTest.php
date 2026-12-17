@@ -134,7 +134,7 @@ test('recordings and files that are not really images are turned away, and nothi
     $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), [
         'body' => 'Look at this',
         'images' => [screenshotUpload('basket.png'), screenshotUpload($name, $bytes)],
-    ])->assertSessionHas('error', $error);
+    ])->assertSessionHas('composer_error', $error);
 
     expect(TaskMessage::count())->toBe(0)
         ->and(ChatImage::count())->toBe(0)
@@ -161,7 +161,7 @@ test('screenshots are limited in number and size', function () {
 
     config()->set('pilot.chat_images.max_side', 20);
     $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Wide', 'images' => [screenshotUpload('wide.png')]])
-        ->assertSessionHas('error', 'wide.png is more than 20 pixels across. Crop it or take a smaller screenshot.');
+        ->assertSessionHas('composer_error', 'wide.png is more than 20 pixels across. Crop it or take a smaller screenshot.');
 
     expect(TaskMessage::count())->toBe(0);
 });
@@ -310,7 +310,7 @@ test('a note to a teammate cannot carry a screenshot', function () {
     $project->organisation->members()->attach($alex->id, ['role' => OrganisationRole::Developer]);
 
     $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => '@Alex look at this', 'images' => [screenshotUpload()]])
-        ->assertSessionHas('error', 'Notes to teammates can\'t carry screenshots yet. Send the screenshot to the agent without the @mention, or the note without the screenshot.');
+        ->assertSessionHas('composer_error', 'Notes to teammates can\'t carry screenshots yet. Send the screenshot to the agent without the @mention, or the note without the screenshot.');
 
     expect(ChatImage::count())->toBe(0)
         ->and(TaskMessage::count())->toBe(0);
@@ -323,7 +323,7 @@ test('a message without screenshots is sent when the screenshot disk is not conf
 
     $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'The total is off by one'])
         ->assertRedirect(route('projects.tasks.show', [$project, $task]).'#latest')
-        ->assertSessionMissing('error');
+        ->assertSessionMissing('composer_error');
 
     expect($task->messages()->where('role', TaskMessage::ROLE_USER)->sole()->body)->toBe('The total is off by one');
 });
@@ -336,7 +336,7 @@ test('a screenshot is refused with a clear reason when the screenshot disk is no
     $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), [
         'body' => 'This is what I see',
         'images' => [screenshotUpload()],
-    ])->assertRedirect()->assertSessionHas('error', fn ($error) => str_contains($error, 'screenshot storage isn\'t set up'));
+    ])->assertRedirect()->assertSessionHas('composer_error', fn ($error) => str_contains($error, 'screenshot storage isn\'t set up'));
 
     expect($task->messages()->count())->toBe(0)
         ->and(ChatImage::count())->toBe(0)

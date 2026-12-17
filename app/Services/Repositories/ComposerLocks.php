@@ -2,6 +2,7 @@
 
 namespace App\Services\Repositories;
 
+use Composer\Package\Locker;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
@@ -62,10 +63,11 @@ class ComposerLocks
      * packages, only the lock's content hash is brought up to date.
      *
      * @param  list<string>  $packages
+     * @param  ?ComposerMerge  $merge  reads the files a composer.json using the merge plugin includes
      *
      * @throws ComposerLockFailed
      */
-    public function refresh(string $manifest, string $lock, array $packages): string
+    public function refresh(string $manifest, string $lock, array $packages, string $path = 'composer.json', ?ComposerMerge $merge = null): string
     {
         if (! self::enabled()) {
             throw new ComposerLockFailed('Updating composer.lock with Composer is turned off on this installation, so a person needs to run composer update and push the result.');
@@ -75,8 +77,6 @@ class ComposerLocks
         if (! is_array($json) || ! json_decode($manifest) instanceof \stdClass) {
             throw new ComposerLockFailed('composer.json isn\'t valid JSON, so Composer can\'t read it.');
         }
-
-        $this->checkSources($json);
 
         foreach ($packages as $package) {
             if (! preg_match('/^[a-z0-9_.*-]+\/[a-z0-9_.*-]+$/i', $package)) {
@@ -93,6 +93,16 @@ class ComposerLocks
         if (is_object($platform)) {
             $safe->config = (object) ['platform' => $platform];
         }
+
+        if (ComposerMerge::uses($safe)) {
+            if ($merge === null) {
+                throw new ComposerLockFailed('composer.json uses the merge plugin, and Pilot can\'t read the files it includes here. A person needs to run composer update and push the result.');
+            }
+            $merge->into($safe, $path);
+        }
+
+        // Checked after merging, since included files can name package sources too.
+        $this->checkSources(json_decode(json_encode($safe), true));
 
         $dir = sys_get_temp_dir().'/pilot-composer-'.Str::random(16);
         File::ensureDirectoryExists($dir.'/home', 0700);
@@ -118,7 +128,9 @@ class ComposerLocks
                 throw new ComposerLockFailed("Composer couldn't update composer.lock:\n\n```\n".$this->tail($result->errorOutput() ?: $result->output())."\n```");
             }
 
-            return File::get($dir.'/composer.lock');
+            // Composer hashed the file it was given; the repository's own composer.json is what the
+            // lock must match, as it would after composer update with the merge plugin.
+            return preg_replace('/"content-hash": "[0-9a-f]+"/', '"content-hash": "'.Locker::getContentHash($manifest).'"', File::get($dir.'/composer.lock'), 1);
         } finally {
             File::deleteDirectory($dir);
         }
@@ -132,10 +144,6 @@ class ComposerLocks
      */
     private function checkSources(array $json): void
     {
-        if (isset($json['extra']['merge-plugin'])) {
-            throw new ComposerLockFailed('composer.json uses the merge plugin, which Pilot doesn\'t run, so the lock it made would be wrong. A person needs to run composer update and push the result.');
-        }
-
         $allowed = (array) config('pilot.composer.registries');
 
         foreach ((array) ($json['repositories'] ?? []) as $repository) {

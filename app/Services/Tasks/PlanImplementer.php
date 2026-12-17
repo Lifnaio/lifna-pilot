@@ -25,6 +25,7 @@ use App\Services\Repositories\GitProviders;
 use App\Services\Repositories\RepositoryNotes;
 use App\Services\Repositories\RepositoryPaths;
 use App\Services\Repositories\RepositoryUnavailable;
+use App\Services\Repositories\SitePhpVersion;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -114,6 +115,7 @@ class PlanImplementer
         private readonly GitLabProvider $gitlabRepositories,
         private readonly ComposerLocks $composer,
         private readonly GitProviders $providers,
+        private readonly SitePhpVersion $sitePhp,
     ) {}
 
     /** Said to the team when Composer regenerated a lock during this run. */
@@ -667,6 +669,7 @@ class PlanImplementer
         );
 
         $refreshed = [];
+        $php = null;
         foreach ($locks as $lock => $packages) {
             $manifestPath = dirname($lock) === '.' ? 'composer.json' : dirname($lock).'/composer.json';
             $current = $original($lock);
@@ -676,8 +679,13 @@ class PlanImplementer
                 throw new PlanImplementationFailed("There is no {$lock} beside a composer.json to update.");
             }
 
+            $decoded = json_decode($manifest, true);
+            $site = is_array($decoded) && ! isset($decoded['config']['platform'])
+                ? $this->sitePhp->detect($decoded, fn (string $path) => $files[$path] ?? $original($path), dirname($manifestPath) === '.' ? '' : dirname($manifestPath))
+                : null;
+
             try {
-                $new = $this->composer->refresh($manifest, $current, array_values(array_unique($packages)), $manifestPath, $merge);
+                $new = $this->composer->refresh($manifest, $current, array_values(array_unique($packages)), $manifestPath, $merge, $site['version'] ?? null);
             } catch (ComposerLockFailed $e) {
                 throw new PlanImplementationFailed("Pilot couldn't update {$lock}, so nothing was pushed.", $e->getMessage());
             }
@@ -685,11 +693,13 @@ class PlanImplementer
             if ($new !== $current) {
                 $files[$lock] = $new;
                 $refreshed[] = $lock;
+                $php ??= $site ? "PHP {$site['version']} (from {$site['from']})" : null;
             }
         }
 
         if ($refreshed !== []) {
             $this->lockNote = "\n\nComposer regenerated ".collect($refreshed)->map(fn ($p) => "`{$p}`")->implode(' and ')
+                .($php ? " for {$php}" : '')
                 .'. It only resolved versions: nothing was installed and no package scripts ran.';
         }
 

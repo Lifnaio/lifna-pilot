@@ -401,7 +401,7 @@ class AgentReplier
      */
     private function atTokenLimit(Task $task, array $usage): bool
     {
-        $limit = (int) config('pilot.ai.task_token_limit');
+        $limit = $task->project->organisation->taskTokenLimit();
 
         return $limit > 0 && $task->tokensUsed() + array_sum($usage) >= $limit;
     }

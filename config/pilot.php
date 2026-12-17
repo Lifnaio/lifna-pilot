@@ -35,6 +35,7 @@ return [
         'max_edit_tokens' => (int) env('PILOT_MAX_EDIT_TOKENS', 16000),
         // A large change is written one file per reply, streamed; this caps each of those replies.
         'max_file_tokens' => (int) env('PILOT_MAX_FILE_TOKENS', 64000),
+        // The default for teams that haven't set their own under AI providers; 0 means no limit.
         'task_token_limit' => (int) env('PILOT_TASK_TOKEN_LIMIT', 2000000),
 
         // AI costs are shown in this currency, converted from Anthropic's US dollar prices at a fixed

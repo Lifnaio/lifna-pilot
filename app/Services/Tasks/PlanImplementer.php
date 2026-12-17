@@ -92,7 +92,7 @@ class PlanImplementer
         TXT;
 
     private const COMPOSER_INSTRUCTIONS = <<<'TXT'
-        Never write composer.lock yourself, and don't list it in write. After you write, Pilot regenerates composer.lock with Composer: for any composer.json you change, it updates the packages whose requirements changed. To update packages without changing composer.json, or more packages than those (for example drupal/core-* with drupal/core), list them in composer_updates with the composer.json they belong to. A plan that only refreshes the lock needs nothing in write.
+        Never write composer.lock yourself, and don't list it in write. After you write, Pilot regenerates composer.lock with Composer: for any composer.json you change, it updates the packages whose requirements changed. To update packages without changing composer.json, or more packages than those (for example drupal/core-* with drupal/core), list them in composer_updates with the composer.json they belong to. A plan that only refreshes the lock needs nothing in write. Name only the packages the plan is about: Composer changes their dependencies only as far as it must, and every other change is shown to reviewers.
         TXT;
 
     private const INSTRUCTIONS = <<<'TXT'
@@ -670,6 +670,8 @@ class PlanImplementer
 
         $refreshed = [];
         $php = null;
+        $changes = [];
+        $asked = [];
         foreach ($locks as $lock => $packages) {
             $manifestPath = dirname($lock) === '.' ? 'composer.json' : dirname($lock).'/composer.json';
             $current = $original($lock);
@@ -694,16 +696,42 @@ class PlanImplementer
                 $files[$lock] = $new;
                 $refreshed[] = $lock;
                 $php ??= $site ? "PHP {$site['version']} (from {$site['from']})" : null;
+                $changes = [...$changes, ...$this->composer->changes($current, $new)];
+                $asked = [...$asked, ...$packages];
             }
         }
 
         if ($refreshed !== []) {
             $this->lockNote = "\n\nComposer regenerated ".collect($refreshed)->map(fn ($p) => "`{$p}`")->implode(' and ')
                 .($php ? " for {$php}" : '')
-                .'. It only resolved versions: nothing was installed and no package scripts ran.';
+                .'. It only resolved versions: nothing was installed and no package scripts ran.'
+                .$this->lockChanges($changes, $asked);
         }
 
         return $files;
+    }
+
+    /**
+     * The packages Composer changed, with any the plan didn't name set apart so reviewers check them.
+     *
+     * @param  array<string, array{from: ?string, to: ?string}>  $changes
+     * @param  list<string>  $asked  package names, wildcards allowed
+     */
+    private function lockChanges(array $changes, array $asked): string
+    {
+        if ($changes === []) {
+            return '';
+        }
+
+        $line = fn (array $c, string $name) => "- `{$name}` ".match (true) {
+            $c['from'] === null => "added at {$c['to']}",
+            $c['to'] === null => "removed (was {$c['from']})",
+            default => "{$c['from']} → {$c['to']}",
+        };
+        [$named, $other] = collect($changes)->partition(fn ($c, $name) => collect($asked)->contains(fn ($p) => fnmatch(strtolower($p), strtolower($name))));
+
+        return ($named->isNotEmpty() ? "\n\nPackages updated:\n".$named->map($line)->implode("\n") : '')
+            .($other->isNotEmpty() ? "\n\n**Also changed, because the update needed them. Please check these:**\n".$other->map($line)->implode("\n") : '');
     }
 
     /** @return array<string, mixed> */

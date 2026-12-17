@@ -64,6 +64,14 @@ class AiCredentialService
         $this->audit->record($organisation, $actor, 'ai.plan_detail.changed', $organisation, ['from' => $from->value, 'to' => $detail->value]);
     }
 
+    public function setTaskTokenLimit(Organisation $organisation, User $actor, ?int $limit): void
+    {
+        $from = $organisation->task_token_limit;
+        $organisation->update(['task_token_limit' => $limit]);
+
+        $this->audit->record($organisation, $actor, 'ai.task_token_limit.changed', $organisation, ['from' => $from, 'to' => $limit]);
+    }
+
     public function remove(AiCredential $credential, User $actor): void
     {
         $credential->delete();

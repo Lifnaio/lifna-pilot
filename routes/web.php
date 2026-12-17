@@ -4,6 +4,7 @@ use App\Http\Controllers\AcceptInvitationController;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AccountGitHubController;
 use App\Http\Controllers\Admin\PersonController;
+use App\Http\Controllers\Admin\PlanController;
 use App\Http\Controllers\Admin\PlatformController;
 use App\Http\Controllers\AiSettingsController;
 use App\Http\Controllers\ApprovalSettingsController;
@@ -173,6 +174,7 @@ Route::middleware('auth')->group(function () {
     Route::put('/settings/ai', [AiSettingsController::class, 'update'])->name('settings.ai.update');
     Route::put('/settings/ai/model', [AiSettingsController::class, 'updateModel'])->name('settings.ai.model');
     Route::put('/settings/ai/plan-detail', [AiSettingsController::class, 'updatePlanDetail'])->name('settings.ai.plan-detail');
+    Route::put('/settings/ai/task-token-limit', [AiSettingsController::class, 'updateTaskTokenLimit'])->name('settings.ai.task-token-limit');
     Route::delete('/settings/ai', [AiSettingsController::class, 'destroy'])->name('settings.ai.destroy');
 
     Route::get('/settings/workflows', [WorkflowController::class, 'index'])->name('settings.workflows');
@@ -211,6 +213,10 @@ Route::middleware('auth')->group(function () {
         Route::get('/', [PlatformController::class, 'overview'])->name('overview');
         Route::get('/teams', [PlatformController::class, 'teams'])->name('teams');
         Route::get('/teams/{organisation}', [PlatformController::class, 'team'])->withTrashed()->name('teams.show');
+        Route::post('/teams/{organisation}/free-plan', [PlanController::class, 'grantFreePlan'])->name('teams.free-plan');
+        Route::delete('/teams/{organisation}/free-plan', [PlanController::class, 'endFreePlan'])->name('teams.free-plan.destroy');
+        Route::post('/teams/{organisation}/discount', [PlanController::class, 'grantDiscount'])->name('teams.discount');
+        Route::delete('/teams/{organisation}/discount', [PlanController::class, 'removeDiscount'])->name('teams.discount.destroy');
         Route::get('/users', [PlatformController::class, 'users'])->name('users');
         Route::get('/users/{user}', [PersonController::class, 'show'])->name('users.show');
         Route::post('/users/{user}/password-reset', [PersonController::class, 'sendPasswordReset'])->name('users.password-reset');

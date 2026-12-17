@@ -4,6 +4,8 @@ use App\Services\Repositories\ComposerLockFailed;
 use App\Services\Repositories\ComposerLocks;
 use App\Services\Repositories\ComposerMerge;
 use Composer\Package\Locker;
+use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Process;
 
 beforeEach(fn () => config()->set('pilot.composer.enabled', true));
 
@@ -15,7 +17,7 @@ test('Composer only resolves versions, with none of Pilot\'s environment or the 
 
     expect($lock)->toContain('"new"');
     $run = $runs[0];
-    expect($run['command'])->toContain('update', 'drupal/core-*', 'guzzlehttp/guzzle', '--with-all-dependencies', '--no-install', '--no-scripts', '--no-plugins', '--no-interaction')
+    expect($run['command'])->toContain('update', 'drupal/core-*', 'guzzlehttp/guzzle', '--with-dependencies', '--minimal-changes', '--no-install', '--no-scripts', '--no-plugins', '--no-interaction')
         ->and($run['env']['PILOT_TEST_SECRET'])->toBeFalse()
         ->and($run['env']['COMPOSER_HOME'])->toEndWith('/home')
         ->and(array_key_exists('PATH', $run['env']))->toBeFalse();
@@ -32,7 +34,7 @@ test('with no packages named, only the lock\'s hash is brought up to date', func
 
     app(ComposerLocks::class)->refresh('{"require": {}}', '{}', []);
 
-    expect($runs[0]['command'])->toContain('--lock')->not->toContain('--with-all-dependencies');
+    expect($runs[0]['command'])->toContain('--lock')->not->toContain('--with-dependencies')->not->toContain('--minimal-changes');
 });
 
 test('package sources other than the allowed public registries are refused before Composer runs', function (array $repositories) {
@@ -198,4 +200,32 @@ test('a platform set in composer.json wins over the site\'s PHP', function () {
     app(ComposerLocks::class)->refresh(DRUPAL_MANIFEST, '{}', [], php: '8.4');
 
     expect(json_decode($runs[0]['manifest'], true)['config'])->toBe(['platform' => ['php' => '8.3.0']]);
+});
+
+test('packages the site requires itself are only updated when the named ones can\'t be resolved without them', function () {
+    $runs = new ArrayObject;
+    Process::fake(function (PendingProcess $process) use ($runs) {
+        $runs[] = $process->command;
+        if (in_array('--with-dependencies', $process->command, true)) {
+            return Process::result(errorOutput: 'drupal/core-recommended is locked and an update was not requested.', exitCode: 2);
+        }
+        file_put_contents($process->path.'/composer.lock', '{"content-hash": "new"}');
+
+        return Process::result();
+    });
+
+    expect(app(ComposerLocks::class)->refresh('{"require": {}}', '{}', ['drupal/core']))->toContain('new')
+        ->and($runs)->toHaveCount(2)
+        ->and($runs[1])->toContain('--with-all-dependencies', '--minimal-changes');
+});
+
+test('the packages whose locked version changed are listed', function () {
+    $old = json_encode(['packages' => [['name' => 'drupal/core', 'version' => '11.4.14'], ['name' => 'psr/log', 'version' => '3.0.2'], ['name' => 'old/lib', 'version' => '1.0.0']], 'packages-dev' => [['name' => 'phpstan/phpstan', 'version' => '2.1.0']]]);
+    $new = json_encode(['packages' => [['name' => 'drupal/core', 'version' => '11.4.15'], ['name' => 'psr/log', 'version' => '3.0.2'], ['name' => 'new/lib', 'version' => '2.0.0']], 'packages-dev' => [['name' => 'phpstan/phpstan', 'version' => '2.1.0']]]);
+
+    expect(app(ComposerLocks::class)->changes($old, $new))->toBe([
+        'drupal/core' => ['from' => '11.4.14', 'to' => '11.4.15'],
+        'new/lib' => ['from' => null, 'to' => '2.0.0'],
+        'old/lib' => ['from' => '1.0.0', 'to' => null],
+    ]);
 });

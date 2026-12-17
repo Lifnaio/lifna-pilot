@@ -144,18 +144,25 @@ class ComposerLocks
             File::put($dir.'/composer.json', json_encode($safe, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
             File::put($dir.'/composer.lock', $lock);
 
-            $result = Process::path($dir)
+            // As few changes as possible: only the named packages and what they need. Packages the site
+            // requires itself are only touched when the update can't be resolved without them.
+            $run = fn (string $dependencies) => Process::path($dir)
                 ->env($this->environment($dir))
                 ->timeout((int) config('pilot.composer.timeout'))
                 ->run([
                     (new PhpExecutableFinder)->find(false) ?: 'php',
                     '-d', 'memory_limit='.config('pilot.composer.memory_limit'),
                     base_path('vendor/composer/composer/bin/composer'),
-                    'update', ...($packages === [] ? ['--lock'] : [...$packages, '--with-all-dependencies']),
+                    'update', ...($packages === [] ? ['--lock'] : [...$packages, $dependencies, '--minimal-changes']),
                     '--no-install', '--no-scripts', '--no-plugins', '--no-interaction', '--no-progress', '--no-audit',
                     // Pilot's own PHP extensions say nothing about the site's servers.
                     '--ignore-platform-req=ext-*',
                 ]);
+
+            $result = $run('--with-dependencies');
+            if (! $result->successful() && $packages !== []) {
+                $result = $run('--with-all-dependencies');
+            }
 
             if (! $result->successful()) {
                 throw new ComposerLockFailed("Composer couldn't update composer.lock:\n\n```\n".$this->tail($result->errorOutput() ?: $result->output())."\n```");
@@ -170,6 +177,34 @@ class ComposerLocks
         } finally {
             File::deleteDirectory($dir);
         }
+    }
+
+    /**
+     * The packages whose locked version changed between two locks, by name.
+     *
+     * @return array<string, array{from: ?string, to: ?string}>
+     */
+    public function changes(string $old, string $new): array
+    {
+        $versions = function (string $lock): array {
+            $json = json_decode($lock, true);
+
+            return collect([...(array) ($json['packages'] ?? []), ...(array) ($json['packages-dev'] ?? [])])
+                ->filter(fn ($p) => is_array($p) && isset($p['name'], $p['version']))
+                ->mapWithKeys(fn ($p) => [(string) $p['name'] => (string) $p['version']])
+                ->all();
+        };
+        [$before, $after] = [$versions($old), $versions($new)];
+
+        $changes = [];
+        foreach (array_unique([...array_keys($before), ...array_keys($after)]) as $name) {
+            if (($before[$name] ?? null) !== ($after[$name] ?? null)) {
+                $changes[$name] = ['from' => $before[$name] ?? null, 'to' => $after[$name] ?? null];
+            }
+        }
+        ksort($changes);
+
+        return $changes;
     }
 
     /**

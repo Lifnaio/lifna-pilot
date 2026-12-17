@@ -2,6 +2,7 @@
 
 namespace App\Services\Admin;
 
+use App\Models\Organisation;
 use App\Models\Payment;
 use App\Services\Billing\Billing;
 use Illuminate\Support\Collection;
@@ -60,7 +61,11 @@ class IncomeReport
             'expected' => $this->major($received + $due->sum('amount')),
             'renewals_due' => $due->count(),
             'month_end' => $monthEnd,
-            'mrr' => round($renewing->sum(fn (Subscription $s) => $this->seatPrice($s) * (int) $s->quantity), 2),
+            'mrr' => $this->mrr($renewing),
+            'free_teams' => Organisation::whereNotNull('free_plan_granted_at')
+                ->where(fn ($q) => $q->whereNull('free_plan_ends_at')->orWhere('free_plan_ends_at', '>', now()))
+                ->count(),
+            'discounted_teams' => Organisation::whereNotNull('stripe_coupon_id')->count(),
             'paying_teams' => $active->pluck('organisation_id')->unique()->count(),
             'seats' => (int) $active->sum('quantity'),
             'cancelling' => $active->whereNotNull('ends_at')->count(),
@@ -78,7 +83,31 @@ class IncomeReport
         return Subscription::where('type', Billing::SUBSCRIPTION)
             ->whereIn('stripe_status', ['active', 'past_due'])
             ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>', now()))
-            ->get(['id', 'organisation_id', 'stripe_id', 'stripe_price', 'quantity', 'ends_at']);
+            ->get(['id', 'organisation_id', 'stripe_id', 'stripe_price', 'quantity', 'ends_at', 'created_at']);
+    }
+
+    /** @param  Collection<int, Subscription>  $subscriptions */
+    private function mrr(Collection $subscriptions): float
+    {
+        $discounts = Organisation::whereIn('id', $subscriptions->pluck('organisation_id'))
+            ->whereNotNull('stripe_coupon_id')
+            ->get(['id', 'discount_percent', 'discount_months', 'discount_granted_at'])
+            ->keyBy('id');
+
+        return round($subscriptions->sum(function (Subscription $s) use ($discounts) {
+            $full = $this->seatPrice($s) * (int) $s->quantity;
+            $discount = $discounts->get($s->organisation_id);
+
+            if (! $discount) {
+                return $full;
+            }
+
+            // A limited discount runs from whichever came later: the grant, or the checkout that picked it up.
+            $starts = $s->created_at && $s->created_at->gt($discount->discount_granted_at) ? $s->created_at : $discount->discount_granted_at;
+            $running = $discount->discount_months === null || $starts->copy()->addMonthsNoOverflow($discount->discount_months)->isFuture();
+
+            return $running ? $full * (100 - $discount->discount_percent) / 100 : $full;
+        }), 2);
     }
 
     /** Monthly value of one seat: the yearly price is already quoted per month. */

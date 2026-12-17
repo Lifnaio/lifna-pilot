@@ -40,6 +40,10 @@
         </x-lifna::card>
 
         <div class="space-y-6">
+            @if ($billingOn && ! $organisation->trashed())
+                @include('admin.partials.plan', ['organisation' => $organisation, 'subscription' => $subscription])
+            @endif
+
             <x-lifna::card title="Connections">
                 <ul class="-my-1 space-y-2 text-sm">
                     @foreach ($team['connections'] as $label => $connected)

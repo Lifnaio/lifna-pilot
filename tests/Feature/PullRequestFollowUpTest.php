@@ -1472,3 +1472,20 @@ test('a lock refresh resolves for the PHP the site runs, read from the repositor
     expect(json_decode($runs[0]['manifest'], true)['config'])->toBe(['platform' => ['php' => '8.3.99']])
         ->and($task->messages()->reorder('id', 'desc')->first()->body)->toContain('for PHP 8.3 (from .ddev/config.yaml)');
 });
+
+test('the team sees which packages Composer changed, with any the plan didn\'t name set apart', function () {
+    [$user, $project, $task, $plan] = lockFollowUp();
+    config()->set('testing.files', [
+        'composer.json@head456' => DRUPAL_MANIFEST,
+        'composer.lock@head456' => json_encode(['content-hash' => 'old', 'packages' => [['name' => 'drupal/core', 'version' => '11.4.14'], ['name' => 'nikic/php-parser', 'version' => '5.9.0']]]),
+    ]);
+    fakeComposer(json_encode(['content-hash' => 'new', 'packages' => [['name' => 'drupal/core', 'version' => '11.4.15'], ['name' => 'nikic/php-parser', 'version' => '5.10.0']]]));
+    followUpFakeClaude(chooseWithComposer([], [['composer_json' => 'composer.json', 'packages' => ['drupal/core-*', 'drupal/core']]]));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
+
+    $body = $task->messages()->reorder('id', 'desc')->first()->body;
+    expect($body)->toContain("Packages updated:\n- `drupal/core` 11.4.14 → 11.4.15")
+        ->toContain("Please check these:**\n- `nikic/php-parser` 5.9.0 → 5.10.0");
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], '`nikic/php-parser` 5.9.0 → 5.10.0'));
+});

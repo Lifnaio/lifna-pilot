@@ -114,6 +114,7 @@ export function initChatComposer(root = document) {
             }
             // A second Enter or click while the first send is still loading would post the message twice.
             form.dataset.sending = '';
+            showSending(form, body.value, files);
         });
 
         body.addEventListener('input', () => {
@@ -121,6 +122,32 @@ export function initChatComposer(root = document) {
         });
 
         // Coming back with the browser's Back button restores the page as it was, mid-send.
-        window.addEventListener('pageshow', () => delete form.dataset.sending);
+        window.addEventListener('pageshow', () => {
+            delete form.dataset.sending;
+            document.querySelectorAll('[data-sending-message]').forEach((message) => message.remove());
+        });
     });
+}
+
+// The message shows in the chat as soon as it is sent, rather than once the server has stored it
+// and the page has reloaded.
+function showSending(form, text, files) {
+    const template = form.querySelector('template[data-sending-template]');
+    const chat = document.getElementById('task-chat');
+    if (!template || !chat) return;
+
+    const message = template.content.firstElementChild.cloneNode(true);
+    const body = message.querySelector('[data-sending-body]');
+    if (text.trim()) body.textContent = text.trim();
+    else body.remove();
+    message.querySelector('[data-sending-images]').replaceChildren(...files.map((file) => {
+        const img = document.createElement('img');
+        img.src = URL.createObjectURL(file);
+        img.alt = file.name;
+        img.className = 'h-32 w-auto max-w-[16rem] rounded-xl object-cover object-top ring-1 ring-slate-200';
+        return img;
+    }));
+    chat.append(message);
+    // The template's bottom scroll margin keeps it clear of the message box, which sticks to the bottom of the screen.
+    message.scrollIntoView({ block: 'end' });
 }

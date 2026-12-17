@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Arr;
 use Laravel\Cashier\Billable;
 
-#[Fillable(['name', 'slug', 'personal', 'plan_detail', 'monthly_ai_budget', 'pause_at_budget', 'jira_cloud_id', 'jira_site_url', 'jira_site_name', 'jira_app_enabled_by', 'jira_app_enabled_at'])]
+#[Fillable(['name', 'slug', 'personal', 'plan_detail', 'task_token_limit', 'monthly_ai_budget', 'pause_at_budget', 'jira_cloud_id', 'jira_site_url', 'jira_site_name', 'jira_app_enabled_by', 'jira_app_enabled_at'])]
 class Organisation extends Model
 {
     /** @use HasFactory<OrganisationFactory> */
@@ -24,7 +24,18 @@ class Organisation extends Model
 
     protected function casts(): array
     {
-        return ['personal' => 'boolean', 'monthly_ai_budget' => 'decimal:2', 'pause_at_budget' => 'boolean', 'trial_ends_at' => 'datetime', 'jira_app_enabled_at' => 'datetime'];
+        return ['personal' => 'boolean', 'task_token_limit' => 'integer', 'monthly_ai_budget' => 'decimal:2', 'pause_at_budget' => 'boolean', 'trial_ends_at' => 'datetime', 'jira_app_enabled_at' => 'datetime', 'free_plan_granted_at' => 'datetime', 'free_plan_ends_at' => 'datetime', 'discount_percent' => 'integer', 'discount_months' => 'integer', 'discount_granted_at' => 'datetime'];
+    }
+
+    /** Granted by a super admin, with no payment. Not fillable, so only PlanGrants can set it. */
+    public function hasFreePlan(): bool
+    {
+        return $this->free_plan_granted_at !== null && ($this->free_plan_ends_at === null || $this->free_plan_ends_at->isFuture());
+    }
+
+    public function hasDiscount(): bool
+    {
+        return $this->discount_percent !== null && $this->stripe_coupon_id !== null;
     }
 
     /** @return BelongsToMany<User, $this, Membership, 'membership'> */
@@ -146,6 +157,12 @@ class Organisation extends Model
     public function planDetail(): PlanDetail
     {
         return PlanDetail::tryFrom((string) $this->plan_detail) ?? PlanDetail::Standard;
+    }
+
+    /** Tokens one task may use before the agent stops replying; 0 means no limit. */
+    public function taskTokenLimit(): int
+    {
+        return $this->task_token_limit ?? (int) config('pilot.ai.task_token_limit');
     }
 
     /** Stripe sends receipts and invoices to the team's first owner. */

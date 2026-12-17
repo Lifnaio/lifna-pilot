@@ -56,7 +56,7 @@ class AccountEraser
         // Their personal workspace and any team with nobody else in it would be left with no one, so they go too.
         [$alone, $shared] = $teams->partition(fn (Organisation $team) => $team->personal || $team->members_count === 1);
 
-        $paying = $alone->filter(fn (Organisation $team) => $this->billing->onTeamPlan($team));
+        $paying = $alone->filter(fn (Organisation $team) => $this->billing->paying($team));
         if ($paying->isNotEmpty()) {
             throw ValidationException::withMessages(['person' => $paying->pluck('name')->join(', ', ' and ').' still has a paid plan. Cancel it in Stripe first.']);
         }

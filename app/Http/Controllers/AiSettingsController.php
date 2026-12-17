@@ -13,6 +13,11 @@ use Illuminate\View\View;
 
 class AiSettingsController extends Controller
 {
+    // Below this a task can't get through its first plan; above it one task could cost hundreds of pounds.
+    public const MIN_TASK_TOKENS = 100000;
+
+    public const MAX_TASK_TOKENS = 50000000;
+
     public function __construct(
         private readonly CurrentOrganisation $current,
         private readonly AiCredentialService $credentials,
@@ -68,6 +73,23 @@ class AiSettingsController extends Controller
         $this->credentials->setPlanDetail($organisation, $request->user(), PlanDetail::from($data['plan_detail']));
 
         return redirect()->route('settings.ai')->with('status', 'Plan detail updated.');
+    }
+
+    public function updateTaskTokenLimit(Request $request): RedirectResponse
+    {
+        $organisation = $this->organisation($request);
+
+        $data = $request->validate([
+            'task_token_limit' => ['nullable', 'integer', 'min:'.self::MIN_TASK_TOKENS, 'max:'.self::MAX_TASK_TOKENS],
+        ], [
+            'task_token_limit.min' => 'Use at least '.number_format(self::MIN_TASK_TOKENS).' tokens, or leave it empty for the default.',
+            'task_token_limit.max' => 'Use at most '.number_format(self::MAX_TASK_TOKENS).' tokens.',
+        ]);
+
+        $limit = isset($data['task_token_limit']) ? (int) $data['task_token_limit'] : null;
+        $this->credentials->setTaskTokenLimit($organisation, $request->user(), $limit);
+
+        return redirect()->route('settings.ai')->with('status', 'Task token limit updated.');
     }
 
     public function destroy(Request $request): RedirectResponse

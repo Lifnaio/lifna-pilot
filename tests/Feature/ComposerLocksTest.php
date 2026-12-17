@@ -159,3 +159,24 @@ test('a repository too large to list is left to people when it uses the merge pl
     expect(fn () => app(ComposerLocks::class)->refresh(MERGING_MANIFEST, '{}', [], 'composer.json', mergeSource([], truncated: true)))
         ->toThrow(ComposerLockFailed::class, 'too large');
 });
+
+test('package definitions written into composer.json are fine, since their downloads are only for installing', function () {
+    $runs = fakeComposer();
+
+    app(ComposerLocks::class)->refresh(json_encode(['require' => ['acme/leaflet' => '1.9.4'], 'repositories' => [
+        ['type' => 'package', 'package' => ['name' => 'acme/leaflet', 'version' => '1.9.4', 'dist' => ['url' => 'https://github.com/Leaflet/Leaflet/archive/v1.9.4.zip', 'type' => 'zip']]],
+    ]]), '{}', ['acme/leaflet']);
+
+    expect($runs)->toHaveCount(1)
+        ->and($runs[0]['command'])->toContain('--no-install');
+});
+
+test('every package source Pilot can\'t use is named at once', function () {
+    fakeComposer();
+
+    expect(fn () => app(ComposerLocks::class)->refresh(json_encode(['require' => [], 'repositories' => [
+        ['type' => 'vcs', 'url' => 'https://github.com/acme/fork'],
+        ['type' => 'package', 'package' => ['name' => 'acme/lib', 'version' => '1.0.0']],
+        ['type' => 'path', 'url' => 'web/modules/custom/*'],
+    ]]), '{}', []))->toThrow(ComposerLockFailed::class, "sources Pilot can't use:\n\n- vcs https://github.com/acme/fork\n- path web/modules/custom/*");
+});

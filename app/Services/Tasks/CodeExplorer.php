@@ -8,6 +8,7 @@ use App\Models\Task;
 use App\Models\TaskHelperRun;
 use App\Models\TaskMessage;
 use App\Services\AI\AnthropicChat;
+use App\Services\Repositories\PackageSources;
 use Illuminate\Support\Facades\Concurrency;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -177,7 +178,7 @@ class CodeExplorer
         $model = (string) config('pilot.ai.helper_model');
         $tools = $this->tools->start($task->repository, $ref);
         $system = [
-            ['text' => self::INSTRUCTIONS],
+            ['text' => self::INSTRUCTIONS.(PackageSources::enabled() ? "\n\n".PackageSources::INSTRUCTIONS : '')],
             ['text' => "<repository_context>\n".$this->context->overview($task->repository)."\n</repository_context>", 'cache' => true],
         ];
         $messages = [['role' => 'user', 'content' => "Task: {$task->title}\n\nQuestion: {$question}"]];

@@ -133,6 +133,14 @@ return [
         'memory_limit' => env('PILOT_COMPOSER_MEMORY', '2G'),
     ],
 
+    // Lets the agent read Composer-installed code that isn't committed, such as Drupal contrib modules, by
+    // downloading the archive composer.lock pins from these hosts and reading files out of it. Nothing is
+    // installed or run. Off unless the operator turns it on, as it reaches hosts beyond the repository's own.
+    'package_sources' => [
+        'enabled' => (bool) env('PILOT_PACKAGE_SOURCES', false),
+        'hosts' => array_values(array_filter(array_map('trim', explode(',', (string) env('PILOT_PACKAGE_SOURCE_HOSTS', 'codeload.github.com,ftp.drupal.org'))))),
+    ],
+
     // Messages from the Contact support form are emailed here. Leave empty and the form is hidden. With PILOT_OPERATOR_NAME set, the Help page names the operator's support team instead of "whoever runs this installation".
     'support' => [
         'email' => env('PILOT_SUPPORT_EMAIL'),

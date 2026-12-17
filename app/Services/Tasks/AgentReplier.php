@@ -13,6 +13,7 @@ use App\Services\Hosting\SiteWatch\SiteHealth;
 use App\Services\Jira\JiraCommentService;
 use App\Services\Logs\LogSearch;
 use App\Services\Repositories\ComposerLocks;
+use App\Services\Repositories\PackageSources;
 use App\Services\Repositories\RepositoryNotes;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -525,6 +526,10 @@ class AgentReplier
 
         if ($withTools) {
             $instructions .= "\n\n".self::TOOL_INSTRUCTIONS;
+        }
+
+        if ($withTools && PackageSources::enabled()) {
+            $instructions .= "\n\n".PackageSources::INSTRUCTIONS;
         }
 
         if ($withTools && CodeExplorer::enabled()) {

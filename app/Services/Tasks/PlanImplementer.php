@@ -22,6 +22,7 @@ use App\Services\Repositories\ComposerLockFailed;
 use App\Services\Repositories\ComposerLocks;
 use App\Services\Repositories\ComposerMerge;
 use App\Services\Repositories\GitProviders;
+use App\Services\Repositories\PackageSources;
 use App\Services\Repositories\RepositoryNotes;
 use App\Services\Repositories\RepositoryPaths;
 use App\Services\Repositories\RepositoryUnavailable;
@@ -528,6 +529,10 @@ class PlanImplementer
     private function chooseFiles(AiCredential $credential, array $system, string $planText, RepositoryTools $tools, array &$usage): array
     {
         $system[0]['text'] .= "\n\n".self::LOOKUP_INSTRUCTIONS;
+
+        if (PackageSources::enabled()) {
+            $system[0]['text'] .= "\n".PackageSources::INSTRUCTIONS;
+        }
         $properties = [
             'read' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Existing files to read for context'],
             'write' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Every file you will create or change'],

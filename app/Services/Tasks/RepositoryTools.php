@@ -5,6 +5,7 @@ namespace App\Services\Tasks;
 use App\Models\ProjectRepository;
 use App\Services\Repositories\GitProvider;
 use App\Services\Repositories\GitProviders;
+use App\Services\Repositories\PackageSources;
 use App\Services\Repositories\RepositoryPaths;
 use App\Services\Repositories\RepositoryUnavailable;
 use Illuminate\Http\Client\RequestException;
@@ -34,6 +35,9 @@ class RepositoryTools
 
     private const MAX_READ_BYTES = 40_000;
 
+    // Package files are read from a local archive, so many more can be searched than over the API.
+    private const MAX_PACKAGE_SEARCH_FILES = 3000;
+
     // Across one reply, so a curious agent can't pour a whole repository into the prompt.
     private const REPLY_READ_BUDGET = 250_000;
 
@@ -53,7 +57,9 @@ class RepositoryTools
 
     private GitProvider $provider;
 
-    public function __construct(private readonly GitProviders $providers) {}
+    private ?string $lock = null;
+
+    public function __construct(private readonly GitProviders $providers, private readonly PackageSources $packages) {}
 
     /**
      * Starts a fresh reply against one repository, reading its default branch unless another is
@@ -68,6 +74,7 @@ class RepositoryTools
         $this->bytesRead = 0;
         $this->read = [];
         $this->searches = 0;
+        $this->lock = null;
 
         return $this;
     }
@@ -114,6 +121,42 @@ class RepositoryTools
                     'text' => ['type' => 'string', 'description' => 'Plain text to look for, e.g. Lot Location'],
                 ], 'required' => ['files', 'text']],
             ],
+            ...(PackageSources::enabled() ? $this->packageDefinitions() : []),
+        ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function packageDefinitions(): array
+    {
+        $package = ['type' => 'string', 'description' => 'Composer package name as composer.lock has it, e.g. drupal/commerce for web/modules/contrib/commerce, drupal/core for web/core, or symfony/http-foundation for vendor/symfony/http-foundation'];
+
+        return [
+            [
+                'name' => 'find_package_files',
+                'description' => 'Find files in a Composer-installed package that is not committed to the repository, such as a Drupal contrib module, at the exact version composer.lock pins. Paths are relative to the package root. Patterns work as in find_files, e.g. **/*.permissions.yml or src/Access/*.php; leave pattern empty to list the package.',
+                'inputSchema' => ['type' => 'object', 'properties' => [
+                    'package' => $package,
+                    'pattern' => ['type' => 'string'],
+                ], 'required' => ['package']],
+            ],
+            [
+                'name' => 'read_package_file',
+                'description' => 'Read a text file from a Composer-installed package at the version composer.lock pins, with line numbers, in windows of '.self::READ_WINDOW_LINES.' lines; pass start_line to read further.',
+                'inputSchema' => ['type' => 'object', 'properties' => [
+                    'package' => $package,
+                    'path' => ['type' => 'string', 'description' => 'Path inside the package, e.g. modules/order/commerce_order.permissions.yml'],
+                    'start_line' => ['type' => 'integer', 'minimum' => 1],
+                ], 'required' => ['package', 'path']],
+            ],
+            [
+                'name' => 'search_package_files',
+                'description' => 'Find every line containing some text across a Composer-installed package at the version composer.lock pins, with paths and line numbers. Matching ignores case. Use files to narrow it to a pattern such as **/*.routing.yml.',
+                'inputSchema' => ['type' => 'object', 'properties' => [
+                    'package' => $package,
+                    'text' => ['type' => 'string', 'description' => 'Plain text to look for, e.g. reassign'],
+                    'files' => ['type' => 'string', 'description' => 'Optional pattern of files to search'],
+                ], 'required' => ['package', 'text']],
+            ],
         ];
     }
 
@@ -132,6 +175,9 @@ class RepositoryTools
                 'search_code' => $this->searchCode((string) ($input['query'] ?? ''), (string) ($input['path'] ?? '')),
                 'read_file' => $this->readFile((string) ($input['path'] ?? ''), max(1, (int) ($input['start_line'] ?? 1))),
                 'search_files' => $this->searchFiles((string) ($input['files'] ?? ''), (string) ($input['text'] ?? '')),
+                'find_package_files' => $this->packagesOn(fn () => $this->findPackageFiles((string) ($input['package'] ?? ''), (string) ($input['pattern'] ?? ''))),
+                'read_package_file' => $this->packagesOn(fn () => $this->readPackageFile((string) ($input['package'] ?? ''), (string) ($input['path'] ?? ''), max(1, (int) ($input['start_line'] ?? 1)))),
+                'search_package_files' => $this->packagesOn(fn () => $this->searchPackageFiles((string) ($input['package'] ?? ''), (string) ($input['text'] ?? ''), (string) ($input['files'] ?? ''))),
                 default => $this->error("There is no tool called {$name}."),
             };
         } catch (RepositoryUnavailable $e) {
@@ -307,6 +353,17 @@ class RepositoryTools
             return $this->error("{$path} is a binary file.");
         }
 
+        return $this->numbered($path, $content, $startLine);
+    }
+
+    /**
+     * One window of a file with line numbers. Package files carry their package, so the model can't
+     * mistake them for files in the repository it may change.
+     *
+     * @return array{content: string, error: bool}
+     */
+    private function numbered(string $path, string $content, int $startLine, ?string $package = null): array
+    {
         $lines = explode("\n", str_replace("\r\n", "\n", $content));
         $total = count($lines);
 
@@ -331,16 +388,18 @@ class RepositoryTools
         }
 
         $this->bytesRead += $bytes;
+        $label = $package === null ? $path : "{$package}:{$path}";
 
-        if (! in_array($path, $this->read, true)) {
-            $this->read[] = $path;
+        if (! in_array($label, $this->read, true)) {
+            $this->read[] = $label;
         }
 
         $header = $startLine === 1 && $last === $total
             ? "{$path} ({$total} lines)"
             : "{$path} (lines {$startLine} to {$last} of {$total}".($last < $total ? '; pass start_line '.($last + 1).' to read on' : '').')';
+        $tag = $package === null ? "<file path=\"{$path}\">" : "<package_file package=\"{$package}\" path=\"{$path}\">";
 
-        return $this->result("<file path=\"{$path}\">\n{$header}\n".implode("\n", $window)."\n</file>");
+        return $this->result($tag."\n".($package === null ? '' : "From {$package}, installed by Composer, not part of this repository\n").$header."\n".implode("\n", $window)."\n".($package === null ? '</file>' : '</package_file>'));
     }
 
     /** @return array{content: string, error: bool} */
@@ -434,6 +493,165 @@ class RepositoryTools
         $content = $out === []
             ? 'No line contains "'.$text.'" in '.(count($files) === 1 ? $files[0] : count($files).' files').'.'
             : implode("\n", $out);
+        $this->bytesRead += strlen($content);
+
+        return $this->result($content);
+    }
+
+    /**
+     * @param  callable(): array{content: string, error: bool}  $tool
+     * @return array{content: string, error: bool}
+     */
+    private function packagesOn(callable $tool): array
+    {
+        return PackageSources::enabled() ? $tool() : $this->error('Reading Composer packages is not turned on for this installation.');
+    }
+
+    /** @return array{name: string, version: string, url: string}|array{content: string, error: bool} */
+    private function lockedPackage(string $name): array
+    {
+        if (! preg_match('#^[a-z0-9_.-]+/[a-z0-9_.-]+$#i', trim($name))) {
+            return $this->error('Give a Composer package name such as drupal/commerce.');
+        }
+
+        $this->lock ??= $this->provider->fileContent($this->repository, 'composer.lock', $this->ref()) ?? '';
+
+        if ($this->lock === '') {
+            return $this->error("There is no composer.lock at the root of the repository on {$this->ref()}, so the installed versions are unknown.");
+        }
+
+        $package = $this->packages->locked($this->lock, $name);
+
+        if (! isset($package['name'])) {
+            return $this->error("composer.lock has no package called {$name}.".($package === [] ? '' : ' Similar names: '.implode(', ', $package).'.'));
+        }
+
+        if ($package['url'] === null) {
+            return $this->error("{$package['name']} {$package['version']} is not downloaded from a host this installation allows, so it can't be read here. It may be a private package.");
+        }
+
+        return $package;
+    }
+
+    /** @return array{content: string, error: bool} */
+    private function findPackageFiles(string $name, string $pattern): array
+    {
+        $package = $this->lockedPackage($name);
+
+        if (isset($package['error'])) {
+            return $package;
+        }
+
+        $files = $this->packages->files($package['url']);
+        $pattern = trim(str_replace('\\', '/', $pattern), " \t\n/");
+
+        if ($pattern !== '') {
+            $regex = $this->patternRegex($pattern);
+            $byName = ! str_contains($pattern, '/');
+            $files = array_values(array_filter($files, fn (string $path) => preg_match($regex, $byName ? basename($path) : $path)));
+        }
+
+        $shown = array_slice($files, 0, self::MAX_FIND_RESULTS);
+        $lines = ["{$package['name']} {$package['version']}: ".count($files).' matching '.(count($files) === 1 ? 'file' : 'files').':', ...$shown];
+
+        if (count($files) > count($shown)) {
+            $lines[] = '('.(count($files) - count($shown)).' more not shown; narrow the pattern)';
+        }
+
+        return $this->result(implode("\n", $lines));
+    }
+
+    /** @return array{content: string, error: bool} */
+    private function readPackageFile(string $name, string $path, int $startLine): array
+    {
+        $package = $this->lockedPackage($name);
+
+        if (isset($package['error'])) {
+            return $package;
+        }
+
+        $path = RepositoryPaths::clean($path);
+
+        if ($path === null) {
+            return $this->error('That file is not available.');
+        }
+
+        if ($this->bytesRead >= self::REPLY_READ_BUDGET) {
+            return $this->error('You have read as much as one reply allows. Answer with what you have, and say what you would check next.');
+        }
+
+        $content = $this->packages->read($package['url'], $path);
+
+        if ($content === null) {
+            return $this->error("{$package['name']} {$package['version']} has no file {$path}, or it is too large. Use find_package_files to look for it.");
+        }
+
+        if (str_contains(substr($content, 0, 8000), "\0")) {
+            return $this->error("{$path} is a binary file.");
+        }
+
+        return $this->numbered($path, $content, $startLine, "{$package['name']} {$package['version']}");
+    }
+
+    /** @return array{content: string, error: bool} */
+    private function searchPackageFiles(string $name, string $text, string $pattern): array
+    {
+        $package = $this->lockedPackage($name);
+
+        if (isset($package['error'])) {
+            return $package;
+        }
+
+        $text = trim($text);
+
+        if ($text === '' || mb_strlen($text) > 200) {
+            return $this->error('Give some text to look for, up to 200 characters.');
+        }
+
+        if ($this->bytesRead >= self::REPLY_READ_BUDGET) {
+            return $this->error('You have read as much as one reply allows. Answer with what you have, and say what you would check next.');
+        }
+
+        $files = $this->packages->files($package['url']);
+        $pattern = trim(str_replace('\\', '/', $pattern), " \t\n/");
+
+        if ($pattern !== '') {
+            $regex = $this->patternRegex($pattern);
+            $byName = ! str_contains($pattern, '/');
+            $files = array_values(array_filter($files, fn (string $path) => preg_match($regex, $byName ? basename($path) : $path)));
+        }
+
+        if (count($files) > self::MAX_PACKAGE_SEARCH_FILES) {
+            return $this->error(count($files).' files to search in '.$package['name'].'. Narrow it with files, such as **/*.php or modules/order/**.');
+        }
+
+        $this->searches++;
+        $out = [];
+        $total = 0;
+
+        foreach ($files as $path) {
+            $content = $this->packages->read($package['url'], $path);
+
+            if ($content === null || str_contains(substr($content, 0, 8000), "\0")) {
+                continue;
+            }
+
+            foreach (explode("\n", str_replace("\r\n", "\n", $content)) as $i => $line) {
+                if (mb_stripos($line, $text) !== false) {
+                    $out[] = "{$path}:".($i + 1).': '.trim(mb_strcut($line, 0, 300));
+
+                    if (++$total >= self::MAX_SEARCH_MATCHES) {
+                        $out[] = '(more matches not shown; search for more specific text or narrow files)';
+
+                        break 2;
+                    }
+                }
+            }
+        }
+
+        $content = $out === []
+            ? "No line contains \"{$text}\" in ".count($files)." files of {$package['name']} {$package['version']}."
+            : "{$package['name']} {$package['version']}:\n".implode("\n", $out);
         $this->bytesRead += strlen($content);
 
         return $this->result($content);

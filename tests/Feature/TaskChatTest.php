@@ -25,6 +25,7 @@ use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 
@@ -2449,4 +2450,121 @@ test('search_files reads files code search skips, but never secret files', funct
         ->and($tools->run('search_files', ['files' => 'config/sync/user.role.finance_*.yml', 'text' => 'nothing like this'])['content'])
         ->toBe('No line contains "nothing like this" in config/sync/user.role.finance_administrator.yml.');
     Http::assertNotSent(fn ($r) => str_contains($r->url(), '/contents/.env'));
+});
+
+/** A zip holding the given files under one top folder, as package archives come. */
+function packageArchive(array $files, string $folder = 'commerce'): string
+{
+    $path = tempnam(sys_get_temp_dir(), 'pkg');
+    $zip = new ZipArchive;
+    $zip->open($path, ZipArchive::OVERWRITE);
+
+    foreach ($files as $name => $content) {
+        $zip->addFromString("{$folder}/{$name}", $content);
+    }
+
+    $zip->close();
+    $bytes = file_get_contents($path);
+    unlink($path);
+
+    return $bytes;
+}
+
+/** Package reading turned on, with a composer.lock pinning Commerce on ftp.drupal.org and a private package elsewhere. */
+function fakePackageSources(ProjectRepository $repository): void
+{
+    config()->set('pilot.package_sources', ['enabled' => true, 'hosts' => ['codeload.github.com', 'ftp.drupal.org']]);
+    File::deleteDirectory(storage_path('app/package-sources'));
+    fakeRepositoryFiles($repository);
+
+    $lock = json_encode(['packages' => [
+        ['name' => 'drupal/commerce', 'version' => '3.0.2', 'dist' => ['type' => 'zip', 'url' => 'https://ftp.drupal.org/files/projects/commerce-3.0.2.zip', 'reference' => '3.0.2'], 'source' => ['type' => 'git', 'url' => 'https://git.drupalcode.org/project/commerce.git', 'reference' => '3.0.2']],
+        ['name' => 'drupal/commerce_shipping', 'version' => '2.10.0', 'dist' => ['type' => 'zip', 'url' => 'https://ftp.drupal.org/files/projects/commerce_shipping-2.10.0.zip']],
+        ['name' => 'acme/private', 'version' => '1.0.0', 'dist' => ['type' => 'zip', 'url' => 'https://packages.acme.test/private-1.0.0.zip']],
+    ], 'packages-dev' => [
+        ['name' => 'symfony/yaml', 'version' => 'v7.1.0', 'dist' => ['type' => 'zip', 'url' => 'https://api.github.com/repos/symfony/yaml/zipball/abc123']],
+    ]]);
+
+    Http::fake([
+        'api.github.com/repos/acme/ops/contents/composer.lock*' => Http::response($lock),
+        'https://ftp.drupal.org/files/projects/commerce-3.0.2.zip' => Http::response(packageArchive([
+            'commerce.info.yml' => "name: Commerce\n",
+            'modules/order/commerce_order.permissions.yml' => "administer commerce_order:\n  title: 'Administer orders'\nreassign commerce_order:\n  title: 'Reassign orders to another customer'\n",
+            'modules/order/commerce_order.routing.yml' => "entity.commerce_order.reassign_form:\n  requirements:\n    _permission: 'reassign commerce_order'\n",
+            'modules/order/src/OrderAccessControlHandler.php' => "<?php\n// checks reassign commerce_order\n",
+        ])),
+        'https://codeload.github.com/symfony/yaml/legacy.zip/abc123' => Http::response('', 302, ['Location' => 'https://evil.test/yaml.zip']),
+    ]);
+}
+
+test('with package reading on, the agent reads Composer-installed contrib code at the locked version', function () {
+    [, , $repository] = taskTeam();
+    fakePackageSources($repository);
+    $tools = app(RepositoryTools::class)->start($repository->fresh());
+
+    expect(collect($tools->definitions())->pluck('name')->all())->toBe(['list_directory', 'find_files', 'search_code', 'read_file', 'search_files', 'find_package_files', 'read_package_file', 'search_package_files']);
+
+    $found = $tools->run('find_package_files', ['package' => 'drupal/commerce', 'pattern' => '**/*.permissions.yml']);
+    expect($found['error'])->toBeFalse()
+        ->and($found['content'])->toBe("drupal/commerce 3.0.2: 1 matching file:\nmodules/order/commerce_order.permissions.yml");
+
+    $searched = $tools->run('search_package_files', ['package' => 'drupal/commerce', 'text' => 'REASSIGN COMMERCE_ORDER', 'files' => '*.yml']);
+    expect($searched['content'])->toContain('modules/order/commerce_order.permissions.yml:3: reassign commerce_order:')
+        ->toContain("modules/order/commerce_order.routing.yml:3: _permission: 'reassign commerce_order'")
+        ->not->toContain('OrderAccessControlHandler');
+
+    $read = $tools->run('read_package_file', ['package' => 'drupal/commerce', 'path' => 'modules/order/commerce_order.permissions.yml', 'start_line' => 3]);
+    expect($read['content'])->toStartWith("<package_file package=\"drupal/commerce 3.0.2\" path=\"modules/order/commerce_order.permissions.yml\">\nFrom drupal/commerce 3.0.2, installed by Composer, not part of this repository")
+        ->toContain('3: reassign commerce_order:')
+        ->not->toContain('1: administer')
+        ->and($tools->summary())->toContain('`drupal/commerce 3.0.2:modules/order/commerce_order.permissions.yml`');
+
+    // The archive is downloaded once and read from there.
+    expect(collect(Http::recorded())->filter(fn ($pair) => str_contains($pair[0]->url(), 'ftp.drupal.org'))->count())->toBe(1);
+});
+
+test('package reading only downloads from allowed hosts, and says which packages it knows', function () {
+    [, , $repository] = taskTeam();
+    fakePackageSources($repository);
+    $tools = app(RepositoryTools::class)->start($repository->fresh());
+
+    expect($tools->run('read_package_file', ['package' => 'acme/private', 'path' => 'src/Secret.php']))
+        ->toBe(['content' => 'acme/private 1.0.0 is not downloaded from a host this installation allows, so it can\'t be read here. It may be a private package.', 'error' => true])
+        ->and($tools->run('find_package_files', ['package' => 'drupal/commerce_order'])['content'])
+        ->toBe('composer.lock has no package called drupal/commerce_order. Similar names: drupal/commerce.')
+        ->and($tools->run('find_package_files', ['package' => '../../etc'])['error'])->toBeTrue();
+
+    // GitHub API zipballs go to codeload, and a redirect off the allowed hosts is not followed.
+    expect($tools->run('find_package_files', ['package' => 'symfony/yaml']))
+        ->toBe(['content' => 'That package is downloaded from a host this installation does not allow.', 'error' => true]);
+    Http::assertSent(fn ($r) => $r->url() === 'https://codeload.github.com/symfony/yaml/legacy.zip/abc123');
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), 'acme.test') || str_contains($r->url(), 'evil.test') || str_contains($r->url(), 'api.github.com/repos/symfony'));
+});
+
+test('package reading is off unless the operator turns it on', function () {
+    [, , $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    $tools = app(RepositoryTools::class)->start($repository->fresh());
+
+    expect(collect($tools->definitions())->pluck('name')->all())->not->toContain('read_package_file')
+        ->and($tools->run('read_package_file', ['package' => 'drupal/commerce', 'path' => 'commerce.info.yml']))
+        ->toBe(['content' => 'Reading Composer packages is not turned on for this installation.', 'error' => true]);
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), 'composer.lock'));
+});
+
+test('the agent is told to look up Composer-installed code rather than give up', function () {
+    [$user, $project, $repository] = taskTeam();
+    fakePackageSources($repository);
+    $sent = fakeClaude(
+        claudeToolUse([['search_package_files', ['package' => 'drupal/commerce', 'text' => 'reassign', 'files' => '*.permissions.yml']]]),
+        claudeReply('Commerce defines reassign commerce_order; Finance Administrator lacks it.'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Reassign orders', 'description' => 'Let finance reassign orders', 'repository_id' => $repository->id]);
+
+    $first = sentBody($sent, 0);
+    expect(collect($first['tools'])->pluck('name')->all())->toContain('find_package_files', 'read_package_file', 'search_package_files')
+        ->and($first['system'][0]['text'])->toContain('Don\'t give up or guess because such code is missing from the repository')
+        ->and(toolResults($sent, 1)[0]['content'])->toContain('modules/order/commerce_order.permissions.yml:3: reassign commerce_order:')
+        ->and(Task::sole()->messages()->sole()->body)->toContain('Searched the code once.');
 });

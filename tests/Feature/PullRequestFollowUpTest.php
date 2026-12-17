@@ -1067,6 +1067,53 @@ test('the agent can read the pull request\'s comments itself', function () {
     expect($task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->latest('id')->first()->body)->toContain('Valentino says');
 });
 
+test('the agent can read the failing checks and their log itself', function () {
+    [$user, $project, $task] = followUpTeam();
+    failingChecks();
+    Cache::add("pilot:pr-check:{$task->id}", true, now()->addMinutes(2));
+    $read = new Response(200, ['Content-Type' => 'application/json'], json_encode([
+        'id' => 'msg_read', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-opus-5-5',
+        'content' => [['type' => 'tool_use', 'id' => 'toolu_ci', 'name' => 'read_checks', 'input' => new stdClass]],
+        'stop_reason' => 'tool_use', 'stop_sequence' => null,
+        'usage' => ['input_tokens' => 100, 'output_tokens' => 50, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0],
+    ]));
+    $sent = followUpFakeClaude($read, followUpClaude('DocsTest fails because CLAUDE.md doesn\'t mention composer test.'));
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Why is CI failing?'])->assertRedirect();
+
+    expect(collect(followUpBody($sent)['tools'])->pluck('name'))->toContain('read_checks')
+        ->and(followUpBody($sent)['system'][0]['text'] ?? json_encode(followUpBody($sent)['system']))->toContain('read_checks');
+
+    $result = json_encode(collect(followUpBody($sent, 1)['messages'])->last()['content'], JSON_UNESCAPED_SLASHES);
+    expect($result)->toContain('- tests: failure')
+        ->toContain('- lint: success')
+        ->toContain('tests/DocsTest.php:12')
+        ->toContain('Tests: 1 failed, 40 passed')
+        ->not->toContain('2026-12-13T20:00:00');
+
+    expect($task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->latest('id')->first()->body)
+        ->toContain('DocsTest fails')
+        ->toContain('Read the CI checks');
+});
+
+test('the agent is told when the GitHub App can\'t read checks', function () {
+    [$user, $project, $task] = followUpTeam();
+    config()->set('testing.checks_forbidden', true);
+    Cache::add("pilot:pr-check:{$task->id}", true, now()->addMinutes(2));
+    $read = new Response(200, ['Content-Type' => 'application/json'], json_encode([
+        'id' => 'msg_read', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-opus-5-5',
+        'content' => [['type' => 'tool_use', 'id' => 'toolu_ci', 'name' => 'read_checks', 'input' => new stdClass]],
+        'stop_reason' => 'tool_use', 'stop_sequence' => null,
+        'usage' => ['input_tokens' => 100, 'output_tokens' => 50, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0],
+    ]));
+    $sent = followUpFakeClaude($read, followUpClaude('I can\'t see the checks.'));
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Why is CI failing?'])->assertRedirect();
+
+    $result = json_encode(collect(followUpBody($sent, 1)['messages'])->last()['content'], JSON_UNESCAPED_SLASHES);
+    expect($result)->toContain('isn\'t allowed to read checks');
+});
+
 test('a task without an open pull request doesn\'t offer the comments tool', function () {
     [$user, $project, $task] = followUpTeam();
     $task->update(['status' => Task::STATUS_PLANNING, 'pull_request_number' => null, 'branch' => null, 'pull_request_url' => null]);
@@ -1074,5 +1121,116 @@ test('a task without an open pull request doesn\'t offer the comments tool', fun
 
     $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Hello'])->assertRedirect();
 
-    expect(collect(followUpBody($sent)['tools'] ?? [])->pluck('name'))->not->toContain('read_pull_request_comments');
+    expect(collect(followUpBody($sent)['tools'] ?? [])->pluck('name'))->not->toContain('read_pull_request_comments')->not->toContain('read_checks');
+});
+
+/** A follow-up plan on Pilot's pull request #7 whose branch has a Drupal composer.json and lock. */
+function lockFollowUp(): array
+{
+    config()->set('pilot.composer.enabled', true);
+    [$user, $project, $task, $plan] = followUpPlanned();
+    fakeFollowUpWrites();
+    config()->set('testing.files', ['composer.json@head456' => DRUPAL_MANIFEST, 'composer.lock@head456' => '{"content-hash": "old"}']);
+
+    return [$user, $project, $task, $plan];
+}
+
+function chooseWithComposer(array $write, array $updates): Response
+{
+    return new Response(200, ['Content-Type' => 'application/json'], json_encode([
+        'id' => 'msg_test', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-opus-5-5',
+        'content' => [['type' => 'tool_use', 'id' => 'toolu_choose', 'name' => 'choose_files', 'input' => ['read' => [], 'write' => $write, 'composer_updates' => $updates, 'note' => '']]],
+        'stop_reason' => 'tool_use', 'stop_sequence' => null,
+        'usage' => ['input_tokens' => 100, 'output_tokens' => 50, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0],
+    ]));
+}
+
+test('a plan that only refreshes the lock pushes the lock Composer made', function () {
+    [$user, $project, $task, $plan] = lockFollowUp();
+    $runs = fakeComposer();
+    $sent = followUpFakeClaude(chooseWithComposer(['composer.lock'], [['composer_json' => 'composer.json', 'packages' => ['drupal/core-*']]]));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
+
+    $tools = collect(followUpBody($sent)['tools']);
+    expect($tools->firstWhere('name', 'choose_files')['input_schema']['properties'])->toHaveKey('composer_updates')
+        ->and(json_encode(followUpBody($sent)['system']))->toContain('Never write composer.lock yourself');
+
+    // Only the choice was asked of Claude: there was nothing for it to write.
+    expect($sent)->toHaveCount(1)
+        ->and($runs[0]['command'])->toContain('drupal/core-*');
+
+    Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/git/trees')
+        && collect($r['tree'])->pluck('path')->all() === ['composer.lock'] && str_contains($r['tree'][0]['content'], '"new"'));
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe(TaskMessage::STATUS_COMPLETE)
+        ->and($last->body)->toContain('`composer.lock`')->toContain('Composer regenerated `composer.lock`')->toContain('nothing was installed');
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], 'Composer regenerated'));
+});
+
+test('changing composer.json brings the lock beside it along, for the packages that changed', function () {
+    [$user, $project, $task, $plan] = lockFollowUp();
+    $runs = fakeComposer();
+    followUpFakeClaude(chooseWithComposer(['composer.json'], []), followUpClaude(json_encode([
+        'files' => [['path' => 'composer.json', 'content' => str_replace('"^7.9"', '"^7.19.1"', DRUPAL_MANIFEST)]],
+        'edits' => [],
+        'commit_message' => 'Require guzzle 7.19.1',
+        'pull_request_title' => '',
+        'pull_request_body' => 'Fixes the advisory.',
+        'note' => '',
+    ])));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
+
+    expect($runs[0]['command'])->toContain('guzzlehttp/guzzle')->not->toContain('drupal/core-recommended')
+        ->and($runs[0]['manifest'])->toContain('7.19.1');
+    Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/git/trees')
+        && collect($r['tree'])->pluck('path')->sort()->values()->all() === ['composer.json', 'composer.lock']);
+});
+
+test('a lock written by the agent is never committed', function () {
+    [$user, $project, $task, $plan] = lockFollowUp();
+    fakeComposer('{"content-hash": "from-composer"}');
+    followUpFakeClaude(chooseWithComposer(['composer.lock'], []));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
+
+    Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/git/trees') && str_contains($r['tree'][0]['content'], 'from-composer'));
+});
+
+test('when Composer fails, nothing is pushed and the team sees why', function () {
+    [$user, $project, $task, $plan] = lockFollowUp();
+    fakeComposer(exitCode: 2);
+    followUpFakeClaude(chooseWithComposer([], [['composer_json' => 'composer.json', 'packages' => ['drupal/core-*']]]));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]));
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($last->error)->toContain('couldn\'t update composer.lock')
+        ->and($last->body)->toContain('could not be resolved');
+    expect($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/git/trees'));
+});
+
+test('while Composer is off the agent isn\'t offered lock updates', function () {
+    [$user, $project, $task, $plan] = lockFollowUp();
+    config()->set('pilot.composer.enabled', false);
+    $sent = followUpFakeClaude(...followUpEdits());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]));
+
+    expect(collect(followUpBody($sent)['tools'])->firstWhere('name', 'choose_files')['input_schema']['properties'])->not->toHaveKey('composer_updates')
+        ->and(json_encode(followUpBody($sent)['system']))->not->toContain('composer.lock');
+});
+
+test('the agent is told it can have the lock updated instead of asking the team to run Composer', function () {
+    config()->set('pilot.composer.enabled', true);
+    [$user, $project, $task] = followUpTeam();
+    $sent = followUpFakeClaude(followUpClaude('I\'ll plan a lock update.'));
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'CI says the lock is out of date'])->assertRedirect();
+
+    expect(json_encode(followUpBody($sent)['system']))->toContain('Pilot runs composer update for them');
 });

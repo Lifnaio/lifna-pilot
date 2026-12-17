@@ -121,6 +121,17 @@ return [
         'max_side' => 8000,
     ],
 
+    // Lets Pilot regenerate composer.lock with Composer when a change needs it (decision A39). Composer only
+    // resolves versions (no installs, scripts or plugins) and only fetches from these registries, so it is
+    // off unless the operator turns it on: it is the one place Pilot reaches package registries itself.
+    'composer' => [
+        'enabled' => (bool) env('PILOT_COMPOSER_LOCKS', false),
+        'registries' => array_values(array_filter(array_map('trim', explode(',', (string) env('PILOT_COMPOSER_REGISTRIES', 'packagist.org,packages.drupal.org,asset-packagist.org'))))),
+        'timeout' => (int) env('PILOT_COMPOSER_TIMEOUT', 300),
+        // Resolving a Drupal site's dependencies can take well over a gigabyte.
+        'memory_limit' => env('PILOT_COMPOSER_MEMORY', '2G'),
+    ],
+
     // Messages from the Contact support form are emailed here. Leave empty and the form is hidden. With PILOT_OPERATOR_NAME set, the Help page names the operator's support team instead of "whoever runs this installation".
     'support' => [
         'email' => env('PILOT_SUPPORT_EMAIL'),

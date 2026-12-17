@@ -18,6 +18,8 @@ use App\Services\GitLab\GitLabProvider;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Reports\BudgetGuard;
 use App\Services\Repositories\BranchNamer;
+use App\Services\Repositories\ComposerLockFailed;
+use App\Services\Repositories\ComposerLocks;
 use App\Services\Repositories\RepositoryNotes;
 use App\Services\Repositories\RepositoryPaths;
 use App\Services\Repositories\RepositoryUnavailable;
@@ -42,6 +44,9 @@ class PlanImplementer
     private const MAX_READ_BYTES = 60_000;
 
     private const MAX_WRITE_BYTES = 300_000;
+
+    // Drupal sites' lock files are often over half a megabyte; Composer writes them, not the agent.
+    private const MAX_LOCK_BYTES = 5_000_000;
 
     // Above this many bytes of existing files to rewrite, writing them all in one reply would not
     // fit within max_edit_tokens (thinking counts towards it too), so each file gets its own reply.
@@ -83,6 +88,10 @@ class PlanImplementer
         When you know which files to change, call choose_files once. List the existing files you need to read and every file you will create or change. If you can't carry out the plan, call choose_files with no files to write and explain why in note, so the team can adjust the plan.
         TXT;
 
+    private const COMPOSER_INSTRUCTIONS = <<<'TXT'
+        Never write composer.lock yourself, and don't list it in write. After you write, Pilot regenerates composer.lock with Composer: for any composer.json you change, it updates the packages whose requirements changed. To update packages without changing composer.json, or more packages than those (for example drupal/core-* with drupal/core), list them in composer_updates with the composer.json they belong to. A plan that only refreshes the lock needs nothing in write.
+        TXT;
+
     private const INSTRUCTIONS = <<<'TXT'
         You are Pilot's development agent. A person has approved the plan below, and you are now carrying it out.
         You cannot run code or tests. You make the change by writing the complete contents of new or small files, or targeted edits (exact text to find in an existing file and what replaces it), which Pilot applies, commits to a new branch and opens as a draft pull request for review. Large files, such as long config YAML, are changed with edits, so their size is no reason to stop.
@@ -101,7 +110,11 @@ class PlanImplementer
         private readonly JiraFollowThrough $followThrough,
         private readonly GitLabClient $gitlab,
         private readonly GitLabProvider $gitlabRepositories,
+        private readonly ComposerLocks $composer,
     ) {}
+
+    /** Said to the team when Composer regenerated a lock during this run. */
+    private string $lockNote = '';
 
     public function run(TaskPlan $plan, TaskMessage $progress): void
     {
@@ -109,7 +122,8 @@ class PlanImplementer
         $usage = ['stage' => TaskMessage::STAGE_BUILD, 'model' => null, 'input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'cache_write_1h_tokens' => 0];
 
         try {
-            $summary = $this->implement($task, $plan, $progress, $usage);
+            $this->lockNote = '';
+            $summary = $this->implement($task, $plan, $progress, $usage).$this->lockNote;
             $progress->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => $summary, ...$usage])->save();
         } catch (PlanImplementationFailed $e) {
             $progress->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => $e->getMessage(), 'body' => $e->explanation, ...$usage])->save();
@@ -172,13 +186,31 @@ class PlanImplementer
 
         $write = array_slice(array_values(array_unique(array_filter(array_map(fn ($p) => $this->cleanPath((string) $p), $choice['write'])))), 0, self::MAX_FILES);
 
-        if ($write === []) {
+        // Lock files are Composer's to write (A39): a lock the agent names is regenerated instead.
+        $locks = [];
+        if (ComposerLocks::enabled()) {
+            foreach ($choice['composer'] as $update) {
+                $manifest = $this->cleanPath($update['composer_json']);
+                if ($manifest !== null && ComposerLocks::isManifest($manifest)) {
+                    $locks[ComposerLocks::lockFor($manifest)] = [...($locks[ComposerLocks::lockFor($manifest)] ?? []), ...$update['packages']];
+                }
+            }
+            foreach (array_filter($write, [ComposerLocks::class, 'isLock']) as $lock) {
+                $locks[$lock] ??= [];
+            }
+            $write = array_values(array_filter($write, fn ($p) => ! ComposerLocks::isLock($p)));
+        }
+
+        if ($write === [] && $locks === []) {
             throw new PlanImplementationFailed('The agent did not name any files to change. Reply in the chat to adjust the plan, or try again.', $this->explanation($choice['note']));
         }
 
         // Files the approved plan names are covered by its approval (A12) even when the lookup step
         // left them out, which it often does for docs; the agent decides while writing whether they need a change.
         $alsoNamed = array_slice(array_values(array_diff($this->pathsNamedIn($plan->body), $write)), 0, max(0, self::MAX_FILES - count($write)));
+        if (ComposerLocks::enabled()) {
+            $alsoNamed = array_values(array_filter($alsoNamed, fn ($p) => ! ComposerLocks::isLock($p)));
+        }
         $writable = [...$write, ...$alsoNamed];
 
         $toRead = array_slice(array_values(array_unique(array_filter(array_map(fn ($p) => $this->cleanPath((string) $p), [...$writable, ...$choice['read']])))), 0, self::MAX_FILES);
@@ -225,7 +257,11 @@ class PlanImplementer
         // Step 2: the edits themselves. A small change is written in one reply. A large one, or one
         // that turns out not to fit, is written a file at a time, so no reply has to hold all of it.
         $files = null;
-        if ($writeBytes <= self::ONE_REPLY_BYTES) {
+        $result = ['files' => [], 'edits' => [], 'commit_message' => 'Update composer.lock', 'pull_request_title' => '', 'pull_request_body' => '', 'note' => ''];
+        if ($write === []) {
+            // Only a lock refresh: there is nothing for the agent to write.
+            $files = [];
+        } elseif ($writeBytes <= self::ONE_REPLY_BYTES) {
             $result = $this->writeInOneReply($credential, $system, $context, $followUp, $tools, $usage);
             [$files, $problems] = $result !== null ? $this->resolveFiles($result, $writable, $large, $original) : [null, []];
 
@@ -245,8 +281,13 @@ class PlanImplementer
             [$files] = $this->resolveFiles($result, $writable, [], $original);
         }
 
+        $files = $this->refreshLocks($locks, $files, $original);
+        if ($this->lockNote !== '') {
+            $result['pull_request_body'] = trim(trim((string) ($result['pull_request_body'] ?? ''))."\n\n".trim($this->lockNote));
+        }
+
         foreach ($files as $path => $content) {
-            if (strlen($content) > self::MAX_WRITE_BYTES) {
+            if (strlen($content) > (ComposerLocks::isLock($path) ? self::MAX_LOCK_BYTES : self::MAX_WRITE_BYTES)) {
                 throw new PlanImplementationFailed("{$path} is too large for Pilot to commit this way.");
             }
         }
@@ -482,18 +523,33 @@ class PlanImplementer
     private function chooseFiles(AiCredential $credential, array $system, string $planText, RepositoryTools $tools, array &$usage): array
     {
         $system[0]['text'] .= "\n\n".self::LOOKUP_INSTRUCTIONS;
+        $properties = [
+            'read' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Existing files to read for context'],
+            'write' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Every file you will create or change'],
+            'note' => ['type' => 'string', 'description' => 'If write is empty, why you cannot carry out the plan'],
+        ];
+
+        if (ComposerLocks::enabled()) {
+            $system[0]['text'] .= "\n".self::COMPOSER_INSTRUCTIONS;
+            $properties['composer_updates'] = ['type' => 'array', 'description' => 'Composer packages Pilot should update in composer.lock, beyond those whose requirements you change. Usually empty.', 'items' => [
+                'type' => 'object',
+                'properties' => [
+                    'composer_json' => ['type' => 'string', 'description' => 'Path of the composer.json, such as composer.json'],
+                    'packages' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Package names to update, wildcards allowed, such as drupal/core-*'],
+                ],
+                'required' => ['composer_json', 'packages'],
+                'additionalProperties' => false,
+            ]];
+        }
+
         $definitions = [...$tools->definitions(), [
             'name' => self::CHOOSE_TOOL,
             'description' => 'Name the files for this change. Call it once, when you have found them.',
             'strict' => true,
             'inputSchema' => [
                 'type' => 'object',
-                'properties' => [
-                    'read' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Existing files to read for context'],
-                    'write' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Every file you will create or change'],
-                    'note' => ['type' => 'string', 'description' => 'If write is empty, why you cannot carry out the plan'],
-                ],
-                'required' => ['read', 'write', 'note'],
+                'properties' => $properties,
+                'required' => array_keys($properties),
                 'additionalProperties' => false,
             ],
         ]];
@@ -523,6 +579,11 @@ class PlanImplementer
                 return [
                     'read' => array_values(array_filter((array) ($input['read'] ?? []), 'is_string')),
                     'write' => array_values(array_filter((array) ($input['write'] ?? []), 'is_string')),
+                    'composer' => collect((array) ($input['composer_updates'] ?? []))
+                        ->map(fn ($u) => (array) $u)
+                        ->filter(fn ($u) => is_string($u['composer_json'] ?? null))
+                        ->map(fn ($u) => ['composer_json' => $u['composer_json'], 'packages' => array_values(array_filter((array) ($u['packages'] ?? []), 'is_string'))])
+                        ->values()->all(),
                     'note' => trim((string) ($input['note'] ?? '')),
                 ];
             }
@@ -554,8 +615,61 @@ class PlanImplementer
         // The agent stopped without choosing; what it said is the best explanation the team can get.
         $looked = $tools->summary();
 
-        return ['read' => [], 'write' => [], 'note' => $said !== '' ? $said
+        return ['read' => [], 'write' => [], 'composer' => [], 'note' => $said !== '' ? $said
             : 'The agent looked through the repository but stopped without naming the files to change.'.($looked ? "\n\n{$looked}" : '')];
+    }
+
+    /**
+     * Regenerates each lock the change needs with Composer (A39): the ones asked for, and any beside a
+     * composer.json the agent changed, for the packages whose requirements changed. A repository
+     * without a lock beside its composer.json doesn't keep one, so none is made.
+     *
+     * @param  array<string, list<string>>  $locks  lock path => packages to update
+     * @param  array<string, string>  $files
+     * @param  callable(string): ?string  $original
+     * @return array<string, string>
+     */
+    private function refreshLocks(array $locks, array $files, callable $original): array
+    {
+        if (! ComposerLocks::enabled()) {
+            return $files;
+        }
+
+        foreach ($files as $path => $content) {
+            if (ComposerLocks::isManifest($path) && $original(ComposerLocks::lockFor($path)) !== null) {
+                $lock = ComposerLocks::lockFor($path);
+                $locks[$lock] = [...($locks[$lock] ?? []), ...$this->composer->changedPackages($original($path), $content)];
+            }
+        }
+
+        $refreshed = [];
+        foreach ($locks as $lock => $packages) {
+            $manifestPath = dirname($lock) === '.' ? 'composer.json' : dirname($lock).'/composer.json';
+            $current = $original($lock);
+            $manifest = $files[$manifestPath] ?? $original($manifestPath);
+
+            if ($current === null || $manifest === null) {
+                throw new PlanImplementationFailed("There is no {$lock} beside a composer.json to update.");
+            }
+
+            try {
+                $new = $this->composer->refresh($manifest, $current, array_values(array_unique($packages)));
+            } catch (ComposerLockFailed $e) {
+                throw new PlanImplementationFailed("Pilot couldn't update {$lock}, so nothing was pushed.", $e->getMessage());
+            }
+
+            if ($new !== $current) {
+                $files[$lock] = $new;
+                $refreshed[] = $lock;
+            }
+        }
+
+        if ($refreshed !== []) {
+            $this->lockNote = "\n\nComposer regenerated ".collect($refreshed)->map(fn ($p) => "`{$p}`")->implode(' and ')
+                .'. It only resolved versions: nothing was installed and no package scripts ran.';
+        }
+
+        return $files;
     }
 
     /** @return array<string, mixed> */

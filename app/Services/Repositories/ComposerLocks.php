@@ -64,10 +64,11 @@ class ComposerLocks
      *
      * @param  list<string>  $packages
      * @param  ?ComposerMerge  $merge  reads the files a composer.json using the merge plugin includes
+     * @param  ?string  $php  the site's PHP version, such as 8.3, used unless composer.json sets config.platform.php
      *
      * @throws ComposerLockFailed
      */
-    public function refresh(string $manifest, string $lock, array $packages, string $path = 'composer.json', ?ComposerMerge $merge = null): string
+    public function refresh(string $manifest, string $lock, array $packages, string $path = 'composer.json', ?ComposerMerge $merge = null, ?string $php = null): string
     {
         if (! self::enabled()) {
             throw new ComposerLockFailed('Updating composer.lock with Composer is turned off on this installation, so a person needs to run composer update and push the result.');
@@ -92,6 +93,14 @@ class ComposerLocks
         unset($safe->config, $safe->scripts);
         if (is_object($platform)) {
             $safe->config = (object) ['platform' => $platform];
+        }
+
+        // Resolve for the site's PHP, not Pilot's own. The latest patch release stands in for the
+        // minor version, so packages needing a recent patch aren't refused.
+        // A composer.json that sets a platform already says what to resolve for.
+        $pinnedPhp = $php !== null && preg_match('/^\d+\.\d+$/', $php) === 1 && $platform === null;
+        if ($pinnedPhp) {
+            $safe->config = (object) ['platform' => (object) ['php' => $php.'.99']];
         }
 
         if (ComposerMerge::uses($safe)) {
@@ -130,7 +139,10 @@ class ComposerLocks
 
             // Composer hashed the file it was given; the repository's own composer.json is what the
             // lock must match, as it would after composer update with the merge plugin.
-            return preg_replace('/"content-hash": "[0-9a-f]+"/', '"content-hash": "'.Locker::getContentHash($manifest).'"', File::get($dir.'/composer.lock'), 1);
+            $new = preg_replace('/"content-hash": "[0-9a-f]+"/', '"content-hash": "'.Locker::getContentHash($manifest).'"', File::get($dir.'/composer.lock'), 1);
+
+            // The site's own composer.json sets no platform, so its lock records none.
+            return $pinnedPhp ? preg_replace('/\n    "platform-overrides": \{[^{}]*\},?/', '', $new, 1) : $new;
         } finally {
             File::deleteDirectory($dir);
         }

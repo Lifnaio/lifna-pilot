@@ -96,7 +96,7 @@
                                     <label class="flex items-start gap-2">
                                         <input type="hidden" name="fix_failed_checks" value="0">
                                         <input type="checkbox" name="fix_failed_checks" value="1" @checked($settings->fixFailedChecks) class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
-                                        <span>Fix failed checks on its own, up to {{ \App\Services\Tasks\PullRequestFeedback::MAX_CI_ATTEMPTS }} times per pull request, without waiting for approval.</span>
+                                        <span>Fix failed checks on its own, without waiting for approval, and keep going until they pass.</span>
                                     </label>
                                     <label class="flex items-start gap-2">
                                         <input type="hidden" name="resolve_conflicts" value="0">

@@ -59,6 +59,30 @@ class ComposerLocks
     }
 
     /**
+     * Packages one composer.lock holds at a different version from another, or that only the newer one holds.
+     *
+     * @return list<string>
+     */
+    public function changedLockPackages(?string $before, string $after): array
+    {
+        $versions = function (?string $lock): array {
+            $json = json_decode((string) $lock, true);
+            $packages = is_array($json) ? [...(array) ($json['packages'] ?? []), ...(array) ($json['packages-dev'] ?? [])] : [];
+
+            return collect($packages)->filter(fn ($p) => is_array($p) && is_string($p['name'] ?? null))
+                ->mapWithKeys(fn ($p) => [$p['name'] => (string) ($p['version'] ?? '').'@'.(string) ($p['dist']['reference'] ?? $p['source']['reference'] ?? '')])->all();
+        };
+
+        return array_keys(array_diff_assoc($versions($after), $versions($before)));
+    }
+
+    /** @return list<string> the names of the packages a composer.lock holds */
+    public function lockedPackages(string $lock): array
+    {
+        return $this->changedLockPackages(null, $lock);
+    }
+
+    /**
      * The new composer.lock for $manifest, with $packages updated (and what they depend on). With no
      * packages, only the lock's content hash is brought up to date.
      *

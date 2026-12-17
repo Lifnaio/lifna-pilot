@@ -22,6 +22,11 @@ class GenerateAgentReply
         $replier->reply($this->reply);
 
         if ($task = $this->reply->task) {
+            // The agent can only ask for conflicts to be resolved; Pilot starts it here, under the workflow's own rule.
+            if (($asked = $replier->askedToResolveConflicts()) && $this->reply->fresh()?->status === TaskMessage::STATUS_COMPLETE) {
+                $feedback->conflicts($task->fresh(), $asked['head_sha'], $asked['base'], $asked['base_sha'], asked: true);
+            }
+
             $feedback->answerWaiting($task);
         }
     }

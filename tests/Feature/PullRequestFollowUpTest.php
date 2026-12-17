@@ -405,19 +405,19 @@ test('failed checks on an older commit are ignored', function () {
     expect($task->messages()->count())->toBe(0)->and($sent)->toHaveCount(0);
 });
 
-test('after three rounds of failed checks Pilot stops drafting fixes on its own', function () {
+test('Pilot keeps fixing failed checks until they pass, however many rounds it takes', function () {
     [, , $task] = followUpTeam();
-    foreach ([1, 2, 3] as $i) {
+    foreach (range(1, 6) as $i) {
         $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'source' => TaskMessage::SOURCE_GITHUB, 'external_id' => "checks:{$i}", 'body' => 'Checks failed']);
     }
-    $sent = followUpFakeClaude();
+    $sent = followUpFakeClaude(followUpClaude("<plan>\nMention composer test.\n</plan>"));
 
     failingChecks();
     followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
 
-    expect($task->messages()->where('external_id', 'checks:head456')->sole()->body)->toContain("won't fix them on its own again")
-        ->and($sent)->toHaveCount(0)
-        ->and($task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->count())->toBe(0);
+    expect($task->messages()->where('external_id', 'checks:head456')->sole()->body)->not->toContain("won't fix them")
+        ->and(count($sent))->toBeGreaterThan(0)
+        ->and($task->plans()->count())->toBe(1);
 });
 
 test('activity that arrives while the agent is replying is answered once it finishes', function () {
@@ -548,7 +548,7 @@ test('a merge while a follow-up plan waits still finishes the task', function ()
 });
 
 /** main moved on since the pull request started: both sides changed CLAUDE.md, and main also changed README.md. */
-function fakeConflict(array $mainFiles = [], int $refStatus = 200): void
+function fakeConflict(array $mainFiles = [], int $refStatus = 200, array $ourFiles = []): void
 {
     config()->set('testing.pull_request', ['mergeable' => false]);
     config()->set('testing.files', [
@@ -557,11 +557,11 @@ function fakeConflict(array $mainFiles = [], int $refStatus = 200): void
         'CLAUDE.md@main999' => "# Shop\n\nUse PHP 8.3.\n",
     ]);
     Http::fake([
-        'api.github.com/repos/acme/shop/git/ref/heads/main' => Http::response(['object' => ['sha' => 'main999']]),
-        'api.github.com/repos/acme/shop/compare/main999...head456*' => Http::response(['merge_base_commit' => ['sha' => 'base000'], 'status' => 'diverged', 'files' => [
+        'api.github.com/repos/acme/shop/git/ref/heads/main' => fn () => Http::response(['object' => ['sha' => config('testing.main_sha', 'main999')]]),
+        'api.github.com/repos/acme/shop/compare/main*...head456*' => Http::response(['merge_base_commit' => ['sha' => 'base000'], 'status' => 'diverged', 'files' => $ourFiles ?: [
             ['filename' => 'CLAUDE.md', 'status' => 'modified', 'sha' => 'blobOurs'],
         ]]),
-        'api.github.com/repos/acme/shop/compare/head456...main999*' => Http::response(['merge_base_commit' => ['sha' => 'base000'], 'status' => 'diverged', 'files' => $mainFiles ?: [
+        'api.github.com/repos/acme/shop/compare/head456...main*' => Http::response(['merge_base_commit' => ['sha' => 'base000'], 'status' => 'diverged', 'files' => $mainFiles ?: [
             ['filename' => 'CLAUDE.md', 'status' => 'modified', 'sha' => 'blobTheirs'],
             ['filename' => 'README.md', 'status' => 'modified', 'sha' => 'blobReadme'],
             ['filename' => 'old.txt', 'status' => 'removed', 'sha' => null],
@@ -590,7 +590,7 @@ test('Pilot resolves merge conflicts on its own as soon as it notices them', fun
     $task->refresh();
     $notice = $task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->sole();
     $last = $task->messages()->reorder('id', 'desc')->first();
-    expect($notice->external_id)->toBe('conflicts:head456')
+    expect($notice->external_id)->toBe('conflicts:head456:main999')
         ->and($notice->body)->toContain('with `main`')
         ->and($task->status)->toBe(Task::STATUS_PR_OPEN)
         ->and($last->status)->toBe(TaskMessage::STATUS_COMPLETE)
@@ -688,6 +688,194 @@ test('a stalled conflict resolution returns the task to pull request open, not a
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
 
     expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
+});
+
+function followUpToolUse(string $name): Response
+{
+    return new Response(200, ['Content-Type' => 'application/json'], json_encode([
+        'id' => 'msg_tool', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-opus-5-5',
+        'content' => [['type' => 'tool_use', 'id' => 'toolu_'.$name, 'name' => $name, 'input' => new stdClass]],
+        'stop_reason' => 'tool_use', 'stop_sequence' => null,
+        'usage' => ['input_tokens' => 100, 'output_tokens' => 50, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0],
+    ]));
+}
+
+test('a failed resolution is tried again once the base branch moves, and not before', function () {
+    [$user, $project, $task] = followUpTeam();
+    fakeConflict();
+    followUpFakeClaude(mergedFiles([], 'Both sides rewrote the same paragraph.'), mergedFiles([['path' => 'CLAUDE.md', 'content' => "# Shop\n\nBoth.\n"]]));
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]));
+    Cache::flush();
+    $this->get(route('projects.tasks.show', [$project, $task]));
+    expect($task->messages()->where('external_id', 'like', ConflictResolver::PROGRESS_MARKER.'%')->count())->toBe(1);
+
+    config()->set('testing.main_sha', 'main1000');
+    Cache::flush();
+    $this->get(route('projects.tasks.show', [$project, $task]));
+
+    expect($task->messages()->where('external_id', 'conflicts:head456:main1000')->exists())->toBeTrue()
+        ->and($task->messages()->where('external_id', 'like', ConflictResolver::PROGRESS_MARKER.'%')->count())->toBe(2);
+});
+
+test('while GitHub is still working out whether the pull request merges, Pilot looks again on the next visit', function () {
+    [$user, $project, $task] = followUpTeam();
+    config()->set('testing.pull_request', ['mergeable' => null]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+
+    expect(Cache::has("pilot:pr-check:{$task->id}"))->toBeFalse();
+});
+
+/** Both sides changed composer.json and composer.lock; main's lock has moved core on, the pull request's updated Guzzle and Symfony. */
+function fakeLockConflict(bool $manifestToo = true): void
+{
+    $lock = fn (array $versions) => json_encode(['content-hash' => 'x', 'packages' => collect($versions)->map(fn ($v, $name) => ['name' => $name, 'version' => $v])->values()->all()]);
+    fakeConflict(array_values(array_filter([
+        $manifestToo ? ['filename' => 'composer.json', 'status' => 'modified', 'sha' => 'blobJsonTheirs'] : null,
+        ['filename' => 'composer.lock', 'status' => 'modified', 'sha' => 'blobLockTheirs'],
+    ])), ourFiles: [
+        ['filename' => 'composer.json', 'status' => 'modified', 'sha' => 'blobJsonOurs'],
+        ['filename' => 'composer.lock', 'status' => 'modified', 'sha' => 'blobLockOurs'],
+    ]);
+    config()->set('testing.files', [
+        'composer.json@base000' => DRUPAL_MANIFEST,
+        'composer.json@head456' => str_replace('"^7.9"', '"^7.19.1"', DRUPAL_MANIFEST),
+        'composer.json@main999' => $manifestToo ? str_replace('11.4.15', '11.4.16', DRUPAL_MANIFEST) : DRUPAL_MANIFEST,
+        'composer.lock@base000' => $lock(['drupal/core' => '11.4.15', 'guzzlehttp/guzzle' => '7.9.0', 'symfony/yaml' => '7.1.0']),
+        'composer.lock@head456' => $lock(['drupal/core' => '11.4.15', 'guzzlehttp/guzzle' => '7.19.1', 'symfony/yaml' => '7.1.9', 'acme/only-here' => '1.0.0']),
+        'composer.lock@main999' => $lock(['drupal/core' => '11.4.16', 'guzzlehttp/guzzle' => '7.9.0', 'symfony/yaml' => '7.1.0']),
+    ]);
+}
+
+test('a composer.lock both sides changed is regenerated by Composer from the base branch\'s copy, never merged by hand', function () {
+    config()->set('pilot.composer.enabled', true);
+    [$user, $project, $task] = followUpTeam();
+    fakeLockConflict();
+    $runs = fakeComposer();
+    $merged = str_replace(['"^7.9"', '11.4.15'], ['"^7.19.1"', '11.4.16'], DRUPAL_MANIFEST);
+    $sent = followUpFakeClaude(mergedFiles([['path' => 'composer.json', 'content' => $merged]]));
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]));
+
+    // Claude merges composer.json only; it never sees or writes the lock.
+    $prompt = collect(followUpBody($sent)['messages'])->last()['content'];
+    expect($sent)->toHaveCount(1)
+        ->and($prompt)->toContain('<file path="composer.json">')->not->toContain('composer.lock');
+
+    // Composer starts from main's lock and updates what the pull request changed: the requirement
+    // in composer.json, and a package only its lock moved. A package main's lock doesn't hold is left out.
+    expect($runs)->toHaveCount(1)
+        ->and($runs[0]['lock'])->toContain('11.4.16')
+        ->and($runs[0]['manifest'])->toContain('^7.19.1')->toContain('11.4.16')
+        ->and($runs[0]['command'])->toContain('guzzlehttp/guzzle')->toContain('symfony/yaml')->toContain('--no-install')
+        ->not->toContain('drupal/core')->not->toContain('acme/only-here');
+
+    Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/git/trees')
+        && collect($r['tree'])->contains(fn ($e) => $e['path'] === 'composer.lock' && str_contains($e['content'] ?? '', '"new"'))
+        && collect($r['tree'])->contains(fn ($e) => $e['path'] === 'composer.json' && $e['content'] === $merged));
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe(TaskMessage::STATUS_COMPLETE)
+        ->and($last->body)->toContain('`composer.json`')->toContain('`composer.lock`')->toContain('Composer regenerated `composer.lock` from main\'s copy');
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], 'The checks on GitHub run again on this commit'));
+});
+
+test('when only composer.lock conflicts, Composer resolves it without asking Claude', function () {
+    config()->set('pilot.composer.enabled', true);
+    [$user, $project, $task] = followUpTeam();
+    fakeLockConflict(manifestToo: false);
+    $runs = fakeComposer();
+    $sent = followUpFakeClaude();
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]));
+
+    expect($sent)->toHaveCount(0)
+        ->and($runs[0]['manifest'])->toContain('^7.19.1')
+        ->and($runs[0]['command'])->toContain('guzzlehttp/guzzle')
+        ->and($task->messages()->reorder('id', 'desc')->first()->status)->toBe(TaskMessage::STATUS_COMPLETE);
+    Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/git/commits') && $r['parents'] === ['head456', 'main999']);
+});
+
+test('a conflicting composer.lock is left to people while Composer is off, or when Composer fails', function (bool $enabled, string $error) {
+    config()->set('pilot.composer.enabled', $enabled);
+    [$user, $project, $task] = followUpTeam();
+    fakeLockConflict(manifestToo: false);
+    fakeComposer(exitCode: 2);
+    $sent = followUpFakeClaude();
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]));
+
+    expect($task->messages()->reorder('id', 'desc')->first()->error)->toContain($error)
+        ->and($sent)->toHaveCount(0);
+    Http::assertNotSent(fn ($r) => $r->method() === 'PATCH');
+})->with([
+    'Composer off' => [false, 'never merged by hand'],
+    'Composer fails' => [true, "couldn't regenerate composer.lock, so nothing was pushed"],
+]);
+
+test('asked in the chat, the agent reads the merge status and has Pilot resolve the conflicts', function () {
+    [$user, $project, $task] = followUpTeam();
+    fakeConflict();
+    // No visit has noticed the conflicts yet.
+    Cache::add("pilot:pr-check:{$task->id}", true, now()->addMinutes(2));
+    $sent = followUpFakeClaude(
+        followUpToolUse('read_merge_status'),
+        followUpToolUse('resolve_conflicts'),
+        followUpClaude('Pilot is merging main into the branch now.'),
+        mergedFiles([['path' => 'CLAUDE.md', 'content' => "# Shop\n\nUse PHP 8.3.\n\nRun `composer test`.\n"]]),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'resolve merge conflicts'])->assertRedirect();
+
+    expect(collect(followUpBody($sent)['tools'])->pluck('name'))->toContain('read_merge_status')->toContain('resolve_conflicts')
+        ->and(json_encode(followUpBody($sent)['system']))->toContain('read_merge_status');
+
+    $status = json_encode(collect(followUpBody($sent, 1)['messages'])->last()['content'], JSON_UNESCAPED_SLASHES);
+    expect($status)->toContain('GitHub says it has merge conflicts')
+        ->toContain('- CLAUDE.md')
+        ->toContain('main has 3 changed files')
+        ->toContain('Pilot can resolve these');
+    expect(json_encode(collect(followUpBody($sent, 2)['messages'])->last()['content']))->toContain('Pilot will merge main into');
+
+    $task->refresh();
+    $replies = $task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->orderBy('id')->get();
+    expect($replies)->toHaveCount(2)
+        ->and($replies[0]->body)->toContain('Pilot is merging main')->toContain('Read the merge status')
+        ->and($replies[1]->stage)->toBe(TaskMessage::STAGE_CONFLICTS)
+        ->and($replies[1]->body)->toContain('merged main into')
+        ->and($task->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->messages()->where('external_id', 'conflicts:head456:main999')->exists())->toBeTrue();
+    Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/git/commits') && $r['parents'] === ['head456', 'main999']);
+});
+
+test('when the workflow leaves conflicts to people, the agent\'s request only brings up the Resolve conflicts button', function () {
+    [$user, $project, $task] = followUpTeam();
+    changeWorkflow($task->repository, $user, ['code_review' => ['resolve_conflicts' => false]]);
+    fakeConflict();
+    Cache::add("pilot:pr-check:{$task->id}", true, now()->addMinutes(2));
+    $sent = followUpFakeClaude(followUpToolUse('resolve_conflicts'), followUpClaude('Someone who can approve plans can press Resolve conflicts.'));
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'resolve merge conflicts'])->assertRedirect();
+
+    expect(json_encode(collect(followUpBody($sent, 1)['messages'])->last()['content']))->toContain('leaves merge conflicts to people')
+        ->and($sent)->toHaveCount(2)
+        ->and(AuditEvent::where('action', 'like', 'task.conflicts_resolution_%')->exists())->toBeFalse();
+    Http::assertNotSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/git/commits'));
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-resolve-conflicts', false);
+});
+
+test('the agent is told why when Pilot can\'t resolve the conflicts, and nothing starts', function () {
+    [$user, $project, $task] = followUpTeam();
+    fakeConflict([['filename' => 'CLAUDE.md', 'status' => 'removed', 'sha' => null]]);
+    Cache::add("pilot:pr-check:{$task->id}", true, now()->addMinutes(2));
+    $sent = followUpFakeClaude(followUpToolUse('resolve_conflicts'), followUpClaude('CLAUDE.md was deleted on main, so a person needs to resolve this.'));
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'resolve merge conflicts'])->assertRedirect();
+
+    expect(json_encode(collect(followUpBody($sent, 1)['messages'])->last()['content']))->toContain('renamed or deleted on one side')
+        ->and($task->messages()->where('external_id', 'like', 'conflicts:%')->exists())->toBeFalse();
+    Http::assertNotSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/git/commits'));
 });
 
 test('failed checks are found even when GitHub leaves the pull request off the run, as for pushes', function (string $event, array $payload) {
@@ -1121,7 +1309,7 @@ test('a task without an open pull request doesn\'t offer the comments tool', fun
 
     $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Hello'])->assertRedirect();
 
-    expect(collect(followUpBody($sent)['tools'] ?? [])->pluck('name'))->not->toContain('read_pull_request_comments')->not->toContain('read_checks');
+    expect(collect(followUpBody($sent)['tools'] ?? [])->pluck('name'))->not->toContain('read_pull_request_comments')->not->toContain('read_checks')->not->toContain('resolve_conflicts');
 });
 
 /** A follow-up plan on Pilot's pull request #7 whose branch has a Drupal composer.json and lock. */

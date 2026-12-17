@@ -42,7 +42,7 @@ function fakeComposer(string $lock = "{\"content-hash\": \"new\"}\n", int $exitC
 {
     $runs = new ArrayObject;
     Process::fake(function (PendingProcess $process) use ($runs, $lock, $exitCode) {
-        $runs[] = ['command' => $process->command, 'env' => $process->environment, 'manifest' => file_get_contents($process->path.'/composer.json')];
+        $runs[] = ['command' => $process->command, 'env' => $process->environment, 'manifest' => file_get_contents($process->path.'/composer.json'), 'lock' => file_get_contents($process->path.'/composer.lock')];
 
         if ($exitCode === 0) {
             file_put_contents($process->path.'/composer.lock', $lock);

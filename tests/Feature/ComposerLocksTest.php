@@ -2,6 +2,8 @@
 
 use App\Services\Repositories\ComposerLockFailed;
 use App\Services\Repositories\ComposerLocks;
+use App\Services\Repositories\ComposerMerge;
+use Composer\Package\Locker;
 
 beforeEach(fn () => config()->set('pilot.composer.enabled', true));
 
@@ -57,7 +59,7 @@ test('turning a registry off and registries the operator allows are fine', funct
     expect($lock)->toContain('new');
 });
 
-test('the merge plugin and bad package names are refused', function () {
+test('the merge plugin is refused without the repository\'s files, and bad package names always are', function () {
     fakeComposer();
 
     expect(fn () => app(ComposerLocks::class)->refresh('{"extra": {"merge-plugin": {"include": ["modules/*/composer.json"]}}}', '{}', []))
@@ -87,4 +89,73 @@ test('empty objects in composer.json stay objects, so the lock\'s content hash s
     app(ComposerLocks::class)->refresh('{"require": {"drupal/core": "^11"}, "extra": {"patches": {}}, "config": {"sort-packages": true}}', '{}', []);
 
     expect($runs[0]['manifest'])->toContain('"patches": {}')->not->toContain('sort-packages');
+});
+
+/** The merge plugin's view of a repository: its files by path. */
+function mergeSource(array $files, bool $truncated = false): ComposerMerge
+{
+    return new ComposerMerge(fn (string $path) => $files[$path] ?? null, fn () => ['paths' => array_keys($files), 'truncated' => $truncated]);
+}
+
+const MERGING_MANIFEST = <<<'JSON'
+    {
+        "require": {"drupal/core": "^10", "wikimedia/composer-merge-plugin": "^2.1"},
+        "extra": {"merge-plugin": {"include": ["web/modules/custom/*/composer.json"], "require": ["config/composer.extra.json"]}}
+    }
+    JSON;
+
+test('files the merge plugin includes are merged in, and the lock still matches the real composer.json', function () {
+    $runs = fakeComposer("{\n    \"content-hash\": \"0123456789abcdef0123456789abcdef\",\n    \"packages\": []\n}\n");
+
+    $lock = app(ComposerLocks::class)->refresh(MERGING_MANIFEST, '{}', ['drupal/geofield'], 'composer.json', mergeSource([
+        'web/modules/custom/maps/composer.json' => '{"require": {"drupal/geofield": "^1.60", "drupal/core": "^10.3"}, "require-dev": {"drupal/devel": "^5"}}',
+        'web/modules/custom/bids/composer.json' => '{"require": {"drupal/core": "^10"}, "extra": {"merge-plugin": {"include": ["sub/composer.json"]}}}',
+        'web/modules/custom/bids/sub/composer.json' => '{"require": {"drupal/token": "^1.15"}}',
+        'web/modules/contrib/views_ui/composer.json' => '{"require": {"drupal/not-included": "*"}}',
+        'config/composer.extra.json' => '{"conflict": {"drupal/drupal": "*"}}',
+    ]));
+
+    $manifest = json_decode($runs[0]['manifest'], true);
+    expect($manifest['require'])->toBe([
+        'drupal/core' => '^10, ^10.3',
+        'wikimedia/composer-merge-plugin' => '^2.1',
+        'drupal/token' => '^1.15',
+        'drupal/geofield' => '^1.60',
+    ])
+        ->and($manifest['require-dev'])->toBe(['drupal/devel' => '^5'])
+        ->and($manifest['conflict'])->toBe(['drupal/drupal' => '*'])
+        ->and(json_decode($lock, true)['content-hash'])->toBe(Locker::getContentHash(MERGING_MANIFEST));
+});
+
+test('the merge plugin\'s replace and ignore-duplicates settings decide a package required twice', function (string $setting, string $expected) {
+    $runs = fakeComposer();
+    $root = json_encode(['require' => ['drupal/core' => '^10'], 'extra' => ['merge-plugin' => ['include' => ['a/composer.json'], $setting => true]]]);
+
+    app(ComposerLocks::class)->refresh($root, '{}', [], 'composer.json', mergeSource(['a/composer.json' => '{"require": {"drupal/core": "^10.3"}}']));
+
+    expect(json_decode($runs[0]['manifest'], true)['require']['drupal/core'])->toBe($expected);
+})->with([
+    'replace' => ['replace', '^10.3'],
+    'ignore-duplicates' => ['ignore-duplicates', '^10'],
+]);
+
+test('included files can\'t bring in other package sources or reach outside the repository', function (array $files, string $root, string $message) {
+    $runs = fakeComposer();
+
+    expect(fn () => app(ComposerLocks::class)->refresh($root, '{}', [], 'composer.json', mergeSource($files)))
+        ->toThrow(ComposerLockFailed::class, $message);
+    expect($runs)->toHaveCount(0);
+})->with([
+    'a git repository' => [['m/composer.json' => '{"repositories": [{"type": "vcs", "url": "https://github.com/acme/private"}]}'], '{"extra": {"merge-plugin": {"include": ["m/composer.json"]}}}', 'package source'],
+    'a parent folder' => [[], '{"extra": {"merge-plugin": {"include": ["../secrets/composer.json"]}}}', 'outside the repository'],
+    'an absolute path' => [[], '{"extra": {"merge-plugin": {"include": ["/etc/composer.json"]}}}', 'outside the repository'],
+    'a required file that is missing' => [[], '{"extra": {"merge-plugin": {"require": ["m/composer.json"]}}}', 'requires'],
+    'invalid JSON' => [['m/composer.json' => '{'], '{"extra": {"merge-plugin": {"include": ["m/composer.json"]}}}', 'isn\'t valid JSON'],
+]);
+
+test('a repository too large to list is left to people when it uses the merge plugin', function () {
+    fakeComposer();
+
+    expect(fn () => app(ComposerLocks::class)->refresh(MERGING_MANIFEST, '{}', [], 'composer.json', mergeSource([], truncated: true)))
+        ->toThrow(ComposerLockFailed::class, 'too large');
 });

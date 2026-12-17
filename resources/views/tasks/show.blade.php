@@ -29,6 +29,16 @@
                     data-max-images="{{ config('pilot.chat_images.per_message') }}" data-max-bytes="{{ config('pilot.chat_images.max_bytes') }}"
                     @class(['rounded-2xl bg-white p-2 shadow-lg ring-1 ring-slate-200 data-[dragging]:ring-2 data-[dragging]:ring-purple-400', 'sticky bottom-4' => ! $openQuestions])>
                     @csrf
+                    <template data-sending-template>
+                        <div class="flex scroll-mb-48 gap-3" data-sending-message>
+                            <x-avatar :user="auth()->user()" class="h-8 w-8 rounded-full bg-purple-100 text-xs font-semibold text-purple-800" />
+                            <div class="min-w-0 flex-1">
+                                <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">{{ auth()->user()->name }}</span> · <span class="inline-flex items-center gap-1"><iconify-icon icon="lucide:loader-circle" class="animate-spin"></iconify-icon> Sending…</span></p>
+                                <div class="mt-1 whitespace-pre-line rounded-2xl rounded-tl-sm bg-white px-4 py-3 text-sm text-slate-800 shadow-sm ring-1 ring-slate-200" data-sending-body></div>
+                                <div class="mt-2 flex flex-wrap gap-2 empty:hidden" data-sending-images></div>
+                            </div>
+                        </div>
+                    </template>
                     <label for="body" class="sr-only">Message the agent</label>
                     <textarea id="body" name="body" rows="2" maxlength="20000" placeholder="{{ $openQuestions ? 'Or reply in your own words…' : 'Reply to the agent, paste a screenshot, or type @ to bring in a teammate…' }}" data-submit-on-enter
                         data-mention-people='@json($mentionPeople)'

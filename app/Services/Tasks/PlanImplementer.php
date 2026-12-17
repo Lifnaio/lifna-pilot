@@ -20,6 +20,8 @@ use App\Services\Reports\BudgetGuard;
 use App\Services\Repositories\BranchNamer;
 use App\Services\Repositories\ComposerLockFailed;
 use App\Services\Repositories\ComposerLocks;
+use App\Services\Repositories\ComposerMerge;
+use App\Services\Repositories\GitProviders;
 use App\Services\Repositories\RepositoryNotes;
 use App\Services\Repositories\RepositoryPaths;
 use App\Services\Repositories\RepositoryUnavailable;
@@ -111,6 +113,7 @@ class PlanImplementer
         private readonly GitLabClient $gitlab,
         private readonly GitLabProvider $gitlabRepositories,
         private readonly ComposerLocks $composer,
+        private readonly GitProviders $providers,
     ) {}
 
     /** Said to the team when Composer regenerated a lock during this run. */
@@ -281,7 +284,7 @@ class PlanImplementer
             [$files] = $this->resolveFiles($result, $writable, [], $original);
         }
 
-        $files = $this->refreshLocks($locks, $files, $original);
+        $files = $this->refreshLocks($locks, $files, $original, $repository, $baseSha);
         if ($this->lockNote !== '') {
             $result['pull_request_body'] = trim(trim((string) ($result['pull_request_body'] ?? ''))."\n\n".trim($this->lockNote));
         }
@@ -629,18 +632,39 @@ class PlanImplementer
      * @param  callable(string): ?string  $original
      * @return array<string, string>
      */
-    private function refreshLocks(array $locks, array $files, callable $original): array
+    private function refreshLocks(array $locks, array $files, callable $original, ProjectRepository $repository, string $baseSha): array
     {
         if (! ComposerLocks::enabled()) {
             return $files;
         }
 
         foreach ($files as $path => $content) {
-            if (ComposerLocks::isManifest($path) && $original(ComposerLocks::lockFor($path)) !== null) {
-                $lock = ComposerLocks::lockFor($path);
+            if (! ComposerLocks::isManifest($path)) {
+                continue;
+            }
+
+            $lock = ComposerLocks::lockFor($path);
+            // A module's composer.json has no lock of its own, but the merge plugin can bring it into the root's.
+            if ($original($lock) === null && $path !== 'composer.json' && $original('composer.lock') !== null
+                && ComposerMerge::uses(json_decode((string) ($files['composer.json'] ?? $original('composer.json'))))) {
+                $lock = 'composer.lock';
+            }
+
+            if ($original($lock) !== null) {
                 $locks[$lock] = [...($locks[$lock] ?? []), ...$this->composer->changedPackages($original($path), $content)];
             }
         }
+
+        // For a composer.json using the merge plugin: the files it includes, as they will be after this change.
+        $tree = null;
+        $merge = new ComposerMerge(
+            fn (string $path) => $files[$path] ?? $original($path),
+            function () use (&$tree, $files, $repository, $baseSha) {
+                $tree ??= $this->providers->for($repository)->tree($repository, $baseSha);
+
+                return ['paths' => array_values(array_unique([...$tree['paths'], ...array_keys($files)])), 'truncated' => $tree['truncated']];
+            },
+        );
 
         $refreshed = [];
         foreach ($locks as $lock => $packages) {
@@ -653,7 +677,7 @@ class PlanImplementer
             }
 
             try {
-                $new = $this->composer->refresh($manifest, $current, array_values(array_unique($packages)));
+                $new = $this->composer->refresh($manifest, $current, array_values(array_unique($packages)), $manifestPath, $merge);
             } catch (ComposerLockFailed $e) {
                 throw new PlanImplementationFailed("Pilot couldn't update {$lock}, so nothing was pushed.", $e->getMessage());
             }

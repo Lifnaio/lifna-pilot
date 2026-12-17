@@ -125,10 +125,10 @@ beforeEach(function () {
 
     Http::fake([
         'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'ghs_test'], 201),
-        'api.github.com/repos/acme/shop/git/trees/*' => Http::response(['truncated' => false, 'tree' => [
+        'api.github.com/repos/acme/shop/git/trees/*' => fn () => Http::response(['truncated' => false, 'tree' => config('testing.tree', [
             ['path' => 'CLAUDE.md', 'type' => 'blob', 'mode' => '100644'],
             ['path' => 'README.md', 'type' => 'blob', 'mode' => '100755'],
-        ]]),
+        ])]),
         'api.github.com/repos/acme/shop/readme' => Http::response('# Shop'),
         'api.github.com/repos/acme/shop/pulls/7/reviews/9001/comments*' => Http::response([
             ['path' => 'CLAUDE.md', 'line' => 3, 'body' => 'Say `composer test` here.'],
@@ -1233,4 +1233,36 @@ test('the agent is told it can have the lock updated instead of asking the team 
     $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'CI says the lock is out of date'])->assertRedirect();
 
     expect(json_encode(followUpBody($sent)['system']))->toContain('Pilot runs composer update for them');
+});
+
+test('changing a module\'s composer.json that the merge plugin includes refreshes the root lock', function () {
+    [$user, $project, $task, $plan] = lockFollowUp();
+    $root = '{"require": {"drupal/core": "^11"}, "extra": {"merge-plugin": {"include": ["web/modules/custom/*/composer.json"]}}}';
+    config()->set('testing.files', [
+        'composer.json@head456' => $root,
+        'composer.lock@head456' => '{"content-hash": "old"}',
+        'web/modules/custom/maps/composer.json@head456' => '{"require": {"drupal/geofield": "^1.59"}}',
+    ]);
+    config()->set('testing.tree', [
+        ['path' => 'composer.json', 'type' => 'blob', 'mode' => '100644'],
+        ['path' => 'composer.lock', 'type' => 'blob', 'mode' => '100644'],
+        ['path' => 'web/modules/custom/maps/composer.json', 'type' => 'blob', 'mode' => '100644'],
+    ]);
+    $runs = fakeComposer();
+    followUpFakeClaude(chooseWithComposer(['web/modules/custom/maps/composer.json'], []), followUpClaude(json_encode([
+        'files' => [['path' => 'web/modules/custom/maps/composer.json', 'content' => '{"require": {"drupal/geofield": "^1.62"}}']],
+        'edits' => [],
+        'commit_message' => 'Require geofield 1.62',
+        'pull_request_title' => '',
+        'pull_request_body' => 'Bumps geofield.',
+        'note' => '',
+    ])));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
+
+    expect($runs)->toHaveCount(1)
+        ->and($runs[0]['command'])->toContain('drupal/geofield')
+        ->and(json_decode($runs[0]['manifest'], true)['require'])->toBe(['drupal/core' => '^11', 'drupal/geofield' => '^1.62']);
+    Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/git/trees')
+        && collect($r['tree'])->pluck('path')->sort()->values()->all() === ['composer.lock', 'web/modules/custom/maps/composer.json']);
 });

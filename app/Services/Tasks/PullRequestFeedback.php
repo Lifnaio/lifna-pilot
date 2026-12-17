@@ -29,11 +29,7 @@ class PullRequestFeedback
 
     private const MAX_COMMENT_CHARS = 4000;
 
-    private const MAX_LOG_CHARS = 6000;
-
     private const MAX_FAILED_CHECKS = 5;
-
-    private const FAILED_CONCLUSIONS = ['failure', 'timed_out', 'startup_failure'];
 
     public function __construct(
         private readonly GitHubApp $github,
@@ -42,6 +38,7 @@ class PullRequestFeedback
         private readonly ConflictResolver $conflicts,
         private readonly WorkflowService $workflows,
         private readonly PullRequestAuthors $authors,
+        private readonly PullRequestChecks $checks,
     ) {}
 
     /** @param array<string, mixed> $payload a pull_request_review webhook */
@@ -278,7 +275,7 @@ class PullRequestFeedback
             return null;
         }
 
-        $failed = $runs->filter(fn ($run) => in_array($run['conclusion'], self::FAILED_CONCLUSIONS, true))->values();
+        $failed = $runs->filter(fn ($run) => in_array($run['conclusion'], PullRequestChecks::FAILED_CONCLUSIONS, true))->values();
         $running = $runs->contains(fn ($run) => $run['status'] !== 'completed');
 
         $task->update([
@@ -301,7 +298,7 @@ class PullRequestFeedback
         $text = '**Checks failed** on the latest commit (`'.substr($sha, 0, 7)."`) of [pull request #{$task->pull_request_number}]({$task->pull_request_url}).";
 
         foreach ($failed->take(self::MAX_FAILED_CHECKS) as $run) {
-            $text .= "\n\n".$this->describeRun($installationId, $repository->full_name, $run);
+            $text .= "\n\n".$this->checks->describe($installationId, $repository->full_name, $run);
         }
 
         if (! $this->workflows->settingsFor($task)->fixFailedChecks) {
@@ -491,59 +488,6 @@ class PullRequestFeedback
     private function trusted(array $author, Task $task): bool
     {
         return $this->authors->trusted($author, $task->repository);
-    }
-
-    /** @param array{id: int, name: string, app: string, title: string, summary: string, text: string} $run */
-    private function describeRun(int $installationId, string $fullName, array $run): string
-    {
-        $text = "### {$run['name']}";
-
-        foreach (['title', 'summary'] as $field) {
-            if (trim($run[$field]) !== '') {
-                $text .= "\n".Str::limit(trim($run[$field]), 1500);
-            }
-        }
-
-        try {
-            $annotations = array_filter($this->github->checkRunAnnotations($installationId, $fullName, $run['id']), fn ($a) => $a['level'] !== 'notice');
-        } catch (Throwable) {
-            $annotations = [];
-        }
-
-        foreach (array_slice($annotations, 0, 20) as $a) {
-            $where = $a['path'] !== '' && $a['path'] !== '.github' ? '`'.$a['path'].($a['line'] ? ":{$a['line']}" : '').'` ' : '';
-            $text .= "\n- {$where}".Str::limit(preg_replace('/\s+/', ' ', $a['message']), 500);
-        }
-
-        $log = $run['app'] === 'github-actions' ? $this->logTail($installationId, $fullName, $run['id']) : null;
-
-        if ($log !== null) {
-            $text .= "\n\nEnd of the log:\n```\n{$log}\n```";
-        } elseif (trim($run['text']) !== '') {
-            $text .= "\n\n```\n".Str::limit(trim($run['text']), self::MAX_LOG_CHARS)."\n```";
-        }
-
-        return $text;
-    }
-
-    /** The end of a job's log, where the failure usually is, without timestamps or colour codes. */
-    private function logTail(int $installationId, string $fullName, int $jobId): ?string
-    {
-        try {
-            $log = $this->github->actionsJobLog($installationId, $fullName, $jobId);
-        } catch (Throwable) {
-            return null;
-        }
-
-        if ($log === null || trim($log) === '') {
-            return null;
-        }
-
-        $log = preg_replace('/\e\[[0-9;]*m/', '', $log);
-        $log = preg_replace('/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/m', '', $log);
-        $tail = mb_substr(trim($log), -self::MAX_LOG_CHARS);
-
-        return str_replace('```', "'''", $tail);
     }
 
     private function quote(string $text): string

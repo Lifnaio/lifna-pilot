@@ -6,6 +6,8 @@ use App\Models\Workflow;
 use App\Services\Workflows\WorkflowService;
 use App\Services\Workflows\WorkflowSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Process;
 use Tests\TestCase;
 
 pest()->extend(TestCase::class)
@@ -22,4 +24,32 @@ function changeWorkflow(ProjectRepository $repository, User $actor, array $chang
     $service->update($workflow, $actor, $workflow->name, WorkflowSettings::fromArray(array_replace_recursive($current, $changes)));
 
     return $workflow->fresh();
+}
+
+/** A Drupal site's composer.json, with config and scripts Pilot must never pass to Composer. */
+const DRUPAL_MANIFEST = <<<'JSON'
+    {
+        "name": "acme/shop",
+        "repositories": [{"type": "composer", "url": "https://packages.drupal.org/8"}],
+        "require": {"drupal/core-recommended": "11.4.15", "guzzlehttp/guzzle": "^7.9", "php": ">=8.3"},
+        "config": {"cache-dir": "/var/www", "secure-http": false, "platform": {"php": "8.3.0"}},
+        "scripts": {"post-update-cmd": "rm -rf /"}
+    }
+    JSON;
+
+/** Fakes Composer, writing $lock as its result, and returns what it was asked to run. */
+function fakeComposer(string $lock = "{\"content-hash\": \"new\"}\n", int $exitCode = 0): ArrayObject
+{
+    $runs = new ArrayObject;
+    Process::fake(function (PendingProcess $process) use ($runs, $lock, $exitCode) {
+        $runs[] = ['command' => $process->command, 'env' => $process->environment, 'manifest' => file_get_contents($process->path.'/composer.json')];
+
+        if ($exitCode === 0) {
+            file_put_contents($process->path.'/composer.lock', $lock);
+        }
+
+        return Process::result(errorOutput: $exitCode ? 'Your requirements could not be resolved to an installable set of packages.' : '', exitCode: $exitCode);
+    });
+
+    return $runs;
 }

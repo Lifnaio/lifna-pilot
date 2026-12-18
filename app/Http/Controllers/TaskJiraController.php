@@ -23,4 +23,16 @@ class TaskJiraController extends Controller
 
         return redirect()->route('projects.tasks.show', [$project, $task])->with('status', trim('Sent to Jira. The Jira updates line shows how it went. '.$note));
     }
+
+    /** Moving to UAT hands the change to testers, which is the same people's call as approving the plan that made it. */
+    public function uat(Request $request, Project $project, Task $task): RedirectResponse
+    {
+        $this->authorize('view', $project);
+        $this->authorize('approvePlan', $project);
+        abort_unless($this->jira->canMoveToUat($task), 403);
+
+        $this->jira->moveToUat($task, $request->user());
+
+        return redirect()->route('projects.tasks.show', [$project, $task])->with('status', 'Sent to UAT. The Jira updates line shows how it went.');
+    }
 }

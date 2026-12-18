@@ -23,8 +23,8 @@ use Throwable;
 use function Illuminate\Support\defer;
 
 /**
- * Keeps a Jira ticket in step with its task: moves it to the status its Jira project chose for each stage, and can
- * comment with the approved plan, the pull request link and the plan's test steps when UAT starts. Runs as the Pilot
+ * Keeps a Jira ticket in step with its task: moves it to the status its Jira project chose when it is picked up and when
+ * a person moves it to UAT, and can comment with the approved plan, the pull request link and the plan's test steps. Runs as the Pilot
  * app where the team turned it on, otherwise as the person who picked the ticket up, so Jira's own workflow and
  * permissions decide what is allowed. Nothing here can stop the task itself: a move that fails is audited and noted
  * in the task chat.
@@ -80,6 +80,34 @@ class JiraFollowThrough
     }
 
     /**
+     * Whether the task page offers Move to UAT: a change with a pull request, from a Jira project that does something
+     * at UAT, on a workflow that has UAT at all.
+     */
+    public function canMoveToUat(Task $task): bool
+    {
+        $link = $task->pull_request_url && ! $task->isWaitingForPickup() ? $this->linkFor($task) : null;
+
+        return $link !== null
+            && in_array(JiraProjectLink::STAGE_UAT, $link->stages(), true)
+            && ($link->statusFor(JiraProjectLink::STAGE_UAT) !== null || $link->commentsTestSteps())
+            && $this->workflows->settingsFor($task)->uat;
+    }
+
+    /** A person decided the change is ready for testers: moves the ticket to the UAT status and posts the test steps. */
+    public function moveToUat(Task $task, User $actor): void
+    {
+        $task = $task->fresh(['project.organisation', 'creator', 'repository']);
+
+        if (! $task || ! $this->canMoveToUat($task)) {
+            return;
+        }
+
+        $link = $this->linkFor($task);
+        $this->audit->record($task->project->organisation, $actor, 'jira.uat_requested', $task, ['key' => $task->external_id]);
+        $this->send($task, $link, JiraProjectLink::STAGE_UAT, $link->statusFor(JiraProjectLink::STAGE_UAT), $this->comments($task, $link, JiraProjectLink::STAGE_UAT));
+    }
+
+    /**
      * Brings a ticket up to date with every stage its task has reached, for tasks whose updates were missed or came
      * before the Jira project asked for them. Moves only to the furthest stage's status and never back, and skips
      * comments already posted, so pressing it twice changes nothing.
@@ -99,6 +127,7 @@ class JiraFollowThrough
             JiraProjectLink::STAGE_PR_OPENED => $task->pull_request_url !== null,
             JiraProjectLink::STAGE_MERGED => $task->merged_at !== null,
             JiraProjectLink::STAGE_COMMENT_POSTED => $task->jiraComments()->whereNotNull('posted_at')->exists(),
+            JiraProjectLink::STAGE_UAT => $this->posted($task, 'jira.uat_requested'),
             default => false,
         }));
         $furthest = collect($reached)->reverse()->first(fn (string $stage) => $link->statusFor($stage) !== null) ?? end($reached);
@@ -213,14 +242,14 @@ class JiraFollowThrough
             return ['state' => 'waiting', 'key' => $key];
         }
 
-        $stage = mb_strtolower(JiraProjectLink::STAGES[$event->metadata['stage'] ?? ''] ?? 'an update');
+        $stage = lcfirst(JiraProjectLink::STAGES[$event->metadata['stage'] ?? ''] ?? 'an update');
 
         return [
             'state' => $event->action === 'jira.status_move_failed' ? 'failed' : 'done',
             'key' => $key,
             'at' => $event->created_at,
             'text' => match ($event->action) {
-                'jira.status_moved' => "Moved the ticket for \"{$stage}\".",
+                'jira.status_moved' => ($event->metadata['stage'] ?? null) === JiraProjectLink::STAGE_UAT ? 'Moved the ticket to UAT.' : "Moved the ticket for \"{$stage}\".",
                 'jira.plan_commented' => 'Commented with plan v'.($event->metadata['version'] ?? '').'.',
                 'jira.pull_request_commented' => 'Commented with the pull request.',
                 'jira.test_steps_commented' => 'Commented with the test steps.',
@@ -252,7 +281,7 @@ class JiraFollowThrough
             $comments[] = ['jira.pull_request_commented', "Pilot opened a pull request for this ticket: {$task->pull_request_url}", null];
         }
 
-        if ($stage === $this->uatStage($task) && $link->commentsTestSteps() && ! $task->plans()->whereNotNull('test_steps_posted_at')->exists()) {
+        if ($stage === JiraProjectLink::STAGE_UAT && $link->commentsTestSteps() && ! $task->plans()->whereNotNull('test_steps_posted_at')->exists()) {
             $plan = $this->approvedPlans($task)->whereNotNull('test_steps')->reorder('version', 'desc')->first();
 
             if ($plan) {
@@ -268,18 +297,6 @@ class JiraFollowThrough
     {
         return AuditEvent::where('subject_type', $task->getMorphClass())->where('subject_id', $task->id)->where('action', $action)
             ->get(['metadata'])->contains(fn (AuditEvent $event) => $version === null || (int) ($event->metadata['version'] ?? 0) === $version);
-    }
-
-    /** UAT starts when the pull request opens, unless the task's workflow tests after merging or not at all. */
-    private function uatStage(Task $task): ?string
-    {
-        $workflow = $this->workflows->settingsFor($task);
-
-        return match (true) {
-            ! $workflow->uat => null,
-            $workflow->uatBeforeMerge => JiraProjectLink::STAGE_PR_OPENED,
-            default => JiraProjectLink::STAGE_MERGED,
-        };
     }
 
     /** Jira refuses comments over 32,767 characters. */
@@ -345,7 +362,7 @@ class JiraFollowThrough
         $task->messages()->create([
             'role' => TaskMessage::ROLE_ASSISTANT,
             'status' => TaskMessage::STATUS_COMPLETE,
-            'body' => "I couldn't update {$task->external_id} in Jira for \"".mb_strtolower(JiraProjectLink::STAGES[$stage])."\". {$reason} The task carries on as normal; move the ticket in Jira yourself if you need to.",
+            'body' => "I couldn't update {$task->external_id} in Jira for \"".lcfirst(JiraProjectLink::STAGES[$stage])."\". {$reason} The task carries on as normal; move the ticket in Jira yourself if you need to.",
         ]);
     }
 

@@ -82,8 +82,9 @@
         @if ($statuses)
             {{-- Both sets are on the page so switching "What Pilot does" shows the right stages before saving. --}}
             <div class="space-y-2">
-                @foreach (\App\Models\JiraProjectLink::STAGES as $stage => $stageLabel)
-                    @php($forSupport = in_array($stage, [\App\Models\JiraProjectLink::STAGE_PICKED_UP, \App\Models\JiraProjectLink::STAGE_COMMENT_POSTED], true))
+                @foreach (\App\Models\JiraProjectLink::MOVE_STAGES as $stage)
+                    @php($stageLabel = $stage === \App\Models\JiraProjectLink::STAGE_UAT ? 'Move to UAT button' : \App\Models\JiraProjectLink::STAGES[$stage])
+                    @php($forSupport = $stage !== \App\Models\JiraProjectLink::STAGE_UAT)
                     @php($forWork = $stage !== \App\Models\JiraProjectLink::STAGE_COMMENT_POSTED)
                     <label @class([
                         'flex items-center gap-3 text-sm text-slate-700',
@@ -100,6 +101,7 @@
                     </label>
                 @endforeach
             </div>
+            <p class="text-xs text-slate-500 group-has-[[data-purpose-support]:checked]/link:hidden">Pilot only moves tickets on its own when it picks them up. Moving to UAT waits for someone to press Move to UAT on the task.</p>
         @elseif ($link)
             @foreach ($moves as $stage => $id)
                 <input type="hidden" name="{{ $field }}[moves][{{ $stage }}]" value="{{ $id }}">
@@ -121,7 +123,7 @@
         </label>
         <label class="flex items-start gap-2 text-sm text-slate-700 group-has-[[data-purpose-support]:checked]/link:hidden">
             <input type="checkbox" name="{{ $field }}[comment_test_steps]" value="1" @checked($link?->comment_test_steps) class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
-            <span>Comment with plain-English test steps when UAT starts <span class="text-slate-500">(when the pull request opens, or when it's merged if the repository's workflow tests after merging)</span></span>
+            <span>Comment with plain-English test steps when someone moves the ticket to UAT</span>
         </label>
     </fieldset>
 

@@ -158,6 +158,13 @@
                             @if (in_array($jiraUpdate['state'], ['unlinked', 'off'], true) && auth()->user()->can('update', $project))
                                 <a href="{{ route('projects.settings', $project) }}#jira" class="text-xs font-medium text-purple-700 hover:underline">Choose Jira updates in Settings</a>
                             @endif
+                            @if ($canMoveToUat && $canApprove)
+                                <form method="POST" action="{{ route('projects.tasks.jira.uat', [$project, $task]) }}" class="mt-2" data-move-to-uat>
+                                    @csrf
+                                    <x-lifna::button type="submit" size="sm" icon="lucide:flask-conical">Move to UAT</x-lifna::button>
+                                    <p class="mt-1 text-xs text-slate-500">Moves {{ $task->external_id }} on for testers when you're ready. Pilot doesn't do this on its own.</p>
+                                </form>
+                            @endif
                             @if (in_array($jiraUpdate['state'], ['waiting', 'done', 'failed'], true) && $canApprove)
                                 <form method="POST" action="{{ route('projects.tasks.jira', [$project, $task]) }}" class="mt-2">
                                     @csrf

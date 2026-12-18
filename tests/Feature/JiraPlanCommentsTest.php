@@ -12,6 +12,7 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Tasks\PlanService;
@@ -71,7 +72,7 @@ test('owners can turn on plan and test step comments for a Jira project, and the
 
     $this->actingAs($owner)->get(route('projects.settings', $project))
         ->assertSee('Comment with the plan once someone approves it')
-        ->assertSee('Comment with plain-English test steps when UAT starts');
+        ->assertSee('Comment with plain-English test steps when someone moves the ticket to UAT');
 
     $this->put(route('projects.jira', $project), ['links' => [$project->id => [[
         'key' => 'SHOP', 'purpose' => 'work', 'comment_on_plan' => '1', 'comment_test_steps' => '1',
@@ -153,60 +154,121 @@ test('plans Pilot approved itself to fix failing checks are not posted', functio
     expect(jiraCommentsSent())->toBe([]);
 });
 
-test('test steps are posted once when the pull request opens, for teams that test before merging', function () {
-    [$user, , $project, $task] = planCommentsTeam(['comment_test_steps' => true]);
+/** Fakes the ticket in To do (10001), with Jira's workflow offering a move to UAT (10003). */
+function fakeUatTicket(): void
+{
+    Http::fake([
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/comment' => Http::response(['id' => '901'], 201),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/transitions' => fn (Request $request) => $request->method() === 'GET'
+            ? Http::response(['transitions' => [['id' => '31', 'name' => 'To UAT', 'to' => ['id' => '10003', 'name' => 'UAT']]]])
+            : Http::response(null, 204),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12*' => Http::response(['fields' => ['status' => ['id' => '10001']]]),
+    ]);
+}
+
+function uatMovesSent(): int
+{
+    return Http::recorded(fn (Request $request) => $request->method() === 'POST' && str_ends_with($request->url(), '/transitions'))->count();
+}
+
+test('opening a pull request or merging never moves the ticket to UAT or posts the test steps on its own', function () {
+    [, , , $task] = planCommentsTeam(['comment_test_steps' => true, 'status_moves' => ['uat' => '10003']]);
+    approvedPlan($task);
+    $task->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
+    Bus::fake([MoveJiraTicket::class]);
+    fakeUatTicket();
+
+    app(JiraFollowThrough::class)->reached($task, 'pr_opened');
+    app(JiraFollowThrough::class)->reached($task, 'merged');
+    app(JiraFollowThrough::class)->move($task, 'pr_opened');
+    app(JiraFollowThrough::class)->move($task, 'merged');
+
+    Bus::assertNotDispatched(MoveJiraTicket::class);
+    expect(jiraCommentsSent())->toBe([])->and(uatMovesSent())->toBe(0);
+});
+
+test('Move to UAT moves the ticket and posts the test steps once, as the person who picked it up', function () {
+    [$user, $organisation, $project, $task] = planCommentsTeam(['comment_test_steps' => true, 'status_moves' => ['picked_up' => '10002', 'uat' => '10003']]);
     $plan = approvedPlan($task);
     $task->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
-    fakeJiraComments();
+    $approver = User::factory()->create();
+    $organisation->members()->attach($approver->id, ['role' => OrganisationRole::Developer, 'approves_plans' => true]);
+    fakeUatTicket();
 
-    app(JiraFollowThrough::class)->move($task, 'pr_opened');
-    app(JiraFollowThrough::class)->move($task, 'pr_opened');
+    $this->actingAs($approver)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Move to UAT');
+    $this->post(route('projects.tasks.jira.uat', [$project, $task]))
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]))
+        ->assertSessionHas('status', fn ($status) => str_starts_with($status, 'Sent to UAT.'));
+    $this->post(route('projects.tasks.jira.uat', [$project, $task]));
 
     expect(jiraCommentsSent())->toBe(["Ready for testing. Steps to check this change:\n\n- Open the basket.\n- Check the VAT line shows 20%."])
+        ->and(uatMovesSent())->toBe(2)
         ->and($plan->fresh()->test_steps_posted_at)->not->toBeNull()
+        ->and(AuditEvent::where('action', 'jira.uat_requested')->count())->toBe(2)
+        ->and(AuditEvent::where('action', 'jira.uat_requested')->first()->actor_id)->toBe($approver->id)
+        ->and(AuditEvent::where('action', 'jira.status_moved')->first())
+        ->actor_id->toBe($user->id)
+        ->metadata->toMatchArray(['stage' => 'uat', 'to' => '10003'])
         ->and(AuditEvent::where('action', 'jira.test_steps_commented')->sole()->metadata)->toMatchArray(['key' => 'SHOP-12', 'version' => 1]);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Posted to SHOP-12 for testers');
 });
 
-test('test steps wait for the merge when the workflow tests after merging', function () {
-    [, , , $task] = planCommentsTeam(['comment_test_steps' => true], uatBeforeMerge: false);
-    approvedPlan($task);
-    fakeJiraComments();
+test('Move to UAT is offered only with a pull request, a UAT status or test steps, and a workflow with UAT', function () {
+    [$owner, , $project, $task] = planCommentsTeam(['status_moves' => ['uat' => '10003']]);
+    $followThrough = app(JiraFollowThrough::class);
+    expect($followThrough->canMoveToUat($task))->toBeFalse();
+    $this->actingAs($owner)->post(route('projects.tasks.jira.uat', [$project, $task]))->assertForbidden();
 
-    app(JiraFollowThrough::class)->move($task, 'pr_opened');
-    expect(jiraCommentsSent())->toBe([]);
+    $task->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
+    expect($followThrough->canMoveToUat($task->fresh()))->toBeTrue();
 
-    app(JiraFollowThrough::class)->move($task, 'merged');
-    expect(jiraCommentsSent())->toHaveCount(1);
+    [, , , $quiet] = planCommentsTeam();
+    $quiet->update(['pull_request_url' => 'https://github.com/acme/shop/pull/8']);
+    expect($followThrough->canMoveToUat($quiet))->toBeFalse();
+
+    [, , , $noUat] = planCommentsTeam(['comment_test_steps' => true], uat: false);
+    $noUat->update(['pull_request_url' => 'https://github.com/acme/shop/pull/9']);
+    expect($followThrough->canMoveToUat($noUat))->toBeFalse();
+
+    [$supportOwner, , $supportProject, $support] = planCommentsTeam(['purpose' => JiraProjectLink::PURPOSE_SUPPORT, 'status_moves' => ['uat' => '10003']]);
+    $support->update(['pull_request_url' => 'https://github.com/acme/shop/pull/10']);
+    expect($followThrough->canMoveToUat($support))->toBeFalse();
+    $this->actingAs($supportOwner)->get(route('projects.tasks.show', [$supportProject, $support]))->assertDontSee('data-move-to-uat', false);
 });
 
-test('no test steps are posted when the workflow has no UAT', function () {
-    [, , , $task] = planCommentsTeam(['comment_test_steps' => true], uat: false);
-    approvedPlan($task);
-    fakeJiraComments();
+test('only people who can approve plans can move a ticket to UAT, and never another team\'s', function () {
+    [, $organisation, $project, $task] = planCommentsTeam(['status_moves' => ['uat' => '10003']]);
+    $task->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
+    $developer = User::factory()->create();
+    $organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer]);
+    [$outsider] = planCommentsTeam();
+    Http::fake();
 
-    app(JiraFollowThrough::class)->move($task, 'pr_opened');
-    app(JiraFollowThrough::class)->move($task, 'merged');
+    $this->actingAs($developer)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-move-to-uat', false);
+    $this->post(route('projects.tasks.jira.uat', [$project, $task]))->assertForbidden();
+    $this->actingAs($outsider)->post(route('projects.tasks.jira.uat', [$project, $task]))->assertNotFound();
 
-    expect(jiraCommentsSent())->toBe([]);
+    Http::assertNothingSent();
+    expect(AuditEvent::where('action', 'jira.uat_requested')->count())->toBe(0);
 });
 
-test('the latest approved plan with test steps is used, and nothing is posted without steps or the setting', function () {
-    [, , , $task] = planCommentsTeam(['comment_test_steps' => true]);
+test('the latest approved plan with test steps is used, and nothing is posted without steps', function () {
+    [$owner, , $project, $task] = planCommentsTeam(['comment_test_steps' => true]);
     approvedPlan($task, '1. Old steps.', 1);
     approvedPlan($task, '1. New steps.', 2);
     approvedPlan($task, null, 3);
+    $task->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
     fakeJiraComments();
 
-    app(JiraFollowThrough::class)->move($task, 'pr_opened');
+    $this->actingAs($owner)->post(route('projects.tasks.jira.uat', [$project, $task]));
     expect(jiraCommentsSent())->toBe(["Ready for testing. Steps to check this change:\n\n- New steps."]);
 
-    [, , , $quiet] = planCommentsTeam();
-    approvedPlan($quiet);
-    Bus::fake([MoveJiraTicket::class]);
-    app(JiraFollowThrough::class)->reached($quiet, 'pr_opened');
-    Bus::assertNotDispatched(MoveJiraTicket::class);
+    [$quietOwner, , $quietProject, $quiet] = planCommentsTeam(['comment_test_steps' => true]);
+    approvedPlan($quiet, null);
+    $quiet->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 8, 'pull_request_url' => 'https://github.com/acme/shop/pull/8']);
+    $this->actingAs($quietOwner)->post(route('projects.tasks.jira.uat', [$quietProject, $quiet]));
+    expect(jiraCommentsSent())->toHaveCount(1);
 });
 
 test('another team\'s comment settings for the same Jira project key never post this team\'s plans', function () {
@@ -216,7 +278,7 @@ test('another team\'s comment settings for the same Jira project key never post 
     fakeJiraComments();
 
     app(JiraFollowThrough::class)->move($task, 'plan_approved');
-    app(JiraFollowThrough::class)->move($task, 'pr_opened');
+    app(JiraFollowThrough::class)->moveToUat($task, $task->creator);
 
     expect(jiraCommentsSent())->toBe([]);
 });
@@ -346,8 +408,10 @@ test('a stage reached inside an after-response job of a console command still up
 
 test('send to Jira catches a ticket up with the plan, the pull request and its status, once', function () {
     [$owner, , $project, $task, $link] = planCommentsTeam(['comment_on_plan_approved' => true, 'comment_on_pull_request' => true]);
-    $link->update(['status_moves' => ['picked_up' => '10001', 'pr_opened' => '10003']]);
+    $link->update(['status_moves' => ['picked_up' => '10001', 'uat' => '10003']]);
     approvedPlan($task);
+    // Catching up only moves to UAT once someone has asked for it.
+    app(AuditLogger::class)->record($task->project->organisation, $owner, 'jira.uat_requested', $task, ['key' => 'SHOP-12']);
     $task->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
     Http::fake([
         'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/comment' => Http::response(['id' => '901'], 201),

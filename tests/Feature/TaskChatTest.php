@@ -1550,24 +1550,53 @@ test('a reply that reaches the task token limit is told to answer, and can still
         ->and(Task::sole()->messages()->sole()->body)->toStartWith('Here is what I found so far.');
 });
 
-test('an agent that keeps looking after it is told to answer has its lookups refused and must answer', function () {
+test('an agent that keeps looking after it is told to answer has its lookups refused and can still ask its questions as a card', function () {
     config(['pilot.ai.task_token_limit' => 3000]);
     [$user, $project, $repository] = taskTeam();
     fakeRepositoryFiles($repository);
     $sent = fakeClaude(
         claudeToolUse([['find_files', ['pattern' => '*.yml']]], ['input_tokens' => 3000]),
         claudeToolUse([['read_file', ['path' => 'config/sync/system.site.yml']]]),
-        claudeReply('Which roles should see the button?'),
+        claudeReply('', ['content' => [
+            ['type' => 'text', 'text' => 'The button is in the orders module.'],
+            ['type' => 'tool_use', 'id' => 'toolu_q', 'name' => 'ask_questions', 'input' => ['questions' => [
+                ['question' => 'Which roles should see the button?', 'options' => [['label' => 'Finance'], ['label' => 'Everyone']]],
+            ]]],
+        ], 'stop_reason' => 'tool_use']),
     );
 
     $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
 
+    $reply = Task::sole()->messages()->sole();
     expect($sent)->toHaveCount(3)
         ->and(toolResults($sent, 2)[0])->toMatchArray(['tool_use_id' => 'toolu_0', 'is_error' => true])
-        ->and(toolResults($sent, 2)[0]['content'])->toContain('No lookups are left')
-        ->and(sentBody($sent, 2)['tool_choice'])->toBe(['type' => 'none'])
-        ->and(Task::sole()->messages()->sole()->body)->toStartWith('Which roles should see the button?');
+        ->and(toolResults($sent, 2)[0]['content'])->toContain('No lookups are left')->toContain('ask_questions')
+        ->and(sentBody($sent, 2))->not->toHaveKey('tool_choice')
+        ->and(collect(sentBody($sent, 2)['tools'])->pluck('name'))->toContain('ask_questions')
+        ->and($reply->body)->toStartWith('The button is in the orders module.')
+        ->and($reply->questions[0]['question'])->toBe('Which roles should see the button?');
     Http::assertNotSent(fn ($r) => str_contains($r->url(), 'system.site.yml'));
+});
+
+test('an agent that looks again after its lookups are refused must answer in text', function () {
+    config(['pilot.ai.task_token_limit' => 3000]);
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    $sent = fakeClaude(
+        claudeToolUse([['find_files', ['pattern' => '*.yml']]], ['input_tokens' => 3000]),
+        claudeToolUse([['read_file', ['path' => 'config/sync/system.site.yml']]]),
+        claudeToolUse([['read_file', ['path' => 'config/sync/user.role.finance.yml']]]),
+        claudeReply('Here is what I found so far.'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    expect($sent)->toHaveCount(4)
+        ->and(sentBody($sent, 2))->not->toHaveKey('tool_choice')
+        ->and(toolResults($sent, 3)[0]['content'])->toBe('No lookups are left in this reply. Write your reply to the team now.')
+        ->and(sentBody($sent, 3)['tool_choice'])->toBe(['type' => 'none'])
+        ->and(Task::sole()->messages()->sole()->body)->toStartWith('Here is what I found so far.');
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), 'system.site.yml') || str_contains($r->url(), 'user.role.finance.yml'));
 });
 
 test('an agent that stops after its lookups without a word for the team is asked to write its reply', function () {

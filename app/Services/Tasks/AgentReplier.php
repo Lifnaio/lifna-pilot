@@ -91,6 +91,7 @@ class AgentReplier
 
     private const QUESTION_INSTRUCTIONS = <<<'TXT'
         When you need the team to decide something, ask with the ask_questions tool rather than listing questions in your text: Pilot shows them as a card with clickable options, which people answer far more readily. Give each question two to four likely answers and recommend one where you can. Put your findings first as normal text, then call ask_questions as the last step of the reply. Don't call it in the same reply as a tagged plan or comment.
+        This holds every time you ask, including when the team asks what your questions are or asks you to repeat or change them: ask them again with ask_questions. Never write questions with options for the team to choose from as a list in your text.
         TXT;
 
     private const PLAN_AHEAD_INSTRUCTIONS = <<<'TXT'
@@ -187,8 +188,10 @@ class AgentReplier
         $messages = $request['messages'];
         $usage = ['input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'cache_write_1h_tokens' => 0];
 
-        // Once told to answer, the agent gets one more chance to do so; after that it may no longer use tools.
+        // Once told to answer, the agent gets one more chance to do so. If it still looks things up, its lookups are
+        // refused and it may only ask its questions; if it tries to look again after that, it must answer in text.
         $wrappingUp = false;
+        $questionsOnly = false;
         $forced = false;
 
         try {
@@ -219,9 +222,11 @@ class AgentReplier
                 $messages[] = ['role' => 'assistant', 'content' => $this->assistantBlocks($response)];
 
                 if ($wrappingUp) {
-                    // Told to answer but still looking: refuse the lookups and make the next round answer in text.
-                    $messages[] = ['role' => 'user', 'content' => $this->refuseTools($response)];
-                    $forced = true;
+                    // Told to answer but still looking: refuse the lookups. Turning tools off at once would also take away
+                    // ask_questions, and the agent would then write its questions as text instead of a card.
+                    $messages[] = ['role' => 'user', 'content' => $this->refuseTools($response, final: $questionsOnly)];
+                    $forced = $questionsOnly;
+                    $questionsOnly = true;
 
                     continue;
                 }
@@ -429,11 +434,15 @@ class AgentReplier
     }
 
     /** @return list<array<string, mixed>> */
-    private function refuseTools(BetaMessage $response): array
+    private function refuseTools(BetaMessage $response, bool $final = false): array
     {
+        $content = $final
+            ? 'No lookups are left in this reply. Write your reply to the team now.'
+            : 'No lookups are left in this reply. Write your reply to the team now: the plan if you have enough, or your findings followed by your questions with ask_questions. Any other tool call is refused.';
+
         return collect($response->content)
             ->filter(fn ($block) => ($block->type ?? null) === 'tool_use')
-            ->map(fn ($block) => ['type' => 'tool_result', 'toolUseID' => $block->id, 'content' => 'No lookups are left in this reply. Write your reply to the team now.', 'isError' => true])
+            ->map(fn ($block) => ['type' => 'tool_result', 'toolUseID' => $block->id, 'content' => $content, 'isError' => true])
             ->values()
             ->all();
     }

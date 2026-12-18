@@ -74,12 +74,12 @@ class AppServiceProvider extends ServiceProvider
      * need them in each project, so nothing waiting on them hides below the fold.
      *
      * @param  Collection<int, Project>  $projects
-     * @return array{sidebarTasks: Collection<int, array<string, mixed>>, sidebarMoreTasks: int, sidebarNeedsYou: array<int, int>}
+     * @return array{sidebarTasks: Collection<int, array<string, mixed>>, sidebarHeldTasks: Collection<int, array<string, mixed>>, sidebarMoreTasks: int, sidebarNeedsYou: array<int, int>}
      */
     private function sidebarTasks(?User $user, Collection $projects, mixed $currentProject): array
     {
         if (! $user || $projects->isEmpty()) {
-            return ['sidebarTasks' => collect(), 'sidebarMoreTasks' => 0, 'sidebarNeedsYou' => []];
+            return ['sidebarTasks' => collect(), 'sidebarHeldTasks' => collect(), 'sidebarMoreTasks' => 0, 'sidebarNeedsYou' => []];
         }
 
         $tasks = Task::query()->pickedUp()->notArchived()
@@ -89,16 +89,20 @@ class AppServiceProvider extends ServiceProvider
             ->withSharedCount()
             ->latest('updated_at')
             ->limit(500)
-            ->get(['id', 'project_id', 'title', 'status', 'mode', 'branch', 'pull_request_number', 'pull_request_reviews', 'checks_state', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'updated_at'])
+            ->get(['id', 'project_id', 'title', 'source', 'external_id', 'status', 'mode', 'branch', 'pull_request_number', 'pull_request_reviews', 'checks_state', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'updated_at'])
             ->each(fn (Task $task) => $task->setRelation('project', $projects->firstWhere('id', $task->project_id)));
 
         $items = app(TaskAttention::class)->forUser($user, $tasks);
         $current = $currentProject instanceof Project ? $items->filter(fn ($item) => $item['task']->project_id === $currentProject->id)->values() : collect();
+        // Tickets someone else has in Jira fold into their own group, so they don't take the visible slots.
+        [$held, $current] = $current->partition(fn ($item) => $item['state']['reason'] === 'someone_else');
+        $current = $current->values();
         // Everything that needs this person stays visible, however many there are.
         $shown = max(8, $current->where('mine', true)->count());
 
         return [
             'sidebarTasks' => $current->take($shown),
+            'sidebarHeldTasks' => $held->values(),
             'sidebarMoreTasks' => max(0, $current->count() - $shown),
             'sidebarNeedsYou' => $items->where('mine', true)->countBy(fn ($item) => $item['task']->project_id)->all(),
         ];

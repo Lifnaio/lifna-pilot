@@ -4,6 +4,19 @@ const TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const EMPTY = 'Write a message or attach a screenshot first.';
 
 export function initChatComposer(root = document) {
+    // Delegated because the chat, and its suggestions, are swapped out each time the poller refreshes it.
+    if (root === document) {
+        document.addEventListener('click', (event) => {
+            const chip = event.target.closest('[data-suggested-reply]');
+            const body = document.querySelector('form[data-chat-composer] textarea[name="body"]');
+            if (!chip || !body) return;
+            body.value = chip.dataset.suggestedReply;
+            body.dispatchEvent(new Event('input', { bubbles: true }));
+            body.focus();
+            body.setSelectionRange(body.value.length, body.value.length);
+        });
+    }
+
     root.querySelectorAll('form[data-chat-composer]').forEach((form) => {
         const input = form.querySelector('[data-chat-images]');
         const previews = form.querySelector('[data-chat-image-previews]');

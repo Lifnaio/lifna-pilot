@@ -88,6 +88,7 @@ test('the agent is offered the ask_questions tool and told to use it', function 
     $body = questionSentBody($sent, 0);
     expect(collect($body['tools'])->pluck('name')->all())->toBe(['ask_questions'])
         ->and($body['system'][0]['text'])->toContain('ask_questions tool')
+        ->and($body['system'][0]['text'])->toContain('including when the team asks what your questions are')
         ->and($body)->not->toHaveKey('tool_choice');
 });
 

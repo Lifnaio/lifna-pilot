@@ -186,3 +186,58 @@ test('a task started from a site finding starts with live site monitoring off to
         ->and(app(TaskLiveSite::class)->isOn(Task::sole()))->toBeFalse()
         ->and(Workflow::count())->toBe(1);
 });
+
+test('the sidebar says where to set up log filters when the team has Logz.io but the repository has none linked', function (OrganisationRole $role, bool $canSetUp) {
+    [$user, $organisation, $project, $repository] = liveSiteTeam($role);
+    $organisation->logConnections()->create(['provider' => 'logzio', 'region' => 'eu', 'credential' => 'logzio-token-abcdefghijklmnop', 'credential_hint' => 'mnop', 'verified_at' => now()]);
+    // Filters kept from an earlier switch-off, with Logz.io no longer linked.
+    $repository->update(['log_scope' => 'env:production']);
+    $task = liveSiteTask($project, $repository);
+
+    expect(app(TaskLiveSite::class)->logsNotSetUp($task))->toBe('Logz.io');
+
+    $response = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()
+        ->assertSee('data-live-site="not-set-up"', false)
+        ->assertSee('Not set up for this repository')
+        ->assertSee('Logz.io is connected for the team, but acme/shop has no log filters saved, so the agent can\'t search its error logs.')
+        ->assertDontSee('Turn on live server logs');
+
+    $canSetUp
+        ? $response->assertSee('Set up log filters')->assertSee(route('projects.settings', $project).'#logs', false)
+        : $response->assertDontSee('Set up log filters')->assertSee('An owner or admin can set them up in the project\'s settings.');
+})->with([
+    'admin' => [OrganisationRole::Admin, true],
+    'developer' => [OrganisationRole::Developer, false],
+]);
+
+test('the monitoring card also says where to set up log filters when only site watching is on', function () {
+    [$user, $organisation, $project, $repository] = liveSiteTeam(OrganisationRole::Admin);
+    $organisation->logConnections()->create(['provider' => 'logzio', 'region' => 'eu', 'credential' => 'logzio-token-abcdefghijklmnop', 'credential_hint' => 'mnop', 'verified_at' => now()]);
+    $repository->update(['watch_site' => true]);
+    $task = liveSiteTask($project, $repository);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()
+        ->assertSee('data-live-site="off"', false)
+        ->assertSee('Live site monitoring')
+        ->assertSee('data-logs-not-set-up', false)
+        ->assertSee('Set up log filters');
+});
+
+test('there is no set-up hint once the repository\'s log filters are linked, or when another team has Logz.io', function () {
+    [$user, $organisation, $project, $repository] = liveSiteTeam(OrganisationRole::Admin);
+    $task = liveSiteTask($project, $repository);
+    Organisation::factory()->create()->logConnections()->create(['provider' => 'logzio', 'region' => 'eu', 'credential' => 'logzio-token-abcdefghijklmnop', 'credential_hint' => 'mnop', 'verified_at' => now()]);
+
+    expect(app(TaskLiveSite::class)->logsNotSetUp($task))->toBeNull();
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-live-site', false);
+
+    $organisation->logConnections()->create(['provider' => 'logzio', 'region' => 'eu', 'credential' => 'logzio-token-abcdefghijklmnop', 'credential_hint' => 'mnop', 'verified_at' => now()]);
+    $repository->update(['log_provider' => 'logzio', 'log_scope' => 'env:production']);
+
+    expect(app(TaskLiveSite::class)->logsNotSetUp($task->fresh()))->toBeNull();
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Live server logs (Logz.io)')
+        ->assertDontSee('data-logs-not-set-up', false);
+});

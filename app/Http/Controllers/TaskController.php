@@ -156,6 +156,8 @@ class TaskController extends Controller
             'liveSite' => $this->liveSite->available($task) ? $this->liveSite->isOn($task) : null,
             'liveSiteLabel' => $this->liveSite->label($task),
             'liveSiteShortLabel' => $this->liveSite->shortLabel($task),
+            'logsNotSetUp' => $this->liveSite->logsNotSetUp($task),
+            'canSetUpLogs' => $request->user()->can('manageIntegrations', $project->organisation),
         ];
     }
 }

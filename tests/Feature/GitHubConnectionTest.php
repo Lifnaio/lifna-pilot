@@ -191,7 +191,7 @@ test('an admin can add a repository the installation can see', function () {
         ->assertOk()->assertSee('acme/shop')->assertSee('acme/blog');
 
     $this->post(route('projects.repositories.store', $project), ['source' => 'github:'.$installation->id.':7'])
-        ->assertRedirect(route('projects.show', $project));
+        ->assertRedirect(route('projects.repositories.index', $project));
 
     $repo = ProjectRepository::sole();
     expect($repo->full_name)->toBe('acme/shop')
@@ -252,7 +252,7 @@ test('removing a repository is audited', function () {
     $installation = GitHubInstallation::factory()->for($organisation)->create();
     $repo = ProjectRepository::factory()->for($project)->create(['github_installation_id' => $installation->id]);
 
-    $this->actingAs($user)->delete(route('projects.repositories.destroy', [$project, $repo]))->assertRedirect(route('projects.show', $project));
+    $this->actingAs($user)->delete(route('projects.repositories.destroy', [$project, $repo]))->assertRedirect(route('projects.repositories.index', $project));
 
     expect(ProjectRepository::count())->toBe(0)
         ->and(AuditEvent::where('action', 'project.repository.removed')->exists())->toBeTrue();

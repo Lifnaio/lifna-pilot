@@ -111,53 +111,7 @@
                 @endforeach
 
                 @forelse ($tickets as $ticket)
-                    {{-- The title keeps at least 14rem, so on a narrow screen the status and actions wrap below it instead of squeezing it away. --}}
-                    <div class="flex flex-wrap items-center gap-3 border-t border-slate-100 px-6 py-3 first:border-t-0" data-ticket="{{ $ticket['reference'] }}">
-                        <iconify-icon icon="{{ ['jira' => 'lucide:ticket', 'github' => 'lucide:github', 'gitlab' => 'lucide:gitlab'][$ticket['source']] }}" class="text-lg text-slate-400" title="{{ ['jira' => 'Jira', 'github' => 'GitHub', 'gitlab' => 'GitLab'][$ticket['source']] }}"></iconify-icon>
-                        <div class="min-w-0 flex-1 basis-56">
-                            <a href="{{ $ticket['url'] }}" target="_blank" rel="noopener" class="block truncate text-sm font-medium text-slate-800 hover:text-purple-700"
-                                @if ($ticket['source'] === 'jira') data-jira-preview="{{ route('projects.jira.preview', [$project, $ticket['key'], 'repository' => $repository->id]) }}" @endif>{{ $ticket['title'] }}</a>
-                            <p class="truncate text-xs text-slate-500">
-                                <span class="font-mono">{{ $ticket['source'] === 'jira' ? $ticket['reference'] : '#'.$ticket['number'] }}</span>
-                                @foreach ($ticket['details'] as $detail) · {{ $detail }} @endforeach
-                                @if ($ticket['updated']) · updated {{ $ticket['updated']->diffForHumans() }} @endif
-                            </p>
-                        </div>
-                        <x-lifna::badge :tone="$ticket['tone']">{{ $ticket['status'] }}</x-lifna::badge>
-                        @if ($ticket['task']?->isWaitingForPickup())
-                            <a href="{{ route('projects.tasks.show', [$project, $ticket['task_id']]) }}" @class([
-                                'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium',
-                                'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100' => $ticket['task']->needs_design !== null,
-                                'border-purple-200 bg-purple-50 text-purple-800 hover:bg-purple-100' => $ticket['task']->needs_design === null,
-                            ]) data-planned-ahead>
-                                <iconify-icon icon="{{ $ticket['task']->needs_design !== null ? 'lucide:pen-tool' : 'lucide:moon' }}"></iconify-icon>
-                                {{ $ticket['task']->needs_design !== null ? 'Needs design' : ($ticket['task']->status === \App\Models\Task::STATUS_PLAN_READY ? 'Plan ready' : 'Planning overnight') }}
-                            </a>
-                            <form method="POST" action="{{ route('projects.jira.store', $project) }}">
-                                @csrf
-                                <input type="hidden" name="repository_id" value="{{ $repository->id }}">
-                                <input type="hidden" name="key" value="{{ $ticket['key'] }}">
-                                <x-lifna::button size="sm" icon="lucide:hand">Pick up</x-lifna::button>
-                            </form>
-                        @elseif ($ticket['task'])
-                            <a href="{{ route('projects.tasks.show', [$project, $ticket['task_id']]) }}" class="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-medium text-purple-800 hover:bg-purple-100" title="Already a task">
-                                <iconify-icon icon="lucide:message-square-text"></iconify-icon> Task · {{ $ticket['task']->statusLabel() }}
-                            </a>
-                        @else
-                            <form method="POST" action="{{ match ($ticket['source']) { 'jira' => route('projects.jira.store', $project), 'gitlab' => route('projects.gitlab-issues.store', $project), default => route('projects.issues.store', $project) } }}" class="flex items-center gap-1">
-                                @csrf
-                                @if ($ticket['source'] === 'jira')
-                                    <input type="hidden" name="repository_id" value="{{ $repository->id }}">
-                                    <input type="hidden" name="key" value="{{ $ticket['key'] }}">
-                                @else
-                                    <input type="hidden" name="repository_id" value="{{ $ticket['repository_id'] }}">
-                                    <input type="hidden" name="number" value="{{ $ticket['number'] }}">
-                                @endif
-                                <x-lifna::button size="sm" icon="lucide:hand">Pick up</x-lifna::button>
-                                <x-lifna::button size="sm" variant="ghost" icon="lucide:moon" name="overnight" value="1" title="Pick up now and plan overnight at half price">Overnight</x-lifna::button>
-                            </form>
-                        @endif
-                    </div>
+                    @include('projects.partials.ticket-row')
                 @empty
                     @if ($errors === [])
                         <x-lifna::empty-state icon="lucide:circle-check" title="No tickets to pick up"
@@ -182,16 +136,6 @@
             @endif
         </div>
 
-        {{-- Filled by resources/js/ticket-preview.js; without JavaScript, ticket titles still open Jira. --}}
-        <dialog data-jira-preview-dialog aria-label="Ticket preview"
-            class="w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 shadow-2xl shadow-slate-950/20 backdrop:bg-slate-900/40">
-            <div class="relative max-h-[85vh] overflow-y-auto">
-                <button type="button" data-jira-preview-close aria-label="Close preview"
-                    class="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">
-                    <iconify-icon icon="lucide:x" class="text-xl"></iconify-icon>
-                </button>
-                <div data-jira-preview-content></div>
-            </div>
-        </dialog>
+        @include('projects.partials.ticket-preview-dialog')
     @endif
 </x-layouts.app>

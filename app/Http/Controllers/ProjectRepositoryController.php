@@ -18,6 +18,18 @@ class ProjectRepositoryController extends Controller
 {
     public function __construct(private readonly ProjectRepositoryService $repositories) {}
 
+    public function index(Request $request, Project $project): View
+    {
+        $this->authorize('view', $project);
+
+        return view('projects.repositories.index', [
+            'project' => $project,
+            'repositories' => $project->repositories()->orderBy('full_name')->with(['siteFindings' => fn ($query) => $query->open()->latest('opened_at')])->get(),
+            'canUpdate' => $request->user()->can('update', $project),
+            'canCreateTask' => $request->user()->can('createTask', $project),
+        ]);
+    }
+
     public function create(Request $request, Project $project, GitHubApp $github, GitLabClient $gitlab, GitLabConnectionService $connections): View
     {
         $this->authorize('update', $project);
@@ -88,7 +100,7 @@ class ProjectRepositoryController extends Controller
             }
         }
 
-        return redirect()->route('projects.show', $project)->with('status', "Added {$repository->full_name}.");
+        return redirect()->route('projects.repositories.index', $project)->with('status', "Added {$repository->full_name}.");
     }
 
     public function destroy(Request $request, Project $project, ProjectRepository $repository): RedirectResponse
@@ -97,6 +109,6 @@ class ProjectRepositoryController extends Controller
 
         $this->repositories->remove($repository, $request->user());
 
-        return redirect()->route('projects.show', $project)->with('status', "Removed {$repository->full_name}.");
+        return redirect()->route('projects.repositories.index', $project)->with('status', "Removed {$repository->full_name}.");
     }
 }

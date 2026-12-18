@@ -190,7 +190,7 @@ test('adding a GitLab project links it to the Pilot project and scans it', funct
     fakeGitLab();
 
     $this->actingAs($user)->post(route('projects.repositories.store', $project), ['source' => 'gitlab:git.drupalcode.org:77'])
-        ->assertRedirect(route('projects.show', $project));
+        ->assertRedirect(route('projects.repositories.index', $project));
 
     $repository = ProjectRepository::sole();
     expect($repository->isGitLab())->toBeTrue()
@@ -203,7 +203,7 @@ test('adding a GitLab project links it to the Pilot project and scans it', funct
         ->and($repository->fresh()->health_report['file_count'])->toBe(3)
         ->and(AuditEvent::where('action', 'project.repository.added')->value('metadata'))->toEqualCanonicalizing(['full_name' => 'project/pathauto_extra', 'host' => 'git.drupalcode.org']);
 
-    $this->get(route('projects.show', $project))->assertSee('project/pathauto_extra')->assertSee('lucide:gitlab', false);
+    $this->get(route('projects.repositories.index', $project))->assertSee('project/pathauto_extra')->assertSee('lucide:gitlab', false);
 
     $this->post(route('projects.repositories.store', $project), ['source' => 'gitlab:git.drupalcode.org:77'])
         ->assertSessionHasErrors(['gitlab_project_id' => 'That repository is already in this project.']);
@@ -251,7 +251,7 @@ test('removing your token is recorded, and the repositories it linked stop being
         ->and($repository->fresh()->gitlab_connection_id)->toBeNull()
         ->and(AuditEvent::where('action', 'gitlab.connection.removed')->value('metadata'))->toEqualCanonicalizing(['host' => 'git.drupalcode.org', 'token_hint' => '9911']);
 
-    $this->get(route('projects.show', $project))->assertSee('the GitLab token that linked it was removed');
+    $this->get(route('projects.repositories.index', $project))->assertSee('the GitLab token that linked it was removed');
 
     $result = app(RepositoryTools::class)->start($repository->fresh())->run('read_file', ['path' => 'README.md']);
     expect($result['error'])->toBeTrue()->and($result['content'])->toContain("Nobody's GitLab token is linked to project/pathauto_extra");

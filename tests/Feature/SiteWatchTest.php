@@ -301,7 +301,7 @@ test('open findings show on the project page with a check now button', function 
     SiteFinding::factory()->for($repository, 'repository')->create(['title' => 'An old problem', 'status' => SiteFinding::STATUS_RESOLVED]);
     fakeWatchedSite();
 
-    $this->actingAs($user)->get(route('projects.show', $project))
+    $this->actingAs($user)->get(route('projects.repositories.index', $project))
         ->assertOk()->assertSee('Live site · Auctioneer')->assertSee('Memory is nearly full on app')->assertDontSee('An old problem');
 
     $this->post(route('projects.repositories.watch.check', [$project, $repository]))->assertSessionHas('status', 'Checked the live site: nothing new.');
@@ -352,7 +352,7 @@ test('viewers can see findings but not act on them', function () {
     [$user, , $project, $repository] = watchTeam(OrganisationRole::Viewer);
     $finding = SiteFinding::factory()->for($repository, 'repository')->create();
 
-    $this->actingAs($user)->get(route('projects.show', $project))->assertSee($finding->title)->assertDontSee('Start a task');
+    $this->actingAs($user)->get(route('projects.repositories.index', $project))->assertSee($finding->title)->assertDontSee('Start a task');
     $this->post(route('projects.findings.task', [$project, $finding]))->assertForbidden();
     $this->post(route('projects.findings.dismiss', [$project, $finding]))->assertForbidden();
 });

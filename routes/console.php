@@ -28,3 +28,6 @@ Schedule::command('pilot:email-needs-you')->everyFiveMinutes()->withoutOverlappi
 
 // Repositories with site watching on have their live site's numbers checked against simple rules.
 Schedule::command('pilot:watch-sites')->everyFifteenMinutes()->withoutOverlapping();
+
+// Tasks whose ticket was finished outside Pilot are tidied away. Polled, like Jira comments, so no new webhook events or Atlassian scopes are needed.
+Schedule::command('pilot:archive-finished-tickets')->everyThirtyMinutes()->withoutOverlapping();

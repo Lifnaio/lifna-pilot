@@ -198,6 +198,8 @@ class PullRequestSync
             $fresh->update([
                 'status' => $merged ? Task::STATUS_MERGED : Task::STATUS_PR_CLOSED,
                 'merged_at' => $merged ? $at : null,
+                // Nothing is left to do once merged, so it leaves the task list; it can still be restored.
+                'archived_at' => $merged ? ($fresh->archived_at ?? now()) : $fresh->archived_at,
             ]);
 
             $who = $by ? " by @{$by}" : '';
@@ -209,7 +211,7 @@ class PullRequestSync
                 'role' => TaskMessage::ROLE_ASSISTANT,
                 'status' => TaskMessage::STATUS_COMPLETE,
                 'body' => $merged
-                    ? "{$name} was merged{$who}. This task is done."
+                    ? "{$name} was merged{$who}. This task is done, so Pilot has archived it. You can restore it from this page."
                         .($closesIssue ? ($gitlab ? " GitLab closes {$fresh->external_id} because the merge request said so." : " GitHub closes {$fresh->external_id} because the pull request said so.") : '')
                     : "{$name} was closed without merging{$who}. Reopen it on ".($gitlab ? 'GitLab' : 'GitHub').', or carry on in the chat to try a different approach.',
             ]);
@@ -218,6 +220,10 @@ class PullRequestSync
                 'pull_request' => $fresh->pull_request_number,
                 'by' => $by,
             ]));
+
+            if ($merged) {
+                $this->audit->record($fresh->project->organisation, null, 'task.archived', $fresh, ['title' => $fresh->title, 'automatic' => true]);
+            }
 
             return true;
         });

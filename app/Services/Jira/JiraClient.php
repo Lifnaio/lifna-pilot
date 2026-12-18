@@ -277,6 +277,25 @@ class JiraClient
     }
 
     /**
+     * The ticket's current status and its category (new, indeterminate or done), or null when the ticket
+     * is gone or this person can't see it.
+     *
+     * @return array{id: string, category: string}|null
+     */
+    public function status(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key): ?array
+    {
+        $response = $this->site($connection, $cloudId)->get('/rest/api/3/issue/'.rawurlencode($key), ['fields' => 'status']);
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        $status = $response->throw()->json('fields.status');
+
+        return isset($status['id']) ? ['id' => (string) $status['id'], 'category' => (string) ($status['statusCategory']['key'] ?? '')] : null;
+    }
+
+    /**
      * The moves Jira's workflow allows this person from the ticket's current status.
      *
      * @return list<array{id: string, to: string, to_name: string}>

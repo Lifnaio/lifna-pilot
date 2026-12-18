@@ -26,16 +26,24 @@ class Dashboard
 
         $open = Task::query()->pickedUp()->notArchived()->whereIn('project_id', $projectIds)
             ->whereNotIn('status', [...Task::FINISHED, Task::STATUS_COMMENT_POSTED])
-            ->with('latestMessage:id,task_id,role,status')->withSharedCount()
+            ->with(['latestMessage:id,task_id,role,status', 'creator:id,name'])->withSharedCount()
             ->latest('updated_at')->limit(500)->get()
             ->each(fn (Task $task) => $task->setRelation('project', $projects->firstWhere('id', $task->project_id)));
         $items = $this->attention->forUser($user, $open);
+
+        // Of the tasks waiting on this person, the ones they started or were added to come first.
+        $sharedWithYou = $open->isEmpty() ? collect() : Task::query()->whereIn('id', $open->pluck('id'))
+            ->whereHas('collaborators', fn ($query) => $query->whereKey($user->id))->pluck('id');
+        $waiting = $items->where('mine', true)
+            ->map(fn (array $item) => [...$item, 'yours' => $item['task']->created_by === $user->id || $sharedWithYou->contains($item['task']->id)])
+            ->sortByDesc('yours')->values();
 
         $canSeeSpend = $user->can('viewReports', $organisation);
         $spend = $canSeeSpend ? $this->spend->for($organisation, now()->startOfMonth(), now()) : null;
 
         return [
-            'waiting' => $items->where('mine', true)->take(8)->values(),
+            'waiting' => $waiting->take(8),
+            'waitingCount' => $waiting->count(),
             'active' => $items->where('mine', false)->take(8)->groupBy(fn ($item) => $item['state']['group']),
             'merged' => $tasks()->where('status', Task::STATUS_MERGED)->where('merged_at', '>=', now()->subDays(14))->latest('merged_at')->limit(5)->get(),
             'stats' => [
@@ -51,6 +59,7 @@ class Dashboard
             ] : null,
             'setup' => $user->can('manageIntegrations', $organisation) ? $this->setup($organisation, $projects) : [],
             'projects' => $projects->sortByDesc('updated_at')->take(5)->values(),
+            'pickUp' => $projects->isNotEmpty() && $user->can('createTask', $projects->first()),
         ];
     }
 

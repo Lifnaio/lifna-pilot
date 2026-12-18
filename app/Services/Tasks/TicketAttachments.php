@@ -40,7 +40,7 @@ class TicketAttachments
 
     private const TEXT_EXTENSIONS = ['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'xml', 'yml', 'yaml', 'log', 'sql', 'ini', 'html', 'htm'];
 
-    private const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+    public const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
     private Task $task;
 
@@ -95,7 +95,7 @@ class TicketAttachments
             return $this->error('You have opened as many files as one reply allows. Reply with what you have.');
         }
 
-        $kind = $this->kind($file['filename'], $file['mime_type']);
+        $kind = self::kind($file['filename'], $file['mime_type']);
 
         if ($kind === null) {
             return $this->error("Pilot can't read this type of file ({$file['filename']}). Ask the team for the parts that matter.");
@@ -177,7 +177,8 @@ class TicketAttachments
             .($canOpen ? 'Open the ones that matter with read_attachment before asking the team about them.' : 'You cannot open them in this reply; say which ones you would need to read.');
     }
 
-    private function kind(string $filename, string $mimeType): ?string
+    /** What a ticket file is, from its name and Jira's type, before downloading: pdf, image, docx, text or null. */
+    public static function kind(string $filename, string $mimeType): ?string
     {
         $extension = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
         $mimeType = strtolower($mimeType);

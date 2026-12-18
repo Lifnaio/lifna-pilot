@@ -7,15 +7,18 @@ use App\Models\Task;
 use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraNeedsReconnect;
+use App\Services\Tasks\AttachmentPreview;
 use App\Services\Tasks\JiraIssueImporter;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use InvalidArgumentException;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 
 class JiraIssueController extends Controller
 {
@@ -23,6 +26,7 @@ class JiraIssueController extends Controller
         private readonly JiraClient $jira,
         private readonly JiraConnectionService $connections,
         private readonly JiraIssueImporter $importer,
+        private readonly AttachmentPreview $attachments,
     ) {}
 
     public function index(Request $request, Project $project): View
@@ -164,6 +168,36 @@ class JiraIssueController extends Controller
         return back()->with(...($found
             ? ['status', 'Checked Jira for files.']
             : ['error', "{$task->external_id} wasn't found, or your Jira account can't see it."]));
+    }
+
+    /** One of the task's ticket files, for the task page to show in a dialog. Failures come back as text to show there. */
+    public function attachment(Request $request, Project $project, Task $task, string $attachment): Response
+    {
+        $this->authorize('view', $project);
+        abort_unless($task->source === Task::SOURCE_JIRA, 404);
+        $file = $task->attachment($attachment) ?? abort(404);
+
+        try {
+            $preview = $this->attachments->fetch($task, $file, $request->user());
+        } catch (InvalidArgumentException $e) {
+            return response($e->getMessage(), 422, ['Content-Type' => 'text/plain; charset=utf-8', 'X-Content-Type-Options' => 'nosniff']);
+        }
+
+        $name = str_replace(['/', '\\'], '-', $file['filename']);
+        $headers = [
+            'Content-Type' => $preview['type'],
+            'Content-Disposition' => HeaderUtils::makeDisposition(HeaderUtils::DISPOSITION_INLINE, $name, Str::ascii(str_replace('%', '-', $name)) ?: 'file'),
+            'X-Content-Type-Options' => 'nosniff',
+            // Pilot never keeps a copy of ticket files, and neither should the browser.
+            'Cache-Control' => 'private, no-store',
+        ];
+
+        // Browsers' PDF viewers need to run their own scripts; images and text never need any.
+        if ($preview['type'] !== 'application/pdf') {
+            $headers['Content-Security-Policy'] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'";
+        }
+
+        return response($preview['bytes'], 200, $headers);
     }
 
     /** The ticket preview the Tickets tab opens in a dialog: an HTML fragment, fetched as the person each time. */

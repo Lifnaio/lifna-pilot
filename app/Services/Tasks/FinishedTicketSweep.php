@@ -9,9 +9,8 @@ use App\Services\AuditLogger;
 use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
 use App\Services\GitLab\GitLabProvider;
-use App\Services\Jira\JiraApp;
-use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraNeedsReconnect;
+use App\Services\Jira\JiraTicketStatus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -19,15 +18,15 @@ use Throwable;
 /**
  * Archives tasks whose ticket someone has finished elsewhere: a Jira ticket in a Done status, or a GitHub or
  * GitLab issue that was closed, even when the pull request never merged. Nothing on GitHub, GitLab or Jira
- * is changed, and each task is archived this way only once, so a restored task stays restored.
+ * is changed, and each task is archived this way only once, so a restored task stays restored. Reading a Jira
+ * ticket also refreshes its status and assignee on the task, including on tasks that won't be archived.
  */
 class FinishedTicketSweep
 {
     public const REASON = 'ticket_finished';
 
     public function __construct(
-        private readonly JiraClient $jira,
-        private readonly JiraApp $jiraApp,
+        private readonly JiraTicketStatus $tickets,
         private readonly GitHubApp $github,
         private readonly GitLabClient $gitlab,
         private readonly GitLabProvider $gitlabRepositories,
@@ -43,13 +42,8 @@ class FinishedTicketSweep
             ->whereIn('source', [Task::SOURCE_JIRA, Task::SOURCE_GITHUB_ISSUE, Task::SOURCE_GITLAB_ISSUE])
             ->whereNotNull('external_id')
             ->notArchived()
-            // Merged tasks archive themselves; an agent mid-change would carry on pushing to a hidden task.
-            ->whereNotIn('status', [Task::STATUS_MERGED, Task::STATUS_IMPLEMENTING])
-            ->whereNotExists(fn ($query) => $query->from('audit_events')
-                ->whereColumn('audit_events.subject_id', 'tasks.id')
-                ->where('audit_events.subject_type', (new Task)->getMorphClass())
-                ->where('audit_events.action', 'task.archived')
-                ->where('audit_events.metadata->reason', self::REASON))
+            // Merged tasks archive themselves.
+            ->where('status', '!=', Task::STATUS_MERGED)
             ->with('project.organisation', 'repository.installation', 'creator')
             ->chunkById(100, function ($tasks) use (&$archived) {
                 foreach ($tasks as $task) {
@@ -77,21 +71,21 @@ class FinishedTicketSweep
             return false;
         }
 
-        return $finished !== null && $this->archive($task, $finished);
+        return $finished !== null && ! $this->archivedBefore($task) && $this->archive($task, $finished);
+    }
+
+    private function archivedBefore(Task $task): bool
+    {
+        return AuditEvent::query()
+            ->where('subject_type', $task->getMorphClass())->where('subject_id', $task->id)
+            ->where('action', 'task.archived')
+            ->get(['metadata'])->contains(fn (AuditEvent $event) => ($event->metadata['reason'] ?? null) === self::REASON);
     }
 
     /** "marked done in Jira" when a person finished the ticket, otherwise null. */
     private function jiraDone(Task $task): ?string
     {
-        $organisation = $task->project->organisation;
-
-        if (! $organisation->hasJiraSite()) {
-            return null;
-        }
-
-        $picker = $task->creator;
-        $connection = $this->jiraApp->actor($organisation, $picker && $picker->can('view', $task->project) ? $picker : null);
-        $status = $connection ? $this->jira->status($connection, $organisation->jira_cloud_id, $task->external_id) : null;
+        $status = $this->tickets->refresh($task);
 
         if ($status === null || $status['category'] !== 'done') {
             return null;
@@ -149,6 +143,7 @@ class FinishedTicketSweep
         return DB::transaction(function () use ($task, $what): bool {
             $fresh = Task::query()->lockForUpdate()->find($task->id);
 
+            // An agent mid-change would carry on pushing to a hidden task.
             if (! $fresh || $fresh->isArchived() || in_array($fresh->status, [Task::STATUS_MERGED, Task::STATUS_IMPLEMENTING], true)) {
                 return false;
             }

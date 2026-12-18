@@ -135,7 +135,11 @@
                                                     <span class="sr-only">(shared)</span>
                                                 @endif
                                             </span>
-                                            <span class="block truncate text-xs text-slate-500">{{ $state['label'] }}</span>
+                                            @if ($state['reason'] === 'someone_else')
+                                                <span class="flex items-center gap-1 truncate text-xs text-slate-500" data-with-someone-else><iconify-icon icon="lucide:user-round" class="flex-shrink-0" aria-hidden="true"></iconify-icon><span class="truncate">{{ $state['label'] }}</span></span>
+                                            @else
+                                                <span class="block truncate text-xs text-slate-500">{{ $state['label'] }}</span>
+                                            @endif
                                         </span>
                                     </a>
                                 @empty

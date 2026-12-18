@@ -137,7 +137,7 @@ class JiraProjectLinks
     {
         $clean = [];
 
-        foreach (array_keys(JiraProjectLink::STAGES) as $stage) {
+        foreach (JiraProjectLink::MOVE_STAGES as $stage) {
             $id = (string) ($moves[$stage] ?? '');
 
             if (preg_match(JiraIssueImporter::STATUS_NUMBER_PATTERN, $id) === 1) {

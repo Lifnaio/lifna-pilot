@@ -246,7 +246,7 @@ test('status moves and pull request comments run as the Pilot app, and the audit
     [$picker, $organisation, $project] = appTeam();
     installApp();
     useApp($organisation, $picker);
-    $project->jiraLinks()->create(['jira_project_key' => 'SHOP', 'purpose' => JiraProjectLink::PURPOSE_WORK, 'status_moves' => ['pr_opened' => '10002'], 'comment_on_pull_request' => true]);
+    $project->jiraLinks()->create(['jira_project_key' => 'SHOP', 'purpose' => JiraProjectLink::PURPOSE_WORK, 'status_moves' => ['uat' => '10002'], 'comment_on_pull_request' => true]);
     $task = appTask($project, $picker);
     $task->update(['pull_request_url' => 'https://github.com/acme/shop/pull/5']);
     Http::fake([
@@ -258,6 +258,7 @@ test('status moves and pull request comments run as the Pilot app, and the audit
     ]);
 
     app(JiraFollowThrough::class)->move($task, JiraProjectLink::STAGE_PR_OPENED);
+    app(JiraFollowThrough::class)->moveToUat($task, $picker);
 
     Http::assertSentCount(4);
     Http::assertNotSent(fn (Request $r) => $r->header('Authorization')[0] !== 'Bearer app-token');

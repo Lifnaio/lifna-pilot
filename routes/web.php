@@ -139,6 +139,7 @@ Route::middleware('auth')->group(function () {
     Route::delete('/projects/{project}/tasks/{task}/collaborators/{collaborator}', [TaskCollaboratorController::class, 'destroy'])->scopeBindings()->name('projects.tasks.collaborators.destroy');
     Route::put('/projects/{project}/tasks/{task}/live-site', [TaskLiveSiteController::class, 'update'])->scopeBindings()->name('projects.tasks.live-site');
     Route::post('/projects/{project}/tasks/{task}/jira', [TaskJiraController::class, 'store'])->scopeBindings()->name('projects.tasks.jira');
+    Route::post('/projects/{project}/tasks/{task}/jira/uat', [TaskJiraController::class, 'uat'])->scopeBindings()->name('projects.tasks.jira.uat');
     Route::post('/projects/{project}/tasks/{task}/archive', [TaskArchiveController::class, 'store'])->scopeBindings()->name('projects.tasks.archive');
     Route::delete('/projects/{project}/tasks/{task}/archive', [TaskArchiveController::class, 'destroy'])->scopeBindings()->name('projects.tasks.restore');
     Route::post('/projects/{project}/tasks/{task}/retry', [TaskMessageController::class, 'retry'])->scopeBindings()->name('projects.tasks.retry');

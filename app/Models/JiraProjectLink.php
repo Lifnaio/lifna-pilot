@@ -123,14 +123,25 @@ class JiraProjectLink extends Model
 
     public const STAGE_COMMENT_POSTED = 'comment_posted';
 
+    /** Reached only when a person presses Move to UAT on the task: testers decide when a change is ready for them, not a pull request event. */
+    public const STAGE_UAT = 'uat';
+
     /** In the order a task reaches them, which is also the order Pilot refuses to move a ticket backwards in. */
     public const STAGES = [
         self::STAGE_PICKED_UP => 'Picked up',
         self::STAGE_PLAN_APPROVED => 'Plan approved',
         self::STAGE_PR_OPENED => 'Pull request opened',
         self::STAGE_MERGED => 'Pull request merged',
+        self::STAGE_UAT => 'Moved to UAT',
         self::STAGE_COMMENT_POSTED => 'Reply posted to Jira',
     ];
+
+    /**
+     * The only stages a ticket's status can follow. Plan approval, pull requests and merges no longer move tickets on
+     * their own: picking up is the one automatic move for changes, and UAT waits for a person's click. Statuses saved
+     * for other stages before this are ignored.
+     */
+    public const MOVE_STAGES = [self::STAGE_PICKED_UP, self::STAGE_UAT, self::STAGE_COMMENT_POSTED];
 
     /**
      * The stages a ticket from this Jira project can reach: triage tasks never get a plan or a pull request.
@@ -141,7 +152,17 @@ class JiraProjectLink extends Model
     {
         return $this->purpose === self::PURPOSE_SUPPORT
             ? [self::STAGE_PICKED_UP, self::STAGE_COMMENT_POSTED]
-            : [self::STAGE_PICKED_UP, self::STAGE_PLAN_APPROVED, self::STAGE_PR_OPENED, self::STAGE_MERGED];
+            : [self::STAGE_PICKED_UP, self::STAGE_PLAN_APPROVED, self::STAGE_PR_OPENED, self::STAGE_MERGED, self::STAGE_UAT];
+    }
+
+    /**
+     * The stages whose status can be chosen for this Jira project.
+     *
+     * @return list<string>
+     */
+    public function moveStages(): array
+    {
+        return array_values(array_intersect($this->stages(), self::MOVE_STAGES));
     }
 
     /**
@@ -154,7 +175,7 @@ class JiraProjectLink extends Model
         $saved = is_array($this->status_moves) ? $this->status_moves : [];
         $moves = [];
 
-        foreach (array_keys(self::STAGES) as $stage) {
+        foreach (self::MOVE_STAGES as $stage) {
             if (isset($saved[$stage]) && preg_match('/^[1-9][0-9]{0,17}$/', (string) $saved[$stage])) {
                 $moves[$stage] = (string) $saved[$stage];
             }
@@ -166,7 +187,7 @@ class JiraProjectLink extends Model
     /** The Jira status for a stage, or null when this Jira project leaves tickets alone at that stage. */
     public function statusFor(string $stage): ?string
     {
-        return in_array($stage, $this->stages(), true) ? ($this->statusMoves()[$stage] ?? null) : null;
+        return in_array($stage, $this->moveStages(), true) ? ($this->statusMoves()[$stage] ?? null) : null;
     }
 
     public function commentsOnPullRequest(): bool

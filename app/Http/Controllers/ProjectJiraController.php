@@ -35,7 +35,7 @@ class ProjectJiraController extends Controller
             "links.{$id}.*.trigger" => ['nullable', Rule::in(JiraProjectLink::TRIGGERS)],
             "links.{$id}.*.pickup_statuses" => ['sometimes', 'array', 'max:'.JiraProjectLink::MAX_HIDDEN_STATUSES],
             "links.{$id}.*.pickup_statuses.*" => ['string', 'regex:'.JiraIssueImporter::STATUS_NUMBER_PATTERN],
-            "links.{$id}.*.moves" => ['sometimes', 'array:'.implode(',', array_keys(JiraProjectLink::STAGES))],
+            "links.{$id}.*.moves" => ['sometimes', 'array:'.implode(',', JiraProjectLink::MOVE_STAGES)],
             "links.{$id}.*.moves.*" => ['nullable', 'string', 'regex:'.JiraIssueImporter::STATUS_NUMBER_PATTERN],
             "links.{$id}.*.comment_on_pr" => ['sometimes', 'boolean'],
             "links.{$id}.*.comment_on_plan" => ['sometimes', 'boolean'],

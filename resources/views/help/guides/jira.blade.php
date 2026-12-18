@@ -24,7 +24,7 @@
 <p>Under <strong>Send tickets to a repository by label</strong>, list Jira labels against each repository. A ticket with one of those labels goes to that repository, whether it was picked up by hand or automatically. Tickets with none of the labels go to the repository you choose.</p>
 
 <h2>Move tickets on as the task progresses</h2>
-<p>Under <strong>Update the Jira ticket as the task moves on</strong>, choose a status for each stage, such as <strong>Plan approved</strong> or <strong>Pull request opened</strong>. Every stage starts as <strong>Leave as it is</strong>. You can also have Pilot comment on the ticket with the pull request link.</p>
+<p>Under <strong>Update the Jira ticket as the task moves on</strong>, choose a status for <strong>Picked up</strong> and for the <strong>Move to UAT button</strong>. Both start as <strong>Leave as it is</strong>. Picking a ticket up is the only move Pilot makes on its own. Once a task has a pull request, people who can approve plans get a <strong>Move to UAT</strong> button on the task, which moves the ticket for testers and can post the plan's test steps. You can also have Pilot comment on the ticket with the pull request link.</p>
 <p>Moves and comments are made as the person who picked the ticket up, and follow your Jira workflow's own rules. Pilot never moves a ticket backwards. If something can't be done, the task carries on and its chat says what didn't happen.</p>
 
 <h2>Triage support tickets</h2>

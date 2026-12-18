@@ -36,7 +36,16 @@ class UpdateUserProfileInformation implements UpdatesUserProfileInformation
             return;
         }
 
+        // A new address has to be confirmed again before it can be used to connect anything.
+        if ($emailChanged) {
+            $user->email_verified_at = null;
+        }
+
         $user->save();
+
+        if ($emailChanged && ! $user->hasVerifiedEmail()) {
+            $user->sendEmailVerificationNotification();
+        }
 
         $this->audit->record($user, 'account.profile_updated', ['fields' => $changed]);
     }

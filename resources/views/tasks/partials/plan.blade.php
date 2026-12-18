@@ -62,7 +62,7 @@
                             @csrf
                             <label for="note-{{ $plan->id }}" class="sr-only">What should change?</label>
                             <textarea id="note-{{ $plan->id }}" name="note" rows="3" required maxlength="5000" placeholder="What should change? The agent will revise the plan."
-                                class="block w-full rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent"></textarea>
+                                class="block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent"></textarea>
                             <x-lifna::button size="sm" variant="secondary" icon="lucide:send">Send to the agent</x-lifna::button>
                         </form>
                     </details>

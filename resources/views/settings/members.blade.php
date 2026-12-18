@@ -22,7 +22,7 @@
                         <x-lifna::field-error :messages="$errors->get('email')" />
                     </div>
                     <label for="invite-role" class="sr-only">Role</label>
-                    <select id="invite-role" name="role" class="rounded-control border-line-strong py-2 text-sm shadow-surface focus:border-accent focus:ring-accent">
+                    <select id="invite-role" name="role" class="rounded-control border-line-control py-2 text-sm shadow-surface focus:border-accent focus:ring-accent">
                         @foreach ($roles as $option)
                             @continue($option === \App\Enums\OrganisationRole::Owner && $myRole !== \App\Enums\OrganisationRole::Owner)
                             <option value="{{ $option->value }}" @selected(old('role', 'developer') === $option->value)>{{ $option->label() }}</option>
@@ -91,7 +91,7 @@
                                 <label for="role-{{ $member->id }}" class="sr-only">Role for {{ $member->name }}</label>
                                 <select id="role-{{ $member->id }}" name="role"
                                     data-auto-submit @if ($isMe) data-confirm="Change your own role? You will no longer be an owner of this team." @endif
-                                    class="rounded-control border-line-strong py-1.5 text-sm shadow-surface focus:border-accent focus:ring-accent">
+                                    class="rounded-control border-line-control py-1.5 text-sm shadow-surface focus:border-accent focus:ring-accent">
                                     @foreach ($roles as $option)
                                         @continue($option === \App\Enums\OrganisationRole::Owner && $myRole !== \App\Enums\OrganisationRole::Owner)
                                         <option value="{{ $option->value }}" @selected($option === $role)>{{ $option->label() }}</option>
@@ -147,7 +147,7 @@
                                 <li>
                                     <label class="flex cursor-pointer items-center gap-3 py-2.5">
                                         <input type="checkbox" name="approvers[]" value="{{ $candidate->id }}" @checked($candidate->membership->approves_plans)
-                                            class="rounded border-line-strong text-accent-fg focus:ring-accent">
+                                            class="rounded border-line-control text-accent-fg focus:ring-accent">
                                         <span class="min-w-0 flex-1">
                                             <span class="block truncate text-sm font-medium text-fg">{{ $candidate->name }}</span>
                                             <span class="block truncate text-xs text-fg-muted">{{ $candidate->membership->role->label() }} · {{ $candidate->email }}</span>

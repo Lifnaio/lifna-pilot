@@ -60,7 +60,7 @@
         @elseif ($message->isFromJira())
             {{-- Comments on the Jira ticket, shown apart from the team's own messages. --}}
             <div class="flex gap-3" data-jira-activity>
-                <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-info text-fg-inverse"><iconify-icon icon="lucide:ticket" class="text-sm"></iconify-icon></span>
+                <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-info-solid text-info-on"><iconify-icon icon="lucide:ticket" class="text-sm"></iconify-icon></span>
                 <div class="min-w-0 flex-1">
                     <p class="text-xs text-fg-muted"><span class="font-medium text-fg-muted">Jira</span> · {{ $message->created_at->diffForHumans() }}</p>
                     <div class="mt-1 rounded-card rounded-tl-sm bg-subtle px-4 py-3 text-sm leading-relaxed text-fg ring-1 ring-line
@@ -91,7 +91,7 @@
             </div>
         @else
             <div class="flex gap-3" @if ($loop->last) id="latest" @endif>
-                <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-accent text-fg-inverse"><iconify-icon icon="lucide:sparkles" class="text-sm"></iconify-icon></span>
+                <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-accent-solid text-accent-on"><iconify-icon icon="lucide:sparkles" class="text-sm"></iconify-icon></span>
                 <div class="min-w-0 flex-1">
                     <p class="text-xs text-fg-muted"><span class="font-medium text-fg-muted">Pilot agent</span> · {{ $message->created_at->diffForHumans() }}</p>
                     @if ($message->isPending())

@@ -19,7 +19,7 @@
                 <textarea id="description" name="description" rows="3" maxlength="2000"
                     @class([
                         'block w-full rounded-control text-sm shadow-surface',
-                        'border-line-strong focus:border-accent focus:ring-accent' => ! $errors->has('description'),
+                        'border-line-control focus:border-accent focus:ring-accent' => ! $errors->has('description'),
                         'border-danger-line focus:border-danger focus:ring-danger' => $errors->has('description'),
                     ])>{{ old('description') }}</textarea>
                 <x-lifna::field-error :messages="$errors->get('description')" />

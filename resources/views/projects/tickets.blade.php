@@ -18,7 +18,7 @@
             <form method="GET" action="{{ route('projects.tickets', $project) }}" class="flex flex-wrap items-end gap-3" data-ticket-filters>
                 <div>
                     <x-lifna::label for="source">Source</x-lifna::label>
-                    <select id="source" name="source" class="rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
+                    <select id="source" name="source" class="rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                         @foreach (\App\Services\Tasks\TicketBacklog::SOURCES as $value => $label)
                             <option value="{{ $value }}" @selected($filters['source'] === $value)>{{ $label }}</option>
                         @endforeach
@@ -27,7 +27,7 @@
                 @if ($canSeeAll)
                     <div>
                         <x-lifna::label for="scope">Show</x-lifna::label>
-                        <select id="scope" name="scope" class="rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
+                        <select id="scope" name="scope" class="rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                             <option value="mine" @selected($filters['scope'] === 'mine')>Assigned to me</option>
                             <option value="all" @selected($filters['scope'] === 'all')>Everyone's tickets</option>
                         </select>
@@ -35,7 +35,7 @@
                 @endif
                 <div>
                     <x-lifna::label for="status">Status</x-lifna::label>
-                    <select id="status" name="status" class="rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
+                    <select id="status" name="status" class="rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                         <optgroup label="General">
                             @foreach (\App\Services\Tasks\TicketBacklog::STATUSES as $value => $label)
                                 <option value="{{ $value }}" @selected($filters['status'] === $value)>{{ $label }}</option>
@@ -61,7 +61,7 @@
                 @if ($repositories->count() > 1)
                     <div>
                         <x-lifna::label for="repository">{{ $repositories->contains(fn ($option) => $option->jiraLabels() !== []) ? 'Repository when no label matches' : 'Repository for Jira tickets' }}</x-lifna::label>
-                        <select id="repository" name="repository" class="rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
+                        <select id="repository" name="repository" class="rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                             @foreach ($repositories as $option)
                                 <option value="{{ $option->id }}" @selected($option->id === $repository->id)>{{ $option->full_name }}</option>
                             @endforeach
@@ -70,7 +70,7 @@
                 @endif
                 @include('jira.partials.saved-filters', ['statusNames' => collect($jiraStatuses)->flatten(1)->pluck('name', 'id')->all(), 'on' => $filters['use_saved']])
                 <label class="mb-2 inline-flex items-center gap-2 text-sm text-fg-muted">
-                    <input type="checkbox" name="hide_imported" value="1" @checked($filters['hide_imported']) class="rounded border-line-strong text-accent-fg focus:ring-accent"> Hide tickets already picked up
+                    <input type="checkbox" name="hide_imported" value="1" @checked($filters['hide_imported']) class="rounded border-line-control text-accent-fg focus:ring-accent"> Hide tickets already picked up
                 </label>
                 <x-lifna::button variant="secondary" icon="lucide:filter">Filter</x-lifna::button>
             </form>

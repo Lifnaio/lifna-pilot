@@ -30,7 +30,7 @@
                         <textarea id="body" name="body" rows="22" required maxlength="{{ \App\Services\Repositories\RepositoryNotes::MAX_CHARS }}"
                             @class([
                                 'block w-full rounded-control font-mono text-sm shadow-surface',
-                                'border-line-strong focus:border-accent focus:ring-accent' => ! $errors->has('body'),
+                                'border-line-control focus:border-accent focus:ring-accent' => ! $errors->has('body'),
                                 'border-danger-line focus:border-danger focus:ring-danger' => $errors->has('body'),
                             ])>{{ old('body', $current?->body) }}</textarea>
                         <x-lifna::field-error :messages="$errors->get('body')" />

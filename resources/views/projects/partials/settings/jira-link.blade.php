@@ -4,7 +4,7 @@
 <div @class(['group/link space-y-3 rounded-control px-4 py-3', 'border border-line has-[[data-remove]:checked]:opacity-50' => $link])>
     <div class="flex flex-wrap items-center gap-3">
         @if ($jiraProjects !== [])
-            <select name="{{ $field }}[key]" aria-label="Jira project" class="min-w-0 flex-1 rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
+            <select name="{{ $field }}[key]" aria-label="Jira project" class="min-w-0 flex-1 rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                 @unless ($link)
                     <option value="">Choose a Jira project</option>
                 @endunless
@@ -20,7 +20,7 @@
         @endif
         @if ($link)
             <label class="inline-flex items-center gap-1.5 text-sm text-fg-muted">
-                <input type="checkbox" name="{{ $field }}[remove]" value="1" data-remove class="rounded border-line-strong text-danger-fg focus:ring-danger">
+                <input type="checkbox" name="{{ $field }}[remove]" value="1" data-remove class="rounded border-line-control text-danger-fg focus:ring-danger">
                 Remove
             </label>
         @endif
@@ -92,7 +92,7 @@
                         'hidden group-has-[[data-purpose-support]:checked]/link:flex' => ! $forWork,
                     ]) data-stage="{{ $stage }}">
                         <span class="w-40 shrink-0">{{ $stageLabel }}</span>
-                        <select name="{{ $field }}[moves][{{ $stage }}]" class="min-w-0 flex-1 rounded-control border-line-strong py-1 text-sm sm:max-w-xs shadow-surface focus:border-accent focus:ring-accent">
+                        <select name="{{ $field }}[moves][{{ $stage }}]" class="min-w-0 flex-1 rounded-control border-line-control py-1 text-sm sm:max-w-xs shadow-surface focus:border-accent focus:ring-accent">
                             <option value="">Leave as it is</option>
                             @foreach ($statuses as $status)
                                 <option value="{{ $status['id'] }}" @selected(($moves[$stage] ?? null) === $status['id'])>Move to {{ $status['name'] }}</option>
@@ -114,22 +114,22 @@
             <p class="text-xs text-fg-muted">Save first, then choose which statuses to move tickets to.</p>
         @endif
         <label class="flex items-start gap-2 text-sm text-fg-muted group-has-[[data-purpose-support]:checked]/link:hidden">
-            <input type="checkbox" name="{{ $field }}[comment_on_pr]" value="1" @checked($link?->comment_on_pull_request) class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
+            <input type="checkbox" name="{{ $field }}[comment_on_pr]" value="1" @checked($link?->comment_on_pull_request) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
             <span>Comment on the ticket with the pull request link when one opens</span>
         </label>
         <label class="flex items-start gap-2 text-sm text-fg-muted group-has-[[data-purpose-support]:checked]/link:hidden">
-            <input type="checkbox" name="{{ $field }}[comment_on_plan]" value="1" @checked($link?->comment_on_plan_approved) class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
+            <input type="checkbox" name="{{ $field }}[comment_on_plan]" value="1" @checked($link?->comment_on_plan_approved) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
             <span>Comment with the plan once someone approves it</span>
         </label>
         <label class="flex items-start gap-2 text-sm text-fg-muted group-has-[[data-purpose-support]:checked]/link:hidden">
-            <input type="checkbox" name="{{ $field }}[comment_test_steps]" value="1" @checked($link?->comment_test_steps) class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
+            <input type="checkbox" name="{{ $field }}[comment_test_steps]" value="1" @checked($link?->comment_test_steps) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
             <span>Comment with plain-English test steps when someone moves the ticket to UAT</span>
         </label>
     </fieldset>
 
     <div class="group space-y-1.5 text-sm text-fg-muted">
         <label class="flex items-start gap-2">
-            <input type="checkbox" name="{{ $field }}[pickup]" value="1" @checked($link?->pickup_by) data-pickup class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
+            <input type="checkbox" name="{{ $field }}[pickup]" value="1" @checked($link?->pickup_by) data-pickup class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
             <span>Pick up tickets automatically <span class="text-fg-muted">(skipping hidden statuses)</span></span>
         </label>
         @php($trigger = $link?->pickupTrigger() ?? \App\Models\JiraProjectLink::TRIGGER_LABEL)
@@ -169,7 +169,7 @@
         </div>
         {{-- Overnight planning only means something once pickup is on, so it stays out of the way until then. --}}
         <label class="ml-6 hidden items-start gap-2 group-has-[[data-pickup]:checked]:flex">
-            <input type="checkbox" name="{{ $field }}[overnight]" value="1" @checked($link?->pickup_overnight) class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
+            <input type="checkbox" name="{{ $field }}[overnight]" value="1" @checked($link?->pickup_overnight) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
             <span>Plan them overnight at half price <span class="text-fg-muted">(slower, but costs less)</span></span>
         </label>
         @if ($link && ($blocker = $pickupBlockers[$link->id] ?? null))
@@ -185,7 +185,7 @@
     <fieldset class="group/ahead space-y-1.5 text-sm text-fg-muted group-has-[[data-purpose-support]:checked]/link:hidden" data-plan-ahead>
         <legend class="mb-1.5 text-xs font-medium text-fg-muted">Automations</legend>
         <label class="flex items-start gap-2">
-            <input type="checkbox" name="{{ $field }}[plan_ahead]" value="1" @checked($link?->plan_ahead_by) data-plan-ahead-on class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
+            <input type="checkbox" name="{{ $field }}[plan_ahead]" value="1" @checked($link?->plan_ahead_by) data-plan-ahead-on class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
             <span>Plan To Do tickets overnight <span class="text-fg-muted">(each ticket once, at half price, ready for whoever picks it up)</span></span>
         </label>
         <div class="ml-6 hidden space-y-1.5 group-has-[[data-plan-ahead-on]:checked]/ahead:block">
@@ -195,7 +195,7 @@
                 <span>tickets a night</span>
             </div>
             <label class="flex items-start gap-2">
-                <input type="checkbox" name="{{ $field }}[plan_ahead_comment]" value="1" @checked($link?->plan_ahead_comment) class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
+                <input type="checkbox" name="{{ $field }}[plan_ahead_comment]" value="1" @checked($link?->plan_ahead_comment) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
                 <span>Comment on the ticket with the draft plan <span class="text-fg-muted">(marked as not yet approved)</span></span>
             </label>
             <p class="text-xs text-fg-muted">Claude flags tickets that need design first instead of planning them, and Pilot labels them <span class="font-mono">{{ config('pilot.jira.plan_ahead.design_label') }}</span> in Jira.</p>

@@ -45,7 +45,7 @@
 
             <div>
                 <x-lifna::label for="workflow_id">Workflow</x-lifna::label>
-                <select id="workflow_id" name="workflow_id" class="block w-full max-w-sm rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
+                <select id="workflow_id" name="workflow_id" class="block w-full max-w-sm rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                     <option value="">Team default ({{ $defaultWorkflow->name }})</option>
                     @foreach ($workflows->where('is_default', false) as $workflow)
                         <option value="{{ $workflow->id }}" @selected((string) old('workflow_id', $repository->workflow_id) === (string) $workflow->id)>{{ $workflow->name }}</option>
@@ -62,7 +62,7 @@
                 <legend class="mb-1 block text-sm font-medium text-fg-muted">When a pull request is merged</legend>
                 <label class="inline-flex items-start gap-2 text-sm text-fg-muted">
                     <input type="hidden" name="close_issue_on_merge" value="0">
-                    <input type="checkbox" name="close_issue_on_merge" value="1" @checked(old('close_issue_on_merge', $repository->close_issue_on_merge)) class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
+                    <input type="checkbox" name="close_issue_on_merge" value="1" @checked(old('close_issue_on_merge', $repository->close_issue_on_merge)) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
                     <span>Close the GitHub issue it came from. Pilot writes <code>Closes #12</code> in the pull request, so GitHub closes the issue when a person merges. Turned off, Pilot writes <code>Refs #12</code> and the issue stays open.</span>
                 </label>
                 <p class="mt-1 text-xs text-fg-muted">Either way, the task is marked done and leaves the sidebar once the pull request merges.</p>

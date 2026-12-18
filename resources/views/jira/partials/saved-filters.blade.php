@@ -2,7 +2,7 @@
 @if ($savedLinks->isNotEmpty())
     <label class="mb-2 inline-flex items-center gap-2 text-sm text-fg-muted" data-saved-filters>
         <input type="hidden" name="use_saved" value="0">
-        <input type="checkbox" name="use_saved" value="1" @checked($on) class="rounded border-line-strong text-accent-fg focus:ring-accent">
+        <input type="checkbox" name="use_saved" value="1" @checked($on) class="rounded border-line-control text-accent-fg focus:ring-accent">
         <span>
             Use saved filters
             <span class="text-fg-muted">({{ $savedLinks->map(function ($link) use ($statusNames) {

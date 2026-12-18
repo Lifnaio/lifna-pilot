@@ -1096,10 +1096,10 @@ test('the Fix and push button turns green when checks pass and red when they fai
     $page = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('data-fix-and-push-checks="'.$shown.'"', false);
 
-    $colour ? $page->assertSee($colour, false) : $page->assertDontSee('!bg-success', false)->assertDontSee('Checks failed on pull request #7', false);
+    $colour ? $page->assertSee($colour, false) : $page->assertDontSee('!bg-success-solid', false)->assertDontSee('Checks failed on pull request #7', false);
 })->with([
-    'passing' => [Task::CHECKS_PASSING, 'passing', '!bg-success'],
-    'failing' => [Task::CHECKS_FAILING, 'failing', 'bg-danger'],
+    'passing' => [Task::CHECKS_PASSING, 'passing', '!bg-success-solid'],
+    'failing' => [Task::CHECKS_FAILING, 'failing', 'bg-danger-solid'],
     'running' => [Task::CHECKS_PENDING, 'unknown', null],
     'unreadable' => [Task::CHECKS_UNREADABLE, 'unknown', null],
     'not yet known' => [null, 'unknown', null],

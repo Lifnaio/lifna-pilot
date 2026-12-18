@@ -94,7 +94,7 @@
                             <div>
                                 <x-lifna::label for="watch_log_level-{{ $repository->id }}">Log entries that count</x-lifna::label>
                                 @php($level = $mine ? old('watch_log_level') : $repository->watch_log_level)
-                                <select id="watch_log_level-{{ $repository->id }}" name="watch_log_level" class="block w-full rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
+                                <select id="watch_log_level-{{ $repository->id }}" name="watch_log_level" class="block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                                     <option value="warning" @selected($level === 'warning')>Warnings and above</option>
                                     <option value="error" @selected($level === 'error')>Errors and above</option>
                                     <option value="critical" @selected($level === 'critical')>Critical only</option>
@@ -103,7 +103,7 @@
                             <div>
                                 <x-lifna::label for="watch_sensitivity-{{ $repository->id }}">Sensitivity</x-lifna::label>
                                 @php($sensitivity = $mine ? old('watch_sensitivity') : $repository->watch_sensitivity)
-                                <select id="watch_sensitivity-{{ $repository->id }}" name="watch_sensitivity" class="block w-full rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
+                                <select id="watch_sensitivity-{{ $repository->id }}" name="watch_sensitivity" class="block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                                     <option value="low" @selected($sensitivity === 'low')>Low: only clear problems</option>
                                     <option value="normal" @selected($sensitivity === 'normal')>Normal</option>
                                     <option value="high" @selected($sensitivity === 'high')>High: raise problems earlier</option>

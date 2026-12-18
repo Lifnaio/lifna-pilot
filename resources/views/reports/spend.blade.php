@@ -11,7 +11,7 @@
     <form method="GET" action="{{ route('reports.spend') }}" class="mb-6 flex flex-wrap items-end gap-3">
         <div>
             <x-lifna::label for="period">Period</x-lifna::label>
-            <select id="period" name="period" data-auto-submit class="block rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
+            <select id="period" name="period" data-auto-submit class="block rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                 @foreach ($periods as $key => $label)
                     <option value="{{ $key }}" @selected($period === $key)>{{ $label }}</option>
                 @endforeach
@@ -19,7 +19,7 @@
         </div>
         <div>
             <x-lifna::label for="project">Project</x-lifna::label>
-            <select id="project" name="project" data-auto-submit class="block rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
+            <select id="project" name="project" data-auto-submit class="block rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                 <option value="">All projects</option>
                 @foreach ($projects as $project)
                     <option value="{{ $project->id }}" @selected($projectId === $project->id)>{{ $project->name }}</option>
@@ -131,7 +131,7 @@
                 </div>
                 <label class="inline-flex items-start gap-2 text-sm text-fg-muted">
                     <input type="hidden" name="pause_at_budget" value="0">
-                    <input type="checkbox" name="pause_at_budget" value="1" @checked(old('pause_at_budget', $organisation->pause_at_budget)) class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
+                    <input type="checkbox" name="pause_at_budget" value="1" @checked(old('pause_at_budget', $organisation->pause_at_budget)) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
                     <span>Pause the agent when the budget is reached. New replies and builds wait until next month or until the budget is raised. Work already running finishes.</span>
                 </label>
                 <div><x-lifna::button>Save budget</x-lifna::button></div>

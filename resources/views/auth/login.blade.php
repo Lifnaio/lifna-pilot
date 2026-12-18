@@ -23,7 +23,7 @@
                 <x-lifna::field-error :messages="$errors->get('password')" />
             </div>
             <label class="flex items-center gap-2 text-sm text-fg-muted">
-                <input type="checkbox" name="remember" class="rounded border-line-strong text-accent-fg focus:ring-accent">
+                <input type="checkbox" name="remember" class="rounded border-line-control text-accent-fg focus:ring-accent">
                 Keep me signed in
             </label>
             <x-lifna::button class="w-full">Sign in</x-lifna::button>

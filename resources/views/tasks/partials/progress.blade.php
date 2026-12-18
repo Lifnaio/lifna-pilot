@@ -22,7 +22,7 @@
                         'bg-fg text-fg-inverse' => $state === 'done',
                         'bg-surface text-accent-fg ring-2 ring-accent' => $state === 'current',
                         'bg-warning-soft text-warning-fg ring-2 ring-warning' => $state === 'waiting',
-                        'bg-danger text-fg-inverse' => $state === 'failed',
+                        'bg-danger-solid text-danger-on' => $state === 'failed',
                         'bg-surface text-fg-subtle ring-1 ring-line-strong' => $state === 'upcoming',
                     ])>
                         @if ($state === 'done')

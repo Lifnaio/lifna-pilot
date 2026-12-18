@@ -37,7 +37,7 @@
         <form method="POST" action="{{ route('projects.tasks.collaborators.store', [$project, $task]) }}" class="mt-4 space-y-2">
             @csrf
             <label for="collaborator" class="sr-only">Add someone from your team</label>
-            <select id="collaborator" name="user_id" required class="block w-full rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
+            <select id="collaborator" name="user_id" required class="block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                 <option value="">Add someone…</option>
                 @foreach ($shareCandidates as $candidate)
                     <option value="{{ $candidate->id }}">{{ $candidate->name }}</option>

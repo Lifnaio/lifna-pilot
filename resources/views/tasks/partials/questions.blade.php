@@ -30,7 +30,7 @@
                     @foreach ($question['options'] as $j => $option)
                         <label class="flex cursor-pointer items-start gap-3 rounded-card px-3 py-2.5 ring-1 ring-line hover:bg-subtle has-[:checked]:bg-accent-soft has-[:checked]:ring-2 has-[:checked]:ring-accent">
                             <input type="radio" name="answers[{{ $i }}][choice]" value="{{ $j }}" class="peer sr-only" @checked(old("answers.{$i}.choice") === (string) $j)>
-                            <span class="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-control bg-subtle text-[11px] font-semibold text-fg-muted peer-checked:bg-accent peer-checked:text-fg-inverse">{{ $j + 1 }}</span>
+                            <span class="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-control bg-subtle text-[11px] font-semibold text-fg-muted peer-checked:bg-accent-solid peer-checked:text-accent-on">{{ $j + 1 }}</span>
                             <span class="min-w-0 flex-1">
                                 <span class="flex flex-wrap items-center gap-2 text-sm font-medium text-fg">
                                     {{ $option['label'] }}
@@ -48,7 +48,7 @@
                     <div class="group rounded-card ring-1 ring-line has-[:checked]:bg-accent-soft has-[:checked]:ring-2 has-[:checked]:ring-accent">
                         <label class="flex cursor-pointer items-start gap-3 rounded-card px-3 py-2.5 hover:bg-subtle group-has-[:checked]:hover:bg-transparent">
                             <input type="radio" name="answers[{{ $i }}][choice]" value="{{ \App\Services\Tasks\AgentQuestions::OTHER }}" class="peer sr-only" data-other-choice @checked(old("answers.{$i}.choice") === \App\Services\Tasks\AgentQuestions::OTHER)>
-                            <span class="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-control bg-subtle text-fg-muted peer-checked:bg-accent peer-checked:text-fg-inverse"><iconify-icon icon="lucide:pencil" class="text-[11px]"></iconify-icon></span>
+                            <span class="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-control bg-subtle text-fg-muted peer-checked:bg-accent-solid peer-checked:text-accent-on"><iconify-icon icon="lucide:pencil" class="text-[11px]"></iconify-icon></span>
                             <span class="min-w-0 flex-1 text-sm font-medium text-fg">Something else</span>
                         </label>
                         <div class="hidden px-3 pb-3 pl-11 group-has-[:checked]:block">

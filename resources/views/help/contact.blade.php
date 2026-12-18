@@ -23,7 +23,7 @@
                     <input type="hidden" name="page_url" value="{{ old('page_url', $from) }}">
                     <div>
                         <x-lifna::label for="topic">What's it about?</x-lifna::label>
-                        <select id="topic" name="topic" required class="block w-full rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
+                        <select id="topic" name="topic" required class="block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                             @foreach ($topics as $value => $label)
                                 <option value="{{ $value }}" @selected(old('topic') === $value)>{{ $label }}</option>
                             @endforeach
@@ -41,7 +41,7 @@
                             placeholder="What were you trying to do, and what happened? A link to the task or project helps."
                             @class([
                                 'block w-full rounded-control text-sm shadow-surface',
-                                'border-line-strong focus:border-accent focus:ring-accent' => ! $errors->has('body'),
+                                'border-line-control focus:border-accent focus:ring-accent' => ! $errors->has('body'),
                                 'border-danger-line focus:border-danger focus:ring-danger' => $errors->has('body'),
                             ])>{{ old('body') }}</textarea>
                         <x-lifna::field-error :messages="$errors->get('body')" />

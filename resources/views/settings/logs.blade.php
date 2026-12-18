@@ -25,7 +25,7 @@
                     @method('PUT')
                     <div>
                         <x-lifna::label for="region-{{ $key }}">Region</x-lifna::label>
-                        <select id="region-{{ $key }}" name="region" required class="mt-1 block w-full rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
+                        <select id="region-{{ $key }}" name="region" required class="mt-1 block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                             @foreach ($provider->regions() as $code => $label)
                                 <option value="{{ $code }}" @selected(old('region', $connection?->region) === $code)>{{ $label }}</option>
                             @endforeach

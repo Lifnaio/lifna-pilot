@@ -10,7 +10,7 @@
         @if ($shareCandidates->count() > 6)
             <label for="add-person-search" class="sr-only">Find a teammate</label>
             <input id="add-person-search" type="search" placeholder="Find a teammate…" autocomplete="off" data-add-person-search
-                class="mb-1 block w-full rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
+                class="mb-1 block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
         @endif
         <ul class="max-h-64 overflow-y-auto">
             @foreach ($shareCandidates as $candidate)

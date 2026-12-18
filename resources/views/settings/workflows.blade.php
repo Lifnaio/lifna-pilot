@@ -68,7 +68,7 @@
                                 <p class="text-sm text-fg-muted">The agent asks any questions it needs and writes a plan. Choose how detailed plans are under <a href="{{ route('settings.ai') }}" class="font-medium text-accent-fg hover:underline">AI providers</a>.</p>
                                 <label class="mt-2 flex items-start gap-2 text-sm text-fg-muted">
                                     <input type="hidden" name="live_site" value="0">
-                                    <input type="checkbox" name="live_site" value="1" @checked($settings->liveSite) class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
+                                    <input type="checkbox" name="live_site" value="1" @checked($settings->liveSite) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
                                     <span>Turn on live server logs and monitoring for every new task, so the agent can search the site's error logs and read what site watching has seen, where the repository has them set up.</span>
                                 </label>
                                 <p class="mt-1 pl-6 text-xs text-fg-muted">Off by default: anyone working on a task can turn it on from the task's sidebar when it's needed.</p>
@@ -90,17 +90,17 @@
                                 <div class="space-y-2 text-sm text-fg-muted">
                                     <label class="flex items-start gap-2">
                                         <input type="hidden" name="answer_reviews" value="0">
-                                        <input type="checkbox" name="answer_reviews" value="1" @checked($settings->answerReviews) class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
+                                        <input type="checkbox" name="answer_reviews" value="1" @checked($settings->answerReviews) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
                                         <span>Answer reviews and comments from people with write access. Any change it suggests is a new plan that needs approval.</span>
                                     </label>
                                     <label class="flex items-start gap-2">
                                         <input type="hidden" name="fix_failed_checks" value="0">
-                                        <input type="checkbox" name="fix_failed_checks" value="1" @checked($settings->fixFailedChecks) class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
+                                        <input type="checkbox" name="fix_failed_checks" value="1" @checked($settings->fixFailedChecks) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
                                         <span>Fix failed checks on its own, without waiting for approval, and keep going until they pass.</span>
                                     </label>
                                     <label class="flex items-start gap-2">
                                         <input type="hidden" name="resolve_conflicts" value="0">
-                                        <input type="checkbox" name="resolve_conflicts" value="1" @checked($settings->resolveConflicts) class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
+                                        <input type="checkbox" name="resolve_conflicts" value="1" @checked($settings->resolveConflicts) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
                                         <span>Resolve merge conflicts on its own, once per commit. Turned off, people can still ask it to from the task.</span>
                                     </label>
                                 </div>
@@ -111,7 +111,7 @@
                                 <p class="text-sm font-medium text-fg">UAT</p>
                                 <label class="mt-1 flex items-start gap-2 text-sm text-fg-muted">
                                     <input type="hidden" name="uat" value="0">
-                                    <input type="checkbox" name="uat" value="1" @checked($settings->uat) class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
+                                    <input type="checkbox" name="uat" value="1" @checked($settings->uat) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
                                     <span>Someone tests the change before it's done</span>
                                 </label>
                                 <div class="mt-2 flex flex-wrap gap-4 pl-6 text-sm text-fg-muted">

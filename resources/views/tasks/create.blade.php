@@ -21,7 +21,7 @@
                     placeholder="Describe the change, the bug or the question. The agent will ask about anything that's unclear before it plans."
                     @class([
                         'block w-full rounded-control text-sm shadow-surface',
-                        'border-line-strong focus:border-accent focus:ring-accent' => ! $errors->has('description'),
+                        'border-line-control focus:border-accent focus:ring-accent' => ! $errors->has('description'),
                         'border-danger-line focus:border-danger focus:ring-danger' => $errors->has('description'),
                     ])>{{ old('description') }}</textarea>
                 <x-lifna::field-error :messages="$errors->get('description')" />
@@ -34,7 +34,7 @@
                 </div>
                 <div>
                     <x-lifna::label for="repository_id">Repository</x-lifna::label>
-                    <select id="repository_id" name="repository_id" class="block w-full rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
+                    <select id="repository_id" name="repository_id" class="block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                         @forelse ($repositories as $repository)
                             <option value="{{ $repository->id }}" @selected((string) old('repository_id') === (string) $repository->id)>{{ $repository->full_name }}</option>
                         @empty
@@ -45,7 +45,7 @@
                 </div>
             </div>
             <label class="flex items-start gap-3 rounded-control border border-line px-4 py-3 text-sm has-[:checked]:border-accent-line has-[:checked]:bg-accent-soft">
-                <input type="checkbox" name="overnight" value="1" @checked(old('overnight')) class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
+                <input type="checkbox" name="overnight" value="1" @checked(old('overnight')) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
                 <span>
                     <span class="flex items-center gap-1.5 font-medium text-fg"><iconify-icon icon="lucide:moon"></iconify-icon> Plan overnight at half price</span>
                     <span class="block text-fg-muted">The agent's first reply goes through Anthropic's batch service. It costs half as much and is usually ready within a few hours, always within a day. You can switch to an instant reply at any time.</span>

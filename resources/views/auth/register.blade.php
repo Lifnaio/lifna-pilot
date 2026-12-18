@@ -17,7 +17,7 @@
                         'team' => ['A team', 'A shared workspace for an agency or company. You\'ll be the owner.', 'lucide:users-round'],
                     ] as $value => [$label, $hint, $icon])
                         <label class="flex cursor-pointer items-start gap-3 rounded-card px-3 py-2.5 ring-1 ring-line hover:bg-subtle has-[:checked]:bg-accent-soft has-[:checked]:ring-2 has-[:checked]:ring-accent">
-                            <input type="radio" name="account_type" id="account_{{ $value }}" value="{{ $value }}" @checked($accountType === $value) class="mt-1 border-line-strong text-accent-fg focus:ring-accent">
+                            <input type="radio" name="account_type" id="account_{{ $value }}" value="{{ $value }}" @checked($accountType === $value) class="mt-1 border-line-control text-accent-fg focus:ring-accent">
                             <span>
                                 <span class="flex items-center gap-1.5 text-sm font-semibold text-fg">
                                     <iconify-icon icon="{{ $icon }}" class="text-base text-fg-subtle"></iconify-icon>{{ $label }}

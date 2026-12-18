@@ -36,8 +36,8 @@
             {{-- Brand and collapse --}}
             <div class="flex items-center justify-between gap-1 px-3 pb-2 pt-3 group-data-[collapsed=true]/sidebar:flex-col group-data-[collapsed=true]/sidebar:px-2">
                 <a href="{{ route('dashboard') }}" class="flex min-w-0 items-center gap-2 rounded-control px-1">
-                    <x-lifna::logo product="Pilot" class="group-data-[collapsed=true]/sidebar:hidden" />
-                    <x-lifna::logo :wordmark="false" product="Pilot" class="hidden group-data-[collapsed=true]/sidebar:inline-flex" />
+                    <x-lifna::logo product="pilot" class="group-data-[collapsed=true]/sidebar:hidden" />
+                    <x-lifna::logo :wordmark="false" product="pilot" class="hidden group-data-[collapsed=true]/sidebar:inline-flex" />
                 </a>
                 <button type="button" data-sidebar-collapse aria-controls="sidebar" aria-expanded="true" aria-label="Collapse sidebar"
                     class="hidden h-9 w-9 items-center justify-center rounded-control text-fg-subtle transition-colors hover:bg-subtle hover:text-fg lg:flex">

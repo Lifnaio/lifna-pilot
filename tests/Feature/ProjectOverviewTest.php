@@ -54,7 +54,7 @@ test('repositories, their health and the live site are on their own tab', functi
         ->assertOk()
         ->assertSee('acme/shop')
         ->assertSee('Repository health · acme/shop')
-        ->assertSee('onsubmit="return confirm(', false)
+        ->assertSee('data-confirm="Remove acme/shop from this project?', false)
         ->assertSee(route('projects.repositories.create', $project), false);
 });
 

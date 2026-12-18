@@ -11,7 +11,7 @@
     <form method="GET" action="{{ route('reports.spend') }}" class="mb-6 flex flex-wrap items-end gap-3">
         <div>
             <x-lifna::label for="period">Period</x-lifna::label>
-            <select id="period" name="period" onchange="this.form.submit()" class="block rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+            <select id="period" name="period" data-auto-submit class="block rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
                 @foreach ($periods as $key => $label)
                     <option value="{{ $key }}" @selected($period === $key)>{{ $label }}</option>
                 @endforeach
@@ -19,7 +19,7 @@
         </div>
         <div>
             <x-lifna::label for="project">Project</x-lifna::label>
-            <select id="project" name="project" onchange="this.form.submit()" class="block rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+            <select id="project" name="project" data-auto-submit class="block rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
                 <option value="">All projects</option>
                 @foreach ($projects as $project)
                     <option value="{{ $project->id }}" @selected($projectId === $project->id)>{{ $project->name }}</option>

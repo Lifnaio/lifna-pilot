@@ -28,6 +28,11 @@
                             <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-slate-400"></iconify-icon>{{ $repository->full_name }}
                             <x-lifna::badge :tone="$on ? 'success' : 'neutral'">{{ $on ? 'Set up' : 'Not set up' }}</x-lifna::badge>
                         </h3>
+                        @if (! $on && $repository->log_provider === null && $repository->log_scope !== null)
+                            <div class="mb-4" data-log-filters-unused>
+                                <x-lifna::alert tone="warning">These filters were kept from before but aren't in use, so the agent can't search this repository's logs. Press Save filters to use them again.</x-lifna::alert>
+                            </div>
+                        @endif
                         <form method="POST" action="{{ route('projects.repositories.logs', [$project, $repository]) }}" class="space-y-4">
                             @csrf
                             @method('PUT')

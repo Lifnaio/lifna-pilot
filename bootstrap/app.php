@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureNotBlocked;
 use App\Http\Middleware\RecordLastSeen;
+use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -16,6 +17,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Changing a password signs out every other browser, so a stolen session ends with it.
         $middleware->authenticateSessions();
+        // Global rather than web-only, so error pages and webhook replies get the headers too.
+        $middleware->append(SecurityHeaders::class);
         $middleware->appendToGroup('web', EnsureNotBlocked::class);
         $middleware->appendToGroup('web', RecordLastSeen::class);
     })

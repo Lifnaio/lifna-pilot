@@ -403,3 +403,20 @@ test('a token Logz.io stops accepting comes back to the agent as a message, not 
     expect($result['error'])->toBeTrue()->and($result['content'])->toContain('replace it in Logs settings')
         ->and(AuditEvent::where('action', 'logs.searched')->count())->toBe(0);
 });
+
+test('filters kept while Logz.io is unlinked from a repository are flagged as not in use until saved again', function () {
+    [$user, $organisation, $project, $repository] = logsTeam();
+    connectLogzio($organisation);
+    $repository->update(['log_scope' => 'type:whisky AND env:live', 'log_errors' => 'severity:fatal']);
+
+    $this->actingAs($user)->get(route('projects.settings', $project))
+        ->assertOk()
+        ->assertSee('Not set up')
+        ->assertSee('value="type:whisky AND env:live"', false)
+        ->assertSee('data-log-filters-unused', false)
+        ->assertSee('These filters were kept from before');
+
+    turnOnLogs($repository);
+
+    $this->get(route('projects.settings', $project))->assertDontSee('data-log-filters-unused', false);
+});

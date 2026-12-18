@@ -20,7 +20,7 @@
                             <p class="truncate text-emerald-800">{{ $organisation->jira_site_url }} · {{ $linkedCount }} {{ \Illuminate\Support\Str::plural('person', $linkedCount) }} linked</p>
                         </div>
                         @can('manageIntegrations', $organisation)
-                            <form method="POST" action="{{ route('settings.jira.site.destroy') }}" onsubmit="return confirm('Disconnect Jira? Everyone in this team will need to link their Atlassian account again. Imported tasks stay.')">
+                            <form method="POST" action="{{ route('settings.jira.site.destroy') }}" data-confirm="Disconnect Jira? Everyone in this team will need to link their Atlassian account again. Imported tasks stay.">
                                 @csrf
                                 @method('DELETE')
                                 <x-lifna::button variant="ghost" size="sm" icon="lucide:unplug">Disconnect</x-lifna::button>

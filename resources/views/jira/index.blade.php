@@ -35,7 +35,7 @@
                     <x-lifna::label for="jira-project">Jira project</x-lifna::label>
                     @if ($jiraProjects !== [])
                         {{-- Submits straight away so the Status list below shows this project's own workflow. --}}
-                        <select id="jira-project" name="jira_project" onchange="this.form.submit()" class="max-w-56 rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                        <select id="jira-project" name="jira_project" data-auto-submit class="max-w-56 rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
                             <option value="" @selected($filters['jira_project'] === '')>All projects</option>
                             @php($linked = collect($jiraProjects)->filter(fn ($option) => in_array($option['key'], $linkedKeys, true)))
                             @if ($linked->isNotEmpty())

@@ -30,7 +30,7 @@
             <textarea id="jira-comment-{{ $comment->id }}" name="body" rows="8" maxlength="20000" required
                 class="block w-full border-0 px-4 py-3 text-sm leading-relaxed text-slate-800 focus:ring-0">{{ old('body', $comment->body) }}</textarea>
             <div class="flex flex-wrap items-center gap-3 border-t border-slate-100 bg-slate-50 px-4 py-3">
-                <x-lifna::button size="sm" icon="lucide:send" onclick="return confirm('Post this comment to {{ $task->external_id }} as you? It is added as an internal note.')">Post to Jira</x-lifna::button>
+                <x-lifna::button size="sm" icon="lucide:send" data-confirm="Post this comment to {{ $task->external_id }} as you? It is added as an internal note.">Post to Jira</x-lifna::button>
                 <p class="text-xs text-slate-500">Edit it first if you like. It's posted as you, as an internal note on service desk tickets.</p>
             </div>
         </form>

@@ -8,15 +8,15 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     {{-- Browsers that support it start loading a page while the pointer rests on its link, so the click
          itself is near instant. Links that sign in, connect an app or open a file are left alone. --}}
+    <script type="speculationrules" nonce="{{ Vite::cspNonce() }}">
     @verbatim
-    <script type="speculationrules">
         {"prefetch": [{"source": "document", "eagerness": "moderate", "where": {"and": [
             {"href_matches": "/*"},
             {"not": {"href_matches": ["/logout", "/login/*", "/github/*", "/invitations/*", "/*/callback", "/*/*/callback", "/*/*/*/callback", "/projects/*/tasks/*/images/*"]}},
             {"not": {"selector_matches": "[data-no-prefetch], [target=_blank], [download]"}}
         ]}}]}
-    </script>
     @endverbatim
+    </script>
 </head>
 <body class="min-h-screen bg-canvas font-sans text-slate-900 antialiased">
     <div class="flex min-h-screen">
@@ -228,7 +228,7 @@
             </div>
         </aside>
         {{-- Runs before first paint so a collapsed sidebar doesn't flash open on every page load. --}}
-        <script>
+        <script nonce="{{ Vite::cspNonce() }}">
             document.getElementById('sidebar').dataset.collapsed = localStorage.getItem('pilot-sidebar-collapsed') === 'true' ? 'true' : 'false';
         </script>
 

@@ -24,7 +24,7 @@
         "@laravel/multiplex": "^0.4.1"
     },
     "dependencies": {
-        "@iconify-json/lucide": "^1.2.165",
+        "@iconify-json/lucide": "^1.2.166",
         "iconify-icon": "^3.0.5"
     }
 }

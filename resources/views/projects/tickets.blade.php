@@ -51,6 +51,10 @@
                     </select>
                 </div>
                 <div>
+                    <x-lifna::label for="text">Search</x-lifna::label>
+                    <x-lifna::input id="text" name="text" type="search" :value="$filters['text']" placeholder="Words in the ticket" maxlength="100" class="w-56" />
+                </div>
+                <div>
                     <x-lifna::label for="label">Label</x-lifna::label>
                     <x-lifna::input id="label" name="label" type="search" :value="$filters['label']" placeholder="For example AUC" maxlength="100" class="w-40" />
                 </div>
@@ -167,13 +171,13 @@
             </x-lifna::card>
 
             @if ($more['gitlab'] ?? false)
-                <p class="text-right text-xs text-slate-500">Only the 50 most recently updated GitLab issues of each repository are shown. Use the label filter to find older ones.</p>
+                <p class="text-right text-xs text-slate-500">Only the 50 most recently updated GitLab issues of each repository are shown. Search or filter by label to find older ones.</p>
             @endif
 
             @if (($more['jira'] ?? false) || ($more['github'] ?? false))
                 <div class="flex justify-end gap-2 text-sm">
                     @if ($more['jira'] ?? false)
-                        <x-lifna::button size="sm" variant="ghost" icon-right="lucide:chevron-right" :href="route('projects.jira.index', [$project, 'scope' => $filters['scope']])">More Jira tickets</x-lifna::button>
+                        <x-lifna::button size="sm" variant="ghost" icon-right="lucide:chevron-right" :href="route('projects.jira.index', array_filter([$project, 'scope' => $filters['scope'], 'text' => $filters['text']]))">More Jira tickets</x-lifna::button>
                     @endif
                     @if ($more['github'] ?? false)
                         <x-lifna::button size="sm" variant="ghost" icon-right="lucide:chevron-right" :href="route('projects.issues.index', $project)">More GitHub issues</x-lifna::button>

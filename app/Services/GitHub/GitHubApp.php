@@ -188,6 +188,33 @@ class GitHubApp
         return ['issues' => $issues, 'more' => count($batch) === 50];
     }
 
+    /**
+     * Open issues in one repository whose title or body has every word typed, through GitHub's issue search.
+     *
+     * @param  list<string>  $labels
+     * @return array{issues: list<array{number: int, title: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string}>, more: bool}
+     */
+    public function searchIssues(int $installationId, string $fullName, string $text, ?string $assignee = null, array $labels = []): array
+    {
+        // Each word is quoted, and quotes and colons are dropped, so typed text can't add a qualifier such as repo: or OR.
+        $words = array_filter(preg_split('/\s+/', str_replace(['"', '\\', ':'], ' ', $text)) ?: [], fn ($word) => $word !== '');
+        $query = implode(' ', [
+            "repo:{$fullName}", 'is:issue', 'is:open', 'in:title,body',
+            ...($assignee ? ["assignee:{$assignee}"] : []),
+            ...array_map(fn ($label) => 'label:"'.str_replace(['"', '\\'], '', $label).'"', $labels),
+            ...array_map(fn ($word) => "\"{$word}\"", $words),
+        ]);
+
+        $response = $this->repo($installationId)
+            ->get('/search/issues', ['q' => $query, 'sort' => 'updated', 'order' => 'desc', 'per_page' => 50])
+            ->throw();
+
+        return [
+            'issues' => collect($response->json('items', []))->map(fn (array $issue) => $this->issueSummary($issue))->values()->all(),
+            'more' => (int) $response->json('total_count', 0) > 50,
+        ];
+    }
+
     /** @return array{number: int, title: string, body: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string}|null */
     public function issue(int $installationId, string $fullName, int $number): ?array
     {

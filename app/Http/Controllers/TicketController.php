@@ -26,6 +26,7 @@ class TicketController extends Controller
             'scope' => $canSeeAll && $request->query('scope') === 'all' ? 'all' : 'mine',
             'status' => (string) $request->query('status'),
             'label' => Str::limit(trim((string) $request->query('label')), 100, ''),
+            'text' => Str::limit(Str::squish((string) $request->query('text')), 100, ''),
             'hide_imported' => $request->boolean('hide_imported'),
             'use_saved' => ! $request->query->has('use_saved') || $request->boolean('use_saved'),
         ];

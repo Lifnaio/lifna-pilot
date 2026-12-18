@@ -8,16 +8,16 @@
     "packages": [
         {
             "name": "anthropic-ai/sdk",
-            "version": "v1.20.0",
+            "version": "v1.21.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/anthropics/anthropic-sdk-php.git",
-                "reference": "c7167257bce7b9ace950ae42a7975713a08dc59e"
+                "reference": "f90ac38bb40b21c3282082eef40bac71919411bd"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/anthropics/anthropic-sdk-php/zipball/c7167257bce7b9ace950ae42a7975713a08dc59e",
-                "reference": "c7167257bce7b9ace950ae42a7975713a08dc59e",
+                "url": "https://api.github.com/repos/anthropics/anthropic-sdk-php/zipball/f90ac38bb40b21c3282082eef40bac71919411bd",
+                "reference": "f90ac38bb40b21c3282082eef40bac71919411bd",
                 "shasum": ""
             },
             "require": {
@@ -67,9 +67,9 @@
             "description": "Anthropic PHP SDK",
             "support": {
                 "issues": "https://github.com/anthropics/anthropic-sdk-php/issues",
-                "source": "https://github.com/anthropics/anthropic-sdk-php/tree/v1.20.0"
+                "source": "https://github.com/anthropics/anthropic-sdk-php/tree/v1.21.0"
             },
-            "time": "2026-12-10T18:12:18+00:00"
+            "time": "2026-12-14T20:11:09+00:00"
         },
         {
             "name": "aws/aws-crt-php",
@@ -2347,16 +2347,16 @@
         },
         {
             "name": "laravel/framework",
-            "version": "v13.46.0",
+            "version": "v13.47.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/laravel/framework.git",
-                "reference": "7129f8a374a0fa604800440050edb827a3d9113e"
+                "reference": "bc2c3c7b9b24767c9b70616a4071e4f007288797"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/laravel/framework/zipball/7129f8a374a0fa604800440050edb827a3d9113e",
-                "reference": "7129f8a374a0fa604800440050edb827a3d9113e",
+                "url": "https://api.github.com/repos/laravel/framework/zipball/bc2c3c7b9b24767c9b70616a4071e4f007288797",
+                "reference": "bc2c3c7b9b24767c9b70616a4071e4f007288797",
                 "shasum": ""
             },
             "require": {
@@ -2393,7 +2393,7 @@
                 "psr/simple-cache": "^1.0 || ^2.0 || ^3.0",
                 "ramsey/uuid": "^4.7",
                 "symfony/console": "^7.4.0 || ^8.0.0",
-                "symfony/error-handler": "^7.4.0 || ^8.0.0",
+                "symfony/error-handler": "^7.4.14 || ^8.0.14",
                 "symfony/finder": "^7.4.0 || ^8.0.0",
                 "symfony/http-foundation": "^7.4.0 || ^8.0.0",
                 "symfony/http-kernel": "^7.4.0 || ^8.0.0",
@@ -2576,7 +2576,7 @@
                 "issues": "https://github.com/laravel/framework/issues",
                 "source": "https://github.com/laravel/framework"
             },
-            "time": "2026-12-08T15:33:02+00:00"
+            "time": "2026-12-15T13:58:42+00:00"
         },
         {
             "name": "laravel/passkeys",
@@ -2835,16 +2835,16 @@
         },
         {
             "name": "league/commonmark",
-            "version": "2.10.12",
+            "version": "2.10.15",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thephpleague/commonmark.git",
-                "reference": "a5f8f142e6c17e01da2a1df5b4da00488cc77f47"
+                "reference": "6834fd5fd833f721fdfe2786b91a06516a47acd9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thephpleague/commonmark/zipball/a5f8f142e6c17e01da2a1df5b4da00488cc77f47",
-                "reference": "a5f8f142e6c17e01da2a1df5b4da00488cc77f47",
+                "url": "https://api.github.com/repos/thephpleague/commonmark/zipball/6834fd5fd833f721fdfe2786b91a06516a47acd9",
+                "reference": "6834fd5fd833f721fdfe2786b91a06516a47acd9",
                 "shasum": ""
             },
             "require": {
@@ -2932,13 +2932,9 @@
                 {
                     "url": "https://github.com/colinodell",
                     "type": "github"
-                },
-                {
-                    "url": "https://tidelift.com/funding/github/packagist/league/commonmark",
-                    "type": "tidelift"
                 }
             ],
-            "time": "2026-12-10T23:24:15+00:00"
+            "time": "2026-12-18T04:09:16+00:00"
         },
         {
             "name": "league/config",
@@ -3673,16 +3669,16 @@
         },
         {
             "name": "monolog/monolog",
-            "version": "3.13.0",
+            "version": "3.14.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Seldaek/monolog.git",
-                "reference": "1f5f55bb4a9a230ff6d8a4ceccea31d10b0142ac"
+                "reference": "e371dd283fca4d46506428fef72ba85f49b60530"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Seldaek/monolog/zipball/1f5f55bb4a9a230ff6d8a4ceccea31d10b0142ac",
-                "reference": "1f5f55bb4a9a230ff6d8a4ceccea31d10b0142ac",
+                "url": "https://api.github.com/repos/Seldaek/monolog/zipball/e371dd283fca4d46506428fef72ba85f49b60530",
+                "reference": "e371dd283fca4d46506428fef72ba85f49b60530",
                 "shasum": ""
             },
             "require": {
@@ -3695,7 +3691,7 @@
             "require-dev": {
                 "aws/aws-sdk-php": "^3.0",
                 "doctrine/couchdb": "~1.0@dev",
-                "elasticsearch/elasticsearch": "^7 || ^8",
+                "elasticsearch/elasticsearch": "^7 || ^8 || ^9",
                 "ext-json": "*",
                 "graylog2/gelf-php": "^1.4.2 || ^2.0",
                 "guzzlehttp/guzzle": "^7.4.5",
@@ -3707,10 +3703,10 @@
                 "phpstan/phpstan-deprecation-rules": "^2",
                 "phpstan/phpstan-strict-rules": "^2",
                 "phpunit/phpunit": "^10.5.17 || ^11.0.7",
-                "predis/predis": "^1.1 || ^2",
+                "predis/predis": "^1.1 || ^2 || ^3",
                 "psr/clock": "^1.0",
                 "rollbar/rollbar": "^4.0",
-                "ruflin/elastica": "^7 || ^8",
+                "ruflin/elastica": "^7 || ^8 || ^9",
                 "symfony/mailer": "^5.4 || ^6",
                 "symfony/mime": "^5.4 || ^6"
             },
@@ -3762,7 +3758,7 @@
             ],
             "support": {
                 "issues": "https://github.com/Seldaek/monolog/issues",
-                "source": "https://github.com/Seldaek/monolog/tree/3.13.0"
+                "source": "https://github.com/Seldaek/monolog/tree/3.14.0"
             },
             "funding": [
                 {
@@ -3774,7 +3770,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-16T10:43:05+00:00"
+            "time": "2026-12-15T21:55:19+00:00"
         },
         {
             "name": "mtdowling/jmespath.php",
@@ -3839,16 +3835,16 @@
         },
         {
             "name": "nesbot/carbon",
-            "version": "3.15.2",
+            "version": "3.16.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/CarbonPHP/carbon.git",
-                "reference": "43b160763c066ffa86450b215fde6253e5c866b1"
+                "reference": "17cc63d03fd9ccef4e72e5c6f9bfe884f3d3467c"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/CarbonPHP/carbon/zipball/43b160763c066ffa86450b215fde6253e5c866b1",
-                "reference": "43b160763c066ffa86450b215fde6253e5c866b1",
+                "url": "https://api.github.com/repos/CarbonPHP/carbon/zipball/17cc63d03fd9ccef4e72e5c6f9bfe884f3d3467c",
+                "reference": "17cc63d03fd9ccef4e72e5c6f9bfe884f3d3467c",
                 "shasum": ""
             },
             "require": {
@@ -3935,13 +3931,9 @@
                 {
                     "url": "https://opencollective.com/Carbon#sponsor",
                     "type": "opencollective"
-                },
-                {
-                    "url": "https://tidelift.com/subscription/pkg/packagist-nesbot-carbon?utm_source=packagist-nesbot-carbon&utm_medium=referral&utm_campaign=readme",
-                    "type": "tidelift"
                 }
             ],
-            "time": "2026-12-02T10:25:43+00:00"
+            "time": "2026-12-17T21:43:21+00:00"
         },
         {
             "name": "nette/schema",
@@ -4247,16 +4239,16 @@
         },
         {
             "name": "open-telemetry/api",
-            "version": "1.13.0",
+            "version": "1.14.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/opentelemetry-php/api.git",
-                "reference": "2dace793114f43ce879c15cbbd34411add11272d"
+                "reference": "e42f595438fee20ab1a8db97982d399093a5bd21"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/opentelemetry-php/api/zipball/2dace793114f43ce879c15cbbd34411add11272d",
-                "reference": "2dace793114f43ce879c15cbbd34411add11272d",
+                "url": "https://api.github.com/repos/opentelemetry-php/api/zipball/e42f595438fee20ab1a8db97982d399093a5bd21",
+                "reference": "e42f595438fee20ab1a8db97982d399093a5bd21",
                 "shasum": ""
             },
             "require": {
@@ -4283,7 +4275,7 @@
                     ]
                 },
                 "branch-alias": {
-                    "dev-main": "1.13.x-dev"
+                    "dev-main": "1.14.x-dev"
                 }
             },
             "autoload": {
@@ -4320,7 +4312,7 @@
                 "issues": "https://github.com/open-telemetry/opentelemetry-php/issues",
                 "source": "https://github.com/open-telemetry/opentelemetry-php"
             },
-            "time": "2026-11-26T01:07:02+00:00"
+            "time": "2026-12-17T22:27:21+00:00"
         },
         {
             "name": "open-telemetry/context",
@@ -5613,16 +5605,16 @@
         },
         {
             "name": "resend/resend-php",
-            "version": "v1.20.0",
+            "version": "v1.21.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/resend/resend-php.git",
-                "reference": "87ac95cfed938e16049109e40acadf224c8f2cb8"
+                "reference": "8a1ad31fa3ee6b77be1e95c39668c81fa1118902"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/resend/resend-php/zipball/87ac95cfed938e16049109e40acadf224c8f2cb8",
-                "reference": "87ac95cfed938e16049109e40acadf224c8f2cb8",
+                "url": "https://api.github.com/repos/resend/resend-php/zipball/8a1ad31fa3ee6b77be1e95c39668c81fa1118902",
+                "reference": "8a1ad31fa3ee6b77be1e95c39668c81fa1118902",
                 "shasum": ""
             },
             "require": {
@@ -5666,9 +5658,9 @@
             ],
             "support": {
                 "issues": "https://github.com/resend/resend-php/issues",
-                "source": "https://github.com/resend/resend-php/tree/v1.20.0"
+                "source": "https://github.com/resend/resend-php/tree/v1.21.0"
             },
-            "time": "2026-12-04T21:59:57+00:00"
+            "time": "2026-12-12T19:09:43+00:00"
         },
         {
             "name": "seld/jsonlint",
@@ -6076,16 +6068,16 @@
         },
         {
             "name": "standard-webhooks/standard-webhooks",
-            "version": "v1.4.0",
+            "version": "v1.4.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/standard-webhooks/standard-webhooks.git",
-                "reference": "0e866a9b06be9eb59ac7cc5b4bed10725a16c830"
+                "reference": "d897a9ffdcbb694d8b7fcfbbe18aba43fe0dbddf"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/standard-webhooks/standard-webhooks/zipball/0e866a9b06be9eb59ac7cc5b4bed10725a16c830",
-                "reference": "0e866a9b06be9eb59ac7cc5b4bed10725a16c830",
+                "url": "https://api.github.com/repos/standard-webhooks/standard-webhooks/zipball/d897a9ffdcbb694d8b7fcfbbe18aba43fe0dbddf",
+                "reference": "d897a9ffdcbb694d8b7fcfbbe18aba43fe0dbddf",
                 "shasum": ""
             },
             "require": {
@@ -6115,9 +6107,9 @@
             ],
             "support": {
                 "issues": "https://github.com/standard-webhooks/standard-webhooks/issues",
-                "source": "https://github.com/standard-webhooks/standard-webhooks/tree/v1.4.0"
+                "source": "https://github.com/standard-webhooks/standard-webhooks/tree/v1.4.2"
             },
-            "time": "2026-12-02T17:17:39+00:00"
+            "time": "2026-12-04T16:21:40+00:00"
         },
         {
             "name": "stripe/stripe-php",
@@ -10704,16 +10696,16 @@
         },
         {
             "name": "laravel/pint",
-            "version": "v1.32.3",
+            "version": "v1.32.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/laravel/pint.git",
-                "reference": "1cf8e0320bed4b3c6e51df92039a5636c3887728"
+                "reference": "a7a7150d8bad0bb8e8b15abd1e33ee27e234de3f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/laravel/pint/zipball/1cf8e0320bed4b3c6e51df92039a5636c3887728",
-                "reference": "1cf8e0320bed4b3c6e51df92039a5636c3887728",
+                "url": "https://api.github.com/repos/laravel/pint/zipball/a7a7150d8bad0bb8e8b15abd1e33ee27e234de3f",
+                "reference": "a7a7150d8bad0bb8e8b15abd1e33ee27e234de3f",
                 "shasum": ""
             },
             "require": {
@@ -10724,13 +10716,13 @@
                 "php": "^8.3.0"
             },
             "require-dev": {
-                "composer/semver": "^3.6.0",
-                "friendsofphp/php-cs-fixer": "^3.95.30",
-                "illuminate/view": "^13.42.0",
-                "larastan/larastan": "^3.15.0",
-                "laravel-zero/framework": "^13.0.0",
+                "composer/semver": "^3.6.1",
+                "friendsofphp/php-cs-fixer": "^3.95.33",
+                "illuminate/view": "^13.46.0",
+                "larastan/larastan": "^3.16.0",
+                "laravel-zero/framework": "^13.1.0",
                 "laravel/agent-detector": "^2.0.5",
-                "laravel/prompts": "^0.3.27",
+                "laravel/prompts": "^0.3.29",
                 "mockery/mockery": "^1.6.15",
                 "nunomaduro/termwind": "^2.4.1",
                 "pestphp/pest": "^4.7.8"
@@ -10770,7 +10762,7 @@
                 "issues": "https://github.com/laravel/pint/issues",
                 "source": "https://github.com/laravel/pint"
             },
-            "time": "2026-11-11T16:45:13+00:00"
+            "time": "2026-12-14T18:13:18+00:00"
         },
         {
             "name": "mockery/mockery",
@@ -13145,5 +13137,5 @@
         "php": "^8.3"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.6.0"
+    "plugin-api-version": "2.9.0"
 }

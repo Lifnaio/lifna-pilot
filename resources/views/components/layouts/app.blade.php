@@ -111,48 +111,34 @@
                         @if ($isCurrent)
                             <div class="space-y-0.5 pl-5 group-data-[collapsed=true]/sidebar:hidden">
                                 @forelse ($sidebarTasks as $item)
-                                    @php($sidebarTask = $item['task'])
-                                    @php($state = $item['state'])
-                                    @php($isCurrentTask = request()->route('task') instanceof \App\Models\Task && request()->route('task')->is($sidebarTask))
                                     @php($startsGroup = $loop->first ? $item['mine'] : ($sidebarTasks[$loop->index - 1]['mine'] && ! $item['mine']))
                                     @if ($startsGroup)
                                         <p @class(['px-2 pb-1 text-[0.6875rem] font-medium text-slate-500', 'pt-1' => $loop->first, 'pt-3' => ! $loop->first])>{{ $item['mine'] ? 'Needs you' : 'Other tasks' }}</p>
                                     @endif
-                                    <a href="{{ route('projects.tasks.show', [$sidebarProject, $sidebarTask]) }}" title="{{ $sidebarTask->title }} · {{ $state['label'] }}" data-task-state="{{ $state['group'] }}" @if ($isCurrentTask) aria-current="page" @endif @class([
-                                        'flex items-start gap-2.5 rounded-lg px-2 py-1.5 transition-colors',
-                                        'bg-white shadow-sm ring-1 ring-slate-200' => $isCurrentTask,
-                                        'hover:bg-white/70' => ! $isCurrentTask,
-                                    ])>
-                                        {{-- Amber is the only attention colour; purple pulses only while the agent is busy. --}}
-                                        <x-lifna::status-dot size="sm" class="mt-[0.4375rem]" data-task-status="{{ $sidebarTask->status }}" aria-hidden="true"
-                                            :tone="match ($state['group']) { 'needs_you' => 'warning', 'working' => 'running', default => 'neutral' }"
-                                            :pulse="$state['group'] === 'working'" />
-                                        <span class="min-w-0 flex-1">
-                                            <span class="flex items-start gap-1">
-                                                {{-- Greyed: someone else has the ticket in Jira, so there's nothing for this person to do. --}}
-                                                @php($elsewhere = $state['reason'] === 'someone_else')
-                                                @php($inUat = $elsewhere && $sidebarTask->ticket_in_uat)
-                                                <span @class(['line-clamp-2 text-[0.8125rem] leading-snug', 'font-medium' => $isCurrentTask, 'text-slate-500' => $elsewhere, 'text-slate-900' => $isCurrentTask && ! $elsewhere, 'text-slate-800' => ! $isCurrentTask && ! $elsewhere])>{{ $sidebarTask->title }}</span>
-                                                @if ($inUat)
-                                                    <span class="ml-auto mt-px inline-flex flex-shrink-0 items-center gap-0.5 rounded-full bg-cyan-100 px-1.5 text-[0.6875rem] font-semibold leading-4 text-cyan-800" data-uat-pill><iconify-icon icon="lucide:flask-conical" aria-hidden="true"></iconify-icon>UAT</span>
-                                                @endif
-                                                @if ($sidebarTask->shared_with_count)
-                                                    <iconify-icon icon="lucide:users" @class(['mt-0.5 flex-shrink-0 text-xs text-slate-400', 'ml-auto' => ! $inUat]) title="Shared task" data-shared-task></iconify-icon>
-                                                    <span class="sr-only">(shared)</span>
-                                                @endif
-                                            </span>
-                                            @if ($elsewhere)
-                                                <span class="flex items-center gap-1 truncate text-xs text-slate-400" data-with-someone-else><iconify-icon icon="lucide:user-round" class="flex-shrink-0" aria-hidden="true"></iconify-icon><span class="truncate">With {{ $sidebarTask->ticket_assignee }}</span></span>
-                                            @else
-                                                <span class="block truncate text-xs text-slate-500">{{ $state['label'] }}</span>
-                                            @endif
-                                        </span>
-                                    </a>
+                                    <x-sidebar.task :item="$item" :project="$sidebarProject" />
                                 @empty
-                                    <p class="px-3 py-1 text-xs text-slate-400">No tasks yet</p>
+                                    @if ($sidebarHeldTasks->isEmpty())
+                                        <p class="px-3 py-1 text-xs text-slate-400">No tasks yet</p>
+                                    @endif
                                 @endforelse
                                 @if ($sidebarMoreTasks)
                                     <a href="{{ route('projects.show', $sidebarProject) }}" class="block rounded-lg px-2 py-1 text-xs text-slate-500 hover:bg-white/70 hover:text-purple-700">{{ $sidebarMoreTasks }} more</a>
+                                @endif
+                                @if ($sidebarHeldTasks->isNotEmpty())
+                                    {{-- Tickets someone else has in Jira, such as testers in UAT, fold away so a long UAT queue doesn't bury the tasks that need this person. --}}
+                                    <details class="group/held pt-2" data-held-tasks @if ($sidebarHeldTasks->contains(fn ($held) => request()->route('task') instanceof \App\Models\Task && request()->route('task')->is($held['task']))) open @endif>
+                                        <summary class="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:bg-white/70 [&::-webkit-details-marker]:hidden">
+                                            <iconify-icon icon="lucide:chevron-right" class="text-xs transition-transform group-open/held:rotate-90" aria-hidden="true"></iconify-icon>
+                                            <iconify-icon icon="lucide:flask-conical" class="text-cyan-700" aria-hidden="true"></iconify-icon>
+                                            <span class="min-w-0 leading-tight"><span class="block truncate">{{ $sidebarHeldTasks->every(fn ($held) => $held['task']->ticket_in_uat) ? 'In UAT' : 'With others' }}</span><span class="block truncate font-normal text-slate-400">No action needed</span></span>
+                                            <span class="ml-auto rounded-full bg-slate-200/70 px-1.5 text-[0.6875rem] font-semibold text-slate-600" data-held-count>{{ $sidebarHeldTasks->count() }}</span>
+                                        </summary>
+                                        <div class="mt-0.5 space-y-0.5">
+                                            @foreach ($sidebarHeldTasks as $item)
+                                                <x-sidebar.task :item="$item" :project="$sidebarProject" />
+                                            @endforeach
+                                        </div>
+                                    </details>
                                 @endif
                                 @can('createTask', $sidebarProject)
                                     <a href="{{ route('projects.tasks.create', $sidebarProject) }}" class="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-slate-500 hover:bg-white/70 hover:text-purple-700">

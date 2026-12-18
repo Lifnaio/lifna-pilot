@@ -27,9 +27,9 @@
             @endif
         </span>
         @if ($elsewhere)
-            <span class="flex items-center gap-1 truncate text-xs text-slate-400" data-with-someone-else><iconify-icon icon="lucide:user-round" class="flex-shrink-0" aria-hidden="true"></iconify-icon><span class="truncate">With {{ $sidebarTask->ticket_assignee }}</span></span>
+            <span class="flex items-center gap-1 truncate text-xs text-slate-400" data-with-someone-else>@if ($sidebarTask->ticketRef())<span class="flex-shrink-0 font-medium" data-ticket-ref>{{ $sidebarTask->ticketRef() }}</span><span aria-hidden="true">·</span>@endif<span class="truncate">With {{ $sidebarTask->ticket_assignee }}</span></span>
         @else
-            <span class="block truncate text-xs text-slate-500">{{ $state['label'] }}</span>
+            <span class="flex items-center gap-1 text-xs text-slate-500">@if ($sidebarTask->ticketRef())<span class="flex-shrink-0 font-medium" data-ticket-ref>{{ $sidebarTask->ticketRef() }}</span><span aria-hidden="true">·</span>@endif<span class="truncate">{{ $state['label'] }}</span></span>
         @endif
     </span>
 </a>

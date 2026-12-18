@@ -234,3 +234,20 @@ test('an approved pull request whose ticket someone else holds isn\'t waiting on
         ->assertSee('Waiting on you')
         ->assertDontSee('In UAT with Alex McClune');
 });
+
+test('each sidebar task shows its ticket number, and tasks without a ticket show none', function () {
+    [$chris, , $project] = holderTeam();
+    holderTask($project, $chris, ['title' => 'Jira one', 'external_id' => 'VS-5410']);
+    holderTask($project, $chris, ['title' => 'Held one', 'external_id' => 'VS-5411', 'ticket_status' => 'UAT', 'ticket_in_uat' => true, 'ticket_assignee' => 'Alex McClune', 'ticket_checked_at' => now()]);
+    holderTask($project, $chris, ['title' => 'Issue one', 'source' => Task::SOURCE_GITHUB_ISSUE, 'external_id' => 'acme/shop#12']);
+    holderTask($project, $chris, ['title' => 'Typed in', 'source' => Task::SOURCE_MANUAL, 'external_id' => null]);
+    Http::fake();
+
+    $html = $this->actingAs($chris)->get(route('projects.show', $project))->assertOk()->getContent();
+    $sidebar = substr($html, strpos($html, '<aside id="sidebar"'), strpos($html, '</aside>') - strpos($html, '<aside id="sidebar"'));
+
+    expect($sidebar)->toContain('data-ticket-ref>VS-5410<')
+        ->toContain('data-ticket-ref>VS-5411<')
+        ->toContain('data-ticket-ref>#12<')
+        ->and(substr_count($sidebar, 'data-ticket-ref'))->toBe(3);
+});

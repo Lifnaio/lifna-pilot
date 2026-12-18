@@ -119,6 +119,16 @@ class Task extends Model
         return $this->ticket_assignee !== null && $this->ticket_assignee_user_id !== $user->id ? $this->ticket_assignee : null;
     }
 
+    /** The ticket's short reference for tight spaces: the Jira key, or "#12" for an issue. */
+    public function ticketRef(): ?string
+    {
+        return match ($this->source) {
+            self::SOURCE_JIRA => $this->external_id,
+            self::SOURCE_GITHUB_ISSUE, self::SOURCE_GITLAB_ISSUE => str_contains((string) $this->external_id, '#') ? '#'.substr(strrchr($this->external_id, '#'), 1) : null,
+            default => null,
+        };
+    }
+
     public function hasFailingChecks(): bool
     {
         return $this->hasOpenPullRequest() && $this->checks_state === self::CHECKS_FAILING;

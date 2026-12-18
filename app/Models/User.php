@@ -2,8 +2,8 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -14,7 +14,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
 
 #[Fillable(['name', 'email', 'password', 'github_username', 'email_when_needed'])]
 #[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'])]
-class User extends Authenticatable
+class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, TwoFactorAuthenticatable;
@@ -41,6 +41,12 @@ class User extends Authenticatable
             'blocked_at' => 'datetime',
             'erased_at' => 'datetime',
         ];
+    }
+
+    // One place for the operator's switch, so the verified middleware, the banner and the sign-up email all follow it.
+    public function hasVerifiedEmail(): bool
+    {
+        return ! config('pilot.email_verification') || $this->email_verified_at !== null;
     }
 
     /** A username typed on the Tickets tab is a preference; only a linked account was proven through GitHub. */

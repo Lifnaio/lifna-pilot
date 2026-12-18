@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\ThrottleAccountForms;
 use Laravel\Fortify\Features;
 
 return [
@@ -101,7 +102,7 @@ return [
     |
     */
 
-    'middleware' => ['web'],
+    'middleware' => ['web', ThrottleAccountForms::class],
 
     /*
     |--------------------------------------------------------------------------
@@ -147,6 +148,7 @@ return [
         // Operators of a private instance turn sign-up off and create users with `php artisan pilot:create-user`.
         env('PILOT_REGISTRATION', true) ? Features::registration() : null,
         Features::resetPasswords(),
+        Features::emailVerification(),
         Features::updateProfileInformation(),
         Features::updatePasswords(),
         Features::twoFactorAuthentication([

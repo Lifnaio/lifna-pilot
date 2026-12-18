@@ -10,6 +10,10 @@ return [
     // Lets people whose Pilot account is already linked to GitHub sign in through GitHub. Needs the GitHub App (docs/github-app.md).
     'github_sign_in' => (bool) env('PILOT_GITHUB_SIGN_IN', false),
 
+    // New accounts confirm their email before they can connect GitHub, Jira, GitLab, an AI key, hosting or logs.
+    // Turn off only on an install that can't send email; people created with pilot:create-user are verified anyway.
+    'email_verification' => (bool) env('PILOT_EMAIL_VERIFICATION', true),
+
     'ai' => [
         // Models a team can pick for the task chat. The first is the default.
         'chat_models' => [

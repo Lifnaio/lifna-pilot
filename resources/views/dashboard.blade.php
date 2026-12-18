@@ -57,36 +57,14 @@
                 </x-lifna::card>
             @endif
 
-            <div @class(['grid gap-4 sm:grid-cols-2', 'lg:grid-cols-4' => $spend, 'lg:grid-cols-3' => ! $spend])>
-                <x-lifna::card padding="p-5">
-                    <p class="text-xs font-medium text-slate-500">Tasks in progress</p>
-                    <p class="mt-1 text-2xl font-semibold text-slate-900" data-stat="active">{{ $stats['active'] }}</p>
-                    @if ($stats['overnight'])
-                        <p class="mt-1 flex items-center gap-1 text-xs text-indigo-700"><iconify-icon icon="lucide:moon"></iconify-icon> {{ $stats['overnight'] }} planning overnight</p>
-                    @endif
-                </x-lifna::card>
-                <x-lifna::card padding="p-5">
-                    <p class="text-xs font-medium text-slate-500">Pull requests open</p>
-                    <p class="mt-1 text-2xl font-semibold text-slate-900" data-stat="pull-requests">{{ $stats['pull_requests'] }}</p>
-                </x-lifna::card>
-                <x-lifna::card padding="p-5">
-                    <p class="text-xs font-medium text-slate-500">Merged this month</p>
-                    <p class="mt-1 text-2xl font-semibold text-slate-900" data-stat="merged">{{ $stats['merged'] }}</p>
-                </x-lifna::card>
-                @if ($spend)
-                    <a href="{{ route('reports.spend') }}" class="block rounded-xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-200/50 hover:border-purple-200">
-                        <p class="text-xs font-medium text-slate-500">AI spend this month</p>
-                        <p class="mt-1 text-2xl font-semibold text-slate-900" data-stat="spend">{{ $money($spend['month']) }}</p>
-                        @if ($spend['budget'])
-                            <p class="mt-1 text-xs text-slate-500">of {{ $money($spend['budget']) }} budget</p>
-                        @endif
-                    </a>
-                @endif
-            </div>
-
             <div class="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                 <div class="space-y-6">
-                    <x-lifna::card title="Needs you" subtitle="Questions from the agent, plans and comments to approve, failed steps and pull requests ready to merge." padding="p-0" data-needs-you>
+                    <x-lifna::card title="Needs you" subtitle="Questions from the agent, plans and comments to approve, failed steps and pull requests ready to merge. Yours come first." padding="p-0" data-needs-you>
+                        @if ($dashboard['waitingCount'])
+                            <x-slot:actions>
+                                <x-lifna::badge tone="warning" data-needs-you-total>{{ $dashboard['waitingCount'] }}</x-lifna::badge>
+                            </x-slot:actions>
+                        @endif
                         @forelse ($dashboard['waiting'] as $item)
                             <a href="{{ route('projects.tasks.show', [$item['task']->project_id, $item['task']]) }}" class="flex items-center gap-3 border-t border-slate-100 px-5 py-3 first:border-t-0 hover:bg-slate-50">
                                 <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
@@ -94,7 +72,7 @@
                                 </span>
                                 <div class="min-w-0 flex-1">
                                     <p class="truncate text-sm font-medium text-slate-800">{{ $item['task']->title }}</p>
-                                    <p class="text-xs text-slate-500"><span class="font-medium text-amber-700">{{ $item['state']['label'] }}</span> · {{ $item['task']->project->name }} · {{ $item['task']->updated_at->diffForHumans() }}</p>
+                                    <p class="text-xs text-slate-500"><span class="font-medium text-amber-700">{{ $item['state']['label'] }}</span> · {{ $item['task']->project->name }}@unless ($item['yours']) · started by {{ $item['task']->creator?->name ?? 'someone else' }}@endunless · {{ $item['task']->updated_at->diffForHumans() }}</p>
                                 </div>
                                 <iconify-icon icon="lucide:chevron-right" class="text-slate-300"></iconify-icon>
                             </a>
@@ -104,6 +82,16 @@
                             </div>
                         @endforelse
                     </x-lifna::card>
+
+                    @if ($dashboard['pickUp'])
+                        <x-lifna::card title="Pick up next" subtitle="Tickets assigned to you in Jira, GitHub and GitLab that nobody has picked up yet." padding="p-0" data-pick-up-next>
+                            <div data-lazy-fragment="{{ route('dashboard.tickets') }}" data-lazy-error="Your tickets could not be loaded. Try a project's Tickets tab.">
+                                <p class="flex items-center gap-2 px-6 pb-5 text-sm text-slate-500" data-lazy-loading>
+                                    <iconify-icon icon="lucide:loader-circle" class="animate-spin"></iconify-icon> Looking for your tickets…
+                                </p>
+                            </div>
+                        </x-lifna::card>
+                    @endif
 
                     <x-lifna::card title="In progress" padding="p-0" data-in-progress>
                         @php($groups = ['needs_you' => ['Waiting on a teammate', 'text-amber-600'], 'working' => ['Pilot is working', 'text-purple-500'], 'in_review' => ['In review on GitHub', 'text-emerald-600']])
@@ -128,6 +116,33 @@
                 </div>
 
                 <div class="space-y-6">
+                    <div class="grid grid-cols-2 gap-4" data-stats>
+                        <x-lifna::card padding="p-5">
+                            <p class="text-xs font-medium text-slate-500">Tasks in progress</p>
+                            <p class="mt-1 text-2xl font-semibold text-slate-900" data-stat="active">{{ $stats['active'] }}</p>
+                            @if ($stats['overnight'])
+                                <p class="mt-1 flex items-center gap-1 text-xs text-indigo-700"><iconify-icon icon="lucide:moon"></iconify-icon> {{ $stats['overnight'] }} planning overnight</p>
+                            @endif
+                        </x-lifna::card>
+                        <x-lifna::card padding="p-5">
+                            <p class="text-xs font-medium text-slate-500">Pull requests open</p>
+                            <p class="mt-1 text-2xl font-semibold text-slate-900" data-stat="pull-requests">{{ $stats['pull_requests'] }}</p>
+                        </x-lifna::card>
+                        <x-lifna::card padding="p-5">
+                            <p class="text-xs font-medium text-slate-500">Merged this month</p>
+                            <p class="mt-1 text-2xl font-semibold text-slate-900" data-stat="merged">{{ $stats['merged'] }}</p>
+                        </x-lifna::card>
+                        @if ($spend)
+                            <a href="{{ route('reports.spend') }}" class="block rounded-xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-200/50 hover:border-purple-200">
+                                <p class="text-xs font-medium text-slate-500">AI spend this month</p>
+                                <p class="mt-1 text-2xl font-semibold text-slate-900" data-stat="spend">{{ $money($spend['month']) }}</p>
+                                @if ($spend['budget'])
+                                    <p class="mt-1 text-xs text-slate-500">of {{ $money($spend['budget']) }} budget</p>
+                                @endif
+                            </a>
+                        @endif
+                    </div>
+
                     @if ($spend)
                         <x-lifna::chart-panel :columns="1">
                             <x-lifna::chart type="bar" title="AI spend" height="h-20"
@@ -171,5 +186,7 @@
                 </div>
             </div>
         </div>
+
+        @include('projects.partials.ticket-preview-dialog')
     @endif
 </x-layouts.app>

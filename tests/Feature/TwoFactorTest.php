@@ -46,7 +46,9 @@ test('signing in with a password asks for the code when two-step sign-in is on',
     $this->post('/login', ['email' => $user->email, 'password' => TFA_PASSWORD])->assertRedirect(route('two-factor.login'));
     $this->assertGuest();
 
-    $this->get(route('two-factor.login'))->assertOk()->assertSee('Two-step sign-in')->assertSee('Use a recovery code');
+    // One plain `code` field that the bundled script splits into boxes, so it still posts without JavaScript.
+    $this->get(route('two-factor.login'))->assertOk()->assertSee('Two-step sign-in')->assertSee('Use a recovery code')
+        ->assertSee('name="code" data-code-input', false)->assertSee('autocomplete="one-time-code"', false);
 
     $this->post(route('two-factor.login.store'), ['code' => '000000'])->assertSessionHasErrors('code');
     $this->assertGuest();
@@ -119,7 +121,8 @@ test('turning it on needs the password, a scanned code and shows recovery codes 
 
     $user->refresh();
     expect($user->hasEnabledTwoFactorAuthentication())->toBeFalse();
-    $this->get(route('settings.account'))->assertOk()->assertSee('data-two-factor-qr', false)->assertSee('<svg', false);
+    $this->get(route('settings.account'))->assertOk()->assertSee('data-two-factor-qr', false)->assertSee('<svg', false)
+        ->assertSee('name="code" data-code-input', false);
 
     $this->post(route('two-factor.confirm'), ['code' => '000000'])->assertSessionHasErrors('code', null, 'confirmTwoFactorAuthentication');
 

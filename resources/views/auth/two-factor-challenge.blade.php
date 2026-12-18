@@ -7,7 +7,7 @@
             @csrf
             <div>
                 <x-lifna::label for="code">Code</x-lifna::label>
-                <x-lifna::input id="code" name="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" autofocus :invalid="$errors->has('code')" />
+                <x-lifna::input id="code" name="code" data-code-input inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" autofocus :invalid="$errors->has('code')" />
                 <x-lifna::field-error :messages="$errors->get('code')" />
             </div>
 

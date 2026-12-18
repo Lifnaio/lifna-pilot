@@ -10,6 +10,7 @@ import { initTicketPreview } from './ticket-preview';
 import { initFormErrors } from './form-errors';
 import { initNavigation } from './navigation';
 import { initLazyFragments } from './lazy-fragment';
+import { initCodeInputs } from './code-input';
 import { initConfirm } from './confirm';
 
 // Icons are bundled so browsers never call the public Iconify API: self-hosted
@@ -18,6 +19,7 @@ addCollection(lucide);
 
 initConfirm();
 initNavigation();
+initCodeInputs();
 initSidebar();
 initTaskChat();
 initChatComposer();

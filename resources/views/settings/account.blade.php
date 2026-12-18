@@ -114,11 +114,11 @@
                     </li>
                     <li>
                         <p>Enter the 6-digit code the app shows.</p>
-                        <form method="POST" action="{{ route('two-factor.confirm') }}" class="mt-2 flex flex-wrap items-start gap-2">
+                        <form method="POST" action="{{ route('two-factor.confirm') }}" class="mt-2 flex flex-wrap items-center gap-2">
                             @csrf
                             <div>
                                 <x-lifna::label for="two_factor_code" class="sr-only">Code</x-lifna::label>
-                                <x-lifna::input id="two_factor_code" name="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" required class="w-36" :invalid="$confirmErrors->has('code')" />
+                                <x-lifna::input id="two_factor_code" name="code" data-code-input inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" required class="w-36" :invalid="$confirmErrors->has('code')" />
                                 <x-lifna::field-error :messages="$confirmErrors->get('code')" />
                             </div>
                             <x-lifna::button icon="lucide:shield-check">Turn on</x-lifna::button>

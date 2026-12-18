@@ -241,7 +241,7 @@ class GitLabClient
         ];
     }
 
-    /** @return array{number: int, title: string, body: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string}|null */
+    /** @return array{number: int, title: string, body: string, state: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string}|null */
     public function issue(GitLabConnection $connection, int $projectId, int $iid): ?array
     {
         $response = $this->for($connection)->get("/projects/{$projectId}/issues/{$iid}");
@@ -252,7 +252,7 @@ class GitLabClient
 
         $issue = $response->throw()->json();
 
-        return [...$this->issueSummary($issue), 'body' => (string) ($issue['description'] ?? '')];
+        return [...$this->issueSummary($issue), 'body' => (string) ($issue['description'] ?? ''), 'state' => (string) ($issue['state'] ?? 'opened')];
     }
 
     /** The commit a branch points at, or null when the branch doesn't exist. */

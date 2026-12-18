@@ -188,7 +188,7 @@ class GitHubApp
         return ['issues' => $issues, 'more' => count($batch) === 50];
     }
 
-    /** @return array{number: int, title: string, body: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string}|null */
+    /** @return array{number: int, title: string, body: string, state: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string}|null */
     public function issue(int $installationId, string $fullName, int $number): ?array
     {
         $response = $this->repo($installationId)->get("/repos/{$fullName}/issues/{$number}");
@@ -203,7 +203,7 @@ class GitHubApp
             return null;
         }
 
-        return [...$this->issueSummary($issue), 'body' => (string) ($issue['body'] ?? '')];
+        return [...$this->issueSummary($issue), 'body' => (string) ($issue['body'] ?? ''), 'state' => (string) ($issue['state'] ?? 'open')];
     }
 
     public function fileContent(int $installationId, string $fullName, string $path, string $ref): ?string

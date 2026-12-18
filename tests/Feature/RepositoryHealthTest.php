@@ -86,7 +86,7 @@ test('adding a repository scans it straight away', function () {
     ]);
 
     $this->actingAs($owner)->post(route('projects.repositories.store', $project), ['source' => 'github:'.$installation->id.':555'])
-        ->assertRedirect(route('projects.show', $project));
+        ->assertRedirect(route('projects.repositories.index', $project));
 
     $repository = $project->repositories()->where('full_name', 'acme/blog')->sole();
     expect($repository->scanned_at)->not->toBeNull()
@@ -97,11 +97,11 @@ test('the project page shows the report, and a developer can rescan', function (
     [$dev, $project, $repository] = healthTeam();
     fakeTree(['README.md']);
 
-    $this->actingAs($dev)->get(route('projects.show', $project))->assertSee('Not scanned yet')->assertSee('Scan now');
+    $this->actingAs($dev)->get(route('projects.repositories.index', $project))->assertSee('Not scanned yet')->assertSee('Scan now');
 
     $this->post(route('projects.repositories.scan', [$project, $repository]))->assertRedirect();
 
-    $this->get(route('projects.show', $project))
+    $this->get(route('projects.repositories.index', $project))
         ->assertSee('Missing: Agent instructions (CLAUDE.md or AGENTS.md)')
         ->assertSee('In place: README')
         ->assertSee('Rescan')

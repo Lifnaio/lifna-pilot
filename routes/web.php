@@ -123,6 +123,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/gitlab-issues', [GitLabIssueController::class, 'store'])->name('projects.gitlab-issues.store');
     Route::put('/projects/{project}/repositories/{repository}/tickets', [RepositorySettingsController::class, 'updateTickets'])->scopeBindings()->name('projects.repositories.tickets');
     Route::get('/projects/{project}/tickets', [TicketController::class, 'index'])->name('projects.tickets');
+    Route::get('/projects/{project}/tickets/next', [TicketController::class, 'next'])->name('projects.tickets.next');
     Route::put('/projects/{project}/tickets/github-username', [TicketController::class, 'updateGitHubUsername'])->name('projects.tickets.github-username');
     Route::get('/projects/{project}/tasks/{task}/messages', [TaskController::class, 'messages'])->scopeBindings()->name('projects.tasks.messages');
     Route::post('/projects/{project}/tasks/{task}/messages', [TaskMessageController::class, 'store'])->scopeBindings()->name('projects.tasks.messages.store');
@@ -160,7 +161,7 @@ Route::middleware('auth')->group(function () {
     Route::put('/projects/{project}/repositories/{repository}/logs', [RepositoryLogsController::class, 'update'])->scopeBindings()->name('projects.repositories.logs');
     Route::put('/projects/{project}/gitlab/token', [ProjectGitLabController::class, 'connect'])->middleware('throttle:10,1')->name('projects.gitlab.connect');
     Route::delete('/projects/{project}/gitlab/token', [ProjectGitLabController::class, 'disconnect'])->name('projects.gitlab.disconnect');
-    Route::resource('projects.repositories', ProjectRepositoryController::class)->only(['create', 'store', 'destroy'])->scoped();
+    Route::resource('projects.repositories', ProjectRepositoryController::class)->only(['index', 'create', 'store', 'destroy'])->scoped();
 
     Route::get('/help', [HelpController::class, 'index'])->name('help.index');
     Route::get('/help/{guide}', [HelpController::class, 'show'])->where('guide', '[a-z-]+')->name('help.show');

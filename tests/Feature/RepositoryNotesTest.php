@@ -132,7 +132,7 @@ test('a developer builds notes from the code, and the whole team can read them',
         ->assertSee('Built from the code by Pilot, asked by Sam')
         ->assertDontSee('Clear notes');
 
-    $this->actingAs($user)->get(route('projects.show', $project))->assertSee(route('projects.repositories.notes', [$project, $repository]), false);
+    $this->actingAs($user)->get(route('projects.repositories.index', $project))->assertSee(route('projects.repositories.notes', [$project, $repository]), false);
 });
 
 test('a merged pull request updates the notes from the task, its plan and review comments', function () {

@@ -12,6 +12,8 @@ use Illuminate\View\View;
 
 class TicketController extends Controller
 {
+    private const NEXT_TICKETS = 5;
+
     public function __construct(private readonly TicketBacklog $backlog) {}
 
     public function index(Request $request, Project $project): View
@@ -48,6 +50,33 @@ class TicketController extends Controller
             'canCreateTask' => true,
             'savedLinks' => $project->jiraLinks()->get()->filter->hasSavedFilters()->values(),
             ...($repositories->isEmpty() ? ['tickets' => [], 'errors' => [], 'more' => [], 'jira' => null, 'github' => null, 'gitlab' => null] : $this->backlog->list($project, $request->user(), $filters)),
+        ]);
+    }
+
+    /**
+     * A few of this person's tickets for the project overview. Loaded after the page, since it searches
+     * Jira, GitHub and GitLab and the overview shouldn't wait on them.
+     */
+    public function next(Request $request, Project $project): View
+    {
+        $this->authorize('view', $project);
+        $this->authorize('createTask', $project);
+
+        $repositories = $project->repositories()->orderBy('full_name')->get();
+        $backlog = $repositories->isEmpty()
+            ? ['tickets' => [], 'errors' => [], 'jira' => null, 'github' => null]
+            : $this->backlog->list($project, $request->user(), [
+                'source' => 'all', 'scope' => 'mine', 'status' => 'open', 'label' => '', 'hide_imported' => true, 'use_saved' => true,
+            ]);
+
+        return view('projects.partials.next-tickets', [
+            'project' => $project,
+            'repository' => $repositories->firstWhere('jira_default', true) ?? $repositories->first(),
+            'tickets' => array_slice($backlog['tickets'], 0, self::NEXT_TICKETS),
+            'total' => count($backlog['tickets']),
+            'errors' => $backlog['errors'],
+            'jira' => $backlog['jira'],
+            'github' => $backlog['github'],
         ]);
     }
 

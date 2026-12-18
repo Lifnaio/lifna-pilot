@@ -10,13 +10,14 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Laravel\Fortify\TwoFactorAuthenticatable;
 
 #[Fillable(['name', 'email', 'password', 'github_username', 'email_when_needed'])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable;
+    use HasFactory, Notifiable, TwoFactorAuthenticatable;
 
     /** @var array<string, mixed> */
     protected $attributes = ['email_when_needed' => true];
@@ -30,6 +31,7 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return [
             'email_verified_at' => 'datetime',
+            'two_factor_confirmed_at' => 'datetime',
             'password' => 'hashed',
             'github_user_id' => 'integer',
             'github_linked_at' => 'datetime',
@@ -93,5 +95,11 @@ class User extends Authenticatable implements MustVerifyEmail
             ->as('membership')
             ->withPivot('role')
             ->withTimestamps();
+    }
+
+    /** The first team, by name, that requires two-factor authentication of its members, if any. */
+    public function teamRequiringTwoFactor(): ?Organisation
+    {
+        return $this->organisations()->where('personal', false)->whereNotNull('two_factor_required_at')->orderBy('name')->first();
     }
 }

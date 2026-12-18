@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\EnsureNotBlocked;
+use App\Http\Middleware\EnsureTwoFactorWhenRequired;
 use App\Http\Middleware\RecordLastSeen;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
@@ -20,6 +21,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // Global rather than web-only, so error pages and webhook replies get the headers too.
         $middleware->append(SecurityHeaders::class);
         $middleware->appendToGroup('web', EnsureNotBlocked::class);
+        $middleware->appendToGroup('web', EnsureTwoFactorWhenRequired::class);
         $middleware->appendToGroup('web', RecordLastSeen::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

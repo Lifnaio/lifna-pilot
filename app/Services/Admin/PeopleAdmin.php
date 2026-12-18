@@ -83,6 +83,20 @@ class PeopleAdmin
         $this->audit->recordPlatform($admin, 'platform.github_unlinked', $person, ['github_login' => $login]);
     }
 
+    /**
+     * For someone who lost both their phone and their recovery codes. They sign in with their password alone and
+     * set it up again; a team that requires it sends them straight to Your account.
+     */
+    public function resetTwoFactor(User $admin, User $person): void
+    {
+        if ($person->two_factor_secret === null && $person->two_factor_confirmed_at === null) {
+            return;
+        }
+
+        $person->forceFill(['two_factor_secret' => null, 'two_factor_recovery_codes' => null, 'two_factor_confirmed_at' => null])->save();
+        $this->audit->recordPlatform($admin, 'platform.two_factor_reset', $person);
+    }
+
     public function block(User $admin, User $person): void
     {
         if ($person->is($admin)) {

@@ -36,6 +36,13 @@ class PersonController extends Controller
         return $this->back($user, 'Unlinked their GitHub account.');
     }
 
+    public function resetTwoFactor(Request $request, User $user, PeopleAdmin $people): RedirectResponse
+    {
+        $people->resetTwoFactor($request->user(), $user);
+
+        return $this->back($user, 'Turned off their two-factor authentication. They can sign in with their password and set it up again.');
+    }
+
     public function block(Request $request, User $user, PeopleAdmin $people): RedirectResponse
     {
         $people->block($request->user(), $user);

@@ -13,6 +13,7 @@ class AccountController extends Controller
     {
         return view('settings.account', [
             'user' => $request->user(),
+            'requiredBy' => $request->user()->teamRequiringTwoFactor(),
             'githubAvailable' => $github->isConfigured(),
         ]);
     }

@@ -11,7 +11,9 @@ import { initAttachmentPreview } from './attachment-preview';
 import { initFormErrors } from './form-errors';
 import { initNavigation } from './navigation';
 import { initLazyFragments } from './lazy-fragment';
+import { initCodeInputs } from './code-input';
 import { initConfirm } from './confirm';
+import { initCopy } from './copy';
 import { initDashboardLayout } from './dashboard-layout';
 
 // Icons are bundled so browsers never call the public Iconify API: self-hosted
@@ -19,7 +21,9 @@ import { initDashboardLayout } from './dashboard-layout';
 addCollection(lucide);
 
 initConfirm();
+initCopy();
 initNavigation();
+initCodeInputs();
 initSidebar();
 initTaskChat();
 initChatComposer();

@@ -59,6 +59,20 @@
                             </form>
                         @endif
                     </div>
+
+                    <div class="flex items-center justify-between gap-3 border-t border-slate-100 pt-4" data-admin-two-factor>
+                        <div class="min-w-0 text-sm">
+                            <p class="flex items-center gap-1.5 font-medium text-slate-900"><iconify-icon icon="lucide:smartphone"></iconify-icon>Two-factor authentication</p>
+                            <p class="truncate text-slate-500">{{ $person->hasEnabledTwoFactorAuthentication() ? 'On. Turn it off only once you are sure the request is really from them.' : 'Off.' }}</p>
+                        </div>
+                        @if ($person->hasEnabledTwoFactorAuthentication())
+                            <form method="POST" action="{{ route('admin.users.two-factor.destroy', $person) }}">
+                                @csrf
+                                @method('DELETE')
+                                <x-lifna::button size="sm" variant="secondary" icon="lucide:shield-off">Turn off</x-lifna::button>
+                            </form>
+                        @endif
+                    </div>
                 </div>
             </x-lifna::card>
 

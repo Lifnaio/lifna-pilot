@@ -34,6 +34,23 @@ class TaskLiveSite
         return $repository !== null && ($repository->log_provider !== null || $repository->watch_site);
     }
 
+    /**
+     * The log service's name when the team has connected one but the task's repository has no filters
+     * linked to it, so the sidebar can say where to set it up instead of showing nothing.
+     */
+    public function logsNotSetUp(Task $task): ?string
+    {
+        $repository = $task->repository;
+
+        if ($repository === null || $repository->log_provider !== null) {
+            return null;
+        }
+
+        $connected = $task->project->organisation->logConnections()->pluck('provider');
+
+        return collect($this->logProviders->all())->first(fn ($provider) => $connected->contains($provider->key()))?->name();
+    }
+
     /** What the switch is called on this task, naming only what its repository has set up. */
     public function label(Task $task): string
     {

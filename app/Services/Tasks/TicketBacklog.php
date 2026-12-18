@@ -73,7 +73,7 @@ class TicketBacklog
     }
 
     /**
-     * @param  array{source: string, scope: string, status: string, label: string, hide_imported: bool, use_saved?: bool}  $filters
+     * @param  array{source: string, scope: string, status: string, label: string, text?: string, hide_imported: bool, use_saved?: bool}  $filters
      * @return array{tickets: list<array<string, mixed>>, errors: array<string, string>, more: array<string, bool>, jira: ?string, github: ?string, gitlab: ?string}
      */
     public function list(Project $project, User $user, array $filters): array
@@ -140,6 +140,7 @@ class TicketBacklog
                 'scope' => $filters['scope'],
                 'status' => $filters['status'],
                 'label' => $filters['label'],
+                'text' => $filters['text'] ?? '',
                 'jira_projects' => $project->jiraLinks()->pluck('jira_project_key')->all(),
                 'saved' => ($filters['use_saved'] ?? true) ? JiraIssueImporter::savedFilters($project) : [],
             ]));
@@ -204,7 +205,9 @@ class TicketBacklog
             $labels = $this->labels($repository, $filters);
 
             try {
-                $page = $this->github->openIssues((int) $repository->installation->installation_id, $repository->full_name, 1, $assignee, $labels === [] ? null : implode(',', $labels));
+                $page = ($filters['text'] ?? '') !== ''
+                    ? $this->github->searchIssues((int) $repository->installation->installation_id, $repository->full_name, $filters['text'], $assignee, $labels)
+                    : $this->github->openIssues((int) $repository->installation->installation_id, $repository->full_name, 1, $assignee, $labels === [] ? null : implode(',', $labels));
             } catch (RequestException $e) {
                 $result['errors']['github'] = in_array($e->response->status(), [403, 404], true)
                     ? "GitHub refused to list issues for {$repository->full_name}. The Pilot GitHub App needs read access to Issues."
@@ -266,7 +269,7 @@ class TicketBacklog
             }
 
             try {
-                $page = $this->gitlab->openIssues($this->gitlabRepositories->connection($repository), $repository->gitlab_project_id, $this->labels($repository, $filters), $assignee);
+                $page = $this->gitlab->openIssues($this->gitlabRepositories->connection($repository), $repository->gitlab_project_id, $this->labels($repository, $filters), $assignee, ($filters['text'] ?? '') ?: null);
             } catch (RepositoryUnavailable $e) {
                 $result['errors']['gitlab'] = $e->getMessage();
 

@@ -412,6 +412,16 @@ test('the tickets tab lists a GitLab repository\'s open issues, read with the li
         && ! isset($r['assignee_username']) && $r->header('PRIVATE-TOKEN') === [GITLAB_TOKEN]);
 });
 
+test('the tickets tab search is passed to GitLab\'s own issue search', function () {
+    [$user, $organisation, $project] = gitlabTeam();
+    linkGitLabProject($project, connectGitLab($organisation, $user));
+    fakeGitLabIssues();
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'scope' => 'all', 'text' => '  aliases   save ']))->assertOk();
+
+    Http::assertSent(fn (Request $r) => str_starts_with($r->url(), GITLAB_API.'/projects/77/issues?') && $r['search'] === 'aliases save');
+});
+
 test('"assigned to me" uses your own GitLab username, and asks for your token when there is none', function () {
     [$owner, $organisation, $project] = gitlabTeam(OrganisationRole::Owner);
     linkGitLabProject($project, connectGitLab($organisation, $owner));

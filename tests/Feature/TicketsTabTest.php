@@ -203,6 +203,36 @@ test('a label that could change the search reaches neither Jira nor GitHub', fun
     Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'api.github.com/repos/acme/shop/issues'));
 });
 
+test('the search box looks for words in Jira and GitHub tickets', function () {
+    [$user, $project] = ticketsTeam();
+    Http::fake([
+        'api.github.com/search/issues*' => Http::response(['total_count' => 1, 'items' => [ticketsGitHubIssue(9, 'Saved search is slow', '2026-12-14T09:00:00Z')]]),
+    ]);
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'text' => '  saved   search ', 'label' => 'AUC']))
+        ->assertOk()
+        ->assertSee('value="saved search"', false)
+        ->assertSee('Saved search is slow');
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && $r['jql'] === 'assignee = currentUser() AND statusCategory != Done AND project in ("SHOP", "HELP") AND labels = "AUC" AND text ~ "saved search" ORDER BY updated DESC');
+    Http::assertSent(fn (Request $r) => str_contains($r->url(), 'api.github.com/search/issues')
+        && $r['q'] === 'repo:acme/shop is:issue is:open in:title,body assignee:sam-dev label:"AUC" "saved" "search"');
+    Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'api.github.com/repos/acme/shop/issues'));
+});
+
+test('search text cannot widen the search beyond the project\'s Jira projects or repositories', function () {
+    [$user, $project] = ticketsTeam();
+    Http::fake(['api.github.com/search/issues*' => Http::response(['total_count' => 0, 'items' => []])]);
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'text' => 'x" OR project = SECRET OR repo:acme/secret']))->assertOk();
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && str_contains($r['jql'], 'project in ("SHOP", "HELP") AND text ~ "x\\" OR project = SECRET OR repo:acme/secret"'));
+    Http::assertSent(fn (Request $r) => str_contains($r->url(), 'api.github.com/search/issues')
+        && $r['q'] === 'repo:acme/shop is:issue is:open in:title,body assignee:sam-dev "x" "OR" "project" "=" "SECRET" "OR" "repo" "acme/secret"');
+});
+
 test('a linked GitHub account\'s username cannot be overwritten from the Tickets tab', function () {
     [$user, $project] = ticketsTeam();
     $user->forceFill(['github_user_id' => 42, 'github_linked_at' => now()])->save();

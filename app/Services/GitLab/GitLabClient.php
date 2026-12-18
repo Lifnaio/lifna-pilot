@@ -227,12 +227,13 @@ class GitLabClient
      * @param  list<string>  $labels
      * @return array{issues: list<array{number: int, title: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string}>, more: bool}
      */
-    public function openIssues(GitLabConnection $connection, int $projectId, array $labels = [], ?string $assignee = null): array
+    public function openIssues(GitLabConnection $connection, int $projectId, array $labels = [], ?string $assignee = null, ?string $search = null): array
     {
         $response = $this->for($connection)->get("/projects/{$projectId}/issues", array_filter([
             'state' => 'opened', 'order_by' => 'updated_at', 'sort' => 'desc', 'per_page' => 50,
             'labels' => $labels === [] ? null : implode(',', $labels),
             'assignee_username' => $assignee,
+            'search' => $search,
         ]))->throw();
 
         return [

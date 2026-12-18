@@ -24,7 +24,13 @@ class Organisation extends Model
 
     protected function casts(): array
     {
-        return ['personal' => 'boolean', 'task_token_limit' => 'integer', 'monthly_ai_budget' => 'decimal:2', 'pause_at_budget' => 'boolean', 'trial_ends_at' => 'datetime', 'jira_app_enabled_at' => 'datetime', 'free_plan_granted_at' => 'datetime', 'free_plan_ends_at' => 'datetime', 'discount_percent' => 'integer', 'discount_months' => 'integer', 'discount_granted_at' => 'datetime'];
+        return ['personal' => 'boolean', 'task_token_limit' => 'integer', 'monthly_ai_budget' => 'decimal:2', 'pause_at_budget' => 'boolean', 'trial_ends_at' => 'datetime', 'jira_app_enabled_at' => 'datetime', 'free_plan_granted_at' => 'datetime', 'free_plan_ends_at' => 'datetime', 'discount_percent' => 'integer', 'discount_months' => 'integer', 'discount_granted_at' => 'datetime', 'two_factor_required_at' => 'datetime'];
+    }
+
+    // Set only through OrganisationService::setTwoFactorRequired(), which checks the owner has it on, so not fillable.
+    public function requiresTwoFactor(): bool
+    {
+        return ! $this->personal && $this->two_factor_required_at !== null;
     }
 
     /** Granted by a super admin, with no payment. Not fillable, so only PlanGrants can set it. */

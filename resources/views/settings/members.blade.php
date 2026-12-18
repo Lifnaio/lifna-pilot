@@ -80,6 +80,9 @@
                         @if ($role->canReview() && ! $role->canManageMembers() && $member->membership->approves_plans)
                             <x-lifna::badge tone="purple">Approver</x-lifna::badge>
                         @endif
+                        @if ($canManage && ! $member->hasEnabledTwoFactorAuthentication())
+                            <x-lifna::badge tone="neutral" data-no-two-factor>No two-step sign-in</x-lifna::badge>
+                        @endif
 
                         @if ($canEdit)
                             <form method="POST" action="{{ route('members.update', $member) }}" class="flex items-center gap-2">
@@ -161,6 +164,31 @@
                     @endif
                 </form>
                 <p class="mt-3 text-xs text-slate-500">Agencies often invite client contacts as reviewers and tick them here, so they can approve their own projects.</p>
+            </x-lifna::card>
+        @endif
+
+        @if ($myRole === \App\Enums\OrganisationRole::Owner && ! $organisation->personal)
+            <x-lifna::card title="Two-step sign-in" subtitle="Ask everyone in this team for a code from an authenticator app when they sign in, as well as their password or GitHub." data-two-factor-requirement>
+                @if ($organisation->requiresTwoFactor())
+                    <p class="text-sm text-slate-600">Required since {{ $organisation->two_factor_required_at->toFormattedDayDateString() }}. Members who haven't turned it on can only open Your account until they do.</p>
+                    <form method="POST" action="{{ route('settings.two-factor-requirement') }}" class="mt-4">
+                        @csrf
+                        @method('PUT')
+                        <input type="hidden" name="required" value="0">
+                        <x-lifna::button variant="secondary" icon="lucide:shield-off">Stop requiring it</x-lifna::button>
+                    </form>
+                @elseif (auth()->user()->hasEnabledTwoFactorAuthentication())
+                    @php($without = $members->reject(fn ($m) => $m->hasEnabledTwoFactorAuthentication())->count())
+                    <p class="text-sm text-slate-600">{{ $without === 0 ? 'Everyone already uses it.' : $without.' '.str('member')->plural($without).' will be asked to turn it on next time they open Pilot.' }}</p>
+                    <form method="POST" action="{{ route('settings.two-factor-requirement') }}" class="mt-4">
+                        @csrf
+                        @method('PUT')
+                        <input type="hidden" name="required" value="1">
+                        <x-lifna::button icon="lucide:shield-check">Require two-step sign-in</x-lifna::button>
+                    </form>
+                @else
+                    <p class="text-sm text-slate-600">Turn it on for yourself first, under <a href="{{ route('settings.account') }}#two-factor" class="font-medium text-purple-700 hover:text-purple-800">Your account</a>, so you can't be locked out.</p>
+                @endif
             </x-lifna::card>
         @endif
 

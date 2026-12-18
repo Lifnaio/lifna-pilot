@@ -50,6 +50,7 @@ use App\Http\Controllers\TaskMessageController;
 use App\Http\Controllers\TaskPlanController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TicketController;
+use App\Http\Controllers\TwoFactorRequirementController;
 use App\Http\Controllers\WorkflowController;
 use App\Http\Middleware\EnsureSuperAdmin;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -110,6 +111,7 @@ Route::middleware('auth')->group(function () {
     Route::patch('/settings/members/{member}', [MemberController::class, 'update'])->name('members.update');
     Route::delete('/settings/members/{member}', [MemberController::class, 'destroy'])->name('members.destroy');
     Route::put('/settings/approvals', ApprovalSettingsController::class)->name('settings.approvals');
+    Route::put('/settings/two-factor-requirement', TwoFactorRequirementController::class)->name('settings.two-factor-requirement');
     Route::post('/settings/invitations', [InvitationController::class, 'store'])->name('member-invitations.store');
     Route::post('/settings/invitations/{invitation}/resend', [InvitationController::class, 'resend'])->name('member-invitations.resend');
     Route::delete('/settings/invitations/{invitation}', [InvitationController::class, 'destroy'])->name('member-invitations.destroy');
@@ -226,6 +228,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/users/{user}', [PersonController::class, 'show'])->name('users.show');
         Route::post('/users/{user}/password-reset', [PersonController::class, 'sendPasswordReset'])->name('users.password-reset');
         Route::delete('/users/{user}/github', [PersonController::class, 'unlinkGitHub'])->name('users.github.destroy');
+        Route::delete('/users/{user}/two-factor', [PersonController::class, 'resetTwoFactor'])->name('users.two-factor.destroy');
         Route::post('/users/{user}/block', [PersonController::class, 'block'])->name('users.block');
         Route::delete('/users/{user}/block', [PersonController::class, 'unblock'])->name('users.unblock');
         Route::post('/users/{user}/data-export', [PersonController::class, 'sendDataExport'])->name('users.data-export');

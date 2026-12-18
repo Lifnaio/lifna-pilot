@@ -8,14 +8,23 @@ use App\Actions\Fortify\UpdateUserPassword;
 use App\Actions\Fortify\UpdateUserProfileInformation;
 use App\Http\Middleware\EnsureNotBlocked;
 use App\Models\User;
+use App\Services\Accounts\AccountAudit;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Contracts\PasswordUpdateResponse;
 use Laravel\Fortify\Contracts\ProfileInformationUpdatedResponse;
+use Laravel\Fortify\Contracts\RecoveryCodesGeneratedResponse;
+use Laravel\Fortify\Contracts\TwoFactorConfirmedResponse;
+use Laravel\Fortify\Contracts\TwoFactorDisabledResponse;
+use Laravel\Fortify\Contracts\TwoFactorEnabledResponse;
+use Laravel\Fortify\Events\RecoveryCodesGenerated;
+use Laravel\Fortify\Events\TwoFactorAuthenticationConfirmed;
+use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
 use Laravel\Fortify\Fortify;
 use Laravel\Fortify\LoginRateLimiter;
 
@@ -33,6 +42,29 @@ class FortifyServiceProvider extends ServiceProvider
                     : redirect()->route('settings.account')->with('status', 'Saved your profile.');
             }
         });
+
+        // Fortify flashes codes such as "two-factor-authentication-enabled"; the account page shows plain words, and
+        // recovery codes only straight after they are made.
+        $twoFactor = [
+            TwoFactorEnabledResponse::class => ['Scan the QR code with your authenticator app, then enter the code it shows.', false],
+            TwoFactorConfirmedResponse::class => ['Two-step sign-in is on. Save your recovery codes somewhere safe.', true],
+            TwoFactorDisabledResponse::class => ['Two-step sign-in is off.', false],
+            RecoveryCodesGeneratedResponse::class => ['Made new recovery codes. The old ones no longer work.', true],
+        ];
+
+        foreach ($twoFactor as $contract => [$message, $showCodes]) {
+            $this->app->instance($contract, new class($message, $showCodes) implements RecoveryCodesGeneratedResponse, TwoFactorConfirmedResponse, TwoFactorDisabledResponse, TwoFactorEnabledResponse
+            {
+                public function __construct(private readonly string $message, private readonly bool $showCodes) {}
+
+                public function toResponse($request)
+                {
+                    return $request->wantsJson()
+                        ? response()->noContent()
+                        : redirect()->to(route('settings.account').'#two-factor')->with(['status' => $this->message, 'show_recovery_codes' => $this->showCodes]);
+                }
+            });
+        }
 
         $this->app->instance(PasswordUpdateResponse::class, new class implements PasswordUpdateResponse
         {
@@ -72,9 +104,17 @@ class FortifyServiceProvider extends ServiceProvider
         Fortify::requestPasswordResetLinkView(fn () => view('auth.forgot-password'));
         Fortify::resetPasswordView(fn (Request $request) => view('auth.reset-password', ['request' => $request]));
         Fortify::confirmPasswordView(fn () => view('auth.confirm-password'));
+        Fortify::twoFactorChallengeView(fn () => view('auth.two-factor-challenge'));
 
         RateLimiter::for('login', function (Request $request) {
             return Limit::perMinute(5)->by(app(LoginRateLimiter::class)->throttleKeyFor($request));
         });
+
+        // Keyed by the account being challenged, so guessing six-digit codes is slow from any number of addresses.
+        RateLimiter::for('two-factor', fn (Request $request) => Limit::perMinute(5)->by('two-factor:'.$request->session()->get('login.id')));
+
+        Event::listen(TwoFactorAuthenticationConfirmed::class, fn ($event) => app(AccountAudit::class)->record($event->user, 'account.two_factor_enabled'));
+        Event::listen(TwoFactorAuthenticationDisabled::class, fn ($event) => app(AccountAudit::class)->record($event->user, 'account.two_factor_disabled'));
+        Event::listen(RecoveryCodesGenerated::class, fn ($event) => app(AccountAudit::class)->record($event->user, 'account.two_factor_recovery_codes_regenerated'));
     }
 }

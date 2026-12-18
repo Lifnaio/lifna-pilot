@@ -107,6 +107,25 @@ class OrganisationService
         });
     }
 
+    /** Only an owner who uses two-step sign-in can require it, so turning it on never locks out the person doing it. */
+    public function setTwoFactorRequired(Organisation $organisation, User $actor, bool $required): void
+    {
+        if ($organisation->personal || $organisation->roleOf($actor) !== OrganisationRole::Owner) {
+            throw new AuthorizationException('Only owners can change this.');
+        }
+
+        if ($required && ! $actor->hasEnabledTwoFactorAuthentication()) {
+            throw new InvalidArgumentException('Turn on two-step sign-in for your own account first, under Your account.');
+        }
+
+        if ($required === $organisation->requiresTwoFactor()) {
+            return;
+        }
+
+        $organisation->forceFill(['two_factor_required_at' => $required ? now() : null])->save();
+        $this->audit->record($organisation, $actor, $required ? 'organisation.two_factor_required' : 'organisation.two_factor_not_required', $organisation);
+    }
+
     public function removeMember(Organisation $organisation, User $actor, User $member): void
     {
         DB::transaction(function () use ($organisation, $actor, $member): void {

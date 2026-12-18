@@ -197,3 +197,24 @@ test('a merged task that was restored stays restored', function () {
 
     expect($task->fresh()->archived_at)->toBeNull();
 });
+
+test('tasks merged before automatic archiving are archived once, and nothing else is touched', function () {
+    [$user, $project] = archiveTeam();
+    $merged = archiveTask($project, $user, 'Old merge', Task::STATUS_MERGED, ['merged_at' => now()->subWeek()]);
+    $closed = archiveTask($project, $user, 'Closed', Task::STATUS_PR_CLOSED);
+    $open = archiveTask($project, $user, 'Still going', Task::STATUS_PR_OPEN, ['pull_request_number' => 9]);
+    $byHand = archiveTask($project, $user, 'Archived by hand', Task::STATUS_MERGED, ['merged_at' => now()->subWeeks(2), 'archived_at' => now()->subDay()]);
+    $migration = require database_path('migrations/2026_12_18_000100_archive_already_merged_tasks.php');
+
+    $migration->up();
+
+    expect($merged->fresh()->archived_at->equalTo($merged->merged_at))->toBeTrue()
+        ->and($closed->fresh()->archived_at)->toBeNull()
+        ->and($open->fresh()->archived_at)->toBeNull()
+        ->and($byHand->fresh()->archived_at->equalTo($byHand->archived_at))->toBeTrue();
+
+    $migration->down();
+
+    expect($merged->fresh()->archived_at)->toBeNull()
+        ->and($byHand->fresh()->archived_at)->not->toBeNull();
+});

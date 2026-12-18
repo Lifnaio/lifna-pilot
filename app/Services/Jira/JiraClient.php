@@ -344,7 +344,7 @@ class JiraClient
         return (new JiraMarkdown)->toAdf($text);
     }
 
-    /** Atlassian Document Format to plain text, keeping paragraphs, lists and code readable. */
+    /** Atlassian Document Format to plain text, keeping headings, paragraphs, lists and code readable as Markdown. */
     public function adfToText(mixed $node): string
     {
         if (! is_array($node)) {
@@ -363,7 +363,8 @@ class JiraClient
             // Pictures and files pasted into the description; their contents are in the ticket's attachments.
             'media', 'mediaInline' => '[Attached file'.(filled($node['attrs']['alt'] ?? null) ? ': '.$node['attrs']['alt'] : '').']',
             'mediaSingle', 'mediaGroup' => $children(' ')."\n\n",
-            'paragraph', 'heading', 'blockquote', 'panel' => $children()."\n\n",
+            'heading' => str_repeat('#', min(max((int) ($node['attrs']['level'] ?? 3), 1), 6)).' '.trim($children())."\n\n",
+            'paragraph', 'blockquote', 'panel' => $children()."\n\n",
             'codeBlock' => "```\n".$children()."\n```\n\n",
             'bulletList', 'orderedList' => $children()."\n",
             'listItem' => '- '.trim($children())."\n",
@@ -389,7 +390,7 @@ class JiraClient
             $href = (string) ($mark['attrs']['href'] ?? '');
 
             if (($mark['type'] ?? null) === 'link' && $href !== '') {
-                return $text === $href ? $href : "{$text} ({$href})";
+                return rtrim($text, '/') === rtrim($href, '/') ? $href : "{$text} ({$href})";
             }
         }
 

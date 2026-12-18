@@ -345,7 +345,7 @@ test('Atlassian document format becomes readable text', function () {
         ['type' => 'codeBlock', 'content' => [['type' => 'text', 'text' => 'echo 1;']]],
     ]]);
 
-    expect($text)->toBe("Steps\n\n- Add item\n@Sam\n\n```\necho 1;\n```");
+    expect($text)->toBe("### Steps\n\n- Add item\n@Sam\n\n```\necho 1;\n```");
 });
 
 function linkJira(Project $project, string $key, array $attributes = []): JiraProjectLink

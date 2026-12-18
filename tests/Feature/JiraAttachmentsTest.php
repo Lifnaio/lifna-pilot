@@ -155,13 +155,15 @@ test('picking up a ticket keeps its files and lists them beside the task, withou
         ->and($task->attachments())->toEqual([['id' => '10001', 'filename' => 'Eurotax spec.txt', 'mime_type' => 'text/plain', 'size' => 2048, 'created' => '2026-12-13T10:00:00.000+0000']])
         ->and($task->ticket_files_checked_at)->not->toBeNull();
 
-    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+    $page = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
         ->assertSee('Files')
         ->assertSee('Eurotax spec.txt')
         ->assertSee('https://acme.atlassian.net/secure/attachment/10001/Eurotax%20spec.txt', false)
-        ->assertDontSee('href="https://docs.example.com/tdcs.pdf"', false)
         ->assertSee('never keeps a copy');
+
+    // The link is clickable in the ticket text, but the Files card doesn't list it.
+    expect(substr_count($page->getContent(), 'href="https://docs.example.com/tdcs.pdf"'))->toBe(1);
 });
 
 test('the files card only shows on Jira tasks', function () {

@@ -3,7 +3,26 @@
         <x-avatar :user="$task->creator" class="h-8 w-8 rounded-full bg-purple-100 text-xs font-semibold text-purple-800" />
         <div class="min-w-0 flex-1">
             <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">{{ $task->planned_ahead_at ? 'Planned ahead overnight' : ($task->creator?->name ?? 'A former member') }}</span>@if ($task->planned_ahead_at) from <a href="{{ $task->external_url }}" class="text-purple-700 hover:underline" target="_blank" rel="noopener">{{ $task->sourceLabel() }}</a>@elseif ($task->isImported()) picked up <a href="{{ $task->external_url }}" class="text-purple-700 hover:underline" target="_blank" rel="noopener">{{ $task->sourceLabel() }}</a>@endif · {{ $task->created_at->diffForHumans() }}</p>
-            <div class="mt-1 whitespace-pre-line rounded-2xl rounded-tl-sm bg-white px-4 py-3 text-sm text-slate-800 shadow-sm ring-1 ring-slate-200">{{ $task->description }}</div>
+            @php($opening = app(\App\Services\Tasks\TaskDescription::class)->present($task))
+            <div class="mt-1 rounded-2xl rounded-tl-sm bg-white text-sm text-slate-800 shadow-sm ring-1 ring-slate-200" data-opening-post>
+                @if ($opening['intro'] !== [] || $opening['labels'] !== [])
+                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-slate-100 px-4 py-2.5 text-xs text-slate-500" data-ticket-summary>
+                        @foreach ($opening['intro'] as $line)
+                            <span>{{ $line }}</span>
+                        @endforeach
+                        @foreach ($opening['labels'] as $label)
+                            <x-lifna::badge tone="neutral" icon="lucide:tag">{{ $label }}</x-lifna::badge>
+                        @endforeach
+                    </div>
+                @endif
+                <div class="px-4 py-3 leading-relaxed break-words
+                    [&_a]:text-purple-700 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-slate-300 [&_blockquote]:pl-3 [&_blockquote]:text-slate-700 [&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-1 [&_code]:text-[0.85em]
+                    [&_h1]:mb-1 [&_h1]:mt-5 [&_h1]:font-semibold [&_h1]:text-slate-900 [&_h2]:mb-1 [&_h2]:mt-5 [&_h2]:font-semibold [&_h2]:text-slate-900 [&_h3]:mb-1 [&_h3]:mt-5 [&_h3]:font-semibold [&_h3]:text-slate-900 [&_h4]:mb-1 [&_h4]:mt-4 [&_h4]:font-semibold
+                    [&_li]:my-0.5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_pre]:my-2 [&_pre]:max-h-64 [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-slate-900 [&_pre]:p-3 [&_pre]:text-xs [&_pre]:text-slate-100 [&_pre_code]:bg-transparent [&_pre_code]:p-0
+                    [&_table]:my-2 [&_table]:block [&_table]:overflow-x-auto [&_td]:border [&_td]:border-slate-200 [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-slate-200 [&_th]:px-2 [&_th]:py-1 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+                    {{ $opening['body'] }}
+                </div>
+            </div>
         </div>
     </div>
 

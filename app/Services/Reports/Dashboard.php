@@ -15,7 +15,11 @@ use Illuminate\Support\Collection;
  */
 class Dashboard
 {
-    public function __construct(private readonly SpendReport $spend, private readonly TaskAttention $attention) {}
+    public function __construct(
+        private readonly SpendReport $spend,
+        private readonly TaskAttention $attention,
+        private readonly DashboardLayout $layout,
+    ) {}
 
     /** @return array<string, mixed> */
     public function for(Organisation $organisation, User $user): array
@@ -41,11 +45,20 @@ class Dashboard
         $canSeeSpend = $user->can('viewReports', $organisation);
         $spend = $canSeeSpend ? $this->spend->for($organisation, now()->startOfMonth(), now()) : null;
 
+        $pickUp = $projects->isNotEmpty() && $user->can('createTask', $projects->first());
+        $available = array_keys(array_filter([
+            ...array_fill_keys(array_keys(DashboardLayout::CARDS), true),
+            'pick-up-next' => $pickUp,
+            'spend-chart' => $spend !== null,
+            'spend-by-project' => $spend !== null,
+        ]));
+
         return [
             'waiting' => $waiting->take(8),
             'waitingCount' => $waiting->count(),
             'active' => $items->where('mine', false)->take(8)->groupBy(fn ($item) => $item['state']['group']),
             'merged' => $tasks()->where('status', Task::STATUS_MERGED)->where('merged_at', '>=', now()->subDays(14))->latest('merged_at')->limit(5)->get(),
+            'pullRequests' => $tasks()->notArchived()->where('status', Task::STATUS_PR_OPEN)->latest('updated_at')->limit(5)->get(),
             'stats' => [
                 'active' => $tasks()->notArchived()->whereNotIn('status', [...Task::FINISHED, Task::STATUS_COMMENT_POSTED])->count(),
                 'pull_requests' => $tasks()->notArchived()->where('status', Task::STATUS_PR_OPEN)->count(),
@@ -56,10 +69,12 @@ class Dashboard
                 'month' => $spend['total']['cost'],
                 'daily' => $spend['daily'],
                 'budget' => $organisation->monthly_ai_budget ? (float) $organisation->monthly_ai_budget : null,
+                'projects' => $spend['projects']->take(5)->values(),
             ] : null,
             'setup' => $user->can('manageIntegrations', $organisation) ? $this->setup($organisation, $projects) : [],
             'projects' => $projects->sortByDesc('updated_at')->take(5)->values(),
-            'pickUp' => $projects->isNotEmpty() && $user->can('createTask', $projects->first()),
+            'pickUp' => $pickUp,
+            'layout' => $this->layout->for($user, $available),
         ];
     }
 

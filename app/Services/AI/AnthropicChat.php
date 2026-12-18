@@ -95,7 +95,7 @@ class AnthropicChat
     {
         return array_filter([
             'maxTokens' => $maxTokens,
-            'messages' => $messages,
+            'messages' => $this->withoutEmptyTurns($messages),
             'model' => $model,
             // Caches the conversation so far; each new reply only pays full price for the newest turn.
             'cacheControl' => ['type' => 'ephemeral'],
@@ -115,6 +115,30 @@ class AnthropicChat
             // If Claude declines on policy grounds, Anthropic retries on its default fallback model.
             'fallbacks' => $fallback ? 'default' : null,
         ], fn ($value) => $value !== null);
+    }
+
+    /**
+     * Anthropic rejects the whole request over one empty turn or empty text block, which a turn of tool results
+     * with nothing in it, or a stored message with no body, would otherwise cost the team the reply.
+     *
+     * @param  list<array{role: string, content: string|list<array<string, mixed>>}>  $messages
+     * @return list<array{role: string, content: string|list<array<string, mixed>>}>
+     */
+    private function withoutEmptyTurns(array $messages): array
+    {
+        return array_map(function (array $message) {
+            $content = $message['content'];
+
+            if (is_array($content)) {
+                $content = array_values(array_filter($content, fn ($block) => ! (($block['type'] ?? null) === 'text' && trim((string) ($block['text'] ?? '')) === '')));
+            }
+
+            if ($content === [] || (is_string($content) && trim($content) === '')) {
+                $content = $message['role'] === 'assistant' ? '(No reply.)' : '(No message.)';
+            }
+
+            return [...$message, 'content' => $content];
+        }, $messages);
     }
 
     private function client(#[\SensitiveParameter] string $apiKey, float $timeout = 180.0): Client

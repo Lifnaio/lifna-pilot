@@ -52,6 +52,8 @@ class SecurityHeaders
             "img-src 'self' data: blob: https://avatars.githubusercontent.com",
             "font-src 'self' data:{$dev}",
             "connect-src 'self'{$dev}{$devSocket}",
+            // Ticket PDFs are fetched by Pilot's own script and shown from a blob: URL; nothing else is framed.
+            'frame-src blob:',
             "object-src 'none'",
             "base-uri 'self'",
             "frame-ancestors 'none'",

@@ -89,7 +89,7 @@ class PlanImplementer
     private const LOOKUP_INSTRUCTIONS = <<<'TXT'
         First find the files the plan touches. The repository context shows only folders and file counts, so use list_directory, find_files, search_code and read_file to find the real paths and read what you need, rather than guessing.
         To find text in large files that code search skips, such as Drupal config YAML, use search_files.
-        When you know which files to change, call choose_files once. List the existing files you need to read and every file you will create or change. If you can't carry out the plan, call choose_files with no files to write and explain why in note, so the team can adjust the plan.
+        When you know which files to change, call choose_files once. List the existing files you need to read and every file you will create or change, including any tests you will add or update: you can't write a file you leave out. If you can't carry out the plan, call choose_files with no files to write and explain why in note, so the team can adjust the plan.
         TXT;
 
     private const COMPOSER_INSTRUCTIONS = <<<'TXT'
@@ -254,7 +254,7 @@ class PlanImplementer
             ."\n\nCurrent contents of the relevant files (files that don't exist yet are not listed):\n".implode("\n\n", $sources)
             ."\n\nYou chose to write these files: ".implode(', ', $write).'.'
             .($alsoNamed ? "\nThe approved plan also names these files, so you may create or change them too where the plan needs it: ".implode(', ', $alsoNamed).'.' : '')
-            ."\nDon't write any other file."
+            ."\nYou may also add or update tests in a tests folder of the same module or package as these files, such as web/modules/custom/example/tests/src/Unit/ for web/modules/custom/example/src/, or the repository's tests folder. Don't write any other file."
             .($new ? "\nThese don't exist on {$base} yet, so writing them creates them: ".implode(', ', $new).'.' : '')
             ."\nYou can still read and search any file in the repository with list_directory, find_files, search_code, read_file and search_files, to check how existing code works before you write. Look up what you need instead of saying you can't see a file."
             ."\n".self::EDIT_RULES
@@ -272,11 +272,14 @@ class PlanImplementer
             [$files, $problems] = $result !== null ? $this->resolveFiles($result, $writable, $large, $original) : [null, []];
 
             if ($problems !== []) {
-                // An edit whose text wasn't found once is usually a copying slip, so the agent gets one chance to correct it.
+                // A stray file or an edit whose text wasn't found once is usually a slip, so the agent gets one chance to correct it.
                 $result = $this->writeInOneReply($credential, $system, $context."\n\nYour last answer could not be applied:\n- ".implode("\n- ", $problems)
                     ."\nRead the files again where you need to, and return the whole answer again with that fixed.", $followUp, $tools, $usage);
-                [$files, $problems] = $result !== null ? $this->resolveFiles($result, $writable, $large, $original) : [null, []];
+                [$files, $problems, $outside] = $result !== null ? $this->resolveFiles($result, $writable, $large, $original) : [null, [], []];
 
+                if ($outside !== []) {
+                    throw new PlanImplementationFailed("The agent tried to write {$outside[0]}, which isn't one of the files it planned to change or the approved plan names. Try again, or reply in the chat to add it to the plan.");
+                }
                 if ($problems !== []) {
                     throw new PlanImplementationFailed('Pilot could not apply the agent\'s edits. Try again, or reply in the chat to adjust the plan.', $this->explanation(implode("\n", $problems)));
                 }
@@ -910,29 +913,47 @@ class PlanImplementer
 
     /**
      * Turns a reply's whole files and edits into final file contents. A path outside the agent's
-     * list stops the build; an edit that doesn't apply is a problem the agent may correct.
+     * list, or an edit that doesn't apply, is a problem the agent may correct.
      *
      * @param  array<string, mixed>  $result
      * @param  list<string>  $writable
      * @param  list<string>  $large
      * @param  callable(string): ?string  $original
-     * @return array{0: array<string, string>, 1: list<string>}
+     * @return array{0: array<string, string>, 1: list<string>, 2: list<string>}
      */
     private function resolveFiles(array $result, array $writable, array $large, callable $original): array
     {
-        $allowed = function (mixed $given) use ($writable): string {
+        $files = [];
+        $problems = [];
+        $outside = [];
+        $tests = [];
+        // A path outside the list is never written. It is a problem the agent may correct by leaving the file out,
+        // so one stray file doesn't fail the whole build.
+        $allowed = function (mixed $given) use ($writable, &$problems, &$outside, &$tests): ?string {
             $path = $this->cleanPath((string) $given);
+            if ($path !== null && ! in_array($path, $writable, true) && $this->isTestBeside($path, $writable)
+                && (in_array($path, $tests, true) || count($writable) + count($tests) < self::MAX_FILES)) {
+                $tests[] = $path;
+
+                return $path;
+            }
             if ($path === null || ! in_array($path, $writable, true)) {
-                throw new PlanImplementationFailed("The agent tried to write {$given}, which isn't one of the files it planned to change or the approved plan names.");
+                if (! in_array((string) $given, $outside, true)) {
+                    $outside[] = (string) $given;
+                    $problems[] = "You can't write {$given}, because it isn't one of the files you chose, a file the approved plan names, or a test beside them. Leave it out and make the change without it.";
+                }
+
+                return null;
             }
 
             return $path;
         };
 
-        $files = [];
-        $problems = [];
         foreach ($result['files'] ?? [] as $file) {
             $path = $allowed($file['path'] ?? '');
+            if ($path === null) {
+                continue;
+            }
             if (in_array($path, $large, true)) {
                 $problems[] = "{$path} is too large to rewrite whole, so change it with edits.";
 
@@ -943,7 +964,9 @@ class PlanImplementer
 
         $edits = [];
         foreach ($result['edits'] ?? [] as $edit) {
-            $edits[$allowed($edit['path'] ?? '')][] = $edit;
+            if (($path = $allowed($edit['path'] ?? '')) !== null) {
+                $edits[$path][] = $edit;
+            }
         }
 
         foreach ($edits as $path => $fileEdits) {
@@ -954,7 +977,7 @@ class PlanImplementer
             }
         }
 
-        return [$files, $problems];
+        return [$files, $problems, $outside];
     }
 
     /**
@@ -1101,6 +1124,23 @@ class PlanImplementer
             ->unique()
             ->values()
             ->all();
+    }
+
+    /**
+     * A test the agent didn't list may still be written when it sits in a tests folder of the same
+     * module or package as a listed file (A43), such as web/modules/custom/foo/tests/… for
+     * web/modules/custom/foo/src/…, or the repository's own tests folder.
+     *
+     * @param  list<string>  $listed
+     */
+    private function isTestBeside(string $path, array $listed): bool
+    {
+        if (! preg_match('~^((?:[\w.@+-]+/)*?)(?:tests?|__tests__)/(?:[\w.@+-]+/)*([\w.@+-]+)$~', $path, $m)
+            || ! preg_match('~(?:Test\.php|[._-](?:test|spec)\.[A-Za-z]+|^test_[\w.-]+\.py)$~', $m[2])) {
+            return false;
+        }
+
+        return $m[1] === '' || collect($listed)->contains(fn ($p) => str_starts_with($p, $m[1]));
     }
 
     private function cleanPath(string $path): ?string

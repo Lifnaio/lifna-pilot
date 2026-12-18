@@ -40,6 +40,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'email_when_needed' => 'boolean',
             'blocked_at' => 'datetime',
             'erased_at' => 'datetime',
+            'dashboard_layout' => 'array',
         ];
     }
 

@@ -94,6 +94,7 @@ class AccountEraser
                 'two_factor_recovery_codes' => null,
                 'two_factor_confirmed_at' => null,
                 'last_seen_at' => null,
+                'dashboard_layout' => null,
                 'blocked_at' => now(),
                 'erased_at' => now(),
             ])->save();

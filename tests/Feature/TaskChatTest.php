@@ -157,6 +157,43 @@ test('follow-up messages carry the conversation and who said what', function () 
     ])->and($task->messages()->pluck('body')->all())->toBe(['Which provider?', 'Stripe', 'Here is the plan.']);
 });
 
+test('a round of lookups that ran no tools does not send Claude an empty message', function () {
+    [$user, $project, $repository] = taskTeam();
+    $sent = fakeClaude(
+        claudeReply('', ['content' => [['type' => 'thinking', 'thinking' => 'Let me look.', 'signature' => 'sig']], 'stop_reason' => 'tool_use']),
+        claudeReply('Here is the plan.'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Apple Pay', 'description' => 'Add it.', 'repository_id' => $repository->id]);
+
+    $messages = sentBody($sent, 1)['messages'];
+
+    expect(end($messages))->toBe(['role' => 'user', 'content' => '(No message.)'])
+        ->and(Task::sole()->messages()->latest('id')->first())->status->toBe(TaskMessage::STATUS_COMPLETE)
+        ->body->toBe('Here is the plan.');
+});
+
+test('stored messages with no text are sent to Claude with a placeholder, and empty text blocks are dropped', function () {
+    [$user, $project, $repository] = taskTeam();
+    $sent = fakeClaude(claudeReply('Done.'));
+
+    app(AnthropicChat::class)->send('sk-ant-test-key', 'claude-opus-5-5', [['text' => 'System.']], [
+        ['role' => 'user', 'content' => 'Task: Apple Pay'],
+        ['role' => 'assistant', 'content' => '  '],
+        ['role' => 'user', 'content' => [['type' => 'text', 'text' => ''], ['type' => 'text', 'text' => 'Sam: Stripe']]],
+        ['role' => 'assistant', 'content' => 'Noted.'],
+        ['role' => 'user', 'content' => []],
+    ], 100);
+
+    expect(sentBody($sent)['messages'])->toBe([
+        ['role' => 'user', 'content' => 'Task: Apple Pay'],
+        ['role' => 'assistant', 'content' => '(No reply.)'],
+        ['role' => 'user', 'content' => [['type' => 'text', 'text' => 'Sam: Stripe']]],
+        ['role' => 'assistant', 'content' => 'Noted.'],
+        ['role' => 'user', 'content' => '(No message.)'],
+    ]);
+});
+
 test('a task with no title is named by the cheapest model, without thinking or fallbacks', function () {
     [$user, $project, $repository] = taskTeam();
     $sent = fakeClaude(
@@ -1550,24 +1587,53 @@ test('a reply that reaches the task token limit is told to answer, and can still
         ->and(Task::sole()->messages()->sole()->body)->toStartWith('Here is what I found so far.');
 });
 
-test('an agent that keeps looking after it is told to answer has its lookups refused and must answer', function () {
+test('an agent that keeps looking after it is told to answer has its lookups refused and can still ask its questions as a card', function () {
     config(['pilot.ai.task_token_limit' => 3000]);
     [$user, $project, $repository] = taskTeam();
     fakeRepositoryFiles($repository);
     $sent = fakeClaude(
         claudeToolUse([['find_files', ['pattern' => '*.yml']]], ['input_tokens' => 3000]),
         claudeToolUse([['read_file', ['path' => 'config/sync/system.site.yml']]]),
-        claudeReply('Which roles should see the button?'),
+        claudeReply('', ['content' => [
+            ['type' => 'text', 'text' => 'The button is in the orders module.'],
+            ['type' => 'tool_use', 'id' => 'toolu_q', 'name' => 'ask_questions', 'input' => ['questions' => [
+                ['question' => 'Which roles should see the button?', 'options' => [['label' => 'Finance'], ['label' => 'Everyone']]],
+            ]]],
+        ], 'stop_reason' => 'tool_use']),
     );
 
     $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
 
+    $reply = Task::sole()->messages()->sole();
     expect($sent)->toHaveCount(3)
         ->and(toolResults($sent, 2)[0])->toMatchArray(['tool_use_id' => 'toolu_0', 'is_error' => true])
-        ->and(toolResults($sent, 2)[0]['content'])->toContain('No lookups are left')
-        ->and(sentBody($sent, 2)['tool_choice'])->toBe(['type' => 'none'])
-        ->and(Task::sole()->messages()->sole()->body)->toStartWith('Which roles should see the button?');
+        ->and(toolResults($sent, 2)[0]['content'])->toContain('No lookups are left')->toContain('ask_questions')
+        ->and(sentBody($sent, 2))->not->toHaveKey('tool_choice')
+        ->and(collect(sentBody($sent, 2)['tools'])->pluck('name'))->toContain('ask_questions')
+        ->and($reply->body)->toStartWith('The button is in the orders module.')
+        ->and($reply->questions[0]['question'])->toBe('Which roles should see the button?');
     Http::assertNotSent(fn ($r) => str_contains($r->url(), 'system.site.yml'));
+});
+
+test('an agent that looks again after its lookups are refused must answer in text', function () {
+    config(['pilot.ai.task_token_limit' => 3000]);
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    $sent = fakeClaude(
+        claudeToolUse([['find_files', ['pattern' => '*.yml']]], ['input_tokens' => 3000]),
+        claudeToolUse([['read_file', ['path' => 'config/sync/system.site.yml']]]),
+        claudeToolUse([['read_file', ['path' => 'config/sync/user.role.finance.yml']]]),
+        claudeReply('Here is what I found so far.'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
+
+    expect($sent)->toHaveCount(4)
+        ->and(sentBody($sent, 2))->not->toHaveKey('tool_choice')
+        ->and(toolResults($sent, 3)[0]['content'])->toBe('No lookups are left in this reply. Write your reply to the team now.')
+        ->and(sentBody($sent, 3)['tool_choice'])->toBe(['type' => 'none'])
+        ->and(Task::sole()->messages()->sole()->body)->toStartWith('Here is what I found so far.');
+    Http::assertNotSent(fn ($r) => str_contains($r->url(), 'system.site.yml') || str_contains($r->url(), 'user.role.finance.yml'));
 });
 
 test('an agent that stops after its lookups without a word for the team is asked to write its reply', function () {
@@ -2409,13 +2475,74 @@ test('edits that do not match exactly once are never applied', function (string 
 test('an edit cannot target a file outside the builder\'s list', function () {
     [$user, $project, $task] = taskWithPlan();
     fakeGitHubWrites();
-    fakeClaude(claudeChooseFiles(['CLAUDE.md']), implementationWithEdits([['path' => 'composer.json', 'old_text' => 'acme', 'new_text' => 'evil']], [['path' => 'CLAUDE.md', 'content' => "# Shop\n"]]));
+    $stray = fn () => implementationWithEdits([['path' => 'composer.json', 'old_text' => 'acme', 'new_text' => 'evil']], [['path' => 'CLAUDE.md', 'content' => "# Shop\n"]]);
+    fakeClaude(claudeChooseFiles(['CLAUDE.md']), $stray(), $stray());
 
     $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
 
-    expect($task->messages()->reorder('id', 'desc')->first()->error)->toContain("composer.json, which isn't one of the files");
+    expect($task->messages()->reorder('id', 'desc')->first()->error)->toContain("composer.json, which isn't one of the files")
+        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
     Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/git/refs'));
 });
+
+test('a file outside the builder\'s list is turned back once and never written', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    $test = 'config/app.php';
+    $sent = fakeClaude(
+        claudeChooseFiles(['CLAUDE.md']),
+        implementationWithEdits([], [['path' => 'CLAUDE.md', 'content' => "# Shop\n"], ['path' => $test, 'content' => "<?php\n"]]),
+        implementationWithEdits([], [['path' => 'CLAUDE.md', 'content' => "# Shop\n"]]),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and(sentBody($sent, 0)['system'][0]['text'])->toContain('including any tests you will add or update')
+        ->and(collect(sentBody($sent, 2)['messages'])->last()['content'])
+        ->toContain("You can't write {$test}, because it isn't one of the files you chose, a file the approved plan names, or a test beside them.");
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && collect($r['tree'])->pluck('path')->all() === ['CLAUDE.md']);
+});
+
+test('the builder may add a test beside a file it listed', function (string $test) {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    Http::fake(['api.github.com/repos/acme/shop/contents/*' => Http::response('', 404)]);
+    $listed = 'web/modules/custom/auction/src/Plugin/views/area/AuctionActivity.php';
+    $sent = fakeClaude(
+        claudeChooseFiles([$listed]),
+        implementationWithEdits([], [['path' => $listed, 'content' => "<?php\n"], ['path' => $test, 'content' => "<?php\n"]]),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and(count($sent))->toBe(2)
+        ->and(collect(sentBody($sent, 1)['messages'])->last()['content'])->toContain('You may also add or update tests in a tests folder of the same module or package');
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && collect($r['tree'])->pluck('path')->sort()->values()->all() === collect([$listed, $test])->sort()->values()->all());
+})->with([
+    'module tests folder' => ['web/modules/custom/auction/tests/src/Unit/Plugin/views/area/AuctionActivityTest.php'],
+    'repository tests folder' => ['tests/Feature/AuctionActivityTest.php'],
+    'javascript spec' => ['web/modules/custom/auction/tests/js/activity.spec.js'],
+]);
+
+test('a test file is only writable beside a listed file', function (string $stray) {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    Http::fake(['api.github.com/repos/acme/shop/contents/*' => Http::response('', 404)]);
+    $listed = 'web/modules/custom/auction/src/Plugin/views/area/AuctionActivity.php';
+    $reply = fn () => implementationWithEdits([], [['path' => $listed, 'content' => "<?php\n"], ['path' => $stray, 'content' => "<?php\n"]]);
+    fakeClaude(claudeChooseFiles([$listed]), $reply(), $reply());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->messages()->reorder('id', 'desc')->first()->error)->toContain("{$stray}, which isn't one of the files");
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/git/refs'));
+})->with([
+    'another module' => ['web/modules/custom/billing/tests/src/Unit/InvoiceTest.php'],
+    'not a test' => ['web/modules/custom/auction/tests/fixtures/settings.php'],
+    'outside a tests folder' => ['web/modules/custom/auction/src/AuctionActivityTest.php'],
+]);
 
 test('a change written file by file can use edits for an existing file', function () {
     [$user, $project, $task] = taskWithPlan();

@@ -117,14 +117,19 @@ test('the sidebar flags a ticket in UAT with someone else and keeps it out of Ne
         'pull_request_reviews' => ['octo' => ['state' => Task::REVIEW_APPROVED, 'at' => now()->toIso8601String()]],
     ]);
     holderTask($project, $chris, ['title' => 'Mine to review', 'external_id' => 'SHOP-13', 'ticket_assignee' => 'Chris Archer', 'ticket_assignee_user_id' => $chris->id, 'ticket_checked_at' => now()]);
+    holderTask($project, $chris, ['title' => 'Being built elsewhere', 'external_id' => 'SHOP-14', 'ticket_status' => 'In Progress', 'ticket_assignee' => 'Sam Tester', 'ticket_checked_at' => now()]);
     Http::fake();
 
-    $this->actingAs($chris)->get(route('projects.show', $project))
+    $page = $this->actingAs($chris)->get(route('projects.show', $project))
         ->assertOk()
-        ->assertSee('In UAT with Alex McClune')
-        ->assertSee('data-with-someone-else', false)
+        ->assertSee('With Alex McClune')
+        ->assertSee('With Sam Tester')
         ->assertSee('In review, #7')
         ->assertDontSee('data-needs-you-count', false);
+
+    // Only the ticket in UAT gets the pill; both held elsewhere are greyed with who has them.
+    expect(substr_count($page->getContent(), 'data-uat-pill'))->toBe(1)
+        ->and(substr_count($page->getContent(), 'data-with-someone-else'))->toBe(2);
 });
 
 test('a task assigned elsewhere still needs you when the agent has questions', function () {

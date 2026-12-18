@@ -129,14 +129,20 @@
                                             :pulse="$state['group'] === 'working'" />
                                         <span class="min-w-0 flex-1">
                                             <span class="flex items-start gap-1">
-                                                <span @class(['line-clamp-2 text-[0.8125rem] leading-snug', 'font-medium text-slate-900' => $isCurrentTask, 'text-slate-800' => ! $isCurrentTask])>{{ $sidebarTask->title }}</span>
+                                                {{-- Greyed: someone else has the ticket in Jira, so there's nothing for this person to do. --}}
+                                                @php($elsewhere = $state['reason'] === 'someone_else')
+                                                @php($inUat = $elsewhere && $sidebarTask->ticket_in_uat)
+                                                <span @class(['line-clamp-2 text-[0.8125rem] leading-snug', 'font-medium' => $isCurrentTask, 'text-slate-500' => $elsewhere, 'text-slate-900' => $isCurrentTask && ! $elsewhere, 'text-slate-800' => ! $isCurrentTask && ! $elsewhere])>{{ $sidebarTask->title }}</span>
+                                                @if ($inUat)
+                                                    <span class="ml-auto mt-px inline-flex flex-shrink-0 items-center gap-0.5 rounded-full bg-cyan-100 px-1.5 text-[0.6875rem] font-semibold leading-4 text-cyan-800" data-uat-pill><iconify-icon icon="lucide:flask-conical" aria-hidden="true"></iconify-icon>UAT</span>
+                                                @endif
                                                 @if ($sidebarTask->shared_with_count)
-                                                    <iconify-icon icon="lucide:users" class="ml-auto mt-0.5 flex-shrink-0 text-xs text-slate-400" title="Shared task" data-shared-task></iconify-icon>
+                                                    <iconify-icon icon="lucide:users" @class(['mt-0.5 flex-shrink-0 text-xs text-slate-400', 'ml-auto' => ! $inUat]) title="Shared task" data-shared-task></iconify-icon>
                                                     <span class="sr-only">(shared)</span>
                                                 @endif
                                             </span>
-                                            @if ($state['reason'] === 'someone_else')
-                                                <span class="flex items-center gap-1 truncate text-xs text-slate-500" data-with-someone-else><iconify-icon icon="lucide:user-round" class="flex-shrink-0" aria-hidden="true"></iconify-icon><span class="truncate">{{ $state['label'] }}</span></span>
+                                            @if ($elsewhere)
+                                                <span class="flex items-center gap-1 truncate text-xs text-slate-400" data-with-someone-else><iconify-icon icon="lucide:user-round" class="flex-shrink-0" aria-hidden="true"></iconify-icon><span class="truncate">With {{ $sidebarTask->ticket_assignee }}</span></span>
                                             @else
                                                 <span class="block truncate text-xs text-slate-500">{{ $state['label'] }}</span>
                                             @endif

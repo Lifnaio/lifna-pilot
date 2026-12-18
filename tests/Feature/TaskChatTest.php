@@ -2409,13 +2409,74 @@ test('edits that do not match exactly once are never applied', function (string 
 test('an edit cannot target a file outside the builder\'s list', function () {
     [$user, $project, $task] = taskWithPlan();
     fakeGitHubWrites();
-    fakeClaude(claudeChooseFiles(['CLAUDE.md']), implementationWithEdits([['path' => 'composer.json', 'old_text' => 'acme', 'new_text' => 'evil']], [['path' => 'CLAUDE.md', 'content' => "# Shop\n"]]));
+    $stray = fn () => implementationWithEdits([['path' => 'composer.json', 'old_text' => 'acme', 'new_text' => 'evil']], [['path' => 'CLAUDE.md', 'content' => "# Shop\n"]]);
+    fakeClaude(claudeChooseFiles(['CLAUDE.md']), $stray(), $stray());
 
     $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
 
-    expect($task->messages()->reorder('id', 'desc')->first()->error)->toContain("composer.json, which isn't one of the files");
+    expect($task->messages()->reorder('id', 'desc')->first()->error)->toContain("composer.json, which isn't one of the files")
+        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
     Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/git/refs'));
 });
+
+test('a file outside the builder\'s list is turned back once and never written', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    $test = 'config/app.php';
+    $sent = fakeClaude(
+        claudeChooseFiles(['CLAUDE.md']),
+        implementationWithEdits([], [['path' => 'CLAUDE.md', 'content' => "# Shop\n"], ['path' => $test, 'content' => "<?php\n"]]),
+        implementationWithEdits([], [['path' => 'CLAUDE.md', 'content' => "# Shop\n"]]),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and(sentBody($sent, 0)['system'][0]['text'])->toContain('including any tests you will add or update')
+        ->and(collect(sentBody($sent, 2)['messages'])->last()['content'])
+        ->toContain("You can't write {$test}, because it isn't one of the files you chose, a file the approved plan names, or a test beside them.");
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && collect($r['tree'])->pluck('path')->all() === ['CLAUDE.md']);
+});
+
+test('the builder may add a test beside a file it listed', function (string $test) {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    Http::fake(['api.github.com/repos/acme/shop/contents/*' => Http::response('', 404)]);
+    $listed = 'web/modules/custom/auction/src/Plugin/views/area/AuctionActivity.php';
+    $sent = fakeClaude(
+        claudeChooseFiles([$listed]),
+        implementationWithEdits([], [['path' => $listed, 'content' => "<?php\n"], ['path' => $test, 'content' => "<?php\n"]]),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and(count($sent))->toBe(2)
+        ->and(collect(sentBody($sent, 1)['messages'])->last()['content'])->toContain('You may also add or update tests in a tests folder of the same module or package');
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && collect($r['tree'])->pluck('path')->sort()->values()->all() === collect([$listed, $test])->sort()->values()->all());
+})->with([
+    'module tests folder' => ['web/modules/custom/auction/tests/src/Unit/Plugin/views/area/AuctionActivityTest.php'],
+    'repository tests folder' => ['tests/Feature/AuctionActivityTest.php'],
+    'javascript spec' => ['web/modules/custom/auction/tests/js/activity.spec.js'],
+]);
+
+test('a test file is only writable beside a listed file', function (string $stray) {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    Http::fake(['api.github.com/repos/acme/shop/contents/*' => Http::response('', 404)]);
+    $listed = 'web/modules/custom/auction/src/Plugin/views/area/AuctionActivity.php';
+    $reply = fn () => implementationWithEdits([], [['path' => $listed, 'content' => "<?php\n"], ['path' => $stray, 'content' => "<?php\n"]]);
+    fakeClaude(claudeChooseFiles([$listed]), $reply(), $reply());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->messages()->reorder('id', 'desc')->first()->error)->toContain("{$stray}, which isn't one of the files");
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/git/refs'));
+})->with([
+    'another module' => ['web/modules/custom/billing/tests/src/Unit/InvoiceTest.php'],
+    'not a test' => ['web/modules/custom/auction/tests/fixtures/settings.php'],
+    'outside a tests folder' => ['web/modules/custom/auction/src/AuctionActivityTest.php'],
+]);
 
 test('a change written file by file can use edits for an existing file', function () {
     [$user, $project, $task] = taskWithPlan();

@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'title', 'description', 'source', 'mode', 'live_site', 'external_id', 'external_url', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since'])]
+#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'title', 'description', 'source', 'mode', 'live_site', 'external_id', 'external_url', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -99,6 +99,17 @@ class Task extends Model
         $query->where(fn (Builder $query) => $query->whereNull('planned_ahead_at')->orWhereNotNull('picked_up_at'));
     }
 
+    /** Archived tasks are tidied out of lists, the sidebar and reminder emails, and can be restored. */
+    public function scopeNotArchived(Builder $query): void
+    {
+        $query->whereNull('archived_at');
+    }
+
+    public function isArchived(): bool
+    {
+        return $this->archived_at !== null;
+    }
+
     public function hasFailingChecks(): bool
     {
         return $this->hasOpenPullRequest() && $this->checks_state === self::CHECKS_FAILING;
@@ -142,7 +153,7 @@ class Task extends Model
     protected function casts(): array
     {
         return [
-            'merged_at' => 'datetime', 'planned_ahead_at' => 'datetime', 'picked_up_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime',
+            'merged_at' => 'datetime', 'archived_at' => 'datetime', 'planned_ahead_at' => 'datetime', 'picked_up_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime',
             'pull_request_reviews' => 'array', 'attention_since' => 'datetime', 'jira_comments_since' => 'datetime',
             'live_site' => 'boolean', 'pull_request_draft' => 'boolean',
         ];

@@ -1,0 +1,42 @@
+<?php
+
+namespace App\Services\Tasks;
+
+use App\Models\Task;
+use App\Models\User;
+use App\Services\AuditLogger;
+use InvalidArgumentException;
+
+/**
+ * Tidies a task out of sight without losing anything: its chat, plans, screenshots and spend stay,
+ * and nothing on GitHub, GitLab or Jira is touched, so it can be restored as it was.
+ */
+class TaskArchive
+{
+    public function __construct(private readonly AuditLogger $audit) {}
+
+    public function archive(Task $task, User $actor): void
+    {
+        // The agent would carry on pushing to a pull request nobody can see in their lists.
+        if ($task->status === Task::STATUS_IMPLEMENTING) {
+            throw new InvalidArgumentException('Pilot is writing a change for this task. Archive it once that has finished.');
+        }
+
+        if ($task->isArchived()) {
+            return;
+        }
+
+        $task->update(['archived_at' => now()]);
+        $this->audit->record($task->project->organisation, $actor, 'task.archived', $task, ['title' => $task->title]);
+    }
+
+    public function restore(Task $task, User $actor): void
+    {
+        if (! $task->isArchived()) {
+            return;
+        }
+
+        $task->update(['archived_at' => null]);
+        $this->audit->record($task->project->organisation, $actor, 'task.restored', $task, ['title' => $task->title]);
+    }
+}

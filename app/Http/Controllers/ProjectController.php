@@ -61,12 +61,16 @@ class ProjectController extends Controller
     {
         $this->authorize('view', $project);
 
+        $archived = $request->boolean('archived');
+
         return view('projects.show', [
             'project' => $project,
+            'archived' => $archived,
+            'archivedCount' => $project->tasks()->whereNotNull('archived_at')->count(),
             'repositories' => $project->repositories()->orderBy('full_name')->with(['siteFindings' => fn ($query) => $query->open()->latest('opened_at')])->get(),
             'canUpdate' => $request->user()->can('update', $project),
             'canCreateTask' => $request->user()->can('createTask', $project),
-            'tasks' => $project->tasks()->latest('updated_at')->with('creator:id,name')->withSharedCount()->limit(50)->get(),
+            'tasks' => $project->tasks()->when($archived, fn ($query) => $query->whereNotNull('archived_at'), fn ($query) => $query->notArchived())->latest('updated_at')->with('creator:id,name')->withSharedCount()->limit(50)->get(),
         ]);
     }
 

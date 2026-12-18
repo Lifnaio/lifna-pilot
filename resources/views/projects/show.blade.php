@@ -55,13 +55,22 @@
         </x-lifna::card>
 
         {{-- overflow-visible lets the Pick up menu open past the card edge. --}}
-        <x-lifna::card title="Tasks" padding="p-0" class="overflow-visible">
-            @if ($canCreateTask && $tasks->isNotEmpty())
+        <x-lifna::card :title="$archived ? 'Archived tasks' : 'Tasks'" padding="p-0" class="overflow-visible" data-task-list="{{ $archived ? 'archived' : 'open' }}">
+            @if ($archived)
                 <x-slot:actions>
-                    @if ($repositories->isNotEmpty())
-                        <x-pick-up-menu :project="$project" size="sm" />
+                    <x-lifna::button size="sm" variant="ghost" icon="lucide:arrow-left" :href="route('projects.show', $project)">Back to tasks</x-lifna::button>
+                </x-slot:actions>
+            @elseif (($canCreateTask && $tasks->isNotEmpty()) || $archivedCount > 0)
+                <x-slot:actions>
+                    @if ($archivedCount > 0)
+                        <x-lifna::button size="sm" variant="ghost" icon="lucide:archive" :href="route('projects.show', [$project, 'archived' => 1])" data-archived-link>Archived ({{ $archivedCount }})</x-lifna::button>
                     @endif
-                    <x-lifna::button size="sm" icon="lucide:plus" :href="route('projects.tasks.create', $project)">New task</x-lifna::button>
+                    @if ($canCreateTask && $tasks->isNotEmpty())
+                        @if ($repositories->isNotEmpty())
+                            <x-pick-up-menu :project="$project" size="sm" />
+                        @endif
+                        <x-lifna::button size="sm" icon="lucide:plus" :href="route('projects.tasks.create', $project)">New task</x-lifna::button>
+                    @endif
                 </x-slot:actions>
             @endif
 
@@ -75,23 +84,27 @@
                     <x-lifna::badge :tone="$task->statusTone()">{{ $task->statusLabel() }}</x-lifna::badge>
                 </a>
             @empty
-                <x-lifna::empty-state
-                    icon="lucide:list-checks"
-                    title="No tasks yet"
-                    :description="$canCreateTask
-                        ? 'Describe a change and chat with the agent about it. You approve the plan before any code is written.'
-                        : 'Owners, admins and developers can start tasks.'">
-                    @if ($canCreateTask)
-                        <x-slot:action>
-                            <div class="flex flex-wrap justify-center gap-2">
-                                <x-lifna::button icon="lucide:plus" :href="route('projects.tasks.create', $project)">New task</x-lifna::button>
-                                @if ($repositories->isNotEmpty())
-                                    <x-pick-up-menu :project="$project" />
-                                @endif
-                            </div>
-                        </x-slot:action>
-                    @endif
-                </x-lifna::empty-state>
+                @if ($archived)
+                    <x-lifna::empty-state icon="lucide:archive" title="No archived tasks" description="Archive a task from its page to tidy it out of this list. You can restore it at any time." />
+                @else
+                    <x-lifna::empty-state
+                        icon="lucide:list-checks"
+                        :title="$archivedCount > 0 ? 'No open tasks' : 'No tasks yet'"
+                        :description="$canCreateTask
+                            ? 'Describe a change and chat with the agent about it. You approve the plan before any code is written.'
+                            : 'Owners, admins and developers can start tasks.'">
+                        @if ($canCreateTask)
+                            <x-slot:action>
+                                <div class="flex flex-wrap justify-center gap-2">
+                                    <x-lifna::button icon="lucide:plus" :href="route('projects.tasks.create', $project)">New task</x-lifna::button>
+                                    @if ($repositories->isNotEmpty())
+                                        <x-pick-up-menu :project="$project" />
+                                    @endif
+                                </div>
+                            </x-slot:action>
+                        @endif
+                    </x-lifna::empty-state>
+                @endif
             @endforelse
         </x-lifna::card>
     </div>

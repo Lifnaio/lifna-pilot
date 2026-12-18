@@ -75,7 +75,7 @@ class AppServiceProvider extends ServiceProvider
             return ['sidebarTasks' => collect(), 'sidebarMoreTasks' => 0, 'sidebarNeedsYou' => []];
         }
 
-        $tasks = Task::query()->pickedUp()
+        $tasks = Task::query()->pickedUp()->notArchived()
             ->whereIn('project_id', $projects->pluck('id'))
             ->whereNotIn('status', [...Task::FINISHED, Task::STATUS_COMMENT_POSTED])
             ->with('latestMessage:id,task_id,role,status')

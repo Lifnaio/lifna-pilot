@@ -1,0 +1,151 @@
+<?php
+
+use App\Enums\OrganisationRole;
+use App\Models\AuditEvent;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectRepository;
+use App\Models\Task;
+use App\Models\TaskMessage;
+use App\Models\User;
+use App\Notifications\TaskNeedsYouNotification;
+use App\Services\Tasks\AttentionEmails;
+use Illuminate\Support\Facades\Notification;
+
+function archiveTeam(OrganisationRole $role = OrganisationRole::Developer): array
+{
+    $user = User::factory()->create();
+    $organisation = Organisation::factory()->create();
+    $organisation->members()->attach($user->id, ['role' => $role]);
+    $project = Project::factory()->for($organisation)->create(['name' => 'Shop']);
+    ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']);
+
+    return [$user, $project];
+}
+
+function archiveTask(Project $project, User $user, string $title, string $status = Task::STATUS_PLAN_READY, array $extra = []): Task
+{
+    return Task::factory()->for($project)->create([
+        'project_repository_id' => $project->repositories()->first()->id,
+        'created_by' => $user->id,
+        'title' => $title,
+        'status' => $status,
+        ...$extra,
+    ]);
+}
+
+test('a developer archives a task: it leaves the task list and is kept, with an audit record', function () {
+    [$user, $project] = archiveTeam();
+    $task = archiveTask($project, $user, 'Old idea');
+    archiveTask($project, $user, 'Still going');
+
+    $this->actingAs($user)->post(route('projects.tasks.archive', [$project, $task]))
+        ->assertRedirect(route('projects.show', $project))
+        ->assertSessionHas('status', 'Archived "Old idea". You\'ll find it under Archived on this page.');
+
+    expect($task->fresh()->archived_at)->not->toBeNull()
+        ->and($task->fresh()->trashed())->toBeFalse()
+        ->and(AuditEvent::where('action', 'task.archived')->where('subject_id', $task->id)->where('actor_id', $user->id)->exists())->toBeTrue();
+
+    $this->actingAs($user)->get(route('projects.show', $project))
+        ->assertSee('>Still going<', false)
+        ->assertDontSee('>Old idea<', false)
+        ->assertSee('Archived (1)');
+
+    $this->actingAs($user)->get(route('projects.show', [$project, 'archived' => 1]))
+        ->assertSee('Archived tasks')
+        ->assertSee('text-slate-800">Old idea</p>', false)
+        ->assertDontSee('text-slate-800">Still going</p>', false);
+});
+
+test('an archived task can still be opened and restored from its page', function () {
+    [$user, $project] = archiveTeam();
+    $task = archiveTask($project, $user, 'Old idea', Task::STATUS_PLAN_READY, ['archived_at' => now()]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()
+        ->assertSee('data-archived', false)
+        ->assertSee('Restore')
+        ->assertDontSee('data-archive-task', false);
+
+    $this->actingAs($user)->delete(route('projects.tasks.restore', [$project, $task]))
+        ->assertSessionHas('status', 'Task restored.');
+
+    expect($task->fresh()->archived_at)->toBeNull()
+        ->and(AuditEvent::where('action', 'task.restored')->where('subject_id', $task->id)->exists())->toBeTrue();
+
+    $this->actingAs($user)->get(route('projects.show', $project))->assertSee('Old idea')->assertDontSee('data-archived-link', false);
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-archived', false)->assertSee('Archive task');
+});
+
+test('a task can\'t be archived while Pilot is writing its change', function () {
+    [$user, $project] = archiveTeam();
+    $task = archiveTask($project, $user, 'Busy', Task::STATUS_IMPLEMENTING);
+
+    $this->actingAs($user)->from(route('projects.tasks.show', [$project, $task]))
+        ->post(route('projects.tasks.archive', [$project, $task]))
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]))
+        ->assertSessionHasErrors(['archive' => 'Pilot is writing a change for this task. Archive it once that has finished.']);
+
+    expect($task->fresh()->archived_at)->toBeNull();
+});
+
+test('reviewers and viewers can\'t archive or restore tasks', function (OrganisationRole $role) {
+    [$owner, $project] = archiveTeam(OrganisationRole::Owner);
+    $person = User::factory()->create();
+    $project->organisation->members()->attach($person->id, ['role' => $role]);
+    $task = archiveTask($project, $owner, 'Old idea');
+    $archived = archiveTask($project, $owner, 'Gone', Task::STATUS_MERGED, ['archived_at' => now()]);
+
+    $this->actingAs($person)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('Archive task');
+    $this->actingAs($person)->post(route('projects.tasks.archive', [$project, $task]))->assertForbidden();
+    $this->actingAs($person)->delete(route('projects.tasks.restore', [$project, $archived]))->assertForbidden();
+
+    expect($task->fresh()->archived_at)->toBeNull()->and($archived->fresh()->archived_at)->not->toBeNull();
+})->with([OrganisationRole::Reviewer, OrganisationRole::Viewer]);
+
+test('another team can\'t archive, restore or see my archived tasks', function () {
+    [$user, $project] = archiveTeam(OrganisationRole::Owner);
+    $task = archiveTask($project, $user, 'Mine');
+    $archived = archiveTask($project, $user, 'My archived', Task::STATUS_MERGED, ['archived_at' => now()]);
+    [$other, $otherProject] = archiveTeam(OrganisationRole::Owner);
+
+    $this->actingAs($other)->post(route('projects.tasks.archive', [$project, $task]))->assertNotFound();
+    $this->actingAs($other)->delete(route('projects.tasks.restore', [$project, $archived]))->assertNotFound();
+    // A task from my project can't be reached through theirs either.
+    $this->actingAs($other)->post(route('projects.tasks.archive', [$otherProject, $task]))->assertNotFound();
+    $this->actingAs($other)->get(route('projects.show', [$otherProject, 'archived' => 1]))->assertDontSee('My archived');
+
+    expect($task->fresh()->archived_at)->toBeNull()->and($archived->fresh()->archived_at)->not->toBeNull();
+});
+
+test('archived tasks leave the sidebar and the Overview', function () {
+    [$user, $project] = archiveTeam(OrganisationRole::Owner);
+    $open = archiveTask($project, $user, 'Add VAT');
+    archiveTask($project, $user, 'Archived plan', Task::STATUS_PLAN_READY, ['archived_at' => now()]);
+    archiveTask($project, $user, 'Archived merge', Task::STATUS_MERGED, ['merged_at' => now(), 'archived_at' => now()]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $open]))
+        ->assertSee('Add VAT')
+        ->assertDontSee('Archived plan');
+
+    $this->actingAs($user)->get(route('dashboard'))
+        ->assertSee('Add VAT')
+        ->assertDontSee('Archived plan')
+        ->assertDontSee('Archived merge')
+        ->assertSee('data-stat="active">1<', false);
+});
+
+test('nobody is emailed about an archived task', function () {
+    Notification::fake();
+    [$user, $project] = archiveTeam();
+    $task = archiveTask($project, $user, 'Archived plan', Task::STATUS_PLAN_READY, ['archived_at' => now()]);
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'Plan ready']);
+    $emails = app(AttentionEmails::class);
+
+    $emails->run();
+    $this->travel(AttentionEmails::DELAY_MINUTES + 1)->minutes();
+    $emails->run();
+
+    Notification::assertNotSentTo($user, TaskNeedsYouNotification::class);
+});

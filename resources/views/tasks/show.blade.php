@@ -4,6 +4,23 @@
 
     <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
         <div class="space-y-6">
+            @if ($task->isArchived())
+                <div class="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3" data-archived>
+                    <iconify-icon icon="lucide:archive" class="text-xl text-slate-500"></iconify-icon>
+                    <div class="min-w-0 flex-1 text-sm">
+                        <p class="font-medium text-slate-900">Archived {{ $task->archived_at->diffForHumans() }}</p>
+                        <p class="text-slate-600">It's out of the task list, the sidebar and reminder emails. Everything here is kept.</p>
+                    </div>
+                    @if ($canArchive)
+                        <form method="POST" action="{{ route('projects.tasks.restore', [$project, $task]) }}">
+                            @csrf
+                            @method('DELETE')
+                            <x-lifna::button type="submit" size="sm" variant="secondary" icon="lucide:archive-restore">Restore</x-lifna::button>
+                        </form>
+                    @endif
+                </div>
+            @endif
+
             @if ($task->isWaitingForPickup())
                 <div class="flex flex-wrap items-center gap-3 rounded-xl border border-purple-200 bg-purple-50 px-4 py-3" data-planned-ahead>
                     <iconify-icon icon="{{ $task->needs_design !== null ? 'lucide:pen-tool' : 'lucide:moon' }}" class="text-xl text-purple-700"></iconify-icon>
@@ -173,6 +190,17 @@
                         @endif
                     </dl>
                 </x-lifna::card>
+            @endif
+            @if ($canArchive && ! $task->isArchived())
+                <form method="POST" action="{{ route('projects.tasks.archive', [$project, $task]) }}" class="px-1" data-archive-task>
+                    @csrf
+                    <x-lifna::button type="submit" size="sm" variant="ghost" icon="lucide:archive">Archive task</x-lifna::button>
+                    @error('archive')
+                        <p class="mt-1 text-xs text-red-700" role="alert">{{ $message }}</p>
+                    @else
+                        <p class="mt-1 text-xs text-slate-500">Tidies it out of the task list and the sidebar. Nothing is deleted, and you can restore it.</p>
+                    @enderror
+                </form>
             @endif
             @if ($task->isTriage())
                 <p class="px-1 text-xs text-slate-500">Support triage: the agent reads the ticket, looks through the repository and drafts a comment. Nothing is posted to Jira until someone who can approve plans reviews it and posts it.</p>

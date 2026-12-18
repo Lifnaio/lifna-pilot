@@ -40,7 +40,7 @@
             <p class="text-sm font-medium text-slate-900">Free Team plan</p>
             @if ($organisation->hasFreePlan())
                 <p class="mt-1 text-sm text-slate-500">No card or Stripe account is involved. Ending it moves the team back to Starter limits for new work; nothing is deleted.</p>
-                <form method="POST" action="{{ route('admin.teams.free-plan.destroy', $organisation) }}" class="mt-3" onsubmit="return confirm('End the free plan for {{ e(addslashes($organisation->name)) }}?')">
+                <form method="POST" action="{{ route('admin.teams.free-plan.destroy', $organisation) }}" class="mt-3" data-confirm="End the free plan for {{ $organisation->name }}?">
                     @csrf
                     @method('DELETE')
                     <x-lifna::button variant="secondary" size="sm" icon="lucide:circle-stop">End free plan</x-lifna::button>
@@ -99,7 +99,7 @@
                 </div>
             </form>
             @if ($organisation->hasDiscount())
-                <form method="POST" action="{{ route('admin.teams.discount.destroy', $organisation) }}" class="mt-2" onsubmit="return confirm('Remove the discount for {{ e(addslashes($organisation->name)) }}?')">
+                <form method="POST" action="{{ route('admin.teams.discount.destroy', $organisation) }}" class="mt-2" data-confirm="Remove the discount for {{ $organisation->name }}?">
                     @csrf
                     @method('DELETE')
                     <x-lifna::button variant="secondary" size="sm" icon="lucide:x">Remove discount</x-lifna::button>

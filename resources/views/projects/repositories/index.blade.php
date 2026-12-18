@@ -28,7 +28,7 @@
                     <a href="{{ route('projects.repositories.settings', [$project, $repository]) }}" class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-purple-700" title="Repository settings" aria-label="Settings for {{ $repository->full_name }}">
                         <iconify-icon icon="lucide:settings-2"></iconify-icon>
                     </a>
-                    <form method="POST" action="{{ route('projects.repositories.destroy', [$project, $repository]) }}" onsubmit="return confirm(@js('Remove '.$repository->full_name.' from this project? Nothing changes in the repository itself.'))">
+                    <form method="POST" action="{{ route('projects.repositories.destroy', [$project, $repository]) }}" data-confirm="Remove {{ $repository->full_name }} from this project? Nothing changes in the repository itself.">
                         @csrf
                         @method('DELETE')
                         <button type="submit" class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-red-600" title="Remove from project" aria-label="Remove {{ $repository->full_name }} from project">

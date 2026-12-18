@@ -6,6 +6,7 @@ use App\Models\JiraComment;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
+use App\Models\User;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Support\Carbon;
 
@@ -31,7 +32,7 @@ class TaskProgress
     /**
      * @return list<array{key: string, label: string, state: string, detail: ?string, at: ?Carbon}>
      */
-    public function steps(Task $task): array
+    public function steps(Task $task, ?User $viewer = null): array
     {
         if ($task->isTriage()) {
             return $this->triageSteps($task);
@@ -65,7 +66,12 @@ class TaskProgress
         $kind = $gitlab ? 'Merge request' : 'Pull request';
         $number = ($gitlab ? '!' : '#').$task->pull_request_number;
 
+        // A ticket someone else holds in Jira, such as a tester in UAT, is theirs to move on, so merging doesn't wait on this person.
+        $holder = $viewer ? $task->ticketHolder($viewer) : null;
+
         $steps[] = match (true) {
+            $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_APPROVED && $holder !== null => $this->step('pull_request', 'Approved', self::CURRENT,
+                "{$number}, approved by ".$this->logins($task->reviewers(Task::REVIEW_APPROVED)).". {$holder} has the ticket in Jira.", $this->reviewedAt($task)),
             $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_APPROVED => $this->step('pull_request', 'Approved, ready to merge', self::WAITING,
                 "#{$task->pull_request_number}, approved by ".$this->logins($task->reviewers(Task::REVIEW_APPROVED)).'. Merge it on GitHub when you\'re happy.', $this->reviewedAt($task)),
             $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_CHANGES_REQUESTED => $this->step('pull_request', 'Changes requested', self::CURRENT,
@@ -89,7 +95,9 @@ class TaskProgress
         };
 
         $workflow = $this->workflows->settingsFor($task);
-        $uat = $this->step('uat', 'UAT sign-off', self::UPCOMING, 'Coming soon to Pilot', null);
+        $uat = $task->ticket_in_uat && $task->status !== Task::STATUS_PR_CLOSED
+            ? $this->step('uat', 'In UAT', self::CURRENT, $this->uatDetail($task), null)
+            : $this->step('uat', 'UAT sign-off', self::UPCOMING, 'Coming soon to Pilot', null);
         $merge = $task->status === Task::STATUS_MERGED
             ? $this->step('done', 'Merged', self::DONE, 'Done', $task->merged_at)
             : $this->step('done', 'Merged', self::UPCOMING, 'Merging stays with people in GitHub', null);
@@ -179,6 +187,11 @@ class TaskProgress
         }
 
         return $this->step('build', 'Building', self::UPCOMING, null, null);
+    }
+
+    private function uatDetail(Task $task): string
+    {
+        return "Jira status: {$task->ticket_status}.".($task->ticket_assignee ? " Assigned to {$task->ticket_assignee}." : '');
     }
 
     /** @param list<string> $logins */

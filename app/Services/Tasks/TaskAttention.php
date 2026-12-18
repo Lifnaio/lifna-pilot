@@ -70,6 +70,12 @@ class TaskAttention
     }
 
     /**
+     * While the pull request is open, a ticket assigned to someone else in Jira (a tester in UAT, say) is theirs
+     * to move on, so this person isn't asked to review or merge it. Questions, plans and failures still need the team.
+     */
+    private const SOMEONE_ELSES = ['review', 'checks', 'changes', 'merge'];
+
+    /**
      * Each task with its state, whether it needs this person (they may act on that reason in its
      * project), and the ones that need them first. A task that needs someone with more rights
      * still shows its reason but isn't counted against this person.
@@ -83,6 +89,11 @@ class TaskAttention
 
         return $tasks->map(function (Task $task) use ($user, &$abilities) {
             $state = $this->of($task);
+
+            if (in_array($state['reason'], self::SOMEONE_ELSES, true) && ($holder = $task->ticketHolder($user)) !== null) {
+                $state = $this->state(self::IN_REVIEW, 'someone_else', $task->ticket_in_uat ? "In UAT with {$holder}" : "With {$holder}", 'lucide:user-round');
+            }
+
             $mine = $state['group'] === self::NEEDS_YOU && $this->canAct($user, $task, $state['reason'], $abilities);
 
             return ['task' => $task, 'state' => $state, 'mine' => $mine];

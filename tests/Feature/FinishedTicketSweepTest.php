@@ -88,7 +88,8 @@ test('tickets still in progress, tasks already archived and tasks mid-change are
         ->and($inProgress->fresh()->archived_at)->toBeNull()
         ->and($writing->fresh()->archived_at)->toBeNull()
         ->and($archived->fresh()->archived_at->equalTo($archived->archived_at))->toBeTrue();
-    Http::assertSentCount(1);
+    // The task mid-change is still read, to keep its ticket status current, but not archived.
+    Http::assertSentCount(2);
 });
 
 test('a ticket Pilot moved to Done itself doesn\'t archive the task', function () {

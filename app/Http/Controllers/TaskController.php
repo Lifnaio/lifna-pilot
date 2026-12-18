@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Billing\Billing;
 use App\Services\Hosting\PreviewFinder;
 use App\Services\Jira\JiraFollowThrough;
+use App\Services\Jira\JiraTicketStatus;
 use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PullRequestSync;
@@ -33,6 +34,7 @@ class TaskController extends Controller
         private readonly TaskCollaborators $collaborators,
         private readonly JiraFollowThrough $jira,
         private readonly TaskLiveSite $liveSite,
+        private readonly JiraTicketStatus $tickets,
     ) {}
 
     public function create(Request $request, Project $project): View|RedirectResponse
@@ -119,6 +121,7 @@ class TaskController extends Controller
     {
         $this->tasks->recoverStalled($task);
         $this->pullRequests->refresh($task);
+        $this->tickets->refreshForPage($task);
         // The check may have finished the task, started a fix or found failing checks.
         $task->refresh();
         $this->overnight->pollTask($task);
@@ -145,7 +148,8 @@ class TaskController extends Controller
             'latestPlanId' => $task->latestPlan()?->id,
             'conflictMessageId' => $this->conflicts->openNotice($task, $messages),
             'jiraComments' => $task->jiraComments()->with('poster:id,name')->get()->keyBy('task_message_id'),
-            'steps' => $this->progress->steps($task),
+            'steps' => $this->progress->steps($task, $request->user()),
+            'ticketHolder' => $task->ticketHolder($request->user()),
             // Provider error text can name request internals, so only people who manage the project see it.
             'canSeeErrorDetail' => $request->user()->can('update', $project),
             'canSeeSpend' => $request->user()->can('update', $project) || $task->involves($request->user()),

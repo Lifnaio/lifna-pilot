@@ -277,22 +277,33 @@ class JiraClient
     }
 
     /**
-     * The ticket's current status and its category (new, indeterminate or done), or null when the ticket
-     * is gone or this person can't see it.
+     * The ticket's current status, its category (new, indeterminate or done) and who it is assigned to, or null
+     * when the ticket is gone or this person can't see it. Jira leaves out the assignee's email when their profile
+     * hides it.
      *
-     * @return array{id: string, category: string}|null
+     * @return array{id: string, name: string, category: string, assignee: ?array{name: string, email: ?string}}|null
      */
     public function status(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key): ?array
     {
-        $response = $this->site($connection, $cloudId)->get('/rest/api/3/issue/'.rawurlencode($key), ['fields' => 'status']);
+        $response = $this->site($connection, $cloudId)->get('/rest/api/3/issue/'.rawurlencode($key), ['fields' => 'status,assignee']);
 
         if ($response->status() === 404) {
             return null;
         }
 
-        $status = $response->throw()->json('fields.status');
+        $fields = $response->throw()->json('fields');
+        $status = $fields['status'] ?? null;
+        $assignee = $fields['assignee'] ?? null;
 
-        return isset($status['id']) ? ['id' => (string) $status['id'], 'category' => (string) ($status['statusCategory']['key'] ?? '')] : null;
+        return isset($status['id']) ? [
+            'id' => (string) $status['id'],
+            'name' => (string) ($status['name'] ?? ''),
+            'category' => (string) ($status['statusCategory']['key'] ?? ''),
+            'assignee' => isset($assignee['displayName']) ? [
+                'name' => (string) $assignee['displayName'],
+                'email' => filled($assignee['emailAddress'] ?? null) ? (string) $assignee['emailAddress'] : null,
+            ] : null,
+        ] : null;
     }
 
     /**

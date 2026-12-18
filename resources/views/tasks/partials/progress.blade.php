@@ -3,6 +3,10 @@
         <x-slot:actions>
             @if (\App\Services\Tasks\TaskProgress::isWaiting($steps))
                 <x-lifna::badge tone="warning">Waiting on you</x-lifna::badge>
+            @elseif ($ticketHolder)
+                <span title="{{ $task->external_id }} is assigned to {{ $ticketHolder }} in Jira, so nothing is needed from you for now" data-ticket-holder>
+                    <x-lifna::badge tone="info"><iconify-icon icon="lucide:user-round" class="-ml-0.5 mr-1 align-[-0.125em]" aria-hidden="true"></iconify-icon>With {{ $ticketHolder }}</x-lifna::badge>
+                </span>
             @else
                 <x-lifna::badge :tone="$task->statusTone()">{{ $task->statusLabel() }}</x-lifna::badge>
             @endif

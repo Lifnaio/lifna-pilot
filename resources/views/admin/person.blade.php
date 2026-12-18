@@ -52,7 +52,7 @@
                             <p class="truncate text-slate-500">{{ $person->hasLinkedGitHub() ? 'Linked to '.$person->github_username.'.' : 'Not linked.' }}</p>
                         </div>
                         @if ($person->hasLinkedGitHub())
-                            <form method="POST" action="{{ route('admin.users.github.destroy', $person) }}" onsubmit="return confirm('Unlink their GitHub account? They will no longer be able to sign in with GitHub.')">
+                            <form method="POST" action="{{ route('admin.users.github.destroy', $person) }}" data-confirm="Unlink their GitHub account? They will no longer be able to sign in with GitHub.">
                                 @csrf
                                 @method('DELETE')
                                 <x-lifna::button size="sm" variant="secondary" icon="lucide:unlink">Unlink</x-lifna::button>
@@ -88,7 +88,7 @@
                         <x-lifna::button variant="secondary" icon="lucide:lock-open">Unblock {{ $person->name }}</x-lifna::button>
                     </form>
                 @else
-                    <form method="POST" action="{{ route('admin.users.block', $person) }}" onsubmit="return confirm('Block {{ e(addslashes($person->name)) }}? They will be signed out everywhere.')">
+                    <form method="POST" action="{{ route('admin.users.block', $person) }}" data-confirm="Block {{ $person->name }}? They will be signed out everywhere.">
                         @csrf
                         <x-lifna::button variant="danger" icon="lucide:ban">Block {{ $person->name }}</x-lifna::button>
                     </form>

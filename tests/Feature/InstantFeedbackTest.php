@@ -72,7 +72,7 @@ test('pages preload links on hover, but never sign-out, sign-in callbacks or scr
 
     $html = $this->actingAs($user)->get(route('dashboard'))->assertOk()->getContent();
 
-    preg_match('#<script type="speculationrules">(.*?)</script>#s', $html, $match);
+    preg_match('#<script type="speculationrules"[^>]*>(.*?)</script>#s', $html, $match);
     $rules = json_decode($match[1] ?? '', true);
     $where = $rules['prefetch'][0]['where']['and'] ?? [];
 

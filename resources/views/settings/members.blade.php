@@ -90,7 +90,7 @@
                                 @method('PATCH')
                                 <label for="role-{{ $member->id }}" class="sr-only">Role for {{ $member->name }}</label>
                                 <select id="role-{{ $member->id }}" name="role"
-                                    @if ($isMe) onchange="if (confirm('Change your own role? You will no longer be an owner of this team.')) { this.form.requestSubmit() } else { this.form.reset() }" @else onchange="this.form.requestSubmit()" @endif
+                                    data-auto-submit @if ($isMe) data-confirm="Change your own role? You will no longer be an owner of this team." @endif
                                     class="rounded-lg border-slate-300 py-1.5 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
                                     @foreach ($roles as $option)
                                         @continue($option === \App\Enums\OrganisationRole::Owner && $myRole !== \App\Enums\OrganisationRole::Owner)
@@ -99,7 +99,7 @@
                                 </select>
                                 <noscript><x-lifna::button size="sm" variant="secondary">Save</x-lifna::button></noscript>
                             </form>
-                            <form method="POST" action="{{ route('members.destroy', $member) }}" onsubmit="return confirm('{{ $isMe ? 'Leave this team? You will lose access to its projects and tasks.' : 'Remove this member from the team?' }}')">
+                            <form method="POST" action="{{ route('members.destroy', $member) }}" data-confirm="{{ $isMe ? 'Leave this team? You will lose access to its projects and tasks.' : 'Remove this member from the team?' }}">
                                 @csrf
                                 @method('DELETE')
                                 @if ($isMe)
@@ -203,7 +203,7 @@
 
         @unless ($organisation->personal)
             <x-lifna::card title="Leave team" subtitle="You'll lose access to its projects and tasks. Your past work stays.">
-                <form method="POST" action="{{ route('members.destroy', auth()->user()) }}" onsubmit="return confirm('Leave this team?')">
+                <form method="POST" action="{{ route('members.destroy', auth()->user()) }}" data-confirm="Leave this team?">
                     @csrf
                     @method('DELETE')
                     <x-lifna::button variant="secondary" icon="lucide:log-out">Leave {{ $organisation->name }}</x-lifna::button>

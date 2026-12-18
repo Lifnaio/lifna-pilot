@@ -149,13 +149,15 @@ class TaskController extends Controller
             'conflictMessageId' => $this->conflicts->openNotice($task, $messages),
             'jiraComments' => $task->jiraComments()->with('poster:id,name')->get()->keyBy('task_message_id'),
             'steps' => $this->progress->steps($task, $request->user()),
-            'ticketHolder' => $task->ticketHolder($request->user()),
+            'withSomeoneElse' => $task->ticketHolder($request->user()) !== null,
             // Provider error text can name request internals, so only people who manage the project see it.
             'canSeeErrorDetail' => $request->user()->can('update', $project),
             'canSeeSpend' => $request->user()->can('update', $project) || $task->involves($request->user()),
             'liveSite' => $this->liveSite->available($task) ? $this->liveSite->isOn($task) : null,
             'liveSiteLabel' => $this->liveSite->label($task),
             'liveSiteShortLabel' => $this->liveSite->shortLabel($task),
+            'logsNotSetUp' => $this->liveSite->logsNotSetUp($task),
+            'canSetUpLogs' => $request->user()->can('manageIntegrations', $project->organisation),
         ];
     }
 }

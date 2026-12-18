@@ -21,43 +21,43 @@
                 $codeIcon = $codeUrl && $codeUrl === $task->pull_request_url ? 'lucide:git-pull-request' : 'lucide:git-branch';
             @endphp
             <div class="space-y-2 text-sm">
-                <p class="flex items-center gap-2 text-slate-800"><x-lifna::status-dot :tone="$tone" /> {{ $label }}</p>
+                <p class="flex items-center gap-2 text-fg"><x-lifna::status-dot :tone="$tone" /> {{ $label }}</p>
                 @if ($codeUrl)
-                    <a href="{{ $codeUrl }}" target="_blank" rel="noopener noreferrer" class="flex items-start gap-1 break-all font-mono text-xs text-purple-700 hover:underline" data-preview-code-link>
+                    <a href="{{ $codeUrl }}" target="_blank" rel="noopener noreferrer" class="flex items-start gap-1 break-all font-mono text-xs text-accent-fg hover:underline" data-preview-code-link>
                         <iconify-icon icon="{{ $codeIcon }}" class="mt-0.5 shrink-0"></iconify-icon> {{ $environment->name }}
                     </a>
                 @else
-                    <p class="flex items-start gap-1 break-all font-mono text-xs text-slate-500"><iconify-icon icon="lucide:git-branch" class="mt-0.5 shrink-0"></iconify-icon> {{ $environment->name }}</p>
+                    <p class="flex items-start gap-1 break-all font-mono text-xs text-fg-muted"><iconify-icon icon="lucide:git-branch" class="mt-0.5 shrink-0"></iconify-icon> {{ $environment->name }}</p>
                 @endif
                 @if ($preview['waiting_for'])
                     @include('tasks.partials.preview-waiting')
                 @elseif ($environment->status === HostingEnvironment::STATUS_INACTIVE)
-                    <p class="text-xs text-slate-600" data-preview-inactive>{{ $preview['provider'] }} has this environment but it's switched off, so there's no site to open.
+                    <p class="text-xs text-fg-muted" data-preview-inactive>{{ $preview['provider'] }} has this environment but it's switched off, so there's no site to open.
                         @if ($environment->consoleUrl)
-                            <a href="{{ $environment->consoleUrl }}" target="_blank" rel="noopener noreferrer" class="font-medium text-purple-700 hover:underline">Activate it in {{ $preview['provider'] }}</a> to build it.
+                            <a href="{{ $environment->consoleUrl }}" target="_blank" rel="noopener noreferrer" class="font-medium text-accent-fg hover:underline">Activate it in {{ $preview['provider'] }}</a> to build it.
                         @else
                             Activate it in {{ $preview['provider'] }} to build it.
                         @endif
                     </p>
                 @endif
                 @if ($environment->url && $environment->status !== HostingEnvironment::STATUS_INACTIVE)
-                    <a href="{{ $environment->url }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 break-all font-medium text-purple-700 hover:underline">
+                    <a href="{{ $environment->url }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 break-all font-medium text-accent-fg hover:underline">
                         <iconify-icon icon="lucide:external-link"></iconify-icon> Open preview
                     </a>
                 @endif
                 @if ($environment->lastDeployAt)
-                    <p class="text-xs text-slate-500">Deployed {{ $environment->lastDeployAt->diffForHumans() }}</p>
+                    <p class="text-xs text-fg-muted">Deployed {{ $environment->lastDeployAt->diffForHumans() }}</p>
                 @endif
                 @if ($environment->passwordProtected)
-                    <p class="text-xs text-slate-500">Password protected: the sign-in details are in {{ $preview['provider'] }}.</p>
+                    <p class="text-xs text-fg-muted">Password protected: the sign-in details are in {{ $preview['provider'] }}.</p>
                 @endif
                 @if ($environment->consoleUrl)
-                    <a href="{{ $environment->consoleUrl }}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1 text-xs font-medium text-purple-700 hover:underline" data-preview-console-link>
+                    <a href="{{ $environment->consoleUrl }}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1 text-xs font-medium text-accent-fg hover:underline" data-preview-console-link>
                         <iconify-icon icon="lucide:scroll-text"></iconify-icon> Deploy logs in {{ $preview['provider'] }}
                     </a>
                 @endif
                 @if ($canStartTasks)
-                    <a href="{{ route('projects.tasks.deploys', [$project, $task]) }}" class="flex items-center gap-1 text-xs font-medium text-purple-700 hover:underline">
+                    <a href="{{ route('projects.tasks.deploys', [$project, $task]) }}" class="flex items-center gap-1 text-xs font-medium text-accent-fg hover:underline">
                         <iconify-icon icon="lucide:history"></iconify-icon> {{ $environment->consoleUrl ? 'Recent deploys in Pilot' : 'Deploy activity and logs' }}
                     </a>
                 @endif
@@ -65,13 +65,13 @@
         @elseif ($preview['waiting_for'])
             @include('tasks.partials.preview-waiting')
         @elseif ($preview['state'] === PreviewFinder::WAITING)
-            <p class="text-sm text-slate-600">The preview appears here once Pilot opens a pull request and {{ $preview['provider'] }} builds it.</p>
+            <p class="text-sm text-fg-muted">The preview appears here once Pilot opens a pull request and {{ $preview['provider'] }} builds it.</p>
         @elseif ($preview['state'] === PreviewFinder::NOT_FOUND)
-            <p class="text-sm text-slate-600">{{ $preview['site'] ?? $preview['provider'] }} has no environment for this pull request or branch yet. {{ $preview['provider'] }} builds one when the pull request opens, if the project is set up to build pull requests.</p>
+            <p class="text-sm text-fg-muted">{{ $preview['site'] ?? $preview['provider'] }} has no environment for this pull request or branch yet. {{ $preview['provider'] }} builds one when the pull request opens, if the project is set up to build pull requests.</p>
         @elseif ($preview['state'] === PreviewFinder::NOT_CONNECTED)
-            <p class="text-sm text-slate-600">{{ $preview['provider'] }} isn't connected for this team any more, so Pilot can't look up the preview.</p>
+            <p class="text-sm text-fg-muted">{{ $preview['provider'] }} isn't connected for this team any more, so Pilot can't look up the preview.</p>
         @else
-            <p class="text-sm text-slate-600">Pilot couldn't reach {{ $preview['provider'] }} just now. Reload the page to try again.</p>
+            <p class="text-sm text-fg-muted">Pilot couldn't reach {{ $preview['provider'] }} just now. Reload the page to try again.</p>
         @endif
     </x-lifna::card>
 @endif

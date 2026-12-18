@@ -9,11 +9,11 @@
                     @include('settings.partials.lifna-connection', ['connection' => $connection])
                 @else
                 @if ($connection)
-                    <div class="flex items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3">
+                    <div class="flex items-center gap-3 rounded-control border border-success-line bg-success-soft px-4 py-3">
                         <x-lifna::status-dot tone="success" />
                         <div class="min-w-0 flex-1 text-sm">
-                            <p class="font-medium text-emerald-900">Connected · token ending <span class="font-mono">{{ $connection->credential_hint }}</span></p>
-                            <p class="text-emerald-800">Verified {{ $connection->verified_at?->diffForHumans() }}</p>
+                            <p class="font-medium text-success-fg">Connected · token ending <span class="font-mono">{{ $connection->credential_hint }}</span></p>
+                            <p class="text-success-fg">Verified {{ $connection->verified_at?->diffForHumans() }}</p>
                         </div>
                         <form method="POST" action="{{ route('settings.hosting.destroy', $key) }}">
                             @csrf
@@ -31,13 +31,13 @@
                         <x-lifna::input id="credential-{{ $key }}" name="credential" type="password" required autocomplete="off" spellcheck="false" :invalid="$errors->has('credential')" />
                         <x-lifna::field-error :messages="$errors->get('credential')" />
                         @if ($key === 'upsun')
-                            <p class="mt-1 text-xs text-slate-500">
+                            <p class="mt-1 text-xs text-fg-muted">
                                 Upsun tokens can do whatever their user can, so create one for a separate machine user that has only the Viewer role on the projects Pilot should see.
                                 In the Upsun Console, open that user's account settings and choose API tokens.
                                 Pilot checks the token with Upsun, stores it encrypted and never shows it again.
                             </p>
                         @elseif ($key === 'vallic')
-                            <p class="mt-1 text-xs text-slate-500">
+                            <p class="mt-1 text-xs text-fg-muted">
                                 Vallic Cloud tokens can do whatever their user's role allows, so invite a separate user for Pilot with the Viewer role, limited to the projects Pilot should see.
                                 Sign in as that user and create a token under Your account, then Access tokens. Tokens expire after 90 days at most, so add a new one here before it runs out.
                                 Pilot checks the token with Vallic Cloud, stores it encrypted and never shows it again.
@@ -48,7 +48,7 @@
                 </form>
 
                 @if ($connection)
-                    <p class="mt-4 text-xs text-slate-500">Next, link each repository to its {{ $provider->name() }} project in its project's settings.</p>
+                    <p class="mt-4 text-xs text-fg-muted">Next, link each repository to its {{ $provider->name() }} project in its project's settings.</p>
                 @endif
                 @endif
             </x-lifna::card>

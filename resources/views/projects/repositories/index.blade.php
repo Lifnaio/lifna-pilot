@@ -12,26 +12,26 @@
         @endif
 
         @forelse ($repositories as $repository)
-            <div class="flex items-center gap-3 border-t border-slate-100 px-6 py-3 first:border-t-0">
-                <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-slate-500" title="{{ $repository->providerName() }}"></iconify-icon>
+            <div class="flex items-center gap-3 border-t border-line px-6 py-3 first:border-t-0">
+                <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-fg-muted" title="{{ $repository->providerName() }}"></iconify-icon>
                 <div class="min-w-0 flex-1">
-                    <p class="truncate text-sm font-medium text-slate-800">{{ $repository->full_name }}</p>
-                    <p class="text-xs text-slate-500">@if ($repository->isGitLab()){{ $repository->gitlab_host }} · @endif{{ $repository->pullRequestBase() }} · {{ $repository->private ? 'Private' : 'Public' }}@if ($repository->branch_pattern) · branches <code>{{ $repository->branch_pattern }}</code>@endif</p>
+                    <p class="truncate text-sm font-medium text-fg">{{ $repository->full_name }}</p>
+                    <p class="text-xs text-fg-muted">@if ($repository->isGitLab()){{ $repository->gitlab_host }} · @endif{{ $repository->pullRequestBase() }} · {{ $repository->private ? 'Private' : 'Public' }}@if ($repository->branch_pattern) · branches <code>{{ $repository->branch_pattern }}</code>@endif</p>
                     @if ($repository->isGitLab() && ! $repository->gitlab_connection_id)
-                        <p class="text-xs text-amber-700">Pilot can't read this repository: the GitLab token that linked it was removed. Remove it and add it again with your own token.</p>
+                        <p class="text-xs text-warning-fg">Pilot can't read this repository: the GitLab token that linked it was removed. Remove it and add it again with your own token.</p>
                     @endif
                 </div>
-                <a href="{{ route('projects.repositories.notes', [$project, $repository]) }}" class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-purple-700" title="Repository notes" aria-label="Notes for {{ $repository->full_name }}">
+                <a href="{{ route('projects.repositories.notes', [$project, $repository]) }}" class="rounded-control p-1.5 text-fg-subtle hover:bg-subtle hover:text-fg" title="Repository notes" aria-label="Notes for {{ $repository->full_name }}">
                     <iconify-icon icon="lucide:notebook-pen"></iconify-icon>
                 </a>
                 @if ($canUpdate)
-                    <a href="{{ route('projects.repositories.settings', [$project, $repository]) }}" class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-purple-700" title="Repository settings" aria-label="Settings for {{ $repository->full_name }}">
+                    <a href="{{ route('projects.repositories.settings', [$project, $repository]) }}" class="rounded-control p-1.5 text-fg-subtle hover:bg-subtle hover:text-fg" title="Repository settings" aria-label="Settings for {{ $repository->full_name }}">
                         <iconify-icon icon="lucide:settings-2"></iconify-icon>
                     </a>
                     <form method="POST" action="{{ route('projects.repositories.destroy', [$project, $repository]) }}" data-confirm="Remove {{ $repository->full_name }} from this project? Nothing changes in the repository itself.">
                         @csrf
                         @method('DELETE')
-                        <button type="submit" class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-red-600" title="Remove from project" aria-label="Remove {{ $repository->full_name }} from project">
+                        <button type="submit" class="rounded-control p-1.5 text-fg-subtle hover:bg-subtle hover:text-danger-fg" title="Remove from project" aria-label="Remove {{ $repository->full_name }} from project">
                             <iconify-icon icon="lucide:x"></iconify-icon>
                         </button>
                     </form>
@@ -66,20 +66,20 @@
             @endif
 
             @if ($repository->watch_error)
-                <p class="mb-3 text-sm text-red-700">{{ $repository->watch_error }}</p>
+                <p class="mb-3 text-sm text-danger-fg">{{ $repository->watch_error }}</p>
             @endif
 
             @if ($repository->siteFindings->isEmpty())
-                <p class="text-sm text-emerald-700">No problems on the live site right now.</p>
+                <p class="text-sm text-success-fg">No problems on the live site right now.</p>
             @else
-                <ul class="-my-2 divide-y divide-slate-100">
+                <ul class="-my-2 divide-y divide-line">
                     @foreach ($repository->siteFindings as $finding)
                         <li class="flex flex-wrap items-start gap-3 py-3">
-                            <iconify-icon icon="lucide:triangle-alert" class="mt-0.5 text-lg text-amber-500"></iconify-icon>
+                            <iconify-icon icon="lucide:triangle-alert" class="mt-0.5 text-lg text-warning-fg"></iconify-icon>
                             <div class="min-w-0 flex-1">
-                                <p class="text-sm font-medium text-slate-900">{{ $finding->title }}</p>
-                                <p class="text-sm text-slate-500">{{ $finding->summary }}</p>
-                                <p class="mt-1 text-xs text-slate-400">Since {{ $finding->opened_at->diffForHumans() }} on {{ $finding->environment }}</p>
+                                <p class="text-sm font-medium text-fg">{{ $finding->title }}</p>
+                                <p class="text-sm text-fg-muted">{{ $finding->summary }}</p>
+                                <p class="mt-1 text-xs text-fg-subtle">Since {{ $finding->opened_at->diffForHumans() }} on {{ $finding->environment }}</p>
                             </div>
                             @if ($canCreateTask)
                                 <div class="flex items-center gap-1">
@@ -122,17 +122,17 @@
 
             @if ($repository->scanned_at)
                 @if ($gaps->isEmpty())
-                    <p class="text-sm text-emerald-700">Everything Pilot checks for is in place.</p>
+                    <p class="text-sm text-success-fg">Everything Pilot checks for is in place.</p>
                 @else
-                    <ul class="-my-2 divide-y divide-slate-100">
+                    <ul class="-my-2 divide-y divide-line">
                         @foreach ($gaps as $check)
                             @php($suggestion = \App\Services\Repositories\RepositoryHealthScanner::suggestion($check['key']))
                             @continue(! $suggestion)
                             <li class="flex flex-wrap items-start gap-3 py-3">
-                                <iconify-icon icon="{{ $check['status'] === 'risk' ? 'lucide:shield-alert' : 'lucide:circle-dashed' }}" @class(['mt-0.5 text-lg', 'text-red-600' => $check['status'] === 'risk', 'text-amber-500' => $check['status'] !== 'risk'])></iconify-icon>
+                                <iconify-icon icon="{{ $check['status'] === 'risk' ? 'lucide:shield-alert' : 'lucide:circle-dashed' }}" @class(['mt-0.5 text-lg', 'text-danger-fg' => $check['status'] === 'risk', 'text-warning-fg' => $check['status'] !== 'risk'])></iconify-icon>
                                 <div class="min-w-0 flex-1">
-                                    <p class="text-sm font-medium text-slate-900">{{ $check['status'] === 'risk' ? 'A .env file is committed' : 'Missing: '.$suggestion['label'] }}</p>
-                                    <p class="text-sm text-slate-500">{{ $suggestion['why'] }}</p>
+                                    <p class="text-sm font-medium text-fg">{{ $check['status'] === 'risk' ? 'A .env file is committed' : 'Missing: '.$suggestion['label'] }}</p>
+                                    <p class="text-sm text-fg-muted">{{ $suggestion['why'] }}</p>
                                 </div>
                                 @if ($canCreateTask)
                                     <form method="POST" action="{{ route('projects.repositories.suggestions.task', [$project, $repository, $check['key']]) }}">
@@ -144,7 +144,7 @@
                         @endforeach
                     </ul>
                     @if ($checks->where('status', 'pass')->isNotEmpty())
-                        <p class="mt-4 text-xs text-slate-500">In place: {{ $checks->where('status', 'pass')->pluck('label')->implode(', ') }}.</p>
+                        <p class="mt-4 text-xs text-fg-muted">In place: {{ $checks->where('status', 'pass')->pluck('label')->implode(', ') }}.</p>
                     @endif
                 @endif
             @endif

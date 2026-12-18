@@ -57,7 +57,7 @@ test('mentioning a teammate adds them, emails them the note, and nothing goes to
     $this->actingAs($people['priya'])->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('data-task-note', false)
         ->assertSee('note to Priya Shah')
-        ->assertSee('<span class="font-medium text-purple-700">@Priya Shah</span>', false)
+        ->assertSee('<span class="font-medium text-accent-fg">@Priya Shah</span>', false)
         ->assertSee('The agent doesn\'t.', false);
 });
 

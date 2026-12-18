@@ -11,7 +11,7 @@
         @else
             <div class="overflow-x-auto">
                 <table class="w-full text-sm">
-                    <thead class="border-y border-slate-100 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                    <thead class="border-y border-line bg-subtle text-left text-xs uppercase tracking-wide text-fg-muted">
                         <tr>
                             <th class="w-full px-5 py-2 font-medium">Person</th>
                             <th class="whitespace-nowrap px-3 py-2 text-right font-medium">Teams</th>
@@ -19,15 +19,15 @@
                             <th class="whitespace-nowrap px-5 py-2 text-right font-medium">Joined</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-100">
+                    <tbody class="divide-y divide-line">
                         @foreach ($users as $person)
                             <tr data-user="{{ $person->id }}">
                                 <td class="max-w-0 px-5 py-2.5">
                                     <div class="flex items-center gap-3">
-                                        <x-avatar :user="$person" class="h-8 w-8 rounded-full bg-purple-100 text-xs font-semibold text-purple-800" />
+                                        <x-avatar :user="$person" class="h-8 w-8 rounded-full bg-accent-soft text-xs font-semibold text-accent-fg" />
                                         <div class="min-w-0 flex-1">
-                                            <p class="flex items-center gap-2 truncate font-medium text-slate-900">
-                                                <a href="{{ route('admin.users.show', $person) }}" class="truncate hover:text-purple-800">{{ $person->name }}</a>
+                                            <p class="flex items-center gap-2 truncate font-medium text-fg">
+                                                <a href="{{ route('admin.users.show', $person) }}" class="truncate hover:text-fg">{{ $person->name }}</a>
                                                 @if ($person->isSuperAdmin())
                                                     <x-lifna::badge tone="purple">Super admin</x-lifna::badge>
                                                 @endif
@@ -37,16 +37,16 @@
                                                     <x-lifna::badge tone="danger">Blocked</x-lifna::badge>
                                                 @endif
                                                 @if ($person->hasLinkedGitHub())
-                                                    <iconify-icon icon="lucide:github" class="text-slate-400" title="GitHub linked" aria-label="GitHub linked"></iconify-icon>
+                                                    <iconify-icon icon="lucide:github" class="text-fg-subtle" title="GitHub linked" aria-label="GitHub linked"></iconify-icon>
                                                 @endif
                                             </p>
-                                            <p class="truncate text-xs text-slate-500">{{ $person->email }}</p>
+                                            <p class="truncate text-xs text-fg-muted">{{ $person->email }}</p>
                                         </div>
                                     </div>
                                 </td>
-                                <td class="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-600">{{ number_format($person->organisations_count) }}</td>
-                                <td class="whitespace-nowrap px-3 py-2.5 text-right text-slate-500">{{ $person->last_seen_at?->diffForHumans() ?? 'Not yet recorded' }}</td>
-                                <td class="whitespace-nowrap px-5 py-2.5 text-right text-slate-500">{{ $person->created_at->format('j M Y') }}</td>
+                                <td class="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-fg-muted">{{ number_format($person->organisations_count) }}</td>
+                                <td class="whitespace-nowrap px-3 py-2.5 text-right text-fg-muted">{{ $person->last_seen_at?->diffForHumans() ?? 'Not yet recorded' }}</td>
+                                <td class="whitespace-nowrap px-5 py-2.5 text-right text-fg-muted">{{ $person->created_at->format('j M Y') }}</td>
                             </tr>
                         @endforeach
                     </tbody>

@@ -22,7 +22,7 @@
                         <x-lifna::field-error :messages="$errors->get('email')" />
                     </div>
                     <label for="invite-role" class="sr-only">Role</label>
-                    <select id="invite-role" name="role" class="rounded-lg border-slate-300 py-2 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                    <select id="invite-role" name="role" class="rounded-control border-line-strong py-2 text-sm shadow-surface focus:border-accent focus:ring-accent">
                         @foreach ($roles as $option)
                             @continue($option === \App\Enums\OrganisationRole::Owner && $myRole !== \App\Enums\OrganisationRole::Owner)
                             <option value="{{ $option->value }}" @selected(old('role', 'developer') === $option->value)>{{ $option->label() }}</option>
@@ -32,15 +32,15 @@
                 </form>
 
                 @if ($invitations->isNotEmpty())
-                    <h4 class="mt-6 text-xs font-semibold uppercase tracking-wide text-slate-500">Pending</h4>
-                    <ul class="mt-2 divide-y divide-slate-100">
+                    <h4 class="mt-6 text-xs font-semibold uppercase tracking-wide text-fg-muted">Pending</h4>
+                    <ul class="mt-2 divide-y divide-line">
                         @foreach ($invitations as $invitation)
                             @php($canTouch = $myRole === \App\Enums\OrganisationRole::Owner || $invitation->role !== \App\Enums\OrganisationRole::Owner)
                             <li class="flex flex-wrap items-center gap-3 py-3">
-                                <span class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500"><iconify-icon icon="lucide:mail"></iconify-icon></span>
+                                <span class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-subtle text-fg-muted"><iconify-icon icon="lucide:mail"></iconify-icon></span>
                                 <div class="min-w-0 flex-1">
-                                    <p class="truncate text-sm font-medium text-slate-900">{{ $invitation->email }}</p>
-                                    <p class="truncate text-xs text-slate-500">{{ $invitation->role->label() }} · invited by {{ $invitation->inviter?->name ?? 'a former member' }} · expires {{ $invitation->expires_at->diffForHumans() }}</p>
+                                    <p class="truncate text-sm font-medium text-fg">{{ $invitation->email }}</p>
+                                    <p class="truncate text-xs text-fg-muted">{{ $invitation->role->label() }} · invited by {{ $invitation->inviter?->name ?? 'a former member' }} · expires {{ $invitation->expires_at->diffForHumans() }}</p>
                                 </div>
                                 @if ($canTouch)
                                     <form method="POST" action="{{ route('member-invitations.resend', $invitation) }}">
@@ -61,7 +61,7 @@
         @endif
 
         <x-lifna::card :title="$members->count().' '.str('member')->plural($members->count())">
-            <ul class="-my-2 divide-y divide-slate-100">
+            <ul class="-my-2 divide-y divide-line">
                 @foreach ($members as $member)
                     @php($role = $member->membership->role)
                     @php($isMe = $member->is(auth()->user()))
@@ -71,10 +71,10 @@
                         ? $myRole === \App\Enums\OrganisationRole::Owner && $ownerCount > 1
                         : ($myRole === \App\Enums\OrganisationRole::Owner || $role !== \App\Enums\OrganisationRole::Owner)))
                     <li class="flex flex-wrap items-center gap-3 py-3">
-                        <x-avatar :user="$member" class="h-9 w-9 rounded-full bg-purple-100 text-sm font-semibold text-purple-800" />
+                        <x-avatar :user="$member" class="h-9 w-9 rounded-full bg-accent-soft text-sm font-semibold text-accent-fg" />
                         <div class="min-w-0 flex-1">
-                            <p class="truncate text-sm font-medium text-slate-900">{{ $member->name }} @if ($isMe)<span class="font-normal text-slate-400">(you)</span>@endif</p>
-                            <p class="truncate text-xs text-slate-500">{{ $member->email }}</p>
+                            <p class="truncate text-sm font-medium text-fg">{{ $member->name }} @if ($isMe)<span class="font-normal text-fg-subtle">(you)</span>@endif</p>
+                            <p class="truncate text-xs text-fg-muted">{{ $member->email }}</p>
                         </div>
 
                         @if ($role->canReview() && ! $role->canManageMembers() && $member->membership->approves_plans)
@@ -91,7 +91,7 @@
                                 <label for="role-{{ $member->id }}" class="sr-only">Role for {{ $member->name }}</label>
                                 <select id="role-{{ $member->id }}" name="role"
                                     data-auto-submit @if ($isMe) data-confirm="Change your own role? You will no longer be an owner of this team." @endif
-                                    class="rounded-lg border-slate-300 py-1.5 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                                    class="rounded-control border-line-strong py-1.5 text-sm shadow-surface focus:border-accent focus:ring-accent">
                                     @foreach ($roles as $option)
                                         @continue($option === \App\Enums\OrganisationRole::Owner && $myRole !== \App\Enums\OrganisationRole::Owner)
                                         <option value="{{ $option->value }}" @selected($option === $role)>{{ $option->label() }}</option>
@@ -111,7 +111,7 @@
                         @else
                             <x-lifna::badge :tone="$role === \App\Enums\OrganisationRole::Owner ? 'purple' : 'neutral'">{{ $role->label() }}</x-lifna::badge>
                             @if ($isMe && $role === \App\Enums\OrganisationRole::Owner && $ownerCount === 1 && ! $organisation->personal)
-                                <span class="w-full text-right text-xs text-slate-500 sm:w-auto">Make someone else an owner before you step down.</span>
+                                <span class="w-full text-right text-xs text-fg-muted sm:w-auto">Make someone else an owner before you step down.</span>
                             @endif
                         @endif
                     </li>
@@ -129,17 +129,17 @@
                     @method('PUT')
                     <fieldset>
                         <legend class="sr-only">Choose approvers</legend>
-                        <ul class="-my-2 divide-y divide-slate-100">
+                        <ul class="-my-2 divide-y divide-line">
                             @foreach ($alwaysApprove as $member)
                                 <li>
                                     <label class="flex items-center gap-3 py-2.5">
                                         <input type="checkbox" checked disabled aria-describedby="always-approves-{{ $member->id }}"
-                                            class="rounded border-slate-300 text-purple-700 opacity-60">
+                                            class="rounded border-line-strong text-accent-fg opacity-60">
                                         <span class="min-w-0 flex-1">
-                                            <span class="block truncate text-sm font-medium text-slate-900">{{ $member->name }} @if ($member->is(auth()->user()))<span class="font-normal text-slate-400">(you)</span>@endif</span>
-                                            <span id="always-approves-{{ $member->id }}" class="block truncate text-xs text-slate-500">{{ $member->membership->role->label() }} · always approves · {{ $member->email }}</span>
+                                            <span class="block truncate text-sm font-medium text-fg">{{ $member->name }} @if ($member->is(auth()->user()))<span class="font-normal text-fg-subtle">(you)</span>@endif</span>
+                                            <span id="always-approves-{{ $member->id }}" class="block truncate text-xs text-fg-muted">{{ $member->membership->role->label() }} · always approves · {{ $member->email }}</span>
                                         </span>
-                                        <iconify-icon icon="lucide:lock" class="text-slate-400" aria-hidden="true"></iconify-icon>
+                                        <iconify-icon icon="lucide:lock" class="text-fg-subtle" aria-hidden="true"></iconify-icon>
                                     </label>
                                 </li>
                             @endforeach
@@ -147,10 +147,10 @@
                                 <li>
                                     <label class="flex cursor-pointer items-center gap-3 py-2.5">
                                         <input type="checkbox" name="approvers[]" value="{{ $candidate->id }}" @checked($candidate->membership->approves_plans)
-                                            class="rounded border-slate-300 text-purple-700 focus:ring-purple-700">
+                                            class="rounded border-line-strong text-accent-fg focus:ring-accent">
                                         <span class="min-w-0 flex-1">
-                                            <span class="block truncate text-sm font-medium text-slate-900">{{ $candidate->name }}</span>
-                                            <span class="block truncate text-xs text-slate-500">{{ $candidate->membership->role->label() }} · {{ $candidate->email }}</span>
+                                            <span class="block truncate text-sm font-medium text-fg">{{ $candidate->name }}</span>
+                                            <span class="block truncate text-xs text-fg-muted">{{ $candidate->membership->role->label() }} · {{ $candidate->email }}</span>
                                         </span>
                                     </label>
                                 </li>
@@ -158,19 +158,19 @@
                         </ul>
                     </fieldset>
                     @if ($candidates->isEmpty())
-                        <p class="text-sm text-slate-600">Developers and reviewers you invite can be chosen here too.</p>
+                        <p class="text-sm text-fg-muted">Developers and reviewers you invite can be chosen here too.</p>
                     @else
                         <x-lifna::button variant="secondary" icon="lucide:check">Save approvers</x-lifna::button>
                     @endif
                 </form>
-                <p class="mt-3 text-xs text-slate-500">Agencies often invite client contacts as reviewers and tick them here, so they can approve their own projects.</p>
+                <p class="mt-3 text-xs text-fg-muted">Agencies often invite client contacts as reviewers and tick them here, so they can approve their own projects.</p>
             </x-lifna::card>
         @endif
 
         @if ($myRole === \App\Enums\OrganisationRole::Owner && ! $organisation->personal)
             <x-lifna::card title="Two-factor authentication" subtitle="Ask everyone in this team for a code from an authenticator app when they sign in, as well as their password or GitHub." data-two-factor-requirement>
                 @if ($organisation->requiresTwoFactor())
-                    <p class="text-sm text-slate-600">Required since {{ $organisation->two_factor_required_at->toFormattedDayDateString() }}. Members who haven't set it up are asked to before they can carry on.</p>
+                    <p class="text-sm text-fg-muted">Required since {{ $organisation->two_factor_required_at->toFormattedDayDateString() }}. Members who haven't set it up are asked to before they can carry on.</p>
                     <form method="POST" action="{{ route('settings.two-factor-requirement') }}" class="mt-4">
                         @csrf
                         @method('PUT')
@@ -179,7 +179,7 @@
                     </form>
                 @elseif (auth()->user()->hasEnabledTwoFactorAuthentication())
                     @php($without = $members->reject(fn ($m) => $m->hasEnabledTwoFactorAuthentication())->count())
-                    <p class="text-sm text-slate-600">{{ $without === 0 ? 'Everyone already uses it.' : $without.' '.str('member')->plural($without).' will be asked to turn it on next time they open Pilot.' }}</p>
+                    <p class="text-sm text-fg-muted">{{ $without === 0 ? 'Everyone already uses it.' : $without.' '.str('member')->plural($without).' will be asked to turn it on next time they open Pilot.' }}</p>
                     <form method="POST" action="{{ route('settings.two-factor-requirement') }}" class="mt-4">
                         @csrf
                         @method('PUT')
@@ -187,7 +187,7 @@
                         <x-lifna::button icon="lucide:shield-check">Require two-factor authentication</x-lifna::button>
                     </form>
                 @else
-                    <p class="text-sm text-slate-600"><a href="{{ route('settings.two-factor.setup') }}" class="font-medium text-purple-700 hover:text-purple-800">Set it up for yourself first</a>, so you can't be locked out.</p>
+                    <p class="text-sm text-fg-muted"><a href="{{ route('settings.two-factor.setup') }}" class="font-medium text-accent-fg hover:text-fg">Set it up for yourself first</a>, so you can't be locked out.</p>
                 @endif
             </x-lifna::card>
         @endif
@@ -195,8 +195,8 @@
         <x-lifna::card title="What each role can do">
             <dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[8rem_1fr]">
                 @foreach ($roles as $option)
-                    <dt class="font-medium text-slate-900">{{ $option->label() }}</dt>
-                    <dd class="text-slate-600">{{ $option->description() }}</dd>
+                    <dt class="font-medium text-fg">{{ $option->label() }}</dt>
+                    <dd class="text-fg-muted">{{ $option->description() }}</dd>
                 @endforeach
             </dl>
         </x-lifna::card>

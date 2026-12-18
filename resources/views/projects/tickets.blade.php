@@ -12,13 +12,13 @@
     @else
         <div class="space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3" data-write-task>
-                <p class="text-sm text-slate-600">Pick up a ticket to start a task, or write one yourself if it isn't in Jira, GitHub or GitLab.</p>
+                <p class="text-sm text-fg-muted">Pick up a ticket to start a task, or write one yourself if it isn't in Jira, GitHub or GitLab.</p>
                 <x-lifna::button variant="secondary" size="sm" icon="lucide:pencil" :href="route('projects.tasks.create', [$project, 'write' => 1])">Write a task instead</x-lifna::button>
             </div>
             <form method="GET" action="{{ route('projects.tickets', $project) }}" class="flex flex-wrap items-end gap-3" data-ticket-filters>
                 <div>
                     <x-lifna::label for="source">Source</x-lifna::label>
-                    <select id="source" name="source" class="rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                    <select id="source" name="source" class="rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
                         @foreach (\App\Services\Tasks\TicketBacklog::SOURCES as $value => $label)
                             <option value="{{ $value }}" @selected($filters['source'] === $value)>{{ $label }}</option>
                         @endforeach
@@ -27,7 +27,7 @@
                 @if ($canSeeAll)
                     <div>
                         <x-lifna::label for="scope">Show</x-lifna::label>
-                        <select id="scope" name="scope" class="rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                        <select id="scope" name="scope" class="rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
                             <option value="mine" @selected($filters['scope'] === 'mine')>Assigned to me</option>
                             <option value="all" @selected($filters['scope'] === 'all')>Everyone's tickets</option>
                         </select>
@@ -35,7 +35,7 @@
                 @endif
                 <div>
                     <x-lifna::label for="status">Status</x-lifna::label>
-                    <select id="status" name="status" class="rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                    <select id="status" name="status" class="rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
                         <optgroup label="General">
                             @foreach (\App\Services\Tasks\TicketBacklog::STATUSES as $value => $label)
                                 <option value="{{ $value }}" @selected($filters['status'] === $value)>{{ $label }}</option>
@@ -61,7 +61,7 @@
                 @if ($repositories->count() > 1)
                     <div>
                         <x-lifna::label for="repository">{{ $repositories->contains(fn ($option) => $option->jiraLabels() !== []) ? 'Repository when no label matches' : 'Repository for Jira tickets' }}</x-lifna::label>
-                        <select id="repository" name="repository" class="rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                        <select id="repository" name="repository" class="rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
                             @foreach ($repositories as $option)
                                 <option value="{{ $option->id }}" @selected($option->id === $repository->id)>{{ $option->full_name }}</option>
                             @endforeach
@@ -69,8 +69,8 @@
                     </div>
                 @endif
                 @include('jira.partials.saved-filters', ['statusNames' => collect($jiraStatuses)->flatten(1)->pluck('name', 'id')->all(), 'on' => $filters['use_saved']])
-                <label class="mb-2 inline-flex items-center gap-2 text-sm text-slate-700">
-                    <input type="checkbox" name="hide_imported" value="1" @checked($filters['hide_imported']) class="rounded border-slate-300 text-purple-700 focus:ring-purple-700"> Hide tickets already picked up
+                <label class="mb-2 inline-flex items-center gap-2 text-sm text-fg-muted">
+                    <input type="checkbox" name="hide_imported" value="1" @checked($filters['hide_imported']) class="rounded border-line-strong text-accent-fg focus:ring-accent"> Hide tickets already picked up
                 </label>
                 <x-lifna::button variant="secondary" icon="lucide:filter">Filter</x-lifna::button>
             </form>
@@ -99,7 +99,7 @@
                         <div class="min-w-56 flex-1">
                             <x-lifna::label for="github_username">Your GitHub username</x-lifna::label>
                             <x-lifna::input id="github_username" name="github_username" :value="old('github_username')" placeholder="octocat" maxlength="39" />
-                            <p class="mt-1 text-xs text-slate-500">Pilot uses it only to show GitHub issues assigned to you. Or <a href="{{ route('settings.account') }}" class="font-medium text-purple-700 hover:underline">link your GitHub account</a> to confirm it with GitHub.</p>
+                            <p class="mt-1 text-xs text-fg-muted">Pilot uses it only to show GitHub issues assigned to you. Or <a href="{{ route('settings.account') }}" class="font-medium text-accent-fg hover:underline">link your GitHub account</a> to confirm it with GitHub.</p>
                             <x-lifna::field-error name="github_username" />
                         </div>
                         <x-lifna::button variant="secondary" icon="lucide:check">Save</x-lifna::button>
@@ -111,7 +111,7 @@
                 :subtitle="'Picking up a ticket starts a task with the ticket as its first message. The agent asks questions and proposes a plan for approval.'.(($github === 'status_unsupported' || $gitlab === 'status_unsupported') && $filters['source'] !== 'jira' ? ' GitHub and GitLab issues are only open or closed, so they show under Not done.' : '')"
                 padding="p-0">
                 @foreach ($errors as $source => $message)
-                    <div class="border-b border-slate-100 px-6 py-4"><x-lifna::alert tone="danger">{{ $message }}</x-lifna::alert></div>
+                    <div class="border-b border-line px-6 py-4"><x-lifna::alert tone="danger">{{ $message }}</x-lifna::alert></div>
                 @endforeach
 
                 @forelse ($tickets as $ticket)
@@ -125,7 +125,7 @@
             </x-lifna::card>
 
             @if ($more['gitlab'] ?? false)
-                <p class="text-right text-xs text-slate-500">Only the 50 most recently updated GitLab issues of each repository are shown. Search or filter by label to find older ones.</p>
+                <p class="text-right text-xs text-fg-muted">Only the 50 most recently updated GitLab issues of each repository are shown. Search or filter by label to find older ones.</p>
             @endif
 
             @if (($more['jira'] ?? false) || ($more['github'] ?? false))

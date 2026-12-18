@@ -1,8 +1,8 @@
 @php
     use App\Services\Hosting\PreviewFinder;
-    $link = fn (string $text) => '<a href="'.e($task->pull_request_url).'" target="_blank" rel="noopener noreferrer" class="font-medium text-purple-700 hover:underline">'.e($text).'</a>';
+    $link = fn (string $text) => '<a href="'.e($task->pull_request_url).'" target="_blank" rel="noopener noreferrer" class="font-medium text-accent-fg hover:underline">'.e($text).'</a>';
 @endphp
-<p class="text-xs text-slate-600" data-preview-waiting="{{ $preview['waiting_for'] }}">
+<p class="text-xs text-fg-muted" data-preview-waiting="{{ $preview['waiting_for'] }}">
     @switch ($preview['waiting_for'])
         @case (PreviewFinder::WAIT_NO_PULL_REQUEST)
             There's no {{ $task->repository?->isGitLab() ? 'merge request' : 'pull request' }} yet. {{ $preview['provider'] }} builds the preview once Pilot opens one and it's ready for review.

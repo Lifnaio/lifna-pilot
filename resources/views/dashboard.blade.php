@@ -49,11 +49,11 @@
                     <ul class="grid gap-2 sm:grid-cols-2">
                         @foreach ($dashboard['setup'] as $step)
                             <li>
-                                <a href="{{ $step['url'] }}" class="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2.5 text-sm hover:border-purple-200 hover:bg-purple-50">
-                                    <iconify-icon icon="{{ $step['done'] ? 'lucide:circle-check' : 'lucide:circle' }}" @class(['text-lg', 'text-emerald-600' => $step['done'], 'text-slate-300' => ! $step['done']])></iconify-icon>
-                                    <span @class(['flex-1', 'text-slate-500 line-through' => $step['done'], 'font-medium text-slate-800' => ! $step['done']])>{{ $step['label'] }}</span>
+                                <a href="{{ $step['url'] }}" class="flex items-center gap-3 rounded-control border border-line px-3 py-2.5 text-sm hover:border-line-strong hover:bg-subtle">
+                                    <iconify-icon icon="{{ $step['done'] ? 'lucide:circle-check' : 'lucide:circle' }}" @class(['text-lg', 'text-success-fg' => $step['done'], 'text-fg-subtle' => ! $step['done']])></iconify-icon>
+                                    <span @class(['flex-1', 'text-fg-muted line-through' => $step['done'], 'font-medium text-fg' => ! $step['done']])>{{ $step['label'] }}</span>
                                     @unless ($step['done'])
-                                        <iconify-icon icon="lucide:chevron-right" class="text-slate-300"></iconify-icon>
+                                        <iconify-icon icon="lucide:chevron-right" class="text-fg-subtle"></iconify-icon>
                                     @endunless
                                 </a>
                             </li>
@@ -78,22 +78,22 @@
                             <x-lifna::button type="submit" size="sm" icon="lucide:check">Save layout</x-lifna::button>
                         </form>
                     </x-slot:actions>
-                    <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Add a card</p>
+                    <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-fg-muted">Add a card</p>
                     <ul class="grid gap-2 sm:grid-cols-2" data-dashboard-tray>
                         @foreach ([...$layout['main'], ...$layout['side'], ...$layout['hidden']] as $card)
                             @php($definition = \App\Services\Reports\DashboardLayout::CARDS[$card])
                             <li @class(['hidden' => ! in_array($card, $layout['hidden'], true)]) data-dashboard-add="{{ $card }}">
-                                <button type="button" class="flex w-full items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-white px-3 py-2.5 text-left text-sm hover:border-purple-300 hover:bg-purple-50">
-                                    <iconify-icon icon="lucide:plus" class="text-lg text-purple-600"></iconify-icon>
+                                <button type="button" class="flex w-full items-center gap-3 rounded-control border border-dashed border-line-strong bg-surface px-3 py-2.5 text-left text-sm hover:border-line-strong hover:bg-subtle">
+                                    <iconify-icon icon="lucide:plus" class="text-lg text-fg-subtle"></iconify-icon>
                                     <span class="min-w-0 flex-1">
-                                        <span class="block font-medium text-slate-800">{{ $definition['title'] }}</span>
-                                        <span class="block text-xs text-slate-500">{{ $definition['description'] }}</span>
+                                        <span class="block font-medium text-fg">{{ $definition['title'] }}</span>
+                                        <span class="block text-xs text-fg-muted">{{ $definition['description'] }}</span>
                                     </span>
                                 </button>
                             </li>
                         @endforeach
                     </ul>
-                    <p @class(['text-sm text-slate-500', 'hidden' => $layout['hidden'] !== []]) data-dashboard-tray-empty>Every card is on your Dashboard. Hide one to see it here.</p>
+                    <p @class(['text-sm text-fg-muted', 'hidden' => $layout['hidden'] !== []]) data-dashboard-tray-empty>Every card is on your Dashboard. Hide one to see it here.</p>
                 </x-lifna::card>
 
                 <div class="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">

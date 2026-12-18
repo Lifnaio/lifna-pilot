@@ -1,16 +1,16 @@
 <x-lifna::card padding="p-0" title="Support requests" subtitle="Sent from the Contact support form. Counts only; the messages go to the support email.">
-    <div class="flex items-baseline gap-6 border-t border-slate-100 px-5 py-4">
+    <div class="flex items-baseline gap-6 border-t border-line px-5 py-4">
         <div>
-            <p class="text-xs text-slate-500">This month</p>
-            <p class="mt-0.5 text-2xl font-semibold tabular-nums text-slate-900" data-support="month">{{ number_format($support['month']) }}</p>
+            <p class="text-xs text-fg-muted">This month</p>
+            <p class="mt-0.5 text-2xl font-semibold tabular-nums text-fg" data-support="month">{{ number_format($support['month']) }}</p>
         </div>
         <div>
-            <p class="text-xs text-slate-500">Last month</p>
-            <p class="mt-0.5 text-lg font-medium tabular-nums text-slate-900" data-support="last-month">{{ number_format($support['last_month']) }}</p>
+            <p class="text-xs text-fg-muted">Last month</p>
+            <p class="mt-0.5 text-lg font-medium tabular-nums text-fg" data-support="last-month">{{ number_format($support['last_month']) }}</p>
         </div>
         <div>
-            <p class="text-xs text-slate-500">All time</p>
-            <p class="mt-0.5 text-lg font-medium tabular-nums text-slate-900" data-support="total">{{ number_format($support['total']) }}</p>
+            <p class="text-xs text-fg-muted">All time</p>
+            <p class="mt-0.5 text-lg font-medium tabular-nums text-fg" data-support="total">{{ number_format($support['total']) }}</p>
         </div>
     </div>
 
@@ -23,11 +23,11 @@
     @endif
 
     @if ($support['topics']->isNotEmpty())
-        <ul class="divide-y divide-slate-100 border-t border-slate-100">
+        <ul class="divide-y divide-line border-t border-line">
             @foreach ($support['topics'] as $topic)
                 <li class="flex items-center justify-between gap-3 px-5 py-2.5 text-sm">
-                    <span class="truncate text-slate-700">{{ $topic['label'] }}</span>
-                    <span class="font-medium tabular-nums text-slate-900">{{ number_format($topic['total']) }}</span>
+                    <span class="truncate text-fg-muted">{{ $topic['label'] }}</span>
+                    <span class="font-medium tabular-nums text-fg">{{ number_format($topic['total']) }}</span>
                 </li>
             @endforeach
         </ul>

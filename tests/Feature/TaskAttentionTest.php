@@ -168,7 +168,7 @@ test('the sidebar puts tasks that need me first, says why, and counts them on th
 
     expect($html)->toMatch('/data-task-status="implementing"[^>]*>\s*<span[^>]*animate-ping/')
         ->and($html)->not->toMatch('/data-task-status="plan_ready"[^>]*>\s*<span[^>]*animate-ping/')
-        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*>\s*<span[^>]*bg-amber-500/');
+        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*>\s*<span[^>]*bg-warning/');
 });
 
 test('people who can\'t approve plans aren\'t told a plan needs them', function () {

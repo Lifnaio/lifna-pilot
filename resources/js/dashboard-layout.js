@@ -29,7 +29,7 @@ export function initDashboardLayout() {
         editor.classList.remove('hidden');
         customise.classList.add('hidden');
         cards().forEach(setEditing);
-        columns.forEach((element) => element.classList.add('min-h-24', 'rounded-2xl', 'p-1', 'outline-dashed', 'outline-1', 'outline-offset-4', 'outline-slate-200'));
+        columns.forEach((element) => element.classList.add('min-h-24', 'rounded-card', 'p-1', 'outline-dashed', 'outline-1', 'outline-offset-4', 'outline-line'));
         editor.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
 

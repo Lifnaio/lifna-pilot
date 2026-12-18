@@ -43,10 +43,10 @@ export function initChatComposer(root = document) {
                 const img = document.createElement('img');
                 img.src = URL.createObjectURL(file);
                 img.alt = file.name;
-                img.className = 'h-16 w-16 rounded-lg object-cover object-top ring-1 ring-slate-200';
+                img.className = 'h-16 w-16 rounded-control object-cover object-top ring-1 ring-line';
                 const remove = document.createElement('button');
                 remove.type = 'button';
-                remove.className = 'absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-slate-900 text-white';
+                remove.className = 'absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-fg text-fg-inverse';
                 remove.setAttribute('aria-label', `Remove ${file.name}`);
                 remove.innerHTML = '<iconify-icon icon="lucide:x" class="text-xs"></iconify-icon>';
                 remove.addEventListener('click', () => {
@@ -157,7 +157,7 @@ function showSending(form, text, files) {
         const img = document.createElement('img');
         img.src = URL.createObjectURL(file);
         img.alt = file.name;
-        img.className = 'h-32 w-auto max-w-[16rem] rounded-xl object-cover object-top ring-1 ring-slate-200';
+        img.className = 'h-32 w-auto max-w-[16rem] rounded-card object-cover object-top ring-1 ring-line';
         return img;
     }));
     chat.append(message);

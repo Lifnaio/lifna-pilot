@@ -29,7 +29,7 @@ test('owners and admins see the delete option in project settings', function (Or
         ->assertSee('Delete project')
         ->assertSee('2 tasks')
         ->assertSee('1 repository')
-        ->assertSee('Type <span class="font-semibold text-slate-900">Auctioneer</span> to confirm', false);
+        ->assertSee('Type <span class="font-semibold text-fg">Auctioneer</span> to confirm', false);
 })->with([OrganisationRole::Owner, OrganisationRole::Admin]);
 
 test('other members can neither see the settings nor delete the project', function (OrganisationRole $role) {

@@ -16,8 +16,8 @@
         ] as [$label, $value])
             <x-lifna::card padding="p-0">
                 <div class="p-5">
-                    <div class="text-sm text-slate-500">{{ $label }}</div>
-                    <div class="mt-1 text-xl font-semibold tabular-nums text-slate-900">{{ $value }}</div>
+                    <div class="text-sm text-fg-muted">{{ $label }}</div>
+                    <div class="mt-1 text-xl font-semibold tabular-nums text-fg">{{ $value }}</div>
                 </div>
             </x-lifna::card>
         @endforeach
@@ -25,13 +25,13 @@
 
     <div class="grid gap-6 lg:grid-cols-2">
         <x-lifna::card :title="$team['members']->count().' '.str('member')->plural($team['members']->count())">
-            <ul class="-my-2 divide-y divide-slate-100">
+            <ul class="-my-2 divide-y divide-line">
                 @foreach ($team['members'] as $member)
                     <li class="flex items-center gap-3 py-2.5">
-                        <x-avatar :user="$member" class="h-8 w-8 rounded-full bg-purple-100 text-xs font-semibold text-purple-800" />
+                        <x-avatar :user="$member" class="h-8 w-8 rounded-full bg-accent-soft text-xs font-semibold text-accent-fg" />
                         <div class="min-w-0 flex-1">
-                            <p class="truncate text-sm font-medium text-slate-900">{{ $member->name }}</p>
-                            <p class="truncate text-xs text-slate-500">{{ $member->email }}</p>
+                            <p class="truncate text-sm font-medium text-fg">{{ $member->name }}</p>
+                            <p class="truncate text-xs text-fg-muted">{{ $member->email }}</p>
                         </div>
                         <x-lifna::badge :tone="$member->membership->role === \App\Enums\OrganisationRole::Owner ? 'purple' : 'neutral'">{{ $member->membership->role->label() }}</x-lifna::badge>
                     </li>
@@ -48,7 +48,7 @@
                 <ul class="-my-1 space-y-2 text-sm">
                     @foreach ($team['connections'] as $label => $connected)
                         <li class="flex items-center justify-between">
-                            <span class="text-slate-700">{{ $label }}</span>
+                            <span class="text-fg-muted">{{ $label }}</span>
                             <x-lifna::badge :tone="$connected ? 'success' : 'neutral'">{{ $connected ? 'Connected' : 'Not connected' }}</x-lifna::badge>
                         </li>
                     @endforeach
@@ -57,13 +57,13 @@
 
             <x-lifna::card padding="p-0" :title="$team['projects']->count().' '.str('project')->plural($team['projects']->count())">
                 @if ($team['projects']->isEmpty())
-                    <p class="px-5 pb-5 text-sm text-slate-500">No projects yet.</p>
+                    <p class="px-5 pb-5 text-sm text-fg-muted">No projects yet.</p>
                 @else
-                    <ul class="divide-y divide-slate-100 border-t border-slate-100">
+                    <ul class="divide-y divide-line border-t border-line">
                         @foreach ($team['projects'] as $project)
                             <li class="flex items-center justify-between gap-3 px-5 py-2.5 text-sm">
-                                <span class="truncate text-slate-900">{{ $project->name }}</span>
-                                <span class="whitespace-nowrap text-slate-500">{{ $project->tasks_count }} {{ str('task')->plural($project->tasks_count) }}</span>
+                                <span class="truncate text-fg">{{ $project->name }}</span>
+                                <span class="whitespace-nowrap text-fg-muted">{{ $project->tasks_count }} {{ str('task')->plural($project->tasks_count) }}</span>
                             </li>
                         @endforeach
                     </ul>
@@ -72,5 +72,5 @@
         </div>
     </div>
 
-    <p class="mt-6 text-xs text-slate-500">Super admins see counts and spend only, never task chats, plans, code or credentials. Opening this page is recorded in the team's audit trail.</p>
+    <p class="mt-6 text-xs text-fg-muted">Super admins see counts and spend only, never task chats, plans, code or credentials. Opening this page is recorded in the team's audit trail.</p>
 </x-layouts.app>

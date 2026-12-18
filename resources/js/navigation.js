@@ -5,7 +5,7 @@ export function initNavigation() {
     const bar = document.createElement('div');
     bar.dataset.navigationProgress = '';
     bar.setAttribute('aria-hidden', 'true');
-    bar.className = 'pointer-events-none fixed inset-x-0 top-0 z-[100] h-0.5 origin-left scale-x-0 bg-purple-600 opacity-0';
+    bar.className = 'pointer-events-none fixed inset-x-0 top-0 z-[100] h-0.5 origin-left scale-x-0 bg-accent opacity-0';
     document.body.append(bar);
 
     const start = () => {

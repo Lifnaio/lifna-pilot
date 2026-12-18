@@ -16,13 +16,13 @@
                     <x-lifna::label for="email">Email address</x-lifna::label>
                     <x-lifna::input id="email" name="email" type="email" :value="old('email', $user->email)" required maxlength="255" autocomplete="email" :invalid="$profileErrors->has('email')" />
                     <x-lifna::field-error :messages="$profileErrors->get('email')" />
-                    <p class="mt-1 text-xs text-slate-500">You sign in with this address, and password reset links are sent to it.</p>
+                    <p class="mt-1 text-xs text-fg-muted">You sign in with this address, and password reset links are sent to it.</p>
                 </div>
                 <div>
                     <x-lifna::label for="profile_current_password">Current password</x-lifna::label>
                     <x-lifna::input id="profile_current_password" name="current_password" type="password" autocomplete="current-password" :invalid="$profileErrors->has('current_password')" />
                     <x-lifna::field-error :messages="$profileErrors->get('current_password')" />
-                    <p class="mt-1 text-xs text-slate-500">Only needed when you change your email address.</p>
+                    <p class="mt-1 text-xs text-fg-muted">Only needed when you change your email address.</p>
                 </div>
                 <x-lifna::button icon="lucide:check">Save profile</x-lifna::button>
             </form>
@@ -33,10 +33,10 @@
                 @csrf
                 @method('PUT')
                 <label class="flex items-start gap-3 text-sm">
-                    <input type="checkbox" name="email_when_needed" value="1" @checked($user->email_when_needed) class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
+                    <input type="checkbox" name="email_when_needed" value="1" @checked($user->email_when_needed) class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
                     <span>
-                        <span class="font-medium text-slate-900">Email me when a task needs me</span>
-                        <span class="block text-slate-500">When the agent has questions, a plan or Jira comment is ready to approve, or a step fails. Pilot waits {{ \App\Services\Tasks\AttentionEmails::DELAY_MINUTES }} minutes first, so nothing is sent if you've already dealt with it, and emails once for each.</span>
+                        <span class="font-medium text-fg">Email me when a task needs me</span>
+                        <span class="block text-fg-muted">When the agent has questions, a plan or Jira comment is ready to approve, or a step fails. Pilot waits {{ \App\Services\Tasks\AttentionEmails::DELAY_MINUTES }} minutes first, so nothing is sent if you've already dealt with it, and emails once for each.</span>
                     </span>
                 </label>
                 <x-lifna::button variant="secondary" icon="lucide:check">Save email settings</x-lifna::button>
@@ -73,7 +73,7 @@
                 <div class="space-y-4">
                     <div class="flex flex-wrap items-center gap-3">
                         <x-lifna::badge tone="success" icon="lucide:shield-check">On</x-lifna::badge>
-                        <p class="text-xs text-slate-500">
+                        <p class="text-xs text-fg-muted">
                             Turned on {{ $user->two_factor_confirmed_at->diffForHumans() }} ·
                             {{ $recoveryCodesLeft }} recovery {{ str('code')->plural($recoveryCodesLeft) }} left
                         </p>
@@ -102,7 +102,7 @@
                         </div>
                     </form>
                     @if ($requiredBy)
-                        <p class="text-xs text-slate-500">{{ $requiredBy->name }} requires two-factor authentication, so you can move it to a new phone but not turn it off.</p>
+                        <p class="text-xs text-fg-muted">{{ $requiredBy->name }} requires two-factor authentication, so you can move it to a new phone but not turn it off.</p>
                     @endif
                 </div>
             @else
@@ -118,11 +118,11 @@
 
         <x-lifna::card title="GitHub account" subtitle="Link your own GitHub account so Pilot knows which issues and pull requests are yours." data-github-account>
             @if ($user->hasLinkedGitHub())
-                <div class="flex items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3">
-                    <x-avatar :user="$user" class="h-9 w-9 rounded-full bg-emerald-100 text-sm font-semibold text-emerald-800" />
+                <div class="flex items-center gap-3 rounded-control border border-success-line bg-success-soft px-4 py-3">
+                    <x-avatar :user="$user" class="h-9 w-9 rounded-full bg-success-soft text-sm font-semibold text-success-fg" />
                     <div class="min-w-0 flex-1 text-sm">
-                        <p class="font-medium text-emerald-900">Linked as {{ $user->github_username }}</p>
-                        <p class="text-emerald-800">Confirmed with GitHub {{ $user->github_linked_at?->diffForHumans() }}. Pilot shows your GitHub photo on your profile.</p>
+                        <p class="font-medium text-success-fg">Linked as {{ $user->github_username }}</p>
+                        <p class="text-success-fg">Confirmed with GitHub {{ $user->github_linked_at?->diffForHumans() }}. Pilot shows your GitHub photo on your profile.</p>
                     </div>
                     <form method="POST" action="{{ route('settings.account.github.destroy') }}">
                         @csrf
@@ -132,9 +132,9 @@
                 </div>
             @elseif ($githubAvailable)
                 @if ($user->github_username)
-                    <p class="mb-4 text-sm text-slate-600">You told Pilot your GitHub username is <span class="font-medium text-slate-900">{{ $user->github_username }}</span>. Link your account to confirm it with GitHub.</p>
+                    <p class="mb-4 text-sm text-fg-muted">You told Pilot your GitHub username is <span class="font-medium text-fg">{{ $user->github_username }}</span>. Link your account to confirm it with GitHub.</p>
                 @else
-                    <p class="mb-4 text-sm text-slate-600">GitHub will ask you to authorise Pilot. Pilot keeps only your GitHub username and account number, and shows your GitHub photo on your profile. Linking doesn't give Pilot access to any repositories.
+                    <p class="mb-4 text-sm text-fg-muted">GitHub will ask you to authorise Pilot. Pilot keeps only your GitHub username and account number, and shows your GitHub photo on your profile. Linking doesn't give Pilot access to any repositories.
                         {{ \App\Http\Controllers\GitHubSignInController::enabled() ? 'Once linked, you can also sign in with GitHub.' : 'You still sign in with your email and password.' }}</p>
                 @endif
                 <form method="POST" action="{{ route('settings.account.github') }}">
@@ -142,7 +142,7 @@
                     <x-lifna::button icon="lucide:link">Link GitHub account</x-lifna::button>
                 </form>
             @else
-                <p class="text-sm text-slate-600">GitHub isn't set up on this Pilot yet. Whoever runs it needs to register a GitHub App; the steps are in <code>docs/github-app.md</code>.</p>
+                <p class="text-sm text-fg-muted">GitHub isn't set up on this Pilot yet. Whoever runs it needs to register a GitHub App; the steps are in <code>docs/github-app.md</code>.</p>
             @endif
         </x-lifna::card>
     </div>

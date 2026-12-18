@@ -13,7 +13,7 @@ export function initAttachmentPreview() {
     const message = (text) => {
         content.innerHTML = '';
         const p = document.createElement('p');
-        p.className = 'm-auto p-6 text-sm text-slate-500';
+        p.className = 'm-auto p-6 text-sm text-fg-muted';
         p.textContent = text;
         content.append(p);
     };
@@ -23,7 +23,7 @@ export function initAttachmentPreview() {
 
         if (kind === 'text') {
             const pre = document.createElement('pre');
-            pre.className = 'w-full self-stretch whitespace-pre-wrap break-words bg-white p-5 font-mono text-xs text-slate-800';
+            pre.className = 'w-full self-stretch whitespace-pre-wrap break-words bg-surface p-5 font-mono text-xs text-fg';
             pre.textContent = await blob.text();
             content.append(pre);
             return;

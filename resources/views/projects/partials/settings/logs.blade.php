@@ -1,18 +1,18 @@
 <section id="logs" class="scroll-mt-6 space-y-4" aria-labelledby="logs-heading">
     <div>
-        <h2 id="logs-heading" class="text-base font-semibold text-slate-900">Error logs</h2>
-        <p class="mt-1 text-sm text-slate-600">
+        <h2 id="logs-heading" class="text-base font-semibold text-fg">Error logs</h2>
+        <p class="mt-1 text-sm text-fg-muted">
             Tell Pilot which logs belong to each site. Log search is off on every task until someone turns on live server logs in the task's sidebar.
-            The team's log tokens are in <a href="{{ route('settings.logs') }}" class="font-medium text-purple-700 hover:underline">Logs settings</a>.
+            The team's log tokens are in <a href="{{ route('settings.logs') }}" class="font-medium text-accent-fg hover:underline">Logs settings</a>.
         </p>
     </div>
 
     @foreach ($logProviders as $key => $provider)
         <x-lifna::card :title="'Error logs on '.$provider->name()" padding="p-0" data-log-settings="{{ $key }}">
             @if (! $logConnections->has($key))
-                <p class="px-5 pb-5 text-sm text-slate-600">
+                <p class="px-5 pb-5 text-sm text-fg-muted">
                     {{ $provider->name() }} isn't connected for this team yet.
-                    <a href="{{ route('settings.logs') }}" class="font-medium text-purple-700 hover:underline">Add a token in Logs settings</a>.
+                    <a href="{{ route('settings.logs') }}" class="font-medium text-accent-fg hover:underline">Add a token in Logs settings</a>.
                 </p>
             @else
                 <div class="px-5 pb-5">
@@ -23,9 +23,9 @@
                 @foreach ($repositories as $repository)
                     @php($on = $repository->log_provider === $key)
                     @php($mine = old('form') === "logs-{$repository->id}-{$key}")
-                    <div class="border-t border-slate-100 px-5 py-5">
-                        <h3 class="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900">
-                            <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-slate-400"></iconify-icon>{{ $repository->full_name }}
+                    <div class="border-t border-line px-5 py-5">
+                        <h3 class="mb-3 flex items-center gap-2 text-sm font-semibold text-fg">
+                            <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-fg-subtle"></iconify-icon>{{ $repository->full_name }}
                             <x-lifna::badge :tone="$on ? 'success' : 'neutral'">{{ $on ? 'Set up' : 'Not set up' }}</x-lifna::badge>
                         </h3>
                         @if (! $on && $repository->log_provider === null && $repository->log_scope !== null)
@@ -47,7 +47,7 @@
                                 @if ($mine)
                                     <x-lifna::field-error :messages="$errors->get('log_scope')" />
                                 @endif
-                                <p class="mt-1 text-xs text-slate-500">A {{ $provider->name() }} search, as you would type it in its search bar. The agent only ever sees logs that match it.</p>
+                                <p class="mt-1 text-xs text-fg-muted">A {{ $provider->name() }} search, as you would type it in its search bar. The agent only ever sees logs that match it.</p>
                             </div>
                             <div>
                                 <x-lifna::label for="log_errors-{{ $repository->id }}-{{ $key }}">What counts as an error</x-lifna::label>
@@ -56,7 +56,7 @@
                                 @if ($mine)
                                     <x-lifna::field-error :messages="$errors->get('log_errors')" />
                                 @endif
-                                <p class="mt-1 text-xs text-slate-500">The default matches the usual level fields. Change it if your logs mark errors another way.</p>
+                                <p class="mt-1 text-xs text-fg-muted">The default matches the usual level fields. Change it if your logs mark errors another way.</p>
                             </div>
                             <x-lifna::button variant="secondary" size="sm" icon="lucide:check">Save filters</x-lifna::button>
                         </form>

@@ -299,7 +299,7 @@ test('a draft pull request says Upsun builds the preview once it is ready for re
         ->assertSee('Not built yet')
         ->assertDontSee('Not active')
         ->assertSee('data-preview-waiting="draft"', false)
-        ->assertSee('<a href="https://github.com/acme/auctioneer/pull/5" target="_blank" rel="noopener noreferrer" class="font-medium text-purple-700 hover:underline">Pull request #5</a> is still a draft.', false)
+        ->assertSee('<a href="https://github.com/acme/auctioneer/pull/5" target="_blank" rel="noopener noreferrer" class="font-medium text-accent-fg hover:underline">Pull request #5</a> is still a draft.', false)
         ->assertSee('Upsun builds the preview once it\'s marked ready for review.', false)
         ->assertDontSee('switched off')
         ->assertDontSee('Activate it in Upsun');

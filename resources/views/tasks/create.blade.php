@@ -20,21 +20,21 @@
                 <textarea id="description" name="description" rows="7" required maxlength="20000" autofocus
                     placeholder="Describe the change, the bug or the question. The agent will ask about anything that's unclear before it plans."
                     @class([
-                        'block w-full rounded-lg text-sm shadow-sm',
-                        'border-slate-300 focus:border-purple-700 focus:ring-purple-700' => ! $errors->has('description'),
-                        'border-red-300 focus:border-red-600 focus:ring-red-600' => $errors->has('description'),
+                        'block w-full rounded-control text-sm shadow-surface',
+                        'border-line-strong focus:border-accent focus:ring-accent' => ! $errors->has('description'),
+                        'border-danger-line focus:border-danger focus:ring-danger' => $errors->has('description'),
                     ])>{{ old('description') }}</textarea>
                 <x-lifna::field-error :messages="$errors->get('description')" />
             </div>
             <div class="grid gap-5 sm:grid-cols-2">
                 <div>
-                    <x-lifna::label for="title">Title <span class="font-normal text-slate-400">(optional)</span></x-lifna::label>
+                    <x-lifna::label for="title">Title <span class="font-normal text-fg-subtle">(optional)</span></x-lifna::label>
                     <x-lifna::input id="title" name="title" :value="old('title')" maxlength="200" placeholder="Pilot will name it for you" :invalid="$errors->has('title')" />
                     <x-lifna::field-error :messages="$errors->get('title')" />
                 </div>
                 <div>
                     <x-lifna::label for="repository_id">Repository</x-lifna::label>
-                    <select id="repository_id" name="repository_id" class="block w-full rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                    <select id="repository_id" name="repository_id" class="block w-full rounded-control border-line-strong text-sm shadow-surface focus:border-accent focus:ring-accent">
                         @forelse ($repositories as $repository)
                             <option value="{{ $repository->id }}" @selected((string) old('repository_id') === (string) $repository->id)>{{ $repository->full_name }}</option>
                         @empty
@@ -44,18 +44,18 @@
                     <x-lifna::field-error :messages="$errors->get('repository_id')" />
                 </div>
             </div>
-            <label class="flex items-start gap-3 rounded-lg border border-slate-200 px-4 py-3 text-sm has-[:checked]:border-purple-300 has-[:checked]:bg-purple-50">
-                <input type="checkbox" name="overnight" value="1" @checked(old('overnight')) class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
+            <label class="flex items-start gap-3 rounded-control border border-line px-4 py-3 text-sm has-[:checked]:border-accent-line has-[:checked]:bg-accent-soft">
+                <input type="checkbox" name="overnight" value="1" @checked(old('overnight')) class="mt-0.5 rounded border-line-strong text-accent-fg focus:ring-accent">
                 <span>
-                    <span class="flex items-center gap-1.5 font-medium text-slate-900"><iconify-icon icon="lucide:moon"></iconify-icon> Plan overnight at half price</span>
-                    <span class="block text-slate-500">The agent's first reply goes through Anthropic's batch service. It costs half as much and is usually ready within a few hours, always within a day. You can switch to an instant reply at any time.</span>
+                    <span class="flex items-center gap-1.5 font-medium text-fg"><iconify-icon icon="lucide:moon"></iconify-icon> Plan overnight at half price</span>
+                    <span class="block text-fg-muted">The agent's first reply goes through Anthropic's batch service. It costs half as much and is usually ready within a few hours, always within a day. You can switch to an instant reply at any time.</span>
                 </span>
             </label>
             <div class="flex items-center gap-2">
                 <x-lifna::button icon="lucide:sparkles">Start task</x-lifna::button>
                 <x-lifna::button variant="ghost" :href="route('projects.show', $project)">Cancel</x-lifna::button>
                 @if ($repositories->isNotEmpty())
-                    <a href="{{ route('projects.tickets', $project) }}" class="ml-auto inline-flex items-center gap-1.5 text-sm font-medium text-purple-700 hover:underline">
+                    <a href="{{ route('projects.tickets', $project) }}" class="ml-auto inline-flex items-center gap-1.5 text-sm font-medium text-accent-fg hover:underline">
                         <iconify-icon icon="lucide:hand"></iconify-icon> Pick up a ticket instead
                     </a>
                 @endif

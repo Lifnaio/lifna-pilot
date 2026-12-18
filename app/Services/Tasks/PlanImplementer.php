@@ -533,9 +533,7 @@ class PlanImplementer
     {
         $system[0]['text'] .= "\n\n".self::LOOKUP_INSTRUCTIONS;
 
-        if (PackageSources::enabled()) {
-            $system[0]['text'] .= "\n".PackageSources::INSTRUCTIONS;
-        }
+        $system[0]['text'] .= "\n".PackageSources::instructions();
         $properties = [
             'read' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Existing files to read for context'],
             'write' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Every file you will create or change'],

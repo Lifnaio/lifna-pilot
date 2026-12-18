@@ -539,8 +539,8 @@ class AgentReplier
             $instructions .= "\n\n".self::TOOL_INSTRUCTIONS;
         }
 
-        if ($withTools && PackageSources::enabled()) {
-            $instructions .= "\n\n".PackageSources::INSTRUCTIONS;
+        if ($withTools) {
+            $instructions .= "\n\n".PackageSources::instructions();
         }
 
         if ($withTools && CodeExplorer::enabled()) {

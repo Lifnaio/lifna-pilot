@@ -2679,6 +2679,20 @@ test('package reading is off unless the operator turns it on', function () {
     Http::assertNotSent(fn ($r) => str_contains($r->url(), 'composer.lock'));
 });
 
+test('with package reading off, the agent is told it is off so it can say who can turn it on', function () {
+    [$user, $project, $repository] = taskTeam();
+    fakeRepositoryFiles($repository);
+    $sent = fakeClaude(claudeReply('Reading Composer packages is turned off here; paste UnleashedManager.php or ask whoever runs Pilot to turn it on.'));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Drop the stock cron', 'description' => 'Check commerce_unleashed syncs stock', 'repository_id' => $repository->id]);
+
+    $first = sentBody($sent, 0);
+    expect(collect($first['tools'])->pluck('name')->all())->not->toContain('read_package_file')
+        ->and($first['system'][0]['text'])->toContain('reading it is turned off on this Pilot installation')
+        ->toContain('PILOT_PACKAGE_SOURCES')
+        ->not->toContain('read it with find_package_files');
+});
+
 test('the agent is told to look up Composer-installed code rather than give up', function () {
     [$user, $project, $repository] = taskTeam();
     fakePackageSources($repository);

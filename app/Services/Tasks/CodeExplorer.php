@@ -178,7 +178,7 @@ class CodeExplorer
         $model = (string) config('pilot.ai.helper_model');
         $tools = $this->tools->start($task->repository, $ref);
         $system = [
-            ['text' => self::INSTRUCTIONS.(PackageSources::enabled() ? "\n\n".PackageSources::INSTRUCTIONS : '')],
+            ['text' => self::INSTRUCTIONS."\n\n".PackageSources::instructions()],
             ['text' => "<repository_context>\n".$this->context->overview($task->repository)."\n</repository_context>", 'cache' => true],
         ];
         $messages = [['role' => 'user', 'content' => "Task: {$task->title}\n\nQuestion: {$question}"]];

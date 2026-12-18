@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\User;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 
@@ -219,6 +220,52 @@ test('the search box looks for words in Jira and GitHub tickets', function () {
     Http::assertSent(fn (Request $r) => str_contains($r->url(), 'api.github.com/search/issues')
         && $r['q'] === 'repo:acme/shop is:issue is:open in:title,body assignee:sam-dev label:"AUC" "saved" "search"');
     Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'api.github.com/repos/acme/shop/issues'));
+});
+
+test('searching a ticket key finds that Jira ticket whatever the status, label and saved filters', function () {
+    [$user, $project] = ticketsTeam(OrganisationRole::Owner);
+    $project->jiraLinks()->where('jira_project_key', 'SHOP')->update(['filter_label' => 'AUC']);
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'text' => ' shop-12 ', 'status' => 'todo', 'label' => 'Bug']))
+        ->assertOk()
+        ->assertSee('Fix VAT rounding')
+        ->assertDontSee('Jira could not be reached');
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql') && $r['jql'] === 'key = "SHOP-12"');
+});
+
+test('a developer searching a ticket key still only finds it when it is assigned to them', function () {
+    [$user, $project] = ticketsTeam();
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'text' => 'SHOP-12']))->assertOk();
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql') && $r['jql'] === 'key = "SHOP-12" AND assignee = currentUser()');
+});
+
+test('a key from a Jira project the project isn\'t linked to is searched as plain text', function () {
+    [$user, $project] = ticketsTeam(OrganisationRole::Owner);
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'text' => 'SECRET-1']))->assertOk();
+
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
+        && str_contains($r['jql'], 'project in ("SHOP", "HELP")') && str_contains($r['jql'], 'text ~ "SECRET-1"'));
+    Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql') && str_starts_with($r['jql'], 'key ='));
+});
+
+test('a ticket key Jira doesn\'t know shows no tickets rather than an error', function () {
+    [$user, $project] = ticketsTeam(OrganisationRole::Owner);
+    // The earlier fake for this URL would answer first, so start from a fresh one.
+    Http::swap(new HttpFactory);
+    Http::fake([
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/project/*/statuses' => Http::response([]),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/search/jql' => Http::response(['errorMessages' => ["An issue with key 'SHOP-999' does not exist for field 'key'."]], 400),
+    ]);
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'text' => 'SHOP-999', 'source' => 'jira']))
+        ->assertOk()
+        ->assertDontSee('Jira could not be reached')
+        ->assertDontSee('Fix VAT rounding')
+        ->assertSee('No tickets to pick up');
 });
 
 test('search text cannot widen the search beyond the project\'s Jira projects or repositories', function () {

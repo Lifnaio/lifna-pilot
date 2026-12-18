@@ -73,7 +73,7 @@ class TicketBacklog
     }
 
     /**
-     * @param  array{source: string, scope: string, status: string, label: string, text?: string, hide_imported: bool, use_saved?: bool}  $filters
+     * @param  array{source: string, scope: string, status: string, label: string, text?: string, hide_imported: bool, use_saved?: bool, can_see_all?: bool}  $filters
      * @return array{tickets: list<array<string, mixed>>, errors: array<string, string>, more: array<string, bool>, jira: ?string, github: ?string, gitlab: ?string}
      */
     public function list(Project $project, User $user, array $filters): array
@@ -135,22 +135,37 @@ class TicketBacklog
             return collect();
         }
 
+        $linked = $project->jiraLinks()->pluck('jira_project_key')->all();
+        $key = self::ticketKey($filters['text'] ?? '', $linked);
+
         try {
-            $search = $this->jira->search($connection, $organisation->jira_cloud_id, JiraIssueImporter::jql([
-                'scope' => $filters['scope'],
-                'status' => $filters['status'],
-                'label' => $filters['label'],
-                'text' => $filters['text'] ?? '',
-                'jira_projects' => $project->jiraLinks()->pluck('jira_project_key')->all(),
-                'saved' => ($filters['use_saved'] ?? true) ? JiraIssueImporter::savedFilters($project) : [],
-            ]));
+            $search = $this->jira->search($connection, $organisation->jira_cloud_id, $key !== null
+                // Jira's text search doesn't match keys. A typed key finds that ticket whatever its status, label or saved
+                // filters, so it never looks missing; only owners and admins see it when it's assigned to someone else.
+                ? 'key = "'.$key.'"'.(($filters['can_see_all'] ?? false) ? '' : ' AND assignee = currentUser()')
+                : JiraIssueImporter::jql([
+                    'scope' => $filters['scope'],
+                    'status' => $filters['status'],
+                    'label' => $filters['label'],
+                    'text' => $filters['text'] ?? '',
+                    'jira_projects' => $linked,
+                    'saved' => ($filters['use_saved'] ?? true) ? JiraIssueImporter::savedFilters($project) : [],
+                ]));
         } catch (JiraNeedsReconnect $e) {
             $this->connections->unlink($organisation, $user);
             $result['jira'] = 'link_account';
             $result['errors']['jira'] = $e->getMessage();
 
             return collect();
-        } catch (InvalidArgumentException|RequestException|ConnectionException) {
+        } catch (RequestException $e) {
+            // Jira refuses a key that doesn't exist, or that this person can't see, rather than finding nothing.
+            if ($key !== null && $e->response->status() === 400) {
+                return collect();
+            }
+            $result['errors']['jira'] = 'Jira could not be reached. Please try again.';
+
+            return collect();
+        } catch (InvalidArgumentException|ConnectionException) {
             $result['errors']['jira'] = 'Jira could not be reached. Please try again.';
 
             return collect();
@@ -315,6 +330,20 @@ class TicketBacklog
     private function labels(ProjectRepository $repository, array $filters): array
     {
         return array_values(array_unique([...$repository->issueLabels(), ...($filters['label'] !== '' ? [$filters['label']] : [])]));
+    }
+
+    /**
+     * The search text as a ticket key, such as VS-5388, when it belongs to one of the project's linked Jira projects.
+     *
+     * @param  list<string>  $linked
+     */
+    private static function ticketKey(string $text, array $linked): ?string
+    {
+        if (! preg_match('/^([A-Z][A-Z0-9_]{0,49})-([1-9][0-9]{0,17})$/', strtoupper(trim($text)), $match)) {
+            return null;
+        }
+
+        return in_array($match[1], array_map('strtoupper', $linked), true) ? $match[0] : null;
     }
 
     private function markImported(Project $project, Collection $tickets): Collection

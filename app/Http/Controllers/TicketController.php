@@ -31,6 +31,7 @@ class TicketController extends Controller
             'text' => Str::limit(Str::squish((string) $request->query('text')), 100, ''),
             'hide_imported' => $request->boolean('hide_imported'),
             'use_saved' => ! $request->query->has('use_saved') || $request->boolean('use_saved'),
+            'can_see_all' => $canSeeAll,
         ];
         $repositories = $project->repositories()->orderBy('full_name')->get();
         $jiraStatuses = $repositories->isEmpty() ? [] : $this->backlog->jiraStatuses($project, $request->user());

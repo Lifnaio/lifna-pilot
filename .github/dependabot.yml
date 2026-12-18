@@ -15,3 +15,7 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # Tailwind 4 drops the JS config preset lifna-ui relies on; moving needs lifna-ui migrated first.
+      - dependency-name: tailwindcss
+        update-types: ['version-update:semver-major']

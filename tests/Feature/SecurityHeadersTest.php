@@ -21,6 +21,7 @@ test('pages send a policy that only runs Pilot\'s own scripts and can\'t be fram
         ->toContain("object-src 'none'")
         ->toContain("base-uri 'self'")
         ->toContain("frame-ancestors 'none'")
+        ->toContain('frame-src blob:;')
         ->toMatch("/script-src 'self' 'nonce-[A-Za-z0-9]+'(;|$)/")
         ->not->toContain("'unsafe-eval'")
         ->and($response->headers->get('Permissions-Policy'))->toContain('camera=()');

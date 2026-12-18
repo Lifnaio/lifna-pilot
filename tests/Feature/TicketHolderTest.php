@@ -139,7 +139,7 @@ test('a task assigned elsewhere still needs you when the agent has questions', f
         ->assertDontSee('data-with-someone-else', false);
 });
 
-test('the task page reads the ticket, shows the UAT step and who has it, but not to the assignee', function () {
+test('the task page reads the ticket and shows the UAT step and who has it', function () {
     [$chris, $alex, $project] = holderTeam();
     $task = holderTask($project, $chris);
     holderTicket('UAT', ['displayName' => 'Alex McClune', 'emailAddress' => 'alex@example.com']);
@@ -148,14 +148,15 @@ test('the task page reads the ticket, shows the UAT step and who has it, but not
         ->assertOk()
         ->assertSee('In UAT')
         ->assertSee('Jira status: UAT. Assigned to Alex McClune.')
-        ->assertSee('data-ticket-holder', false)
-        ->assertSee('With Alex McClune')
+        ->assertSee('In UAT with Alex McClune')
+        // Only the sidebar says who has it: a badge on the progress card crowded long names.
+        ->assertDontSee('data-ticket-holder', false)
         ->assertDontSee('Coming soon to Pilot');
 
     $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
         ->assertSee('Jira status: UAT. Assigned to Alex McClune.')
-        ->assertDontSee('data-ticket-holder', false);
+        ->assertDontSee('In UAT with Alex McClune');
 
     // Read once: the second page load within two minutes uses the saved copy.
     Http::assertSentCount(1);
@@ -169,7 +170,7 @@ test('a slow or broken Jira never stops the task page loading', function () {
     $this->actingAs($chris)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
         ->assertSee('Coming soon to Pilot')
-        ->assertDontSee('data-ticket-holder', false);
+        ->assertDontSee('In UAT with Alex McClune');
 });
 
 test('an approved pull request whose ticket someone else holds isn\'t waiting on you, but is for the assignee', function () {
@@ -183,11 +184,10 @@ test('an approved pull request whose ticket someone else holds isn\'t waiting on
     $this->actingAs($chris)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('#7, approved by @octo. Alex McClune has the ticket in Jira.')
         ->assertDontSee('Waiting on you')
-        ->assertDontSee('Approved, ready to merge')
-        ->assertSee('With Alex McClune');
+        ->assertDontSee('Approved, ready to merge');
 
     $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('Approved, ready to merge')
         ->assertSee('Waiting on you')
-        ->assertDontSee('data-ticket-holder', false);
+        ->assertDontSee('In UAT with Alex McClune');
 });

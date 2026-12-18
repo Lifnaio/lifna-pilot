@@ -38,7 +38,7 @@ Or with PHP 8.3+ and Composer: `composer install`, copy `.env.example` to `.env`
 
 ## Security
 
-Please report vulnerabilities privately through GitHub's "Report a vulnerability" on this repository, not in public issues.
+Please report vulnerabilities privately through GitHub's "Report a vulnerability" on this repository, not in public issues. See [SECURITY.md](SECURITY.md).
 
 ## Licence
 

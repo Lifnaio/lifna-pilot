@@ -34,6 +34,9 @@ class CreateUserCommand extends Command
             return self::FAILURE;
         }
 
+        // Someone with shell access vouched for this address.
+        $user->forceFill(['email_verified_at' => now()])->save();
+
         $this->info("Created {$user->email}.");
 
         return self::SUCCESS;

@@ -10,6 +10,7 @@ use App\Services\CurrentOrganisation;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Tasks\TaskAttention;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Events\Terminating;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Collection;
@@ -46,6 +47,12 @@ class AppServiceProvider extends ServiceProvider
             ->line('Someone asked to reset the password for your Pilot account. If it was you, choose a new password below.')
             ->action('Choose a new password', url(route('password.reset', ['token' => $token, 'email' => $user->getEmailForPasswordReset()], false)))
             ->line('This link expires in '.config('auth.passwords.'.config('auth.defaults.passwords').'.expire').' minutes. If you didn\'t ask for this, you can ignore this email and your password stays the same.'));
+
+        VerifyEmail::toMailUsing(fn (object $user, string $url) => (new MailMessage)
+            ->subject('Confirm your email for Pilot')
+            ->line('Confirm this is your email address to finish setting up your Pilot account. Until you do, you can look around but not connect GitHub, Jira, GitLab, an AI key, hosting or logs.')
+            ->action('Confirm my email', $url)
+            ->line('This link expires in '.config('auth.verification.expire', 60).' minutes. If you didn\'t create a Pilot account, you can ignore this email.'));
 
         View::composer('components.layouts.app', function ($view) {
             $user = auth()->user();

@@ -10,6 +10,7 @@ use App\Models\TaskMessage;
 use App\Models\User;
 use App\Notifications\TaskNeedsYouNotification;
 use App\Services\Tasks\AttentionEmails;
+use App\Services\Tasks\PullRequestSync;
 use Illuminate\Support\Facades\Notification;
 
 function archiveTeam(OrganisationRole $role = OrganisationRole::Developer): array
@@ -132,8 +133,9 @@ test('archived tasks leave the sidebar and the Overview', function () {
     $this->actingAs($user)->get(route('dashboard'))
         ->assertSee('Add VAT')
         ->assertDontSee('Archived plan')
-        ->assertDontSee('Archived merge')
-        ->assertSee('data-stat="active">1<', false);
+        ->assertSee('data-stat="active">1<', false)
+        // Merged tasks archive themselves, so Recently merged still lists them.
+        ->assertSeeInOrder(['Recently merged', 'Archived merge']);
 });
 
 test('nobody is emailed about an archived task', function () {
@@ -148,4 +150,50 @@ test('nobody is emailed about an archived task', function () {
     $emails->run();
 
     Notification::assertNotSentTo($user, TaskNeedsYouNotification::class);
+});
+
+function archivePullRequest(Project $project, User $user, string $title = 'Gift wrap'): Task
+{
+    $project->repositories()->first()->update(['github_repository_id' => 555]);
+
+    return archiveTask($project, $user, $title, Task::STATUS_PR_OPEN, ['branch' => 'pilot/task-gift-wrap', 'pull_request_number' => 7]);
+}
+
+test('a task archives itself once its pull request is merged, and says so in the chat', function () {
+    [$user, $project] = archiveTeam();
+    $task = archivePullRequest($project, $user);
+
+    app(PullRequestSync::class)->closed(555, 7, true, now()->toIso8601String(), 'chris');
+
+    $task->refresh();
+    expect($task->status)->toBe(Task::STATUS_MERGED)
+        ->and($task->archived_at)->not->toBeNull()
+        ->and($task->messages()->latest('id')->first()->body)->toBe('Pull request #7 was merged by @chris. This task is done, so Pilot has archived it. You can restore it from this page.')
+        ->and(AuditEvent::where('action', 'task.archived')->where('subject_id', $task->id)->whereNull('actor_id')->exists())->toBeTrue();
+
+    $this->actingAs($user)->get(route('projects.show', $project))->assertDontSee('text-slate-800">Gift wrap</p>', false)->assertSee('Archived (1)');
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-archived', false)->assertSee('Restore');
+});
+
+test('a pull request closed without merging leaves its task in the list, as the work can carry on', function () {
+    [$user, $project] = archiveTeam();
+    $task = archivePullRequest($project, $user);
+
+    app(PullRequestSync::class)->closed(555, 7, false, null, 'sam');
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_CLOSED)
+        ->and($task->fresh()->archived_at)->toBeNull()
+        ->and(AuditEvent::where('action', 'task.archived')->exists())->toBeFalse();
+});
+
+test('a merged task that was restored stays restored', function () {
+    [$user, $project] = archiveTeam();
+    $task = archivePullRequest($project, $user);
+    app(PullRequestSync::class)->closed(555, 7, true, now()->toIso8601String(), 'chris');
+
+    $this->actingAs($user)->delete(route('projects.tasks.restore', [$project, $task]));
+    // A late duplicate webhook finds the task already finished and leaves it alone.
+    app(PullRequestSync::class)->closed(555, 7, true, now()->toIso8601String(), 'chris');
+
+    expect($task->fresh()->archived_at)->toBeNull();
 });

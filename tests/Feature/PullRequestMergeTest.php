@@ -54,7 +54,10 @@ test('a merged pull request marks its task done and takes it off the sidebar', f
         ->assertSee('Merged')
         ->assertSee('Done');
 
-    $this->get(route('projects.show', $project))->assertSee('Docs');
+    // Merged tasks archive themselves: off the project's task list, listed under Archived.
+    expect($task->archived_at)->not->toBeNull();
+    $this->get(route('projects.show', $project))->assertSee('Archived (1)');
+    $this->get(route('projects.show', [$project, 'archived' => 1]))->assertSee('Docs');
 
     $open = Task::factory()->for($project)->create(['title' => 'Still going', 'created_by' => $user->id]);
     $this->get(route('projects.tasks.show', [$project, $open]))

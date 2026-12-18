@@ -37,7 +37,7 @@ class Dashboard
         return [
             'waiting' => $items->where('mine', true)->take(8)->values(),
             'active' => $items->where('mine', false)->take(8)->groupBy(fn ($item) => $item['state']['group']),
-            'merged' => $tasks()->notArchived()->where('status', Task::STATUS_MERGED)->where('merged_at', '>=', now()->subDays(14))->latest('merged_at')->limit(5)->get(),
+            'merged' => $tasks()->where('status', Task::STATUS_MERGED)->where('merged_at', '>=', now()->subDays(14))->latest('merged_at')->limit(5)->get(),
             'stats' => [
                 'active' => $tasks()->notArchived()->whereNotIn('status', [...Task::FINISHED, Task::STATUS_COMMENT_POSTED])->count(),
                 'pull_requests' => $tasks()->notArchived()->where('status', Task::STATUS_PR_OPEN)->count(),

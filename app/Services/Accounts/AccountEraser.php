@@ -91,6 +91,7 @@ class AccountEraser
                 'github_user_id' => null,
                 'github_linked_at' => null,
                 'last_seen_at' => null,
+                'dashboard_layout' => null,
                 'blocked_at' => now(),
                 'erased_at' => now(),
             ])->save();

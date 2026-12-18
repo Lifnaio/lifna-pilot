@@ -107,7 +107,7 @@ class OrganisationService
         });
     }
 
-    /** Only an owner who uses two-step sign-in can require it, so turning it on never locks out the person doing it. */
+    /** Only an owner who uses two-factor authentication can require it, so turning it on never locks out the person doing it. */
     public function setTwoFactorRequired(Organisation $organisation, User $actor, bool $required): void
     {
         if ($organisation->personal || $organisation->roleOf($actor) !== OrganisationRole::Owner) {
@@ -115,7 +115,7 @@ class OrganisationService
         }
 
         if ($required && ! $actor->hasEnabledTwoFactorAuthentication()) {
-            throw new InvalidArgumentException('Turn on two-step sign-in for your own account first, under Your account.');
+            throw new InvalidArgumentException('Turn on two-factor authentication for your own account first, under Your account.');
         }
 
         if ($required === $organisation->requiresTwoFactor()) {

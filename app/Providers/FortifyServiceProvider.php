@@ -49,25 +49,25 @@ class FortifyServiceProvider extends ServiceProvider
             }
         });
 
-        // Fortify flashes codes such as "two-factor-authentication-enabled"; the account page shows plain words, and
-        // recovery codes only straight after they are made.
+        // Fortify's own two-factor routes still answer, for API clients; in a browser they land on the same pages as
+        // the account screens (TwoFactorController), with plain words instead of codes such as "two-factor-enabled".
         $twoFactor = [
-            TwoFactorEnabledResponse::class => ['Scan the QR code with your authenticator app, then enter the code it shows.', false],
-            TwoFactorConfirmedResponse::class => ['Two-step sign-in is on. Save your recovery codes somewhere safe.', true],
-            TwoFactorDisabledResponse::class => ['Two-step sign-in is off.', false],
-            RecoveryCodesGeneratedResponse::class => ['Made new recovery codes. The old ones no longer work.', true],
+            TwoFactorEnabledResponse::class => ['settings.two-factor.setup', null, false],
+            TwoFactorConfirmedResponse::class => ['settings.two-factor.recovery-codes', 'Two-factor authentication is on.', true],
+            TwoFactorDisabledResponse::class => ['settings.account', 'Two-factor authentication is off.', false],
+            RecoveryCodesGeneratedResponse::class => ['settings.two-factor.recovery-codes', 'New recovery codes made. The old ones no longer work.', true],
         ];
 
-        foreach ($twoFactor as $contract => [$message, $showCodes]) {
-            $this->app->instance($contract, new class($message, $showCodes) implements RecoveryCodesGeneratedResponse, TwoFactorConfirmedResponse, TwoFactorDisabledResponse, TwoFactorEnabledResponse
+        foreach ($twoFactor as $contract => [$route, $message, $showCodes]) {
+            $this->app->instance($contract, new class($route, $message, $showCodes) implements RecoveryCodesGeneratedResponse, TwoFactorConfirmedResponse, TwoFactorDisabledResponse, TwoFactorEnabledResponse
             {
-                public function __construct(private readonly string $message, private readonly bool $showCodes) {}
+                public function __construct(private readonly string $route, private readonly ?string $message, private readonly bool $showCodes) {}
 
                 public function toResponse($request)
                 {
                     return $request->wantsJson()
                         ? response()->noContent()
-                        : redirect()->to(route('settings.account').'#two-factor')->with(['status' => $this->message, 'show_recovery_codes' => $this->showCodes]);
+                        : redirect()->route($this->route)->with(array_filter(['status' => $this->message, 'two_factor_show_recovery_codes' => $this->showCodes]));
                 }
             });
         }

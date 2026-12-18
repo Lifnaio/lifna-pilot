@@ -7,13 +7,16 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * A team that requires two-step sign-in requires it on every page, not only while it is the current team: its
- * projects and tasks open by URL from any team. Until it is on, only the account page and signing out work.
+ * A team that requires two-factor authentication requires it on every page, not only while it is the current team: its
+ * projects and tasks open by URL from any team. Until it is on, only setting it up, the account page and signing out work.
  */
 class EnsureTwoFactorWhenRequired
 {
+    public const RETURN_TO = 'two_factor.return_to';
+
     private const ALLOWED = [
         'settings.account',
+        'settings.two-factor.*',
         'two-factor.*',
         'password.confirm',
         'password.confirmation',
@@ -33,16 +36,24 @@ class EnsureTwoFactorWhenRequired
             return $next($request);
         }
 
-        $team = $user->organisations()->where('personal', false)->whereNotNull('two_factor_required_at')->orderBy('name')->first();
+        $team = $user->teamRequiringTwoFactor();
 
         if (! $team) {
             return $next($request);
         }
 
-        $message = "{$team->name} asks everyone to use two-step sign-in. Turn it on below to carry on.";
+        $message = "{$team->name} asks everyone to use two-factor authentication. Set it up to carry on.";
 
-        return $request->expectsJson()
-            ? response()->json(['message' => $message], 403)
-            : redirect()->to(route('settings.account').'#two-factor')->with('error', $message);
+        if ($request->expectsJson()) {
+            return response()->json(['message' => $message], 403);
+        }
+
+        // Back to the page they asked for once it is set up, as Lifna Cloud does. Not url.intended: confirming the
+        // password on the way to setup uses that one up.
+        if ($request->isMethod('GET')) {
+            $request->session()->put(self::RETURN_TO, $request->fullUrl());
+        }
+
+        return redirect()->route('settings.two-factor.setup')->with('error', $message);
     }
 }

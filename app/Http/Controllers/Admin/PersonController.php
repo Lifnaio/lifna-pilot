@@ -40,7 +40,7 @@ class PersonController extends Controller
     {
         $people->resetTwoFactor($request->user(), $user);
 
-        return $this->back($user, 'Turned off their two-step sign-in. They can sign in with their password and set it up again.');
+        return $this->back($user, 'Turned off their two-factor authentication. They can sign in with their password and set it up again.');
     }
 
     public function block(Request $request, User $user, PeopleAdmin $people): RedirectResponse

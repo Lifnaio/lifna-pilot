@@ -95,4 +95,10 @@ class User extends Authenticatable implements MustVerifyEmail
             ->withPivot('role')
             ->withTimestamps();
     }
+
+    /** The first team, by name, that requires two-factor authentication of its members, if any. */
+    public function teamRequiringTwoFactor(): ?Organisation
+    {
+        return $this->organisations()->where('personal', false)->whereNotNull('two_factor_required_at')->orderBy('name')->first();
+    }
 }

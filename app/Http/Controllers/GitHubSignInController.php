@@ -72,7 +72,7 @@ class GitHubSignInController extends Controller
             return $this->fail(EnsureNotBlocked::MESSAGE);
         }
 
-        // GitHub stands in for the password only: two-step sign-in still asks for its code (A14).
+        // GitHub stands in for the password only: two-factor authentication still asks for its code (A14).
         if ($user->hasEnabledTwoFactorAuthentication()) {
             $request->session()->regenerate();
             $request->session()->put(['login.id' => $user->getKey(), 'login.remember' => false]);

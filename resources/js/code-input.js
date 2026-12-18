@@ -1,55 +1,79 @@
-// Turns a one-time code field into six boxes. The original input stays in the form (hidden) and carries the
-// value, so the server and the no-JavaScript fallback see one plain `code` field. The first box keeps
-// autocomplete="one-time-code" so phones can fill it; a pasted or autofilled code spreads across the boxes.
-const LENGTH = 6;
+// Swaps a one-time code field for one box per digit, as Lifna Cloud does. The plain field stays in the form
+// (hidden) and carries the value, so the server and the no-JavaScript fallback see one `code` field. The first
+// box keeps autocomplete="one-time-code" so phones can fill it; a pasted or autofilled code spreads across boxes.
+const neutral = ['border-slate-300', 'bg-white', 'focus:border-purple-700'];
+const complete = ['border-emerald-500', 'bg-emerald-50', 'text-emerald-900', 'focus:border-emerald-600'];
+const invalid = ['border-red-400', 'bg-red-50'];
 
 export function initCodeInputs(root = document) {
-    root.querySelectorAll('input[data-code-input]').forEach(enhance);
+    root.querySelectorAll('[data-code-input]:not([data-code-ready])').forEach(enhance);
 }
 
-function enhance(original) {
-    const invalid = original.getAttribute('aria-invalid') === 'true';
-    const group = document.createElement('div');
-    group.className = 'flex gap-2';
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', original.getAttribute('aria-label') || 'Six-digit code');
-    group.dataset.codeBoxes = '';
+function enhance(wrapper) {
+    wrapper.dataset.codeReady = 'true';
 
-    const boxes = Array.from({ length: LENGTH }, (_, i) => {
-        const box = document.createElement('input');
-        box.type = 'text';
-        box.inputMode = 'numeric';
-        box.autocomplete = i === 0 ? 'one-time-code' : 'off';
-        box.setAttribute('aria-label', `Digit ${i + 1} of ${LENGTH}`);
-        box.className = 'h-12 w-11 rounded-lg text-center text-lg font-semibold tabular-nums shadow-sm '
-            + (invalid
-                ? 'border-red-300 text-red-900 focus:border-red-600 focus:ring-red-600'
-                : 'border-slate-300 text-slate-900 focus:border-purple-700 focus:ring-purple-700');
-        if (invalid) box.setAttribute('aria-invalid', 'true');
-        group.appendChild(box);
-        return box;
+    const field = wrapper.querySelector('[data-code-value]');
+    const group = wrapper.querySelector('[data-code-boxes]');
+    const boxes = [...wrapper.querySelectorAll('[data-code-box]')];
+    const length = boxes.length;
+
+    const wasAutofocused = document.activeElement === field || field.autofocus;
+    field.type = 'hidden';
+    field.removeAttribute('required');
+    group.classList.remove('hidden');
+    group.classList.add('flex');
+
+    // Clicking the field's label focuses the first empty box, since the field itself is now hidden.
+    document.querySelectorAll(`label[for="${field.id}"]`).forEach((label) => {
+        label.addEventListener('click', (event) => {
+            event.preventDefault();
+            (boxes.find((box) => !box.value) || boxes[length - 1]).focus();
+        });
     });
 
     const sync = () => {
-        original.value = boxes.map((box) => box.value).join('');
+        const value = boxes.map((box) => box.value).join('');
+        field.value = value;
+        const isComplete = value.length === length;
+
+        boxes.forEach((box) => {
+            box.classList.remove(...neutral, ...complete, ...invalid);
+            box.classList.add(...(isComplete ? complete : neutral));
+        });
     };
 
-    const fill = (from, digits, focus = true) => {
-        digits.slice(0, LENGTH - from).split('').forEach((digit, offset) => {
-            boxes[from + offset].value = digit;
+    const fill = (start, digits) => {
+        digits.split('').slice(0, length - start).forEach((digit, offset) => {
+            boxes[start + offset].value = digit;
         });
         sync();
-        if (focus) boxes[Math.min(from + digits.length, LENGTH - 1)].focus();
+        boxes[Math.min(start + digits.length, length - 1)].focus();
     };
 
-    boxes.forEach((box, i) => {
+    boxes.forEach((box, index) => {
         box.addEventListener('input', () => {
             const digits = box.value.replace(/\D/g, '');
             box.value = '';
             if (digits) {
-                fill(i, digits);
+                // A whole code typed or autofilled into one box fills from the start, not from that box.
+                fill(digits.length >= length ? 0 : index, digits);
             } else {
                 sync();
+            }
+        });
+
+        box.addEventListener('keydown', (event) => {
+            if (event.key === 'Backspace' && !box.value && index > 0) {
+                boxes[index - 1].value = '';
+                boxes[index - 1].focus();
+                sync();
+                event.preventDefault();
+            } else if (event.key === 'ArrowLeft' && index > 0) {
+                boxes[index - 1].focus();
+                event.preventDefault();
+            } else if (event.key === 'ArrowRight' && index < length - 1) {
+                boxes[index + 1].focus();
+                event.preventDefault();
             }
         });
 
@@ -57,44 +81,18 @@ function enhance(original) {
             const digits = (event.clipboardData?.getData('text') || '').replace(/\D/g, '');
             if (!digits) return;
             event.preventDefault();
-            fill(digits.length >= LENGTH ? 0 : i, digits);
-        });
-
-        box.addEventListener('keydown', (event) => {
-            if (event.key === 'Backspace' && !box.value && i > 0) {
-                boxes[i - 1].value = '';
-                boxes[i - 1].focus();
-                sync();
-                event.preventDefault();
-            } else if (event.key === 'ArrowLeft' && i > 0) {
-                boxes[i - 1].focus();
-                event.preventDefault();
-            } else if (event.key === 'ArrowRight' && i < LENGTH - 1) {
-                boxes[i + 1].focus();
-                event.preventDefault();
-            }
+            fill(digits.length >= length ? 0 : index, digits);
         });
 
         box.addEventListener('focus', () => box.select());
     });
 
-    fill(0, original.value.replace(/\D/g, ''), false);
+    field.closest('form')?.addEventListener('submit', (event) => {
+        if (field.value.length !== length) {
+            event.preventDefault();
+            boxes.find((box) => !box.value)?.focus();
+        }
+    });
 
-    original.type = 'hidden';
-    original.removeAttribute('required');
-    original.insertAdjacentElement('afterend', group);
-
-    // The label points at the original; send its clicks to the first empty box instead.
-    if (original.id) {
-        document.querySelectorAll(`label[for="${CSS.escape(original.id)}"]`).forEach((label) => {
-            label.addEventListener('click', (event) => {
-                event.preventDefault();
-                (boxes.find((box) => !box.value) || boxes[LENGTH - 1]).focus();
-            });
-        });
-    }
-
-    if (original.autofocus) boxes[0].focus();
-
-    original.form?.addEventListener('submit', sync);
+    if (wasAutofocused) boxes[0].focus();
 }

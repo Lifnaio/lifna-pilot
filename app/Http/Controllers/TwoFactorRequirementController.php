@@ -25,7 +25,7 @@ class TwoFactorRequirementController extends Controller
         }
 
         return back()->with('status', $required
-            ? 'Everyone in this team now needs two-step sign-in. Members without it are asked to turn it on next time they open Pilot.'
-            : 'Two-step sign-in is now up to each member.');
+            ? 'Everyone in this team now needs two-factor authentication. Members without it are asked to turn it on next time they open Pilot.'
+            : 'Two-factor authentication is now up to each member.');
     }
 }

@@ -81,7 +81,7 @@
                             <x-lifna::badge tone="purple">Approver</x-lifna::badge>
                         @endif
                         @if ($canManage && ! $member->hasEnabledTwoFactorAuthentication())
-                            <x-lifna::badge tone="neutral" data-no-two-factor>No two-step sign-in</x-lifna::badge>
+                            <x-lifna::badge tone="neutral" data-no-two-factor>Two-factor off</x-lifna::badge>
                         @endif
 
                         @if ($canEdit)
@@ -168,9 +168,9 @@
         @endif
 
         @if ($myRole === \App\Enums\OrganisationRole::Owner && ! $organisation->personal)
-            <x-lifna::card title="Two-step sign-in" subtitle="Ask everyone in this team for a code from an authenticator app when they sign in, as well as their password or GitHub." data-two-factor-requirement>
+            <x-lifna::card title="Two-factor authentication" subtitle="Ask everyone in this team for a code from an authenticator app when they sign in, as well as their password or GitHub." data-two-factor-requirement>
                 @if ($organisation->requiresTwoFactor())
-                    <p class="text-sm text-slate-600">Required since {{ $organisation->two_factor_required_at->toFormattedDayDateString() }}. Members who haven't turned it on can only open Your account until they do.</p>
+                    <p class="text-sm text-slate-600">Required since {{ $organisation->two_factor_required_at->toFormattedDayDateString() }}. Members who haven't set it up are asked to before they can carry on.</p>
                     <form method="POST" action="{{ route('settings.two-factor-requirement') }}" class="mt-4">
                         @csrf
                         @method('PUT')
@@ -184,10 +184,10 @@
                         @csrf
                         @method('PUT')
                         <input type="hidden" name="required" value="1">
-                        <x-lifna::button icon="lucide:shield-check">Require two-step sign-in</x-lifna::button>
+                        <x-lifna::button icon="lucide:shield-check">Require two-factor authentication</x-lifna::button>
                     </form>
                 @else
-                    <p class="text-sm text-slate-600">Turn it on for yourself first, under <a href="{{ route('settings.account') }}#two-factor" class="font-medium text-purple-700 hover:text-purple-800">Your account</a>, so you can't be locked out.</p>
+                    <p class="text-sm text-slate-600"><a href="{{ route('settings.two-factor.setup') }}" class="font-medium text-purple-700 hover:text-purple-800">Set it up for yourself first</a>, so you can't be locked out.</p>
                 @endif
             </x-lifna::card>
         @endif

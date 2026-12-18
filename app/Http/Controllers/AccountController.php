@@ -13,7 +13,7 @@ class AccountController extends Controller
     {
         return view('settings.account', [
             'user' => $request->user(),
-            'requiredBy' => $request->user()->organisations()->where('personal', false)->whereNotNull('two_factor_required_at')->orderBy('name')->first(),
+            'requiredBy' => $request->user()->teamRequiringTwoFactor(),
             'githubAvailable' => $github->isConfigured(),
         ]);
     }

@@ -5605,16 +5605,16 @@
         },
         {
             "name": "resend/resend-php",
-            "version": "v1.20.0",
+            "version": "v1.21.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/resend/resend-php.git",
-                "reference": "87ac95cfed938e16049109e40acadf224c8f2cb8"
+                "reference": "8a1ad31fa3ee6b77be1e95c39668c81fa1118902"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/resend/resend-php/zipball/87ac95cfed938e16049109e40acadf224c8f2cb8",
-                "reference": "87ac95cfed938e16049109e40acadf224c8f2cb8",
+                "url": "https://api.github.com/repos/resend/resend-php/zipball/8a1ad31fa3ee6b77be1e95c39668c81fa1118902",
+                "reference": "8a1ad31fa3ee6b77be1e95c39668c81fa1118902",
                 "shasum": ""
             },
             "require": {
@@ -5658,9 +5658,9 @@
             ],
             "support": {
                 "issues": "https://github.com/resend/resend-php/issues",
-                "source": "https://github.com/resend/resend-php/tree/v1.20.0"
+                "source": "https://github.com/resend/resend-php/tree/v1.21.0"
             },
-            "time": "2026-12-04T21:59:57+00:00"
+            "time": "2026-12-12T19:09:43+00:00"
         },
         {
             "name": "seld/jsonlint",

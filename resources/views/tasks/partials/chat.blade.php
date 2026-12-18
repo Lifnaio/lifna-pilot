@@ -144,6 +144,19 @@
     @foreach ($pendingNotes as $note)
         @include('tasks.partials.note')
     @endforeach
+    @php($latestMessage = $messages->last())
+    @if ($canChat && ! $openQuestions && $latestMessage?->role === \App\Models\TaskMessage::ROLE_ASSISTANT && $latestMessage->status === \App\Models\TaskMessage::STATUS_COMPLETE && $latestMessage->suggested_replies)
+        {{-- Clicking a suggestion only fills the chat box, so the person can change it before sending. --}}
+        <div class="flex flex-wrap gap-2 pl-11" data-suggested-replies>
+            <span class="sr-only">Suggested replies</span>
+            @foreach ($latestMessage->suggested_replies as $suggestion)
+                <button type="button" data-suggested-reply="{{ $suggestion }}" class="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-left text-xs font-medium text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-purple-50 hover:text-purple-800 hover:ring-purple-200">
+                    <iconify-icon icon="lucide:corner-down-right" class="flex-shrink-0 text-purple-600" aria-hidden="true"></iconify-icon>
+                    <span class="truncate">{{ $suggestion }}</span>
+                </button>
+            @endforeach
+        </div>
+    @endif
     @if (request()->ajax())
         {{-- The poller swaps this into the sidebar so the progress steps keep up with the chat. --}}
         <template data-progress>@include('tasks.partials.progress')</template>

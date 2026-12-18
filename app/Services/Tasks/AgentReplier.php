@@ -348,6 +348,8 @@ class AgentReplier
             return;
         }
 
+        [$text, $suggestions] = SuggestedReplies::extract($text);
+
         if ($response->stopReason === 'max_tokens') {
             $text .= "\n\n_(Reply cut short at the per-reply token limit.)_";
         }
@@ -356,7 +358,7 @@ class AgentReplier
             $text = trim($text)."\n\n".$lookedAt;
         }
 
-        $reply->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => trim($text), 'questions' => $this->questionsIn($response)])->save();
+        $reply->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => trim($text), 'questions' => $this->questionsIn($response), 'suggested_replies' => $suggestions])->save();
         $task = $reply->task;
         $task->isTriage() ? $this->comments->recordFromReply($task, $reply) : $this->plans->recordFromReply($task, $reply);
         $this->planAhead->replied($task, $reply);
@@ -566,6 +568,11 @@ class AgentReplier
 
         if (! $task->isTriage() && $task->isWaitingForPickup()) {
             $instructions .= "\n\n".self::PLAN_AHEAD_INSTRUCTIONS;
+        }
+
+        // Nobody can reply to a ticket planned ahead until it is picked up, by which time the suggestions are stale.
+        if (! $task->isWaitingForPickup()) {
+            $instructions .= "\n\n".SuggestedReplies::INSTRUCTIONS;
         }
 
         // Overnight batch replies can't use tools, so they keep asking in their text.

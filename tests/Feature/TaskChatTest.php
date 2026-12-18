@@ -157,6 +157,43 @@ test('follow-up messages carry the conversation and who said what', function () 
     ])->and($task->messages()->pluck('body')->all())->toBe(['Which provider?', 'Stripe', 'Here is the plan.']);
 });
 
+test('a round of lookups that ran no tools does not send Claude an empty message', function () {
+    [$user, $project, $repository] = taskTeam();
+    $sent = fakeClaude(
+        claudeReply('', ['content' => [['type' => 'thinking', 'thinking' => 'Let me look.', 'signature' => 'sig']], 'stop_reason' => 'tool_use']),
+        claudeReply('Here is the plan.'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Apple Pay', 'description' => 'Add it.', 'repository_id' => $repository->id]);
+
+    $messages = sentBody($sent, 1)['messages'];
+
+    expect(end($messages))->toBe(['role' => 'user', 'content' => '(No message.)'])
+        ->and(Task::sole()->messages()->latest('id')->first())->status->toBe(TaskMessage::STATUS_COMPLETE)
+        ->body->toBe('Here is the plan.');
+});
+
+test('stored messages with no text are sent to Claude with a placeholder, and empty text blocks are dropped', function () {
+    [$user, $project, $repository] = taskTeam();
+    $sent = fakeClaude(claudeReply('Done.'));
+
+    app(AnthropicChat::class)->send('sk-ant-test-key', 'claude-opus-5-5', [['text' => 'System.']], [
+        ['role' => 'user', 'content' => 'Task: Apple Pay'],
+        ['role' => 'assistant', 'content' => '  '],
+        ['role' => 'user', 'content' => [['type' => 'text', 'text' => ''], ['type' => 'text', 'text' => 'Sam: Stripe']]],
+        ['role' => 'assistant', 'content' => 'Noted.'],
+        ['role' => 'user', 'content' => []],
+    ], 100);
+
+    expect(sentBody($sent)['messages'])->toBe([
+        ['role' => 'user', 'content' => 'Task: Apple Pay'],
+        ['role' => 'assistant', 'content' => '(No reply.)'],
+        ['role' => 'user', 'content' => [['type' => 'text', 'text' => 'Sam: Stripe']]],
+        ['role' => 'assistant', 'content' => 'Noted.'],
+        ['role' => 'user', 'content' => '(No message.)'],
+    ]);
+});
+
 test('a task with no title is named by the cheapest model, without thinking or fallbacks', function () {
     [$user, $project, $repository] = taskTeam();
     $sent = fakeClaude(

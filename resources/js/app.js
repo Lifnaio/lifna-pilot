@@ -12,6 +12,7 @@ import { initFormErrors } from './form-errors';
 import { initNavigation } from './navigation';
 import { initLazyFragments } from './lazy-fragment';
 import { initConfirm } from './confirm';
+import { initDashboardLayout } from './dashboard-layout';
 
 // Icons are bundled so browsers never call the public Iconify API: self-hosted
 // installs must not make outbound requests the operator didn't configure.
@@ -29,3 +30,4 @@ initAddPerson();
 initMentions();
 initFormErrors();
 initLazyFragments();
+initDashboardLayout();

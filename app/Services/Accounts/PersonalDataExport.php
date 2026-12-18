@@ -29,6 +29,7 @@ class PersonalDataExport
                 'name' => $user->name,
                 'email' => $user->email,
                 'email_when_needed' => (bool) $user->email_when_needed,
+                'dashboard_layout' => $user->dashboard_layout,
                 'github_username' => $user->github_username,
                 'github_linked_at' => $date($user->github_linked_at),
                 'created_at' => $date($user->created_at),

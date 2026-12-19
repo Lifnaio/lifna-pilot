@@ -93,7 +93,7 @@
                                 {{-- The agent's plan for this message is approved as the sender and pushed to the pull request (A35). --}}
                                 @php($checks = in_array($task->checks_state, [\App\Models\Task::CHECKS_PASSING, \App\Models\Task::CHECKS_FAILING], true) ? $task->checks_state : null)
                                 <x-lifna::button size="sm" :variant="match ($checks) { 'passing' => 'primary', 'failing' => 'danger', default => 'secondary' }" icon="lucide:git-commit-horizontal" name="fix_and_push" value="1"
-                                    @class(['!bg-success-solid !text-success-on hover:!bg-success-solid/90' => $checks === 'passing'])
+                                    @class(['!bg-success-solid !text-success-on hover:!bg-success-solid-hover active:!bg-success-solid-active' => $checks === 'passing'])
                                     title="{{ match ($checks) { 'passing' => 'Checks passed on pull request #'.$task->pull_request_number.'. ', 'failing' => 'Checks failed on pull request #'.$task->pull_request_number.'. Press with nothing typed to have them fixed. ', default => '' } }}Pilot plans the change and pushes it to pull request #{{ $task->pull_request_number }} without waiting for approval"
                                     data-fix-and-push data-fix-and-push-checks="{{ $checks ?? 'unknown' }}">Fix and push</x-lifna::button>
                             @endif

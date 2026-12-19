@@ -1,1 +1,1 @@
-<x-lifna::logo product="pilot" {{ $attributes }} />
+<x-lifna-brand::logo product="pilot" {{ $attributes }} />

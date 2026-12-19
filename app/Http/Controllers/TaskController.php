@@ -17,6 +17,7 @@ use App\Services\Tasks\TaskCollaborators;
 use App\Services\Tasks\TaskLiveSite;
 use App\Services\Tasks\TaskProgress;
 use App\Services\Tasks\TaskService;
+use App\Services\Tasks\TicketCreator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -35,6 +36,7 @@ class TaskController extends Controller
         private readonly JiraFollowThrough $jira,
         private readonly TaskLiveSite $liveSite,
         private readonly JiraTicketStatus $tickets,
+        private readonly TicketCreator $ticketCreator,
     ) {}
 
     public function create(Request $request, Project $project): View|RedirectResponse
@@ -87,6 +89,7 @@ class TaskController extends Controller
             'collaborators' => $this->collaborators->current($task),
             'canShare' => $canShare,
             'canArchive' => $request->user()->can('archive', $task),
+            'ticketDestinations' => $request->user()->can('createTask', $project) ? $this->ticketCreator->destinations($task, $request->user()) : ['options' => [], 'link_jira' => false],
             'shareCandidates' => $canShare ? $this->collaborators->candidates($task) : collect(),
             'mentionPeople' => $this->mentionPeople($request, $task, $canShare),
         ]);

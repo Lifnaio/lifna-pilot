@@ -134,6 +134,30 @@
                         @else
                             {{ $task->sourceLabel() }}
                         @endif
+                        @if ($ticketDestinations['options'] !== [])
+                            @php($onlyChoice = count($ticketDestinations['options']) === 1 ? array_key_first($ticketDestinations['options']) : null)
+                            <form method="POST" action="{{ route('projects.tasks.ticket', [$project, $task]) }}" class="mt-2 space-y-2" data-create-ticket>
+                                @csrf
+                                @if ($onlyChoice)
+                                    <input type="hidden" name="destination" value="{{ $onlyChoice }}">
+                                @else
+                                    <label for="ticket-destination" class="sr-only">Where to create the ticket</label>
+                                    <select id="ticket-destination" name="destination" required class="block w-full rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                                        @foreach ($ticketDestinations['options'] as $value => $label)
+                                            <option value="{{ $value }}">{{ $label }}</option>
+                                        @endforeach
+                                    </select>
+                                @endif
+                                <x-lifna::button type="submit" size="sm" variant="secondary" icon="lucide:ticket-plus">{{ $onlyChoice ? 'Create '.$ticketDestinations['options'][$onlyChoice] : 'Create ticket' }}</x-lifna::button>
+                                @error('ticket')
+                                    <p class="text-xs text-red-700" role="alert">{{ $message }}</p>
+                                @else
+                                    <p class="text-xs text-slate-500">Tracks this task with the rest of your tickets. Pilot copies the title and description across, then keeps the ticket up to date as it would for one you picked up.</p>
+                                @enderror
+                            </form>
+                        @elseif ($ticketDestinations['link_jira'])
+                            <p class="mt-2 text-xs text-slate-500"><a href="{{ route('settings.jira') }}" class="font-medium text-purple-700 hover:underline">Link your Atlassian account</a> to create a Jira ticket for this task.</p>
+                        @endif
                     </dd></div>
                     @if ($jiraUpdate)
                         <div data-jira-update="{{ $jiraUpdate['state'] }}"><dt class="text-xs text-slate-500">Jira updates</dt><dd class="text-slate-800">

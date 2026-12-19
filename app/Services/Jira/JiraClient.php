@@ -7,6 +7,7 @@ use App\Models\JiraConnection;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use RuntimeException;
 
 /**
  * Atlassian OAuth 2.0 (3LO) and the few Jira Cloud REST calls Pilot needs. Calls run as a person's own sign-in,
@@ -227,6 +228,36 @@ class JiraClient
             ])
             ->throw()
             ->json('id');
+    }
+
+    /**
+     * Creates a ticket in the project, as whoever the connection belongs to, and returns its key. Uses the project's
+     * Task type when it has one, then Story, then its first type that isn't a sub-task, since each project names its own.
+     */
+    public function createIssue(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $projectKey, string $summary, string $text): string
+    {
+        $body = $this->site($connection, $cloudId)
+            ->get('/rest/api/3/issue/createmeta/'.rawurlencode($projectKey).'/issuetypes', ['maxResults' => 50])
+            ->throw()
+            ->json();
+        $types = collect($body['issueTypes'] ?? $body['values'] ?? [])->reject(fn ($type) => ! is_array($type) || ! empty($type['subtask']));
+        $type = $types->first(fn ($type) => strcasecmp((string) ($type['name'] ?? ''), 'Task') === 0)
+            ?? $types->first(fn ($type) => strcasecmp((string) ($type['name'] ?? ''), 'Story') === 0)
+            ?? $types->first();
+
+        if (! $type || ! isset($type['id'])) {
+            throw new RuntimeException("The {$projectKey} Jira project has no ticket type Pilot can create.");
+        }
+
+        return (string) $this->site($connection, $cloudId)
+            ->post('/rest/api/3/issue', ['fields' => [
+                'project' => ['key' => $projectKey],
+                'issuetype' => ['id' => (string) $type['id']],
+                'summary' => $summary,
+                'description' => $this->textToAdf($text),
+            ]])
+            ->throw()
+            ->json('key');
     }
 
     /**

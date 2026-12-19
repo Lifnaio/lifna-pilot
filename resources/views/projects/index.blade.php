@@ -9,17 +9,17 @@
 
     <x-lifna::card padding="p-0">
         @forelse ($projects as $project)
-            <a href="{{ route('projects.show', $project) }}" class="flex items-center gap-4 border-t border-slate-100 px-6 py-4 first:border-t-0 hover:bg-slate-50">
-                <div class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-purple-50">
-                    <iconify-icon icon="lucide:folder-git-2" class="text-purple-700"></iconify-icon>
+            <a href="{{ route('projects.show', $project) }}" class="flex items-center gap-4 border-t border-line px-6 py-4 first:border-t-0 hover:bg-subtle">
+                <div class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-control bg-accent-soft">
+                    <iconify-icon icon="lucide:folder-git-2" class="text-fg-subtle"></iconify-icon>
                 </div>
                 <div class="min-w-0 flex-1">
-                    <p class="truncate text-sm font-semibold text-slate-900">{{ $project->name }}</p>
+                    <p class="truncate text-sm font-semibold text-fg">{{ $project->name }}</p>
                     @if ($project->description)
-                        <p class="truncate text-sm text-slate-500">{{ $project->description }}</p>
+                        <p class="truncate text-sm text-fg-muted">{{ $project->description }}</p>
                     @endif
                 </div>
-                <iconify-icon icon="lucide:chevron-right" class="text-slate-300"></iconify-icon>
+                <iconify-icon icon="lucide:chevron-right" class="text-fg-subtle"></iconify-icon>
             </a>
         @empty
             <x-lifna::empty-state

@@ -1,6 +1,6 @@
 <x-layouts.guest title="Choose a new password">
     <x-lifna::card>
-        <h1 class="text-xl font-semibold text-slate-900">Choose a new password</h1>
+        <h1 class="text-xl font-semibold text-fg">Choose a new password</h1>
 
         <form method="POST" action="{{ route('password.update') }}" class="mt-6 space-y-4">
             @csrf
@@ -13,7 +13,7 @@
             <div>
                 <x-lifna::label for="password">New password</x-lifna::label>
                 <x-lifna::input id="password" name="password" type="password" required autofocus autocomplete="new-password" :invalid="$errors->has('password')" />
-                <p class="mt-1 text-xs text-slate-500">At least 12 characters.</p>
+                <p class="mt-1 text-xs text-fg-muted">At least 12 characters.</p>
                 <x-lifna::field-error :messages="$errors->get('password')" />
             </div>
             <div>

@@ -1,7 +1,7 @@
 <x-layouts.guest title="Reset your password">
     <x-lifna::card>
-        <h1 class="text-xl font-semibold text-slate-900">Reset your password</h1>
-        <p class="mt-1 text-sm text-slate-500">Enter your email and we'll send you a reset link.</p>
+        <h1 class="text-xl font-semibold text-fg">Reset your password</h1>
+        <p class="mt-1 text-sm text-fg-muted">Enter your email and we'll send you a reset link.</p>
 
         @if (session('status'))
             <x-lifna::alert tone="success" class="mt-4">{{ session('status') }}</x-lifna::alert>
@@ -18,7 +18,7 @@
         </form>
     </x-lifna::card>
 
-    <p class="mt-6 text-center text-sm text-slate-600">
-        <a href="{{ route('login') }}" class="font-medium text-purple-700 hover:text-purple-800">Back to sign in</a>
+    <p class="mt-6 text-center text-sm text-fg-muted">
+        <a href="{{ route('login') }}" class="font-medium text-accent-fg hover:text-fg">Back to sign in</a>
     </p>
 </x-layouts.guest>

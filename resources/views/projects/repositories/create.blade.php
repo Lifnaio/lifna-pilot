@@ -17,7 +17,7 @@
                     <div class="min-w-0 flex-1">
                         <x-lifna::label for="source">Repository</x-lifna::label>
                         <select id="source" name="source" required
-                            class="block w-full rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                            class="block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                             @foreach ($available as $group)
                                 @if (count($group['repositories']) > 0)
                                     <optgroup label="GitHub · {{ $group['installation']->account_login }}">
@@ -42,33 +42,33 @@
                 </form>
                 <x-lifna::field-error :messages="[...$errors->get('source'), ...$errors->get('repository_id'), ...$errors->get('gitlab_project_id')]" />
             @else
-                <p class="text-sm text-slate-500">There's nothing to add yet. Connect a GitHub or GitLab account below, and its repositories appear here.</p>
+                <p class="text-sm text-fg-muted">There's nothing to add yet. Connect a GitHub or GitLab account below, and its repositories appear here.</p>
             @endif
         </x-lifna::card>
 
         <x-lifna::card title="Accounts" subtitle="Where Pilot finds repositories. GitLab tokens are yours: Pilot works in GitLab as you." padding="p-0" data-repository-accounts>
-            <ul class="divide-y divide-slate-100">
+            <ul class="divide-y divide-line">
                 @foreach ($available as $group)
                     <li class="flex items-center gap-3 px-6 py-3">
-                        <iconify-icon icon="lucide:github" class="text-lg text-slate-500"></iconify-icon>
+                        <iconify-icon icon="lucide:github" class="text-lg text-fg-muted"></iconify-icon>
                         <div class="min-w-0 flex-1 text-sm">
-                            <p class="font-medium text-slate-800">{{ $group['installation']->account_login }}</p>
-                            <p class="text-xs text-slate-500">GitHub {{ $group['installation']->account_type === 'User' ? 'personal account' : 'organisation' }} · {{ count($group['repositories']) }} more {{ count($group['repositories']) === 1 ? 'repository' : 'repositories' }} to add</p>
+                            <p class="font-medium text-fg">{{ $group['installation']->account_login }}</p>
+                            <p class="text-xs text-fg-muted">GitHub {{ $group['installation']->account_type === 'User' ? 'personal account' : 'organisation' }} · {{ count($group['repositories']) }} more {{ count($group['repositories']) === 1 ? 'repository' : 'repositories' }} to add</p>
                         </div>
                         <x-lifna::status-dot tone="success" />
                     </li>
                 @endforeach
 
                 <li class="flex items-center gap-3 px-6 py-3">
-                    <iconify-icon icon="lucide:github" class="text-lg text-slate-400"></iconify-icon>
+                    <iconify-icon icon="lucide:github" class="text-lg text-fg-subtle"></iconify-icon>
                     <div class="min-w-0 flex-1 text-sm">
                         @if (! $githubConfigured)
-                            <p class="text-slate-500">GitHub isn't set up on this Pilot. Whoever runs it can follow <code>docs/github-app.md</code>.</p>
+                            <p class="text-fg-muted">GitHub isn't set up on this Pilot. Whoever runs it can follow <code>docs/github-app.md</code>.</p>
                         @elseif (count($available) === 0)
-                            <p class="font-medium text-slate-800">GitHub</p>
-                            <p class="text-xs text-slate-500">Install the Pilot GitHub App and choose which repositories it can see.</p>
+                            <p class="font-medium text-fg">GitHub</p>
+                            <p class="text-xs text-fg-muted">Install the Pilot GitHub App and choose which repositories it can see.</p>
                         @else
-                            <p class="text-slate-500">Another GitHub account, or different repositories</p>
+                            <p class="text-fg-muted">Another GitHub account, or different repositories</p>
                         @endif
                     </div>
                     @if ($canConnectGitHub)
@@ -84,17 +84,17 @@
                     @php($readOnly = $site['connection'] && $site['connection']->scopes !== null && ! in_array('api', $site['connection']->scopes, true))
                     <li class="px-6 py-3" data-gitlab-site="{{ $site['host'] }}">
                         <div class="flex items-center gap-3">
-                            <iconify-icon icon="lucide:gitlab" class="text-lg {{ $site['connection'] ? 'text-slate-500' : 'text-slate-400' }}"></iconify-icon>
+                            <iconify-icon icon="lucide:gitlab" class="text-lg {{ $site['connection'] ? 'text-fg-muted' : 'text-fg-subtle' }}"></iconify-icon>
                             <div class="min-w-0 flex-1 text-sm">
-                                <p class="font-medium text-slate-800">{{ $site['host'] }}</p>
+                                <p class="font-medium text-fg">{{ $site['host'] }}</p>
                                 @if ($site['connection'])
-                                    <p class="text-xs text-slate-500">
+                                    <p class="text-xs text-fg-muted">
                                         {{ $site['connection']->gitlab_username }} · token ending <span class="font-mono">{{ $site['connection']->token_hint }}</span>
                                         @if ($site['connection']->expires_at) · expires {{ $site['connection']->expires_at->format('j M Y') }} @endif
                                         @if ($readOnly) · read only, so no merge requests @endif
                                     </p>
                                 @else
-                                    <p class="text-xs text-slate-500">{{ $site['host'] === 'git.drupalcode.org' ? 'Drupal.org projects you maintain' : 'GitLab projects you can push to' }}</p>
+                                    <p class="text-xs text-fg-muted">{{ $site['host'] === 'git.drupalcode.org' ? 'Drupal.org projects you maintain' : 'GitLab projects you can push to' }}</p>
                                 @endif
                             </div>
                             @if ($site['connection'])
@@ -109,12 +109,12 @@
                         </div>
 
                         @if ($site['error'])
-                            <p class="mt-2 text-xs text-amber-700">{{ $site['error'] }}</p>
+                            <p class="mt-2 text-xs text-warning-fg">{{ $site['error'] }}</p>
                         @endif
 
                         @if (! $site['connection'] || $site['error'] || $readOnly)
                             <details class="group mt-2 ml-8" @if ($showForm) open @endif>
-                                <summary class="inline-flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-purple-700 hover:text-purple-800">
+                                <summary class="inline-flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-accent-fg hover:text-fg">
                                     <iconify-icon icon="lucide:key-round"></iconify-icon> {{ $site['connection'] ? 'Replace token' : 'Add your token' }}
                                     <iconify-icon icon="lucide:chevron-down" class="transition group-open:rotate-180"></iconify-icon>
                                 </summary>
@@ -128,7 +128,7 @@
                                         @if (old('host') === $site['host'])
                                             <x-lifna::field-error :messages="$errors->get('token')" />
                                         @endif
-                                        <p class="mt-1 text-xs text-slate-500">On {{ $site['host'] }}, go to Preferences, then Access tokens, and generate a legacy token with an expiry date. Tick the api scope so Pilot can open draft merge requests as you, or only read_api if Pilot should just read. Pilot stores the token encrypted and never shows it again.</p>
+                                        <p class="mt-1 text-xs text-fg-muted">On {{ $site['host'] }}, go to Preferences, then Access tokens, and generate a legacy token with an expiry date. Tick the api scope so Pilot can open draft merge requests as you, or only read_api if Pilot should just read. Pilot stores the token encrypted and never shows it again.</p>
                                     </div>
                                     <x-lifna::button size="sm" icon="lucide:check">Save and verify</x-lifna::button>
                                 </form>

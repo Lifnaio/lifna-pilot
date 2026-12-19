@@ -15,23 +15,23 @@
             <x-lifna::card title="Your tasks" subtitle="Tasks you started, picked up or were added to that aren't finished yet." padding="p-0" data-your-tasks>
                 @forelse ($yourTasks as $item)
                     @php($task = $item['task'])
-                    <a href="{{ route('projects.tasks.show', [$project, $task]) }}" class="flex items-center gap-3 border-t border-slate-100 px-6 py-3 first:border-t-0 hover:bg-slate-50" data-your-task="{{ $task->id }}">
+                    <a href="{{ route('projects.tasks.show', [$project, $task]) }}" class="flex items-center gap-3 border-t border-line px-6 py-3 first:border-t-0 hover:bg-subtle" data-your-task="{{ $task->id }}">
                         <span @class(['flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full',
-                            'bg-amber-50 text-amber-600' => $item['mine'],
-                            'bg-slate-50 text-slate-400' => ! $item['mine']])>
-                            <iconify-icon icon="{{ $item['state']['icon'] }}" @class(['text-base', 'animate-spin text-purple-500' => $item['state']['icon'] === 'lucide:loader-circle'])></iconify-icon>
+                            'bg-warning-soft text-warning-fg' => $item['mine'],
+                            'bg-subtle text-fg-subtle' => ! $item['mine']])>
+                            <iconify-icon icon="{{ $item['state']['icon'] }}" @class(['text-base', 'animate-spin text-fg-subtle' => $item['state']['icon'] === 'lucide:loader-circle'])></iconify-icon>
                         </span>
                         <div class="min-w-0 flex-1">
-                            <p class="truncate text-sm font-medium text-slate-800">{{ $task->title }}</p>
-                            <p class="text-xs text-slate-500"><span @class(['font-medium text-amber-700' => $item['mine']])>{{ $item['state']['label'] }}</span>@if ($task->shared_with_count) · <span class="inline-flex items-center gap-0.5" data-shared-task><iconify-icon icon="lucide:users"></iconify-icon> shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}</span>@endif · updated {{ $task->updated_at->diffForHumans() }}</p>
+                            <p class="truncate text-sm font-medium text-fg">{{ $task->title }}</p>
+                            <p class="text-xs text-fg-muted"><span @class(['font-medium text-warning-fg' => $item['mine']])>{{ $item['state']['label'] }}</span>@if ($task->shared_with_count) · <span class="inline-flex items-center gap-0.5" data-shared-task><iconify-icon icon="lucide:users"></iconify-icon> shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}</span>@endif · updated {{ $task->updated_at->diffForHumans() }}</p>
                         </div>
-                        <iconify-icon icon="lucide:chevron-right" class="text-slate-300"></iconify-icon>
+                        <iconify-icon icon="lucide:chevron-right" class="text-fg-subtle"></iconify-icon>
                     </a>
                 @empty
-                    <p class="px-6 pb-5 text-sm text-slate-500">
+                    <p class="px-6 pb-5 text-sm text-fg-muted">
                         You aren't working on anything here right now.
                         @if ($canCreateTask)
-                            Pick up a ticket below or <a href="{{ route('projects.tasks.create', $project) }}" class="font-medium text-purple-700 hover:underline">write a task</a>.
+                            Pick up a ticket below or <a href="{{ route('projects.tasks.create', $project) }}" class="font-medium text-accent-fg hover:underline">write a task</a>.
                         @endif
                     </p>
                 @endforelse
@@ -44,13 +44,13 @@
                     </x-slot:actions>
                     @if ($hasRepositories)
                         <div data-lazy-fragment="{{ route('projects.tickets.next', $project) }}" data-lazy-error="Your tickets could not be loaded. Try the Tickets tab.">
-                            <p class="flex items-center gap-2 px-6 pb-5 text-sm text-slate-500" data-lazy-loading>
+                            <p class="flex items-center gap-2 px-6 pb-5 text-sm text-fg-muted" data-lazy-loading>
                                 <iconify-icon icon="lucide:loader-circle" class="animate-spin"></iconify-icon> Looking for your tickets…
                             </p>
                         </div>
                     @else
-                        <p class="px-6 pb-5 text-sm text-slate-500">
-                            Add a repository on the <a href="{{ route('projects.repositories.index', $project) }}" class="font-medium text-purple-700 hover:underline">Repositories tab</a> to see tickets you can pick up.
+                        <p class="px-6 pb-5 text-sm text-fg-muted">
+                            Add a repository on the <a href="{{ route('projects.repositories.index', $project) }}" class="font-medium text-accent-fg hover:underline">Repositories tab</a> to see tickets you can pick up.
                         </p>
                     @endif
                 </x-lifna::card>
@@ -69,11 +69,11 @@
             @endif
 
             @forelse ($tasks as $task)
-                <a href="{{ route('projects.tasks.show', [$project, $task]) }}" class="flex items-center gap-3 border-t border-slate-100 px-6 py-3 first:border-t-0 hover:bg-slate-50">
-                    <iconify-icon icon="{{ in_array($task->source, [\App\Models\Task::SOURCE_GITHUB_ISSUE, \App\Models\Task::SOURCE_GITLAB_ISSUE], true) ? 'lucide:circle-dot' : 'lucide:message-square-text' }}" class="text-slate-400"></iconify-icon>
+                <a href="{{ route('projects.tasks.show', [$project, $task]) }}" class="flex items-center gap-3 border-t border-line px-6 py-3 first:border-t-0 hover:bg-subtle">
+                    <iconify-icon icon="{{ in_array($task->source, [\App\Models\Task::SOURCE_GITHUB_ISSUE, \App\Models\Task::SOURCE_GITLAB_ISSUE], true) ? 'lucide:circle-dot' : 'lucide:message-square-text' }}" class="text-fg-subtle"></iconify-icon>
                     <div class="min-w-0 flex-1">
-                        <p class="truncate text-sm font-medium text-slate-800">{{ $task->title }}</p>
-                        <p class="text-xs text-slate-500">{{ $task->creator?->name ?? 'A former member' }}@if ($task->shared_with_count) · <span class="inline-flex items-center gap-0.5" data-shared-task><iconify-icon icon="lucide:users"></iconify-icon> shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}</span>@endif · updated {{ $task->updated_at->diffForHumans() }}</p>
+                        <p class="truncate text-sm font-medium text-fg">{{ $task->title }}</p>
+                        <p class="text-xs text-fg-muted">{{ $task->creator?->name ?? 'A former member' }}@if ($task->shared_with_count) · <span class="inline-flex items-center gap-0.5" data-shared-task><iconify-icon icon="lucide:users"></iconify-icon> shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}</span>@endif · updated {{ $task->updated_at->diffForHumans() }}</p>
                     </div>
                     <x-lifna::badge :tone="$task->statusTone()">{{ $task->statusLabel() }}</x-lifna::badge>
                 </a>
@@ -88,7 +88,7 @@
                             ? 'Describe a change and chat with the agent about it. You approve the plan before any code is written.'
                             : 'Owners, admins and developers can start tasks.'" />
                 @else
-                    <p class="px-6 pb-5 text-sm text-slate-500">Nobody else has an open task here.</p>
+                    <p class="px-6 pb-5 text-sm text-fg-muted">Nobody else has an open task here.</p>
                 @endif
             @endforelse
         </x-lifna::card>

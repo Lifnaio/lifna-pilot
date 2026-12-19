@@ -8,10 +8,10 @@
         <x-lifna::chart type="bar" title="Received this month" :value="$money($income['received'])"
             :stats="[['label' => 'Expected by '.$income['month_end']->format('j F'), 'value' => $money($income['expected'])]]"
             :labels="array_column($income['monthly'], 'label')"
-            :series="[['label' => 'Received', 'values' => array_column($income['monthly'], 'amount'), 'tone' => 'emerald']]"
+            :series="[['label' => 'Received', 'values' => array_column($income['monthly'], 'amount'), 'tone' => 'ink']]"
             :format="$money" description="Income received in each of the last six months" data-income="received" />
 
-        <div class="bg-white px-4 py-3.5">
+        <div class="bg-surface px-4 py-3.5">
             <dl class="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
                 @foreach ([
                     ['Monthly recurring revenue', $money($income['mrr']), 'mrr'],
@@ -24,8 +24,8 @@
                     ['Teams with a discount', number_format($income['discounted_teams']), 'discounted-teams'],
                 ] as [$label, $value, $key])
                     <div>
-                        <dt class="text-slate-500">{{ $label }}</dt>
-                        <dd class="mt-0.5 text-lg font-medium tabular-nums text-slate-900" data-income="{{ $key }}">{{ $value }}</dd>
+                        <dt class="text-fg-muted">{{ $label }}</dt>
+                        <dd class="mt-0.5 text-lg font-medium tabular-nums text-fg" data-income="{{ $key }}">{{ $value }}</dd>
                     </div>
                 @endforeach
             </dl>

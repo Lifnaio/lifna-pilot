@@ -1,18 +1,20 @@
 @props(['href', 'icon', 'active' => false, 'nested' => false])
 <a href="{{ $href }}" @if ($active) aria-current="page" @endif title="{{ trim($slot) }}"
     @class([
-        'group flex items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-300',
+        'group relative flex items-center gap-2.5 rounded-control px-2.5 text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
         'group-data-[collapsed=true]/sidebar:justify-center group-data-[collapsed=true]/sidebar:px-0',
-        'py-2' => ! $nested,
-        'py-1.5 pl-11 group-data-[collapsed=true]/sidebar:hidden' => $nested,
-        'bg-purple-100/90 text-purple-700' => $active,
-        'text-slate-900 hover:bg-white/70' => ! $active,
+        'h-8' => ! $nested,
+        'h-7 pl-10 group-data-[collapsed=true]/sidebar:hidden' => $nested,
+        'bg-subtle font-medium text-fg' => $active,
+        'text-fg-muted hover:bg-subtle hover:text-fg' => ! $active,
     ])>
+    @if ($active)
+        {{-- Matches <x-lifna::nav-item>: "you are here" is a short accent rail, never a filled colour block. --}}
+        <span class="absolute bottom-2 left-0 top-2 w-[2px] rounded-r-full bg-accent" aria-hidden="true"></span>
+    @endif
     @unless ($nested)
-        <span @class(['flex h-6 w-6 flex-shrink-0 items-center justify-center', 'text-purple-700' => $active, 'text-slate-800' => ! $active])>
-            <iconify-icon icon="{{ $icon }}" class="text-lg"></iconify-icon>
-        </span>
+        <iconify-icon icon="{{ $icon }}" @class(['flex-shrink-0 text-base', 'text-fg' => $active, 'text-fg-subtle group-hover:text-fg-muted' => ! $active])></iconify-icon>
     @endunless
-    <span class="truncate group-data-[collapsed=true]/sidebar:hidden">{{ $slot }}</span>
+    <span class="min-w-0 flex-1 truncate group-data-[collapsed=true]/sidebar:hidden">{{ $slot }}</span>
     {{ $trailing ?? '' }}
 </a>

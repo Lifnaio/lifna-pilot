@@ -12,7 +12,7 @@
             @if ($repositories->count() > 1)
                 <form method="GET" action="{{ route('projects.issues.index', $project) }}" class="flex items-center gap-2">
                     <x-lifna::label for="repository" class="mb-0">Repository</x-lifna::label>
-                    <select id="repository" name="repository" data-auto-submit class="rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                    <select id="repository" name="repository" data-auto-submit class="rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                         @foreach ($repositories as $option)
                             <option value="{{ $option->id }}" @selected($option->id === $repository->id)>{{ $option->full_name }}</option>
                         @endforeach
@@ -27,15 +27,15 @@
                 @endif
 
                 @forelse ($issues as $issue)
-                    <div class="flex items-center gap-3 border-t border-slate-100 px-6 py-3 first:border-t-0">
-                        <iconify-icon icon="lucide:circle-dot" class="text-emerald-600"></iconify-icon>
+                    <div class="flex items-center gap-3 border-t border-line px-6 py-3 first:border-t-0">
+                        <iconify-icon icon="lucide:circle-dot" class="text-success-fg"></iconify-icon>
                         <div class="min-w-0 flex-1">
-                            <a href="{{ $issue['url'] }}" target="_blank" rel="noopener" class="block truncate text-sm font-medium text-slate-800 hover:text-purple-700">{{ $issue['title'] }}</a>
-                            <p class="text-xs text-slate-500">
+                            <a href="{{ $issue['url'] }}" target="_blank" rel="noopener" class="block truncate text-sm font-medium text-fg hover:text-fg">{{ $issue['title'] }}</a>
+                            <p class="text-xs text-fg-muted">
                                 #{{ $issue['number'] }} by {{ $issue['author'] }}
                                 @if ($issue['comments'] > 0) · {{ $issue['comments'] }} {{ \Illuminate\Support\Str::plural('comment', $issue['comments']) }} @endif
                                 @foreach (array_slice($issue['labels'], 0, 3) as $label)
-                                    · <span class="text-slate-600">{{ $label }}</span>
+                                    · <span class="text-fg-muted">{{ $label }}</span>
                                 @endforeach
                             </p>
                         </div>

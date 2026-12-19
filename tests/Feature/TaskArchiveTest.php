@@ -55,8 +55,8 @@ test('a developer archives a task: it leaves the task list and is kept, with an 
 
     $this->actingAs($user)->get(route('projects.show', [$project, 'archived' => 1]))
         ->assertSee('Archived tasks')
-        ->assertSee('text-slate-800">Old idea</p>', false)
-        ->assertDontSee('text-slate-800">Still going</p>', false);
+        ->assertSee('text-fg">Old idea</p>', false)
+        ->assertDontSee('text-fg">Still going</p>', false);
 });
 
 test('an archived task can still be opened and restored from its page', function () {
@@ -171,7 +171,7 @@ test('a task archives itself once its pull request is merged, and says so in the
         ->and($task->messages()->latest('id')->first()->body)->toBe('Pull request #7 was merged by @chris. This task is done, so Pilot has archived it. You can restore it from this page.')
         ->and(AuditEvent::where('action', 'task.archived')->where('subject_id', $task->id)->whereNull('actor_id')->exists())->toBeTrue();
 
-    $this->actingAs($user)->get(route('projects.show', $project))->assertDontSee('text-slate-800">Gift wrap</p>', false)->assertSee('Archived (1)');
+    $this->actingAs($user)->get(route('projects.show', $project))->assertDontSee('text-fg">Gift wrap</p>', false)->assertSee('Archived (1)');
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-archived', false)->assertSee('Restore');
 });
 

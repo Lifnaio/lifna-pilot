@@ -13,10 +13,10 @@
     @endphp
     <x-lifna::card :title="$liveSiteLabel" data-live-site="{{ $liveSite ? 'on' : 'off' }}">
         <div class="space-y-3 text-sm">
-            <p class="flex items-center gap-2 text-slate-800">
+            <p class="flex items-center gap-2 text-fg">
                 <x-lifna::status-dot :tone="$liveSite ? 'success' : 'neutral'" /> {{ $liveSite ? 'On for this task' : 'Off for this task' }}
             </p>
-            <p class="text-slate-600">{{ $liveSite ? 'The agent can' : 'Turned on, the agent can' }} {{ $what }} for {{ $repository->hosting_site_name ?? $repository->full_name }}.</p>
+            <p class="text-fg-muted">{{ $liveSite ? 'The agent can' : 'Turned on, the agent can' }} {{ $what }} for {{ $repository->hosting_site_name ?? $repository->full_name }}.</p>
             @if ($canChat)
                 <form method="POST" action="{{ route('projects.tasks.live-site', [$project, $task]) }}">
                     @csrf
@@ -27,14 +27,14 @@
             @endif
             @include('tasks.partials.live-site-logs-hint')
             @if ($task->live_site === null)
-                <p class="text-xs text-slate-500">{{ $liveSite ? 'Turned on by the task\'s workflow.' : 'Off by default.' }}</p>
+                <p class="text-xs text-fg-muted">{{ $liveSite ? 'Turned on by the task\'s workflow.' : 'Off by default.' }}</p>
             @endif
         </div>
     </x-lifna::card>
 @elseif ($logsHint !== null)
     <x-lifna::card title="Live server logs" data-live-site="not-set-up">
         <div class="space-y-3 text-sm">
-            <p class="flex items-center gap-2 text-slate-800">
+            <p class="flex items-center gap-2 text-fg">
                 <x-lifna::status-dot tone="neutral" /> Not set up for this repository
             </p>
             @include('tasks.partials.live-site-logs-hint')

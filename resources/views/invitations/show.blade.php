@@ -1,10 +1,10 @@
 <x-layouts.guest title="Join {{ $invitation->organisation->name }}">
     <x-lifna::card>
         <div class="flex items-center gap-3">
-            <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-100 text-purple-700"><iconify-icon icon="lucide:building-2" class="text-xl"></iconify-icon></span>
+            <span class="flex h-10 w-10 items-center justify-center rounded-card bg-accent-soft text-accent-fg"><iconify-icon icon="lucide:building-2" class="text-xl"></iconify-icon></span>
             <div>
-                <h1 class="text-xl font-semibold text-slate-900">Join {{ $invitation->organisation->name }}</h1>
-                <p class="text-sm text-slate-500">{{ $invitation->inviter?->name ?? 'Someone' }} invited {{ $invitation->email }} as {{ mb_strtolower($invitation->role->label()) }}.</p>
+                <h1 class="text-xl font-semibold text-fg">Join {{ $invitation->organisation->name }}</h1>
+                <p class="text-sm text-fg-muted">{{ $invitation->inviter?->name ?? 'Someone' }} invited {{ $invitation->email }} as {{ mb_strtolower($invitation->role->label()) }}.</p>
             </div>
         </div>
 
@@ -18,10 +18,10 @@
                 You're signed in as {{ $user->email }}, but this invitation is for {{ $invitation->email }}. Sign out and sign in with that address to accept it.
             </x-lifna::alert>
         @elseif ($hasAccount)
-            <p class="mt-6 text-sm text-slate-600">You already have a Pilot account with this address. Sign in and you'll come straight back here to accept.</p>
+            <p class="mt-6 text-sm text-fg-muted">You already have a Pilot account with this address. Sign in and you'll come straight back here to accept.</p>
             <x-lifna::button class="mt-4 w-full" :href="route('login')" icon="lucide:log-in">Sign in to accept</x-lifna::button>
         @else
-            <p class="mt-6 text-sm text-slate-600">Create your account to join.</p>
+            <p class="mt-6 text-sm text-fg-muted">Create your account to join.</p>
             <form method="POST" action="{{ route('invitations.register', $token) }}" class="mt-4 space-y-4">
                 @csrf
                 <div>
@@ -36,7 +36,7 @@
                 <div>
                     <x-lifna::label for="password">Password</x-lifna::label>
                     <x-lifna::input id="password" name="password" type="password" required autocomplete="new-password" :invalid="$errors->has('password')" />
-                    <p class="mt-1 text-xs text-slate-500">At least 12 characters.</p>
+                    <p class="mt-1 text-xs text-fg-muted">At least 12 characters.</p>
                     <x-lifna::field-error :messages="$errors->get('password')" />
                 </div>
                 <div>

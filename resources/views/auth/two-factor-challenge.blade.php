@@ -1,7 +1,7 @@
 <x-layouts.guest title="Two-factor authentication">
     <x-lifna::card>
-        <h1 class="text-xl font-semibold text-slate-900">Two-factor authentication</h1>
-        <p class="mt-1 text-sm text-slate-500">Enter the 6-digit code from your authenticator app.</p>
+        <h1 class="text-xl font-semibold text-fg">Two-factor authentication</h1>
+        <p class="mt-1 text-sm text-fg-muted">Enter the 6-digit code from your authenticator app.</p>
 
         <form method="POST" action="{{ route('two-factor.login.store') }}" class="mt-6 space-y-4" data-two-factor-code>
             @csrf
@@ -15,7 +15,7 @@
         </form>
 
         <details class="group mt-6" @if ($errors->has('recovery_code')) open @endif>
-            <summary class="cursor-pointer list-none text-center text-sm font-semibold text-purple-700 hover:text-purple-900">
+            <summary class="cursor-pointer list-none text-center text-sm font-semibold text-accent-fg hover:text-fg">
                 Lost your phone? Use a recovery code
             </summary>
             <form method="POST" action="{{ route('two-factor.login.store') }}" class="mt-4 space-y-4">
@@ -30,7 +30,7 @@
         </details>
     </x-lifna::card>
 
-    <p class="mt-6 text-center text-sm text-slate-600">
-        <a href="{{ route('login') }}" class="font-semibold text-purple-700 hover:text-purple-900">Back to sign in</a>
+    <p class="mt-6 text-center text-sm text-fg-muted">
+        <a href="{{ route('login') }}" class="font-semibold text-accent-fg hover:text-fg">Back to sign in</a>
     </p>
 </x-layouts.guest>

@@ -25,7 +25,7 @@ class TaskNote extends Model
         $html = e($this->body);
 
         foreach ($names as $name) {
-            $html = preg_replace('/(?<![\w@])@'.preg_quote(e($name), '/').'(?![\w])/iu', '<span class="font-medium text-purple-700">@'.e($name).'</span>', $html);
+            $html = preg_replace('/(?<![\w@])@'.preg_quote(e($name), '/').'(?![\w])/iu', '<span class="font-medium text-accent-fg">@'.e($name).'</span>', $html);
         }
 
         return $html;

@@ -11,7 +11,7 @@
     <form method="GET" action="{{ route('reports.spend') }}" class="mb-6 flex flex-wrap items-end gap-3">
         <div>
             <x-lifna::label for="period">Period</x-lifna::label>
-            <select id="period" name="period" data-auto-submit class="block rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+            <select id="period" name="period" data-auto-submit class="block rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                 @foreach ($periods as $key => $label)
                     <option value="{{ $key }}" @selected($period === $key)>{{ $label }}</option>
                 @endforeach
@@ -19,7 +19,7 @@
         </div>
         <div>
             <x-lifna::label for="project">Project</x-lifna::label>
-            <select id="project" name="project" data-auto-submit class="block rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+            <select id="project" name="project" data-auto-submit class="block rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                 <option value="">All projects</option>
                 @foreach ($projects as $project)
                     <option value="{{ $project->id }}" @selected($projectId === $project->id)>{{ $project->name }}</option>
@@ -29,23 +29,22 @@
         <noscript><x-lifna::button size="sm" variant="secondary">Apply</x-lifna::button></noscript>
     </form>
 
-    <div class="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    {{-- One panel split by hairlines rather than four separate cards. --}}
+    <div class="mb-6 grid grid-cols-2 overflow-hidden rounded-card border border-line bg-surface shadow-surface lg:grid-cols-4 [&>*]:border-line max-lg:[&>*:nth-child(even)]:border-l max-lg:[&>*:nth-child(n+3)]:border-t lg:[&>*+*]:border-l">
         @foreach ([
             ['Estimated spend', $money($total['cost']), 'lucide:wallet'],
             ['Tokens', number_format($total['tokens']), 'lucide:hash'],
             ['Served from cache', number_format($total['cache_rate'] * 100, 0).'%', 'lucide:zap'],
             ['Agent replies', number_format($total['replies']), 'lucide:message-square'],
         ] as [$label, $value, $icon])
-            <x-lifna::card padding="p-0">
-                <div class="p-5">
-                    <div class="flex items-center gap-2 text-sm text-slate-500"><iconify-icon icon="{{ $icon }}"></iconify-icon> {{ $label }}</div>
-                    <div class="mt-1 text-2xl font-semibold tabular-nums text-slate-900" data-stat="{{ \Illuminate\Support\Str::slug($label) }}">{{ $value }}</div>
-                </div>
-            </x-lifna::card>
+            <div class="px-4 py-3.5">
+                <div class="flex items-center gap-1.5 text-xs text-fg-muted"><iconify-icon icon="{{ $icon }}" class="text-fg-subtle"></iconify-icon> {{ $label }}</div>
+                <div class="mt-1 font-mono text-lg font-medium tabular-nums tracking-tight text-fg" data-stat="{{ \Illuminate\Support\Str::slug($label) }}">{{ $value }}</div>
+            </div>
         @endforeach
     </div>
     @if ($report['notes'] > 0)
-        <p class="-mt-3 mb-6 text-xs text-slate-500">Includes {{ $money($report['notes']) }} for keeping repository notes, which isn't shown per day or per task.</p>
+        <p class="-mt-3 mb-6 text-xs text-fg-muted">Includes {{ $money($report['notes']) }} for keeping repository notes, which isn't shown per day or per task.</p>
     @endif
 
     @if ($total['replies'] === 0)
@@ -57,7 +56,7 @@
     @else
         <x-lifna::chart-panel :columns="1" class="mb-6">
             <x-lifna::chart type="bar" title="Spend per day" height="h-40"
-                :series="[['label' => 'Spend', 'values' => array_column($report['daily'], 'cost'), 'tone' => 'purple']]"
+                :series="[['label' => 'Spend', 'values' => array_column($report['daily'], 'cost'), 'tone' => 'ink']]"
                 :labels="array_map(fn ($day) => \Illuminate\Support\Carbon::parse($day['date'])->format('D j M'), $report['daily'])"
                 :stats="[['label' => 'Highest day', 'value' => $money($maxDay)], ['label' => 'Total', 'value' => $money($total['cost'])]]"
                 :format="$money"
@@ -79,7 +78,7 @@
             ] as [$title, $column, $rows])
                 <x-lifna::card padding="p-0" :title="$title">
                     <table class="w-full text-sm">
-                        <thead class="border-y border-slate-100 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                        <thead class="border-y border-line bg-subtle text-left text-xs uppercase tracking-wide text-fg-muted">
                             <tr>
                                 <th class="w-full px-5 py-2 font-medium">{{ $column }}</th>
                                 <th class="whitespace-nowrap px-3 py-2 text-right font-medium">Replies</th>
@@ -87,19 +86,19 @@
                                 <th class="whitespace-nowrap px-5 py-2 text-right font-medium">Spend</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-slate-100">
+                        <tbody class="divide-y divide-line">
                             @foreach ($rows as $row)
                                 <tr>
-                                    <td class="max-w-0 truncate px-5 py-2 text-slate-900" title="{{ $row['label'] }}">
+                                    <td class="max-w-0 truncate px-5 py-2 text-fg" title="{{ $row['label'] }}">
                                         @if ($column === 'Task' && $row['extra'])
-                                            <a href="{{ route('projects.tasks.show', [$row['extra'], $row['id']]) }}" class="hover:text-purple-700 hover:underline">{{ $row['label'] ?: 'Untitled task' }}</a>
+                                            <a href="{{ route('projects.tasks.show', [$row['extra'], $row['id']]) }}" class="hover:text-fg hover:underline">{{ $row['label'] ?: 'Untitled task' }}</a>
                                         @else
                                             {{ $row['label'] ?: 'Unknown' }}
                                         @endif
                                     </td>
-                                    <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ number_format($row['replies']) }}</td>
-                                    <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ number_format($row['tokens']) }}</td>
-                                    <td class="whitespace-nowrap px-5 py-2 text-right font-medium tabular-nums text-slate-900">{{ $money($row['cost']) }}</td>
+                                    <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-fg-muted">{{ number_format($row['replies']) }}</td>
+                                    <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-fg-muted">{{ number_format($row['tokens']) }}</td>
+                                    <td class="whitespace-nowrap px-5 py-2 text-right font-medium tabular-nums text-fg">{{ $money($row['cost']) }}</td>
                                 </tr>
                             @endforeach
                         </tbody>
@@ -119,7 +118,7 @@
                     </x-lifna::alert>
                 @endif
             @else
-                <p class="text-sm text-slate-600">Spend this month so far is <span class="font-medium text-slate-900">{{ $money($monthToDate) }}</span>. No budget is set.</p>
+                <p class="text-sm text-fg-muted">Spend this month so far is <span class="font-medium text-fg">{{ $money($monthToDate) }}</span>. No budget is set.</p>
             @endif
 
             <form method="POST" action="{{ route('reports.spend.budget') }}" class="space-y-4">
@@ -130,15 +129,15 @@
                     <x-lifna::input id="monthly_ai_budget" name="monthly_ai_budget" type="number" min="1" step="0.01" :value="old('monthly_ai_budget', $organisation->monthly_ai_budget)" placeholder="No limit" :invalid="$errors->has('monthly_ai_budget')" />
                     <x-lifna::field-error :messages="$errors->get('monthly_ai_budget')" />
                 </div>
-                <label class="inline-flex items-start gap-2 text-sm text-slate-700">
+                <label class="inline-flex items-start gap-2 text-sm text-fg-muted">
                     <input type="hidden" name="pause_at_budget" value="0">
-                    <input type="checkbox" name="pause_at_budget" value="1" @checked(old('pause_at_budget', $organisation->pause_at_budget)) class="mt-0.5 rounded border-slate-300 text-purple-700 focus:ring-purple-700">
+                    <input type="checkbox" name="pause_at_budget" value="1" @checked(old('pause_at_budget', $organisation->pause_at_budget)) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
                     <span>Pause the agent when the budget is reached. New replies and builds wait until next month or until the budget is raised. Work already running finishes.</span>
                 </label>
                 <div><x-lifna::button>Save budget</x-lifna::button></div>
             </form>
 
-            <p class="text-xs text-slate-500">Figures are estimates from the token counts the AI provider returns and the prices in Pilot's configuration. The provider's console is the bill.</p>
+            <p class="text-xs text-fg-muted">Figures are estimates from the token counts the AI provider returns and the prices in Pilot's configuration. The provider's console is the bill.</p>
         </div>
     </x-lifna::card>
 </x-layouts.app>

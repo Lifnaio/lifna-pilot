@@ -21,9 +21,9 @@
                 @foreach ($sections as $section)
                     <li>
                         <a href="#{{ $section['id'] }}" @class([
-                            'flex items-center gap-2 rounded-lg px-3 py-2 font-medium',
-                            'text-slate-600 hover:bg-slate-100 hover:text-slate-900' => $section['id'] !== 'delete',
-                            'text-red-700 hover:bg-red-50' => $section['id'] === 'delete',
+                            'flex items-center gap-2 rounded-control px-3 py-2 font-medium',
+                            'text-fg-muted hover:bg-subtle hover:text-fg' => $section['id'] !== 'delete',
+                            'text-danger-fg hover:bg-danger-soft' => $section['id'] === 'delete',
                         ])>
                             <iconify-icon icon="{{ $section['icon'] }}" class="shrink-0"></iconify-icon>{{ $section['label'] }}
                         </a>
@@ -37,7 +37,7 @@
 
             @if ($repositories->isEmpty())
                 <x-lifna::card title="No repositories yet" id="tickets">
-                    <p class="text-sm text-slate-600">Add a repository to choose which issues to pick up, link preview sites and let the agent search error logs.</p>
+                    <p class="text-sm text-fg-muted">Add a repository to choose which issues to pick up, link preview sites and let the agent search error logs.</p>
                     <x-lifna::button icon="lucide:plus" class="mt-4" :href="route('projects.repositories.create', $project)">Add repository</x-lifna::button>
                 </x-lifna::card>
             @else
@@ -49,7 +49,7 @@
 
             <section id="delete" class="scroll-mt-6">
                 <x-lifna::card tone="danger" title="Delete project" subtitle="Removes this project for everyone in the team.">
-                    <div class="space-y-3 text-sm text-slate-600">
+                    <div class="space-y-3 text-sm text-fg-muted">
                         <p>
                             Its {{ trans_choice('{0} tasks|{1} :count task|[2,*] :count tasks', $taskCount, ['count' => $taskCount]) }}
                             and {{ trans_choice('{0} repositories|{1} :count repository|[2,*] :count repositories', $repositories->count(), ['count' => $repositories->count()]) }}
@@ -65,7 +65,7 @@
                         @csrf
                         @method('DELETE')
                         <div>
-                            <x-lifna::label for="confirm_name">Type <span class="font-semibold text-slate-900">{{ $project->name }}</span> to confirm</x-lifna::label>
+                            <x-lifna::label for="confirm_name">Type <span class="font-semibold text-fg">{{ $project->name }}</span> to confirm</x-lifna::label>
                             <x-lifna::input id="confirm_name" name="confirm_name" required autocomplete="off" maxlength="100" :invalid="$errors->has('confirm_name')" />
                             <x-lifna::field-error :messages="$errors->get('confirm_name')" />
                         </div>

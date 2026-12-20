@@ -60,11 +60,13 @@
                 </header>
 
                 @if ($current && $decide && ($checkFixPause ?? null))
-                    <div class="border-b border-line px-4 py-3" data-check-fix-pause>
-                        <x-lifna::alert tone="warning" title="Pilot has stopped fixing the checks on its own">
-                            It tried {{ $checkFixPause['attempts'] }} {{ str('time')->plural($checkFixPause['attempts']) }} in a row and the checks still fail, which is this workflow's limit.
-                            This plan is what it would try next. Approve it to let Pilot carry on, or say what to do instead.
-                        </x-lifna::alert>
+                    <div class="flex items-start gap-2.5 border-b border-line px-4 py-3 text-sm" data-check-fix-pause>
+                        <iconify-icon icon="lucide:circle-pause" class="mt-0.5 flex-shrink-0 text-base text-warning" aria-hidden="true"></iconify-icon>
+                        <div class="min-w-0">
+                            <p class="font-medium text-fg">Pilot has stopped fixing the checks on its own</p>
+                            <p class="mt-0.5 text-fg-muted">It tried {{ $checkFixPause['attempts'] }} {{ str('time')->plural($checkFixPause['attempts']) }} in a row and the checks still fail, which is this workflow's limit.
+                                This plan is what it would try next. Approve it to let Pilot carry on, or say what to do instead.</p>
+                        </div>
                     </div>
                 @endif
 

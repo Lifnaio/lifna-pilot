@@ -94,9 +94,9 @@
         {{-- Each repository's workflow and the plan approvals it requires of any task there (A47). --}}
         @php($allRepositories = $workflows->flatMap(fn ($w) => ($w->is_default ? $defaultRepositories->merge($w->repositories) : $w->repositories)->map(fn ($r) => ['repository' => $r, 'workflow' => $w]))->sortBy(fn ($row) => $row['repository']->full_name)->values())
         @if ($allRepositories->isNotEmpty())
-            <section aria-labelledby="policies-heading" class="space-y-2" data-repository-policies>
+            <section class="space-y-2" data-repository-policies>
                 <h2 id="policies-heading" class="text-sm font-semibold text-fg">Repository defaults and required approvals</h2>
-                <div class="overflow-x-auto rounded-card border border-line bg-surface shadow-surface">
+                <div class="overflow-x-auto rounded-card border border-line bg-surface shadow-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40" tabindex="0" role="region" aria-labelledby="policies-heading">
                     <table class="w-full min-w-[32rem] text-left text-sm">
                         <thead class="border-b border-line text-xs text-fg-muted">
                             <tr><th scope="col" class="px-4 py-2 font-medium">Repository</th><th scope="col" class="px-4 py-2 font-medium">Default workflow</th><th scope="col" class="px-4 py-2 font-medium">Plan approvals required</th></tr>

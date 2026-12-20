@@ -151,6 +151,9 @@
     @foreach ($pendingNotes as $note)
         @include('tasks.partials.note')
     @endforeach
+    @if (isset($repositoryRows) && ! $pending && $task->status === \App\Models\Task::STATUS_PR_OPEN && $task->hasFailingChecks())
+        @include('tasks.partials.check-failing')
+    @endif
     @if (($openTest ?? null) || ($testingReady ?? null))
         @include('tasks.partials.testing')
     @endif

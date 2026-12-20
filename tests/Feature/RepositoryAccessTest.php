@@ -740,3 +740,15 @@ test('a workflow that tests after merging keeps the merged task open until testi
     expect(app(TaskLifecycle::class)->stateOf($task->fresh()))->toBe(TaskLifecycle::DONE)
         ->and(attentionFor($alex, $task)['state']['label'])->toBe('Merged');
 });
+
+test('a failing check shows in the conversation as a decision, with Fix with Pilot and the logs', function () {
+    [$alex, , , $project, $task] = testingTeam();
+    $task->update(['checks_state' => Task::CHECKS_FAILING, 'checks_failing' => 'tests', 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
+
+    $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('data-check-failing', false)
+        ->assertSee('tests is failing')
+        ->assertSee('https://github.com/acme/shop/pull/7/checks', false)
+        // Nothing to test while a check fails.
+        ->assertDontSee('data-testing-ready', false);
+});

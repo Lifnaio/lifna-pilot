@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "58f1f420d99cf60d91679da31ad9db4a",
+    "content-hash": "cea87531e0b3a398ecf8c0a864c24c8c",
     "packages": [
         {
             "name": "anthropic-ai/sdk",
@@ -3446,16 +3446,16 @@
         },
         {
             "name": "lifnaio/lifna-ui",
-            "version": "dev-main",
+            "version": "v0.2.0",
             "source": {
                 "type": "git",
-                "url": "git@github.com:Lifnaio/lifna-ui.git",
-                "reference": "f938abbc11cbcfa080e8f25343ed43e29e00f1d8"
+                "url": "https://github.com/Lifnaio/lifna-ui.git",
+                "reference": "acfb8ea1898e649dfbfcd788de8cebb021249315"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Lifnaio/lifna-ui/zipball/f938abbc11cbcfa080e8f25343ed43e29e00f1d8",
-                "reference": "f938abbc11cbcfa080e8f25343ed43e29e00f1d8",
+                "url": "https://api.github.com/repos/Lifnaio/lifna-ui/zipball/acfb8ea1898e649dfbfcd788de8cebb021249315",
+                "reference": "acfb8ea1898e649dfbfcd788de8cebb021249315",
                 "shasum": ""
             },
             "require": {
@@ -3468,7 +3468,6 @@
                 "orchestra/testbench": "^9.0|^10.0|^11.0",
                 "pestphp/pest": "^3.0|^4.0"
             },
-            "default-branch": true,
             "type": "library",
             "extra": {
                 "laravel": {
@@ -3500,10 +3499,10 @@
             ],
             "description": "Lifna's shared Blade components",
             "support": {
-                "source": "https://github.com/Lifnaio/lifna-ui/tree/main",
+                "source": "https://github.com/Lifnaio/lifna-ui/tree/v0.2.0",
                 "issues": "https://github.com/Lifnaio/lifna-ui/issues"
             },
-            "time": "2026-12-15T15:17:00+00:00"
+            "time": "2026-12-19T13:22:36+00:00"
         },
         {
             "name": "marc-mabe/php-enum",
@@ -13128,14 +13127,12 @@
     ],
     "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": {
-        "lifnaio/lifna-ui": 20
-    },
+    "stability-flags": {},
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
         "php": "^8.3"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.6.0"
 }

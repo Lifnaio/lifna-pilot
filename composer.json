@@ -15,7 +15,7 @@
         "laravel/framework": "^13.17",
         "laravel/tinker": "^3.0",
         "league/flysystem-aws-s3-v3": "^3.0",
-        "lifnaio/lifna-ui": "dev-main#f938abbc11cbcfa080e8f25343ed43e29e00f1d8",
+        "lifnaio/lifna-ui": "0.2.0",
         "resend/resend-php": "^1.20"
     },
     "require-dev": {

@@ -1,4 +1,4 @@
-<x-lifna::card title="People" data-task-people>
+<x-lifna::card title="People" id="task-people" padding="p-4" data-task-people>
     <ul class="space-y-2 text-sm">
         <li class="flex items-center gap-2">
             <x-avatar :user="$task->isWaitingForPickup() ? null : $task->creator" class="h-7 w-7 rounded-full bg-accent-soft text-xs font-semibold text-accent-fg" aria-hidden="true" />
@@ -37,12 +37,12 @@
         <form method="POST" action="{{ route('projects.tasks.collaborators.store', [$project, $task]) }}" class="mt-4 space-y-2">
             @csrf
             <label for="collaborator" class="sr-only">Add someone from your team</label>
-            <select id="collaborator" name="user_id" required class="block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+            <x-lifna::select id="collaborator" name="user_id" required>
                 <option value="">Add someone…</option>
                 @foreach ($shareCandidates as $candidate)
                     <option value="{{ $candidate->id }}">{{ $candidate->name }}</option>
                 @endforeach
-            </select>
+            </x-lifna::select>
             <x-lifna::button size="sm" variant="secondary" icon="lucide:user-plus" class="w-full">Add to task</x-lifna::button>
         </form>
         <p class="mt-2 text-xs text-fg-muted">People you add can chat with the agent and answer its questions, reviewers included. Approving the plan stays with {{ lcfirst($project->organisation->approversLabel()) }}.</p>

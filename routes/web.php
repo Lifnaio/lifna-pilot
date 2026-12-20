@@ -36,6 +36,7 @@ use App\Http\Controllers\ProjectRepositoryController;
 use App\Http\Controllers\PullRequestConflictController;
 use App\Http\Controllers\RepositoryHealthController;
 use App\Http\Controllers\RepositoryHostingController;
+use App\Http\Controllers\RepositoryIndexController;
 use App\Http\Controllers\RepositoryLogsController;
 use App\Http\Controllers\RepositoryNotesController;
 use App\Http\Controllers\RepositorySettingsController;
@@ -46,10 +47,12 @@ use App\Http\Controllers\TaskArchiveController;
 use App\Http\Controllers\TaskCollaboratorController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TaskDeployController;
+use App\Http\Controllers\TaskIndexController;
 use App\Http\Controllers\TaskJiraController;
 use App\Http\Controllers\TaskLiveSiteController;
 use App\Http\Controllers\TaskMessageController;
 use App\Http\Controllers\TaskPlanController;
+use App\Http\Controllers\TaskStartController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TicketController;
 use App\Http\Controllers\TwoFactorController;
@@ -132,6 +135,13 @@ Route::middleware('auth')->group(function () {
     Route::post('/settings/invitations', [InvitationController::class, 'store'])->name('member-invitations.store');
     Route::post('/settings/invitations/{invitation}/resend', [InvitationController::class, 'resend'])->name('member-invitations.resend');
     Route::delete('/settings/invitations/{invitation}', [InvitationController::class, 'destroy'])->name('member-invitations.destroy');
+
+    // Tasks and repositories are the two things people work from; neither sits under a project in the interface.
+    Route::get('/tasks', TaskIndexController::class)->name('tasks.index');
+    Route::get('/tasks/create', [TaskStartController::class, 'create'])->name('tasks.create');
+    Route::post('/tasks', [TaskStartController::class, 'store'])->name('tasks.store');
+    Route::get('/repositories', RepositoryIndexController::class)->name('repositories.index');
+    Route::get('/repositories/add', [TaskStartController::class, 'addRepository'])->name('repositories.add');
 
     Route::resource('projects', ProjectController::class)->only(['index', 'create', 'store', 'show', 'destroy']);
     Route::get('/projects/{project}/settings', [ProjectController::class, 'settings'])->name('projects.settings');

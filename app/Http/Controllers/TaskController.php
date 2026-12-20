@@ -13,12 +13,15 @@ use App\Services\Jira\JiraTicketStatus;
 use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PullRequestSync;
+use App\Services\Tasks\TaskAttention;
 use App\Services\Tasks\TaskCollaborators;
+use App\Services\Tasks\TaskLifecycle;
 use App\Services\Tasks\TaskLiveSite;
 use App\Services\Tasks\TaskProgress;
 use App\Services\Tasks\TaskService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\View\View;
 
 class TaskController extends Controller
@@ -35,6 +38,8 @@ class TaskController extends Controller
         private readonly JiraFollowThrough $jira,
         private readonly TaskLiveSite $liveSite,
         private readonly JiraTicketStatus $tickets,
+        private readonly TaskAttention $attention,
+        private readonly TaskLifecycle $lifecycle,
     ) {}
 
     public function create(Request $request, Project $project): View|RedirectResponse
@@ -77,18 +82,21 @@ class TaskController extends Controller
         $this->authorize('view', $project);
 
         // Only on the full page: the chat partial is polled and shouldn't call the hosting platform.
-        $canShare = $this->collaborators->canShare($task, $request->user());
+        $data = $this->viewData($request, $project, $task);
+        $canShare = $data['canShare'];
 
         return view('tasks.show', [
-            ...$this->viewData($request, $project, $task),
+            ...$data,
             'preview' => $this->previews->for($task),
             'jiraUpdate' => $this->jira->lastUpdate($task),
             'canMoveToUat' => $this->jira->canMoveToUat($task),
             'collaborators' => $this->collaborators->current($task),
-            'canShare' => $canShare,
             'canArchive' => $request->user()->can('archive', $task),
             'shareCandidates' => $canShare ? $this->collaborators->candidates($task) : collect(),
             'mentionPeople' => $this->mentionPeople($request, $task, $canShare),
+            // Changing the model changes what the task costs, so it stays with people who can start tasks.
+            'canChooseModel' => $data['canStartTasks'] && count(config('pilot.ai.chat_models')) > 1,
+            'chatModels' => config('pilot.ai.chat_models'),
         ]);
     }
 
@@ -116,6 +124,35 @@ class TaskController extends Controller
             ->all();
     }
 
+    /**
+     * Where the work stands in each repository of the task. The main repository's branch, pull request
+     * and checks live on the task; the others carry their own.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function repositoryRows(Task $task): Collection
+    {
+        return $task->repositories->map(fn ($repository) => $repository->pivot->primary ? [
+            'repository' => $repository,
+            'primary' => true,
+            'branch' => $task->branch,
+            'number' => $task->pull_request_number,
+            'url' => $task->pull_request_url,
+            'checks' => $task->hasOpenPullRequest() ? $task->checks_state : null,
+            'failing' => $task->checks_failing,
+            'merged' => $task->status === Task::STATUS_MERGED,
+        ] : [
+            'repository' => $repository,
+            'primary' => false,
+            'branch' => $repository->pivot->branch,
+            'number' => $repository->pivot->pull_request_number,
+            'url' => $repository->pivot->pull_request_url,
+            'checks' => $repository->pivot->merged_at ? null : $repository->pivot->checks_state,
+            'failing' => null,
+            'merged' => $repository->pivot->merged_at !== null,
+        ])->values();
+    }
+
     /** @return array<string, mixed> */
     private function viewData(Request $request, Project $project, Task $task): array
     {
@@ -129,9 +166,19 @@ class TaskController extends Controller
         $messages = $task->messages()->with('user:id,name,github_user_id', 'images', 'helperRuns')->get();
         $notes = $task->notes()->with('author:id,name,github_user_id')->get();
 
+        $task->load('creator:id,name,github_user_id', 'repository', 'repositories', 'latestMessage', 'workflowVersion.workflow:id,name');
+        $task->setRelation('project', $project);
+
         return [
             'project' => $project,
-            'task' => $task->load('creator:id,name,github_user_id', 'repository'),
+            'task' => $task,
+            'attention' => $this->attention->forUser($request->user(), collect([$task]))->first(),
+            'lifecycle' => $this->lifecycle->stages($task),
+            'lifecycleState' => $this->lifecycle->stateOf($task),
+            'workflowName' => $task->workflowVersion?->workflow?->name,
+            'repositories' => $task->repositories,
+            'repositoryRows' => $this->repositoryRows($task),
+            'canShare' => $this->collaborators->canShare($task, $request->user()),
             'messages' => $messages,
             'notes' => $notes,
             'noteNames' => User::whereIn('id', $notes->pluck('mentioned_user_ids')->flatten()->unique())->pluck('name', 'id')->all(),

@@ -1,0 +1,72 @@
+@php
+    $verdict = match (true) {
+        $repositoryRows->contains(fn ($row) => $row['checks'] === \App\Models\Task::CHECKS_FAILING) => ['danger', 'A check is failing'],
+        $repositoryRows->isNotEmpty() && $repositoryRows->every(fn ($row) => $row['merged']) => ['success', 'Merged'],
+        $repositoryRows->isNotEmpty() && $repositoryRows->every(fn ($row) => $row['checks'] === \App\Models\Task::CHECKS_PASSING) => ['success', 'Checks passing'],
+        $repositoryRows->contains(fn ($row) => $row['number'] !== null) => ['neutral', 'In review'],
+        default => null,
+    };
+@endphp
+<x-lifna::card padding="p-0" data-task-repositories>
+    <div class="flex items-center justify-between gap-2 px-4 pt-4">
+        <h3 class="text-sm font-semibold text-fg">{{ $repositoryRows->count() === 1 ? 'Repository' : 'Repositories' }}</h3>
+        @if ($verdict)
+            <x-lifna::badge :tone="$verdict[0]">{{ $verdict[1] }}</x-lifna::badge>
+        @endif
+    </div>
+    @forelse ($repositoryRows as $row)
+        @php
+            $repository = $row['repository'];
+            $gitlab = $repository->isGitLab();
+            [$dot, $word] = match (true) {
+                $row['merged'] => ['success', 'Merged'],
+                $row['checks'] === \App\Models\Task::CHECKS_FAILING => ['danger', 'Checks failing'],
+                $row['checks'] === \App\Models\Task::CHECKS_PASSING => ['success', 'Checks passing'],
+                $row['checks'] === \App\Models\Task::CHECKS_PENDING => ['running', 'Checks running'],
+                $row['checks'] === \App\Models\Task::CHECKS_UNREADABLE => ['neutral', 'Checks can\'t be read'],
+                $row['number'] !== null => ['neutral', $gitlab ? 'Merge request open' : 'Pull request open'],
+                $row['branch'] !== null => ['neutral', 'Branch created'],
+                default => ['pending', 'Not started'],
+            };
+        @endphp
+        <div class="border-t border-line px-4 py-3 first:border-t-0 [&:nth-child(2)]:mt-3" data-task-repository="{{ $repository->id }}" data-checks="{{ $row['checks'] ?? 'none' }}">
+            <p class="flex items-start gap-2 text-sm">
+                <iconify-icon icon="{{ $gitlab ? 'lucide:gitlab' : 'lucide:github' }}" class="mt-0.5 flex-shrink-0 text-base text-fg-muted" aria-hidden="true"></iconify-icon>
+                <a href="{{ $repository->webUrl() }}" target="_blank" rel="noopener noreferrer" class="min-w-0 flex-1 break-all font-medium text-fg hover:underline">{{ $repository->full_name }}</a>
+                @if ($row['primary'] && $repositoryRows->count() > 1)
+                    <span class="flex-shrink-0 text-xs text-fg-muted">Main</span>
+                @endif
+            </p>
+            <p class="mt-1 flex items-center gap-2 pl-6 text-xs text-fg-muted">
+                <x-lifna::status-dot :tone="$dot" aria-hidden="true" />
+                <span @class(['font-medium text-danger-fg' => $dot === 'danger'])>{{ $word }}</span>
+                @if ($row['url'])
+                    <a href="{{ $row['url'] }}" target="_blank" rel="noopener noreferrer" class="font-mono text-accent-fg hover:underline">{{ $gitlab ? '!' : '#' }}{{ $row['number'] }}</a>
+                @endif
+            </p>
+            @if ($row['branch'])
+                <p class="mt-0.5 truncate pl-6 font-mono text-xs text-fg-muted" title="{{ $row['branch'] }}">{{ $row['branch'] }}</p>
+            @endif
+            @if ($row['checks'] === \App\Models\Task::CHECKS_FAILING)
+                {{-- The failure is shown once, here, with the two things a person can do about it. --}}
+                @if ($row['failing'])
+                    <p class="mt-1 break-words pl-6 text-xs text-fg-muted">Failing: {{ $row['failing'] }}</p>
+                @endif
+                <div class="mt-2 flex flex-wrap items-center gap-2 pl-6">
+                    @if ($row['primary'] && $canFixAndPush)
+                        <form method="POST" action="{{ route('projects.tasks.messages.store', [$project, $task]) }}" data-fix-with-pilot>
+                            @csrf
+                            <input type="hidden" name="fix_and_push" value="1">
+                            <x-lifna::button size="sm" icon="lucide:wrench">Fix with Pilot</x-lifna::button>
+                        </form>
+                    @endif
+                    @if ($row['url'])
+                        <x-lifna::button size="sm" variant="secondary" icon="lucide:scroll-text" :href="$row['url'].($gitlab ? '/pipelines' : '/checks')" target="_blank" rel="noopener noreferrer">View logs</x-lifna::button>
+                    @endif
+                </div>
+            @endif
+        </div>
+    @empty
+        <p class="px-4 pb-4 pt-2 text-sm text-fg-muted">No repository is connected to this task.</p>
+    @endforelse
+</x-lifna::card>

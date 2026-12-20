@@ -1,77 +1,132 @@
-@php($status = $plan->status)
-<div @class([
-    'mt-3 overflow-hidden rounded-card ring-1',
-    'ring-accent-line' => $status === 'proposed',
-    'ring-success-line' => $status === 'approved',
-    'ring-warning-line' => $status === 'changes_requested',
-    'ring-line opacity-70' => $status === 'superseded',
-])>
-    <div @class([
-        'flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm',
-        'bg-accent-soft text-accent-fg' => $status === 'proposed',
-        'bg-success-soft text-success-fg' => $status === 'approved',
-        'bg-warning-soft text-warning-fg' => $status === 'changes_requested',
-        'bg-subtle text-fg-muted' => $status === 'superseded',
-    ])>
-        <iconify-icon icon="lucide:clipboard-list"></iconify-icon>
-        <span class="font-semibold">Plan v{{ $plan->version }}</span>
-        <span>·</span>
-        <span>
-            @switch($status)
-                @case('proposed') Waiting for approval @break
-                @case('approved') Approved by {{ $plan->approverName() }} {{ $plan->decided_at?->diffForHumans() }} @break
-                @case('changes_requested') Changes requested by {{ $plan->decider?->name ?? 'a former member' }} @break
-                @default Replaced by a newer plan
-            @endswitch
-        </span>
-    </div>
-    <div class="bg-surface px-4 py-3 text-sm leading-relaxed text-fg
-        [&_a]:text-accent-fg [&_a]:underline [&_code]:rounded [&_code]:bg-subtle [&_code]:px-1 [&_code]:text-[0.85em] [&_h1]:mt-3 [&_h1]:font-semibold [&_h2]:mt-3 [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:font-semibold
-        [&_li]:my-0.5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-control [&_pre]:bg-subtle [&_pre]:p-3 [&_pre]:text-fg [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-        {!! \Illuminate\Support\Str::markdown($plan->body, ['html_input' => 'escape', 'allow_unsafe_links' => false]) !!}
-    </div>
-    @if ($plan->test_steps)
-        <div class="border-t border-line bg-surface px-4 py-3 text-sm leading-relaxed text-fg
-            [&_li]:my-0.5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-            <p class="flex items-center gap-1.5 font-semibold text-fg"><iconify-icon icon="lucide:list-checks"></iconify-icon> How to test it</p>
-            {!! \Illuminate\Support\Str::markdown($plan->test_steps, ['html_input' => 'escape', 'allow_unsafe_links' => false]) !!}
-            @if ($plan->test_steps_posted_at)
-                <p class="text-xs text-fg-muted">Posted to {{ $task->external_id }} for testers {{ $plan->test_steps_posted_at->diffForHumans() }}.</p>
-            @endif
-        </div>
-    @endif
+@php
+    $status = $plan->status;
+    $markdown = fn (?string $text) => \Illuminate\Support\Str::markdown((string) $text, ['html_input' => 'escape', 'allow_unsafe_links' => false]);
+    $parts = \App\Services\Tasks\PlanSections::split($plan->body);
+    [$tone, $label] = match ($status) {
+        'proposed' => ['warning', 'Awaiting approval'],
+        'approved' => ['success', 'Approved'],
+        'changes_requested' => ['neutral', 'Changes requested'],
+        default => ['neutral', 'Replaced'],
+    };
+    $versions = $plans->values();
+    $decide = $status === 'proposed' && $isLatest;
+@endphp
+@if (! $isLatest && $status === 'superseded')
+    {{-- An older version folds to one line, so the thread reads as one plan with a history. --}}
+    <details id="plan-v{{ $plan->version }}" class="group/old mt-3 scroll-mt-4 rounded-card border border-line bg-surface" data-plan="{{ $plan->id }}" data-plan-status="{{ $status }}">
+        <summary class="flex min-h-10 cursor-pointer list-none items-center gap-2 px-4 py-2 text-sm [&::-webkit-details-marker]:hidden">
+            <iconify-icon icon="lucide:chevron-right" class="text-sm text-fg-muted transition-transform group-open/old:rotate-90" aria-hidden="true"></iconify-icon>
+            <span class="font-medium text-fg">Plan v{{ $plan->version }}</span>
+            <span class="text-fg-muted">Replaced by a newer plan</span>
+        </summary>
+        <div class="pilot-prose border-t border-line px-4 py-3 text-sm leading-6 text-fg-muted">{!! $markdown($plan->body) !!}</div>
+    </details>
+@else
+    {{-- The card is always neutral; the badge says where the plan stands. --}}
+    <section id="plan-v{{ $plan->version }}" class="mt-3 scroll-mt-4 rounded-card border border-line bg-surface shadow-surface" aria-label="Plan version {{ $plan->version }}" data-plan="{{ $plan->id }}" data-plan-status="{{ $status }}">
+        <header class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
+            <h3 class="text-sm font-semibold text-fg">Plan v{{ $plan->version }}</h3>
+            <x-lifna::badge :tone="$tone">{{ $label }}</x-lifna::badge>
+            <p class="min-w-0 flex-1 text-xs text-fg-muted">
+                @switch($status)
+                    @case('proposed') Waiting for approval @break
+                    @case('approved') Approved by {{ $plan->approverName() }} {{ $plan->decided_at?->diffForHumans() }} @break
+                    @case('changes_requested') Changes requested by {{ $plan->decider?->name ?? 'a former member' }} @break
+                    @default Replaced by a newer plan
+                @endswitch
+            </p>
+        </header>
 
-    @if ($status === 'proposed' && $isLatest)
-        <div class="border-t border-line bg-subtle px-4 py-3">
-            @if ($canApprove)
-                <div class="flex flex-wrap items-start gap-2">
-                    <form method="POST" action="{{ route('projects.tasks.plans.approve', [$project, $task, $plan]) }}">
-                        @csrf
-                        @if ($task->hasOpenPullRequest())
-                            {{-- A follow-up goes on to the open pull request, so say where it will land. --}}
-                            <x-lifna::button size="sm" icon="lucide:git-pull-request">Approve and add to #{{ $task->pull_request_number }}</x-lifna::button>
-                        @else
-                            <x-lifna::button size="sm" icon="lucide:check">Approve plan</x-lifna::button>
-                        @endif
-                    </form>
-                    <details class="group min-w-64 flex-1">
-                        <summary class="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-control border border-line-strong bg-surface px-3 py-1.5 text-sm font-medium text-fg-muted hover:bg-subtle">
-                            <iconify-icon icon="lucide:pencil"></iconify-icon> Request changes
-                        </summary>
-                        <form method="POST" action="{{ route('projects.tasks.plans.changes', [$project, $task, $plan]) }}" class="mt-2 space-y-2">
-                            @csrf
-                            <label for="note-{{ $plan->id }}" class="sr-only">What should change?</label>
-                            <textarea id="note-{{ $plan->id }}" name="note" rows="3" required maxlength="5000" placeholder="What should change? The agent will revise the plan."
-                                class="block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent"></textarea>
-                            <x-lifna::button size="sm" variant="secondary" icon="lucide:send">Send to the agent</x-lifna::button>
-                        </form>
-                    </details>
+        @if ($parts['summary'] !== '')
+            <div class="pilot-prose border-t border-line px-4 py-3 text-sm leading-6 text-fg" data-plan-summary>{!! $markdown($parts['summary']) !!}</div>
+        @endif
+
+        @foreach ($parts['sections'] as $section)
+            <details class="group/fold border-t border-line" @if ($parts['summary'] === '' && $loop->first) open @endif data-plan-section>
+                <summary class="flex min-h-10 cursor-pointer list-none items-center gap-2 px-4 py-2 text-sm font-medium text-fg hover:bg-subtle [&::-webkit-details-marker]:hidden">
+                    <iconify-icon icon="lucide:chevron-right" class="text-sm text-fg-muted transition-transform group-open/fold:rotate-90" aria-hidden="true"></iconify-icon>
+                    {{ $section['title'] }}
+                </summary>
+                <div class="pilot-prose px-4 pb-3 pl-10 text-sm leading-6 text-fg">{!! $markdown($section['body']) !!}</div>
+            </details>
+        @endforeach
+
+        @if ($plan->test_steps)
+            <details class="group/fold border-t border-line" data-plan-testing>
+                <summary class="flex min-h-10 cursor-pointer list-none items-center gap-2 px-4 py-2 text-sm font-medium text-fg hover:bg-subtle [&::-webkit-details-marker]:hidden">
+                    <iconify-icon icon="lucide:chevron-right" class="text-sm text-fg-muted transition-transform group-open/fold:rotate-90" aria-hidden="true"></iconify-icon>
+                    How to test it
+                </summary>
+                <div class="pilot-prose px-4 pb-3 pl-10 text-sm leading-6 text-fg">
+                    {!! $markdown($plan->test_steps) !!}
+                    @if ($plan->test_steps_posted_at)
+                        <p class="text-xs text-fg-muted">Posted to {{ $task->external_id }} for testers {{ $plan->test_steps_posted_at->diffForHumans() }}.</p>
+                    @endif
                 </div>
-            @else
-                <p class="text-xs text-fg-muted">{{ $project->organisation->approversLabel() }} can approve this plan.</p>
-            @endif
-        </div>
-    @elseif ($status === 'changes_requested' && $plan->decision_note)
-        <p class="border-t border-line bg-warning-soft/50 px-4 py-2 text-xs text-warning-fg">“{{ $plan->decision_note }}”</p>
-    @endif
-</div>
+            </details>
+        @endif
+
+        @if ($isLatest && $versions->count() > 1)
+            <details class="group/fold border-t border-line" data-plan-history>
+                <summary class="flex min-h-10 cursor-pointer list-none items-center gap-2 px-4 py-2 text-sm font-medium text-fg hover:bg-subtle [&::-webkit-details-marker]:hidden">
+                    <iconify-icon icon="lucide:chevron-right" class="text-sm text-fg-muted transition-transform group-open/fold:rotate-90" aria-hidden="true"></iconify-icon>
+                    Version history
+                    <span class="font-mono text-xs font-normal text-fg-muted">{{ $versions->count() }}</span>
+                </summary>
+                <ul class="px-4 pb-3 pl-10 text-sm">
+                    @foreach ($versions->sortByDesc('version') as $version)
+                        <li class="flex flex-wrap items-baseline gap-x-2 py-1">
+                            @if ($version->is($plan))
+                                <span class="font-medium text-fg">v{{ $version->version }}</span>
+                                <span class="text-fg-muted">This version</span>
+                            @else
+                                <a href="#plan-v{{ $version->version }}" class="font-medium text-accent-fg hover:underline">v{{ $version->version }}</a>
+                                <span class="text-fg-muted">{{ match ($version->status) { 'approved' => 'Approved by '.$version->approverName(), 'changes_requested' => 'Changes requested by '.($version->decider?->name ?? 'a former member'), 'proposed' => 'Waiting for approval', default => 'Replaced' } }}</span>
+                            @endif
+                            <span class="text-xs text-fg-muted">{{ $version->created_at->diffForHumans() }}</span>
+                        </li>
+                    @endforeach
+                </ul>
+            </details>
+        @endif
+
+        @if ($decide)
+            {{-- Pinned to the bottom of the conversation while the plan is on screen, so the decision is never under the composer. --}}
+            <footer class="sticky bottom-0 z-10 rounded-b-card border-t border-line bg-surface px-4 py-3" data-plan-actions>
+                @if ($canApprove)
+                    <div class="flex flex-wrap items-start gap-2">
+                        <form method="POST" action="{{ route('projects.tasks.plans.approve', [$project, $task, $plan]) }}" class="order-first">
+                            @csrf
+                            @if ($task->hasOpenPullRequest())
+                                {{-- A follow-up goes on to the open pull request, so say where it will land. --}}
+                                <x-lifna::button size="sm" icon="lucide:git-pull-request">Approve and add to #{{ $task->pull_request_number }}</x-lifna::button>
+                            @else
+                                <x-lifna::button size="sm" icon="lucide:check">Approve plan</x-lifna::button>
+                            @endif
+                        </form>
+                        <details class="group/changes min-w-0 open:basis-full" data-request-changes>
+                            <summary class="inline-flex h-7 cursor-pointer list-none items-center gap-1.5 rounded-control border border-line-strong bg-surface px-2.5 text-xs font-medium text-fg shadow-surface hover:bg-subtle [&::-webkit-details-marker]:hidden">
+                                <iconify-icon icon="lucide:pencil" aria-hidden="true"></iconify-icon> Request changes
+                            </summary>
+                            <form method="POST" action="{{ route('projects.tasks.plans.changes', [$project, $task, $plan]) }}" class="mt-2 space-y-2">
+                                @csrf
+                                <label for="note-{{ $plan->id }}" class="sr-only">What should change?</label>
+                                <x-lifna::textarea id="note-{{ $plan->id }}" name="note" rows="3" required maxlength="5000" placeholder="What should change? The agent will revise the plan." />
+                                <x-lifna::button size="sm" variant="secondary" icon="lucide:send">Send to the agent</x-lifna::button>
+                            </form>
+                        </details>
+                        @if ($canShare ?? false)
+                            <a href="#task-people" data-lifna-drawer-open="task-details" data-open-details class="inline-flex h-7 items-center gap-1.5 rounded-control px-2 text-xs font-medium text-fg-muted hover:bg-subtle hover:text-fg" data-ask-reviewer>
+                                <iconify-icon icon="lucide:user-plus" aria-hidden="true"></iconify-icon> Ask someone to review
+                            </a>
+                        @endif
+                    </div>
+                @else
+                    <p class="text-xs text-fg-muted">{{ $project->organisation->approversLabel() }} can approve this plan.</p>
+                @endif
+            </footer>
+        @elseif ($status === 'changes_requested' && $plan->decision_note)
+            <p class="border-t border-line px-4 py-2 text-sm text-fg-muted"><span class="sr-only">Requested change: </span>“{{ $plan->decision_note }}”</p>
+        @endif
+    </section>
+@endif

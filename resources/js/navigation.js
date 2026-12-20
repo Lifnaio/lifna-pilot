@@ -65,3 +65,11 @@ export function initNavigation() {
     // Back and Forward can restore the page from the browser's cache with the bar still running.
     window.addEventListener('pageshow', stop);
 }
+
+// Filters that are a single choice apply as soon as it's made; the form's own button covers browsers without scripts.
+export function initSubmitOnChange() {
+    document.addEventListener('change', (event) => {
+        const field = event.target.closest?.('[data-submit-on-change]');
+        if (field?.form) field.form.requestSubmit();
+    });
+}

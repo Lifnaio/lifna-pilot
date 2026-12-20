@@ -3,12 +3,12 @@
 @php($total = count($questions))
 @if ($open && $canChat)
     <form id="questions" method="POST" action="{{ route('projects.tasks.messages.answer', [$project, $task, $message]) }}" data-question-card
-        class="mt-2 scroll-mt-20 rounded-card bg-surface lg:scroll-mt-6 shadow-surface ring-2 ring-warning-line">
+        class="mt-2 scroll-mt-4 rounded-card border border-line bg-surface shadow-surface">
         @csrf
         <div class="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-            <p class="flex items-center gap-2 text-sm font-semibold text-fg">
-                <iconify-icon icon="lucide:message-circle-question" class="text-lg text-warning-fg"></iconify-icon>
+            <p class="flex flex-wrap items-center gap-2 text-sm font-semibold text-fg">
                 {{ $total === 1 ? 'The agent has a question for you' : "The agent has {$total} questions for you" }}
+                <x-lifna::badge tone="warning">Needs an answer</x-lifna::badge>
             </p>
             @if ($total > 1)
                 <p class="hidden text-xs text-fg-muted" data-question-counter>Question <span data-question-number>1</span> of {{ $total }}</p>
@@ -28,7 +28,7 @@
                 @endif
                 <div class="mt-3 space-y-2">
                     @foreach ($question['options'] as $j => $option)
-                        <label class="flex cursor-pointer items-start gap-3 rounded-card px-3 py-2.5 ring-1 ring-line hover:bg-subtle has-[:checked]:bg-accent-soft has-[:checked]:ring-2 has-[:checked]:ring-accent">
+                        <label class="flex cursor-pointer items-start gap-3 rounded-control border border-line px-3 py-2.5 hover:bg-subtle has-[:checked]:border-accent has-[:checked]:bg-subtle">
                             <input type="radio" name="answers[{{ $i }}][choice]" value="{{ $j }}" class="peer sr-only" @checked(old("answers.{$i}.choice") === (string) $j)>
                             <span class="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-control bg-subtle text-[11px] font-semibold text-fg-muted peer-checked:bg-accent-solid peer-checked:text-accent-on">{{ $j + 1 }}</span>
                             <span class="min-w-0 flex-1">
@@ -45,8 +45,8 @@
                         </label>
                     @endforeach
                     {{-- The answer box sits under the option, not inside it, and only once it is picked, so the card stays calm. --}}
-                    <div class="group rounded-card ring-1 ring-line has-[:checked]:bg-accent-soft has-[:checked]:ring-2 has-[:checked]:ring-accent">
-                        <label class="flex cursor-pointer items-start gap-3 rounded-card px-3 py-2.5 hover:bg-subtle group-has-[:checked]:hover:bg-transparent">
+                    <div class="group rounded-control border border-line has-[:checked]:border-accent has-[:checked]:bg-subtle">
+                        <label class="flex cursor-pointer items-start gap-3 rounded-control px-3 py-2.5 hover:bg-subtle group-has-[:checked]:hover:bg-transparent">
                             <input type="radio" name="answers[{{ $i }}][choice]" value="{{ \App\Services\Tasks\AgentQuestions::OTHER }}" class="peer sr-only" data-other-choice @checked(old("answers.{$i}.choice") === \App\Services\Tasks\AgentQuestions::OTHER)>
                             <span class="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-control bg-subtle text-fg-muted peer-checked:bg-accent-solid peer-checked:text-accent-on"><iconify-icon icon="lucide:pencil" class="text-[11px]"></iconify-icon></span>
                             <span class="min-w-0 flex-1 text-sm font-medium text-fg">Something else</span>
@@ -62,12 +62,12 @@
         <div class="space-y-3 px-4 pb-4" data-question-finish>
             <div>
                 <label for="answer-note" class="text-xs font-medium text-fg-muted">Anything else the agent should know? <span class="font-normal text-fg-subtle">(optional)</span></label>
-                <textarea id="answer-note" name="note" rows="2" maxlength="5000" class="mt-1 block w-full resize-none rounded-control border-line text-sm focus:border-accent focus:ring-accent">{{ old('note') }}</textarea>
+                <x-lifna::textarea id="answer-note" name="note" rows="2" maxlength="5000" class="mt-1 resize-none">{{ old('note') }}</x-lifna::textarea>
             </div>
             <p class="text-xs text-fg-muted">Questions you leave blank are left to the agent's judgement.</p>
         </div>
 
-        <div class="flex items-center justify-between gap-2 rounded-b-2xl border-t border-line bg-subtle px-4 py-3">
+        <div class="flex items-center justify-between gap-2 sticky bottom-0 z-10 rounded-b-card border-t border-line bg-surface px-4 py-3">
             <x-lifna::button type="button" size="sm" variant="ghost" icon="lucide:arrow-left" class="hidden" data-question-back>Back</x-lifna::button>
             <div class="ml-auto flex items-center gap-2">
                 <x-lifna::button type="button" size="sm" variant="secondary" class="hidden" data-question-skip>Skip</x-lifna::button>
@@ -81,7 +81,7 @@
     @if (session('question_error'))
         <x-lifna::alert tone="danger" class="mt-2" data-question-error>{{ session('question_error') }}</x-lifna::alert>
     @endif
-    <div id="questions" class="mt-2 scroll-mt-20 rounded-card bg-subtle lg:scroll-mt-6 px-4 py-3 text-sm ring-1 ring-line" data-questions-asked>
+    <div id="questions" class="mt-2 scroll-mt-4 rounded-card border border-line bg-surface px-4 py-3 text-sm" data-questions-asked>
         <p class="flex items-center gap-2 text-xs font-medium text-fg-muted">
             <iconify-icon icon="lucide:message-circle-question"></iconify-icon>
             {{ $open ? 'Waiting for an answer from the team' : 'Questions asked' }}

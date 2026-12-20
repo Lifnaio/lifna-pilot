@@ -33,12 +33,26 @@ class TaskService
         private readonly WorkflowService $workflows,
         private readonly JiraFollowThrough $followThrough,
         private readonly ChatImages $images,
+        private readonly TaskRepositories $repositories,
     ) {}
 
-    public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false): Task
+    /**
+     * @param  iterable<ProjectRepository>  $also  other repositories of the same team the task works on (see TaskRepositories)
+     */
+    public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false, iterable $also = []): Task
     {
         if ($repository && $repository->project_id !== $project->id) {
             throw new InvalidArgumentException('That repository is not part of this project.');
+        }
+
+        $also = collect($also)->reject(fn (ProjectRepository $other) => $repository?->is($other))->unique('id')->values();
+
+        if ($also->isNotEmpty()) {
+            if (! $repository) {
+                throw new InvalidArgumentException('Choose the main repository before adding others.');
+            }
+
+            $this->repositories->assertSameTeam($project, $also);
         }
 
         $needsName = blank($title);
@@ -48,7 +62,7 @@ class TaskService
             'title' => $needsName ? Str::limit(Str::squish($description), 80) : trim($title),
             'description' => $description,
             'source' => Task::SOURCE_MANUAL,
-        ], $needsName, $overnight);
+        ], $needsName, $overnight, also: $also->all());
     }
 
     /**
@@ -93,15 +107,18 @@ class TaskService
         }
     }
 
-    /** @param  array<string, mixed>  $attributes */
-    private function start(Project $project, User $actor, array $attributes, bool $needsName = false, bool $overnight = false, bool $plannedAhead = false): Task
+    /**
+     * @param  array<string, mixed>  $attributes
+     * @param  list<ProjectRepository>  $also
+     */
+    private function start(Project $project, User $actor, array $attributes, bool $needsName = false, bool $overnight = false, bool $plannedAhead = false, array $also = []): Task
     {
         // A plan-ahead task counts towards the plan's limit when someone picks it up, not when it's planned.
         if (! $plannedAhead) {
             $this->billing->assertCanStartTask($project->organisation);
         }
 
-        $task = DB::transaction(function () use ($project, $actor, $attributes, $plannedAhead): Task {
+        $task = DB::transaction(function () use ($project, $actor, $attributes, $plannedAhead, $also): Task {
             $task = $project->tasks()->create([
                 ...$attributes,
                 'workflow_version_id' => $this->workflowVersionId($project, $attributes['project_repository_id'] ?? null),
@@ -113,6 +130,11 @@ class TaskService
                 'source' => $task->source,
                 'external_id' => $task->external_id,
             ]));
+
+            // Before the agent is asked, so its first reply already knows every repository.
+            foreach ($also as $repository) {
+                $this->repositories->add($task, $repository, $actor);
+            }
 
             return $task;
         });

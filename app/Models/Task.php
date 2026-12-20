@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'title', 'description', 'source', 'mode', 'live_site', 'external_id', 'external_url', 'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since'])]
+#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'title', 'description', 'source', 'mode', 'chat_model', 'live_site', 'external_id', 'external_url', 'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -23,6 +23,17 @@ class Task extends Model
     {
         // A deleted task is closed for good, so its screenshots go with it.
         static::deleted(fn (Task $task) => $task->images()->get()->each->delete());
+
+        // The main repository is always on the task's list of repositories, however the task was made.
+        static::saved(function (Task $task) {
+            if ($task->project_repository_id !== null && ($task->wasRecentlyCreated || $task->wasChanged('project_repository_id'))) {
+                TaskRepository::query()->where('task_id', $task->id)->update(['primary' => false]);
+                TaskRepository::query()->updateOrCreate(
+                    ['task_id' => $task->id, 'project_repository_id' => $task->project_repository_id],
+                    ['primary' => true],
+                );
+            }
+        });
     }
 
     public const SOURCE_MANUAL = 'manual';
@@ -103,6 +114,43 @@ class Task extends Model
     public function scopeNotArchived(Builder $query): void
     {
         $query->whereNull('archived_at');
+    }
+
+    /**
+     * Tasks this person may open: in a team they belong to. Every list of tasks goes through here,
+     * so the rule lives in one place.
+     *
+     * @param  Builder<Task>  $query
+     */
+    public function scopeAccessibleTo(Builder $query, User $user): void
+    {
+        $query->whereIn('project_id', Project::query()->visibleTo($user)->select('id'));
+    }
+
+    /** @param  Builder<Task>  $query */
+    public function scopeOnRepository(Builder $query, int $repositoryId): void
+    {
+        $query->whereHas('repositories', fn (Builder $repositories) => $repositories->whereKey($repositoryId));
+    }
+
+    /**
+     * Every repository the task works on, the main one first.
+     *
+     * @return BelongsToMany<ProjectRepository, $this>
+     */
+    public function repositories(): BelongsToMany
+    {
+        return $this->belongsToMany(ProjectRepository::class, 'task_repositories')
+            ->using(TaskRepository::class)
+            ->withPivot('id', 'primary', 'added_by', 'branch', 'pull_request_number', 'pull_request_url', 'checks_state', 'merged_at')
+            ->withTimestamps()
+            ->orderByDesc('task_repositories.primary')
+            ->orderBy('project_repositories.full_name');
+    }
+
+    public function spansRepositories(): bool
+    {
+        return $this->repositories()->count() > 1;
     }
 
     public function isArchived(): bool

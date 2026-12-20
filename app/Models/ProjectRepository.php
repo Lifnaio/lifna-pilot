@@ -62,6 +62,18 @@ class ProjectRepository extends Model
         return $this->provider === self::PROVIDER_GITLAB;
     }
 
+    /** The GitHub or GitLab organisation, user or group the repository lives under: "acme" in "acme/shop". */
+    public function owner(): string
+    {
+        return str_contains($this->full_name, '/') ? substr($this->full_name, 0, (int) strrpos($this->full_name, '/')) : $this->full_name;
+    }
+
+    /** The repository's own name without its owner: "shop" in "acme/shop". */
+    public function shortName(): string
+    {
+        return str_contains($this->full_name, '/') ? substr($this->full_name, (int) strrpos($this->full_name, '/') + 1) : $this->full_name;
+    }
+
     public function providerName(): string
     {
         return $this->isGitLab() ? 'GitLab' : 'GitHub';

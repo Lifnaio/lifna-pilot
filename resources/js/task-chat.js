@@ -19,6 +19,11 @@ export function initTaskChat() {
                     document.getElementById('task-progress')?.replaceWith(progress.content.cloneNode(true));
                     progress.remove();
                 }
+                const status = fresh?.querySelector('template[data-task-status]');
+                if (status) {
+                    document.getElementById('task-status')?.replaceWith(status.content.cloneNode(true));
+                    status.remove();
+                }
                 if (fresh) initQuestionCards(fresh);
                 if (!fresh?.dataset.pollUrl) {
                     document.getElementById('latest')?.scrollIntoView({ behavior: 'smooth', block: 'start' });

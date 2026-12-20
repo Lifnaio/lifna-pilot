@@ -3,3 +3,70 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* A workspace page (a task) fills the viewport under the header and scrolls inside itself, so the
+   message box and a plan's actions never leave the screen. --pilot-vh is the visible height while a
+   phone's keyboard is open (resources/js/task-workspace.js). */
+.pilot-workspace-main {
+    height: calc(var(--pilot-vh, 100dvh) - 3.5rem);
+}
+
+/* While someone types on a phone the header gives its row to the conversation, and pinned actions
+   let go so they can't cover what is being written. */
+html[data-keyboard] .pilot-workspace [data-lifna-app-header] {
+    display: none;
+}
+
+html[data-keyboard] .pilot-workspace-main {
+    height: var(--pilot-vh, 100dvh);
+}
+
+html[data-keyboard] .pilot-workspace-main .sticky {
+    position: static;
+}
+
+@media (min-width: 64em) {
+    /* The details column can be closed on wide screens; the choice is remembered in this browser. */
+    html[data-details-closed] .pilot-details {
+        display: none;
+    }
+}
+
+@media not all and (min-width: 64em) {
+    /* In the phone drawer the task list scrolls on its own, so the links and the account stay in reach. */
+    #sidebar[data-lifna-drawer] {
+        overflow: hidden;
+    }
+
+    #sidebar[data-lifna-drawer] > nav {
+        flex: 1 1 0;
+        min-height: 0;
+        overflow-y: auto;
+    }
+}
+
+@media not all and (min-width: 40em) {
+    /* Task details take the whole screen on a narrow phone: a sliver of conversation beside them helps nobody. */
+    #task-details[data-lifna-drawer] {
+        width: 100vw;
+    }
+}
+
+/* Markdown the agent, GitHub or Jira wrote, set in the page's own type. One place, so plans, messages
+   and activity read the same. */
+@layer components {
+    .pilot-prose > :first-child { margin-top: 0; }
+    .pilot-prose > :last-child { margin-bottom: 0; }
+    .pilot-prose :where(p, ul, ol, pre, blockquote, table) { margin-block: 0.5rem; }
+    .pilot-prose :where(h1, h2, h3, h4) { margin-top: 1rem; margin-bottom: 0.25rem; font-weight: 600; color: rgb(var(--lifna-fg)); }
+    .pilot-prose :where(ul) { list-style: disc; padding-left: 1.25rem; }
+    .pilot-prose :where(ol) { list-style: decimal; padding-left: 1.25rem; }
+    .pilot-prose :where(li) { margin-block: 0.125rem; }
+    .pilot-prose :where(a) { color: rgb(var(--lifna-accent-fg)); text-decoration: underline; text-underline-offset: 2px; }
+    .pilot-prose :where(code) { border-radius: 4px; background: rgb(var(--lifna-subtle)); padding: 0.0625rem 0.25rem; font-family: theme('fontFamily.mono'); font-size: 0.8125em; overflow-wrap: anywhere; }
+    .pilot-prose :where(pre) { max-height: 20rem; overflow: auto; border: 1px solid rgb(var(--lifna-line)); border-radius: var(--lifna-radius-control); background: rgb(var(--lifna-subtle)); padding: 0.75rem; font-size: 0.75rem; line-height: 1.25rem; }
+    .pilot-prose :where(pre code) { background: transparent; padding: 0; overflow-wrap: normal; }
+    .pilot-prose :where(blockquote) { border-left: 2px solid rgb(var(--lifna-line-strong)); padding-left: 0.75rem; color: rgb(var(--lifna-fg-muted)); }
+    .pilot-prose :where(table) { display: block; overflow-x: auto; }
+    .pilot-prose :where(th, td) { border: 1px solid rgb(var(--lifna-line)); padding: 0.25rem 0.5rem; text-align: left; }
+}

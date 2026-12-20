@@ -411,3 +411,20 @@ test('review is coordinated: the task is ready to merge only when every pull req
     $task->legIn($repositories['api']->id)->recordReview('sam', Task::REVIEW_CHANGES_REQUESTED);
     expect($task->fresh()->reviewState())->toBe(Task::REVIEW_CHANGES_REQUESTED);
 });
+
+test('a follow-up plan adds commits only to open pull requests, and never reopens a merged repository', function () {
+    [$user, $project, $task, $repositories] = legsOpen();
+    legsClosed($repositories['api']->github_repository_id, 12)->assertNoContent();
+
+    $reply = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => "<plan>\n## acme/shop\nTweak the label.\n</plan>"]);
+    $plan = app(PlanService::class)->recordFromReply($task->fresh(), $reply);
+    $sent = legsClaude(...legsWrite('src/shop.php'));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
+
+    expect($task->messages()->reorder('id', 'desc')->first()->body)->toContain("**acme/api**\n\nAlready merged")->toContain('pushed')
+        ->and($sent)->toHaveCount(2)
+        ->and($task->fresh()->open_pull_requests)->toBe(1);
+    Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_contains($r->url(), '/repos/acme/shop/git/refs/heads/'));
+    Http::assertNotSent(fn ($r) => $r->method() !== 'GET' && str_contains($r->url(), '/repos/acme/api/'));
+});

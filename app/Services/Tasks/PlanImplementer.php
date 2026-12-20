@@ -173,6 +173,13 @@ class PlanImplementer
         foreach ($legs as $leg) {
             $name = $leg->repository->full_name;
 
+            // A merged pull request is finished work: a later plan never opens a second one in that repository.
+            if ($leg->leg->status === Task::STATUS_MERGED) {
+                $parts[] = "**{$name}**\n\nAlready merged, so left as it is.";
+
+                continue;
+            }
+
             if ($leg->leg->implemented_plan_id === $plan->id) {
                 $changed += $leg->leg->status === TaskRepository::STATUS_UNCHANGED ? 0 : 1;
 

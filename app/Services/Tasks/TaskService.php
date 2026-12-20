@@ -196,8 +196,9 @@ class TaskService
      * @param  bool  $fixAndPush  the sender asks for the change straight away: the plan that answers this message
      *                            counts as approved by them and is pushed to the open pull request (decision A35)
      * @param  list<UploadedFile>  $images  screenshots to attach
+     * @param  int|null  $repositoryId  the repository a Fix and push is about, on a task with several; one that isn't the task's is ignored
      */
-    public function sendMessage(Task $task, User $actor, string $body, bool $fixAndPush = false, array $images = []): TaskMessage
+    public function sendMessage(Task $task, User $actor, string $body, bool $fixAndPush = false, array $images = [], ?int $repositoryId = null): TaskMessage
     {
         if ($task->isWaitingForPickup()) {
             throw new InvalidArgumentException('Pick up this ticket first.');
@@ -209,9 +210,12 @@ class TaskService
 
         // Pressing Fix and push with nothing typed is a go-ahead in itself, so it mustn't be refused as an empty message.
         if ($fixAndPush && trim($body) === '' && $images === []) {
-            $body = $task->hasFailingChecks()
-                ? 'Fix the failing checks on the pull request and push the fix.'
-                : 'Make the change we have discussed and push it to the pull request.';
+            $leg = $repositoryId !== null ? $task->legIn($repositoryId) : null;
+            $body = match (true) {
+                $leg?->hasFailingChecks() => "Fix the failing checks on the pull request in {$leg->repository->full_name} and push the fix.",
+                $task->hasFailingChecks() => 'Fix the failing checks on the pull request and push the fix.',
+                default => 'Make the change we have discussed and push it to the pull request.',
+            };
         }
 
         if ($task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists()) {

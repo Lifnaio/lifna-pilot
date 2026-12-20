@@ -61,8 +61,12 @@ class ConflictResolver
     /** A person at the team's approver role asked, or with no actor, Pilot noticed the conflicts itself. */
     public function start(Task $task, ?User $actor): void
     {
+        // With several repositories, the conflicts are in one of them.
+        $task = $task->conflictedLeg();
+
         $progress = DB::transaction(function () use ($task, $actor): TaskMessage {
             $fresh = Task::query()->lockForUpdate()->findOrFail($task->id);
+            $fresh = $task->leg ? $task->fresh() : $fresh;
 
             if (! $fresh->hasOpenPullRequest() || $fresh->status !== Task::STATUS_PR_OPEN) {
                 throw new InvalidArgumentException('Pilot can only resolve conflicts while the pull request is open and nothing else is running.');

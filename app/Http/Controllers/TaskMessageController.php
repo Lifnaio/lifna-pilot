@@ -35,6 +35,8 @@ class TaskMessageController extends Controller
         $data = $request->validate([
             'body' => ['required_without_all:images,fix_and_push', 'nullable', 'string', 'max:20000'],
             'fix_and_push' => ['nullable', 'boolean'],
+            // Which of the task's repositories a Fix with Pilot is for, when it works on several.
+            'repository_id' => ['nullable', 'integer'],
             'chat_model' => ['sometimes', 'nullable', 'string', Rule::in(array_keys(config('pilot.ai.chat_models')))],
             'images' => ['array', 'max:'.config('pilot.chat_images.per_message')],
             // The service checks the bytes; this only stops oversized uploads early.
@@ -66,7 +68,7 @@ class TaskMessageController extends Controller
                 return $toComposer('Notes to teammates can\'t carry screenshots yet. Send the screenshot to the agent without the @mention, or the note without the screenshot.');
             }
 
-            $this->tasks->sendMessage($task, $request->user(), $body, (bool) ($data['fix_and_push'] ?? false), $images);
+            $this->tasks->sendMessage($task, $request->user(), $body, (bool) ($data['fix_and_push'] ?? false), $images, isset($data['repository_id']) ? (int) $data['repository_id'] : null);
         } catch (InvalidArgumentException $e) {
             return $toComposer($e->getMessage());
         }

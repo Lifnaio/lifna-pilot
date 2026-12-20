@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\WorksAcrossRepositories;
 use App\Models\Scopes\RepositoryAccessScope;
 use Database\Factories\TaskFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -14,11 +15,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'title', 'description', 'source', 'mode', 'chat_model', 'live_site', 'external_id', 'external_url', 'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since'])]
+#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'title', 'description', 'source', 'mode', 'chat_model', 'live_site', 'external_id', 'external_url', 'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'open_pull_requests', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
-    use HasFactory, SoftDeletes;
+    use HasFactory, SoftDeletes, WorksAcrossRepositories;
 
     protected static function booted(): void
     {
@@ -102,7 +103,12 @@ class Task extends Model
      */
     public function hasOpenPullRequest(): bool
     {
-        return $this->pull_request_number !== null && $this->branch !== null && ! in_array($this->status, self::FINISHED, true);
+        if (in_array($this->status, self::FINISHED, true)) {
+            return false;
+        }
+
+        // With several repositories, any one of them having an open pull request counts for the task as a whole.
+        return ($this->pull_request_number !== null && $this->branch !== null) || ($this->leg === null && $this->open_pull_requests > 0);
     }
 
     /** Planned overnight by the plan-ahead automation and not yet picked up by anyone. */
@@ -154,7 +160,7 @@ class Task extends Model
     {
         return $this->belongsToMany(ProjectRepository::class, 'task_repositories')
             ->using(TaskRepository::class)
-            ->withPivot('id', 'primary', 'added_by', 'branch', 'pull_request_number', 'pull_request_url', 'checks_state', 'merged_at')
+            ->withPivot('id', 'primary', 'merge_order', 'added_by', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'checks_state', 'checks_failing', 'merged_at')
             ->withTimestamps()
             ->orderByDesc('task_repositories.primary')
             ->orderBy('project_repositories.full_name');
@@ -191,6 +197,11 @@ class Task extends Model
 
     public function hasFailingChecks(): bool
     {
+        // With several repositories, a failure in any of their open pull requests is the task's.
+        if ($this->leg === null && $this->open_pull_requests > 0) {
+            return $this->openLegs()->contains(fn (Task $leg) => $leg->checks_state === self::CHECKS_FAILING);
+        }
+
         return $this->hasOpenPullRequest() && $this->checks_state === self::CHECKS_FAILING;
     }
 
@@ -432,6 +443,17 @@ class Task extends Model
     /** Anyone asking for changes outweighs any number of approvals. */
     public function reviewState(): ?string
     {
+        // Review is coordinated across repositories: the task is approved only when every open pull request is.
+        if ($this->leg === null && $this->open_pull_requests > 0) {
+            $states = $this->openLegs()->map(fn (Task $leg) => $leg->reviewState());
+
+            return match (true) {
+                $states->contains(self::REVIEW_CHANGES_REQUESTED) => self::REVIEW_CHANGES_REQUESTED,
+                $states->isNotEmpty() && $states->every(fn (?string $state) => $state === self::REVIEW_APPROVED) => self::REVIEW_APPROVED,
+                default => null,
+            };
+        }
+
         $states = array_column($this->pull_request_reviews ?? [], 'state');
 
         return match (true) {
@@ -444,6 +466,12 @@ class Task extends Model
     /** @return list<string> GitHub logins, sorted because MySQL doesn't keep a JSON object's key order */
     public function reviewers(string $state): array
     {
+        if ($this->leg === null && $this->open_pull_requests > 0) {
+            $logins = $this->openLegs()->flatMap(fn (Task $leg) => $leg->reviewers($state))->unique()->sort()->values()->all();
+
+            return $logins;
+        }
+
         $logins = array_keys(array_filter($this->pull_request_reviews ?? [], fn (array $review) => $review['state'] === $state));
         sort($logins);
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreTaskRequest;
 use App\Models\Project;
 use App\Models\Task;
+use App\Models\TaskRepository;
 use App\Models\TicketSuggestion;
 use App\Models\User;
 use App\Services\Billing\Billing;
@@ -137,25 +138,48 @@ class TaskController extends Controller
      */
     private function repositoryRows(Task $task): Collection
     {
-        return $task->repositories->map(fn ($repository) => $repository->pivot->primary ? [
-            'repository' => $repository,
-            'primary' => true,
-            'branch' => $task->branch,
-            'number' => $task->pull_request_number,
-            'url' => $task->pull_request_url,
-            'checks' => $task->hasOpenPullRequest() ? $task->checks_state : null,
-            'failing' => $task->checks_failing,
-            'merged' => $task->status === Task::STATUS_MERGED,
-        ] : [
-            'repository' => $repository,
-            'primary' => false,
-            'branch' => $repository->pivot->branch,
-            'number' => $repository->pivot->pull_request_number,
-            'url' => $repository->pivot->pull_request_url,
-            'checks' => $repository->pivot->merged_at ? null : $repository->pivot->checks_state,
-            'failing' => null,
-            'merged' => $repository->pivot->merged_at !== null,
-        ])->values();
+        $legs = $task->legs();
+
+        if ($legs->count() === 1) {
+            return $task->repositories->map(fn ($repository) => [
+                'repository' => $repository,
+                'primary' => true,
+                'branch' => $task->branch,
+                'number' => $task->pull_request_number,
+                'url' => $task->pull_request_url,
+                'checks' => $task->hasOpenPullRequest() ? $task->checks_state : null,
+                'failing' => $task->checks_failing,
+                'merged' => $task->status === Task::STATUS_MERGED,
+                'closed' => $task->status === Task::STATUS_PR_CLOSED,
+                'unchanged' => false,
+                'order' => null,
+            ])->values();
+        }
+
+        // Merging stays with people, so the order is advice: each repository names the one to merge before it.
+        $waiting = $legs->filter(fn (Task $leg) => $leg->leg->status === null || $leg->leg->status === Task::STATUS_PR_OPEN)->values();
+
+        return $legs->map(function (Task $leg) use ($waiting) {
+            $place = $waiting->search(fn (Task $other) => $other->leg->id === $leg->leg->id);
+
+            return [
+                'repository' => $leg->repository,
+                'primary' => $leg->leg->primary,
+                'branch' => $leg->branch,
+                'number' => $leg->pull_request_number,
+                'url' => $leg->pull_request_url,
+                'checks' => $leg->hasOpenPullRequest() ? $leg->checks_state : null,
+                'failing' => $leg->checks_failing,
+                'merged' => $leg->leg->status === Task::STATUS_MERGED,
+                'closed' => $leg->leg->status === Task::STATUS_PR_CLOSED,
+                'unchanged' => $leg->leg->status === TaskRepository::STATUS_UNCHANGED,
+                'order' => match (true) {
+                    $place === false || $waiting->count() < 2 => null,
+                    $place === 0 => 'Merge first',
+                    default => 'Merge after '.$waiting[$place - 1]->repository->full_name,
+                },
+            ];
+        })->values();
     }
 
     /** @return array<string, mixed> */

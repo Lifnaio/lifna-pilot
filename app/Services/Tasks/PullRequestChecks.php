@@ -5,6 +5,7 @@ namespace App\Services\Tasks;
 use App\Models\Task;
 use App\Services\GitHub\GitHubApp;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -26,6 +27,9 @@ class PullRequestChecks
 
     private Task $task;
 
+    /** @var Collection<int, Task> one per repository whose pull request is open on GitHub */
+    private Collection $legs;
+
     private bool $read = false;
 
     public function __construct(private readonly GitHubApp $github) {}
@@ -33,11 +37,16 @@ class PullRequestChecks
     /** Starts a fresh reply, or returns null when the task has no open GitHub pull request. */
     public function start(Task $task): ?static
     {
-        if (! $task->hasOpenPullRequest() || ! $task->repository?->installation || $task->repository->isGitLab() || ! $this->github->isConfigured()) {
+        $legs = $this->github->isConfigured()
+            ? $task->openLegs()->filter(fn (Task $leg) => $leg->repository?->installation && ! $leg->repository->isGitLab())->values()
+            : new Collection;
+
+        if ($legs->isEmpty()) {
             return null;
         }
 
-        $this->task = $task;
+        $this->legs = $legs;
+        $this->task = $legs->first();
         $this->read = false;
 
         return $this;
@@ -46,6 +55,16 @@ class PullRequestChecks
     /** @return array<string, mixed> */
     public function definition(): array
     {
+        if ($this->legs->count() > 1) {
+            return [
+                'name' => self::TOOL,
+                'description' => 'Read the CI checks on the latest commit of this task\'s open pull requests: each check\'s result and, for failed ones, their annotations and the end of the log. Use it whenever checks fail or the team mentions CI, before working out the cause. Pass repository to read one pull request, or leave it out for all of them.',
+                'inputSchema' => ['type' => 'object', 'properties' => [
+                    'repository' => ['type' => 'string', 'enum' => $this->legs->map(fn (Task $leg) => $leg->repository->full_name)->all()],
+                ]],
+            ];
+        }
+
         return [
             'name' => self::TOOL,
             'description' => 'Read the CI checks on the latest commit of this task\'s open pull request: each check\'s result and, for failed ones, their annotations and the end of the log. Use it whenever checks fail or the team mentions CI, before working out the cause. Takes no input.',
@@ -53,10 +72,33 @@ class PullRequestChecks
         ];
     }
 
-    /** @return array{content: string, error: bool} */
-    public function run(): array
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array{content: string, error: bool}
+     */
+    public function run(array $input = []): array
     {
         $this->read = true;
+
+        if ($this->legs->count() === 1) {
+            return $this->checksOn();
+        }
+
+        $asked = $this->legs->filter(fn (Task $leg) => ! isset($input['repository']) || $leg->repository->full_name === $input['repository']);
+        $results = $asked->map(function (Task $leg) {
+            $this->task = $leg;
+
+            return ['repository' => $leg->repository->full_name, ...$this->checksOn()];
+        });
+
+        return $results->isEmpty()
+            ? ['content' => 'This task has no open pull request in that repository.', 'error' => true]
+            : ['content' => $results->map(fn (array $result) => "## {$result['repository']}\n{$result['content']}")->implode("\n\n"), 'error' => $results->every(fn (array $result) => $result['error'])];
+    }
+
+    /** @return array{content: string, error: bool} */
+    private function checksOn(): array
+    {
         $repository = $this->task->repository;
         $installationId = (int) $repository->installation->installation_id;
         $number = (int) $this->task->pull_request_number;

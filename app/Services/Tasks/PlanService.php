@@ -45,11 +45,13 @@ class PlanService
             $plan = $task->plans()->create([
                 'task_message_id' => $reply->id,
                 'version' => (int) $task->plans()->max('version') + 1,
-                'body' => trim(preg_replace('#<test_steps>.*?</test_steps>#s', '', $match[1])),
+                'body' => trim(preg_replace(['#<test_steps>.*?</test_steps>#s', '#<merge_order>.*?</merge_order>#s'], '', $match[1])),
                 'test_steps' => $steps === '' ? null : mb_substr($steps, 0, self::MAX_TEST_STEPS),
             ]);
 
-            $reply->update(['body' => trim(preg_replace(['#<plan>.*?</plan>#s', '#<test_steps>.*?</test_steps>#s'], '', (string) $reply->body))]);
+            $this->repositories->order($task, preg_match('#<merge_order>(.*?)</merge_order>#s', (string) $reply->body, $order) ? preg_split('/\R/', trim($order[1])) : []);
+
+            $reply->update(['body' => trim(preg_replace(['#<plan>.*?</plan>#s', '#<test_steps>.*?</test_steps>#s', '#<merge_order>.*?</merge_order>#s'], '', (string) $reply->body))]);
             $task->update(['status' => Task::STATUS_PLAN_READY]);
 
             return $plan;

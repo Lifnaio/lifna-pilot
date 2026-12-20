@@ -1,7 +1,9 @@
 @php
     $verdict = match (true) {
         $repositoryRows->contains(fn ($row) => $row['checks'] === \App\Models\Task::CHECKS_FAILING) => ['danger', 'A check is failing'],
-        $repositoryRows->isNotEmpty() && $repositoryRows->every(fn ($row) => $row['merged']) => ['success', 'Merged'],
+        $repositoryRows->contains(fn ($row) => $row['closed']) => ['neutral', 'Closed without merging'],
+        $repositoryRows->contains(fn ($row) => $row['merged']) && $repositoryRows->every(fn ($row) => $row['merged'] || $row['unchanged']) => ['success', 'Merged'],
+        $repositoryRows->contains(fn ($row) => $row['merged']) => ['neutral', $repositoryRows->where('merged', true)->count().' of '.$repositoryRows->where('number', '!==', null)->count().' merged'],
         $repositoryRows->isNotEmpty() && $repositoryRows->every(fn ($row) => $row['checks'] === \App\Models\Task::CHECKS_PASSING) => ['success', 'Checks passing'],
         $repositoryRows->contains(fn ($row) => $row['number'] !== null) => ['neutral', 'In review'],
         default => null,
@@ -20,6 +22,8 @@
             $gitlab = $repository->isGitLab();
             [$dot, $word] = match (true) {
                 $row['merged'] => ['success', 'Merged'],
+                $row['closed'] => ['danger', 'Closed without merging'],
+                $row['unchanged'] => ['neutral', 'No change needed'],
                 $row['checks'] === \App\Models\Task::CHECKS_FAILING => ['danger', 'Checks failing'],
                 $row['checks'] === \App\Models\Task::CHECKS_PASSING => ['success', 'Checks passing'],
                 $row['checks'] === \App\Models\Task::CHECKS_PENDING => ['running', 'Checks running'],
@@ -47,16 +51,20 @@
             @if ($row['branch'])
                 <p class="mt-0.5 truncate pl-6 font-mono text-xs text-fg-muted" title="{{ $row['branch'] }}">{{ $row['branch'] }}</p>
             @endif
+            @if ($row['order'])
+                <p class="mt-0.5 break-words pl-6 text-xs text-fg-muted" data-merge-order>{{ $row['order'] }}</p>
+            @endif
             @if ($row['checks'] === \App\Models\Task::CHECKS_FAILING)
                 {{-- The failure is shown once, here, with the two things a person can do about it. --}}
                 @if ($row['failing'])
                     <p class="mt-1 break-words pl-6 text-xs text-fg-muted">Failing: {{ $row['failing'] }}</p>
                 @endif
                 <div class="mt-2 flex flex-wrap items-center gap-2 pl-6">
-                    @if ($row['primary'] && $canFixAndPush)
+                    @if ($canFixAndPush)
                         <form method="POST" action="{{ route('projects.tasks.messages.store', [$project, $task]) }}" data-fix-with-pilot>
                             @csrf
                             <input type="hidden" name="fix_and_push" value="1">
+                            <input type="hidden" name="repository_id" value="{{ $repository->id }}">
                             <x-lifna::button size="sm" icon="lucide:wrench">Fix with Pilot</x-lifna::button>
                         </form>
                     @endif

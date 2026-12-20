@@ -45,7 +45,7 @@
                 @endif
 
                 {{-- The four states never change. Steps sit inside them, joined in the order a task meets them. --}}
-                <ol class="grid gap-3 md:grid-cols-2 xl:grid-cols-4" aria-label="Workflow steps by Pilot state" data-workflow-lanes>
+                <ol class="grid gap-3 md:grid-cols-2 2xl:grid-cols-4" aria-label="Workflow steps by Pilot state" data-workflow-lanes>
                     @foreach ($lanes as $lane)
                         <li class="rounded-card border border-line bg-surface" data-lane="{{ $lane['key'] }}">
                             <h2 class="flex items-center gap-2 border-b border-line px-3 py-2.5 text-sm font-semibold text-fg">

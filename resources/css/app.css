@@ -26,6 +26,13 @@ html[data-keyboard] .pilot-workspace-main .sticky {
 }
 
 @media (min-width: 64em) {
+    /* The details column scrolls inside itself beside the conversation, so the page never scrolls under the header. */
+    .pilot-workspace .pilot-details {
+        position: sticky;
+        top: 3.5rem;
+        height: calc(var(--pilot-vh, 100dvh) - 3.5rem);
+    }
+
     /* The details column can be closed on wide screens; the choice is remembered in this browser. */
     html[data-details-closed] .pilot-details {
         display: none;

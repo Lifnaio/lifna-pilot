@@ -2,9 +2,10 @@
     {{-- Before first paint, so a details panel the person closed doesn't flash open on every task. --}}
     <script nonce="{{ Vite::cspNonce() }}">try { if (localStorage.getItem('pilot-task-details') === 'closed') document.documentElement.setAttribute('data-details-closed', ''); } catch (e) {}</script>
     {{-- Which task, what is happening and whether it needs you: the only things above the conversation. --}}
-    <header class="flex flex-shrink-0 items-center gap-3 border-b border-line bg-surface px-4 py-2 sm:px-6" data-task-header>
+    <header class="flex-shrink-0 border-b border-line px-4 py-2 md:px-8" data-task-header>
+        <div class="mx-auto flex max-w-3xl items-center gap-3">
         <div class="min-w-0 flex-1">
-            <h1 class="line-clamp-2 break-words text-sm font-semibold leading-5 text-fg sm:text-base sm:leading-6">{{ $task->title }}</h1>
+            <h1 class="line-clamp-2 break-words text-[0.9375rem] font-semibold leading-5 text-fg lg:truncate lg:text-base lg:leading-6">{{ $task->title }}</h1>
             @include('tasks.partials.status')
         </div>
         {{-- A drawer below 64em, a column beside the conversation above it: one labelled control for each. --}}
@@ -22,10 +23,11 @@
                 <span class="h-2 w-2 rounded-full bg-danger" aria-hidden="true"></span><span class="sr-only">, a check is failing</span>
             @endif
         </button>
+        </div>
     </header>
 
     <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-task-thread tabindex="0" role="region" aria-label="Conversation">
-        <div class="mx-auto max-w-3xl space-y-6 px-4 py-5 sm:px-6">
+        <div class="mx-auto max-w-3xl space-y-5 px-4 py-5 md:px-8">
             @if ($task->isArchived())
                 <div class="flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface px-4 py-3" data-archived>
                     <iconify-icon icon="lucide:archive" class="text-lg text-fg-muted" aria-hidden="true"></iconify-icon>
@@ -66,7 +68,7 @@
     </div>
 
     @if ($canChat)
-        <div class="flex-shrink-0 border-t border-line bg-canvas px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6" data-composer-dock>
+        <div class="flex-shrink-0 bg-canvas px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-2 md:px-8" data-composer-dock>
             <div class="mx-auto max-w-3xl">
                 @include('tasks.partials.composer')
             </div>
@@ -76,7 +78,13 @@
     @endif
 
     <x-slot:aside>
-        <x-lifna::side-panel id="task-details" title="Task details" drawer width="22rem" class="pilot-details !bg-canvas">
+        <x-lifna::side-panel id="task-details" title="Task details" drawer width="22rem" class="pilot-details !bg-canvas [&>div:first-child]:bg-surface">
+            <x-slot:actions>
+                <button type="button" data-details-close class="-mr-2 hidden h-8 w-8 items-center justify-center rounded-control text-fg-muted transition-colors hover:bg-subtle hover:text-fg lg:flex">
+                    <iconify-icon icon="lucide:x" class="text-base" aria-hidden="true"></iconify-icon>
+                    <span class="sr-only">Close task details</span>
+                </button>
+            </x-slot:actions>
             @include('tasks.partials.details')
         </x-lifna::side-panel>
     </x-slot:aside>

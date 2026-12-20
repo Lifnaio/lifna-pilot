@@ -2,54 +2,52 @@
     $waiting = \App\Services\Tasks\TaskProgress::isWaiting($steps);
     $failed = collect($steps)->firstWhere('state', 'failed');
     $current = $failed ?? collect($steps)->first(fn ($step) => in_array($step['state'], ['waiting', 'current'], true));
+    $position = collect($steps)->search(fn ($step) => $step === $current);
     $timeline = ['done' => 'done', 'current' => 'current', 'waiting' => 'warning', 'failed' => 'failed', 'upcoming' => 'pending'];
+    $stateLabel = \App\Services\Tasks\TaskLifecycle::LABELS[$lifecycleState];
+    $tone = match (true) {
+        $task->hasFailingChecks() || (bool) $failed => 'danger',
+        $waiting => 'warning',
+        $lifecycleState === 'done' => 'success',
+        $lifecycleState === 'implement' => 'accent',
+        default => 'neutral',
+    };
+    // The one thing outstanding, and where in the conversation to deal with it.
+    $anchor = match (true) {
+        (bool) $openQuestions => '#questions',
+        $task->status === \App\Models\Task::STATUS_PLAN_READY => '#plan-v'.($task->latestPlan()?->version ?? 1),
+        $ticketSuggestions->isNotEmpty() => '#ticket-suggestions',
+        default => '#latest',
+    };
+    $mark = fn (string $state) => match ($state) {
+        'failed' => ['bg-danger-solid text-danger-on', 'lucide:x'],
+        'waiting' => ['bg-warning-solid text-warning-on', null],
+        default => ['bg-accent-solid text-accent-on', 'lucide:loader-circle'],
+    };
+    $holder = $attention['state']['reason'] === 'someone_else' ? $attention['state']['label'] : null;
 @endphp
 <div id="task-progress">
-    <x-lifna::card padding="p-4" data-task-state="{{ $lifecycleState }}">
-        <div class="flex items-center justify-between gap-2">
-            <h3 class="text-sm font-semibold text-fg">{{ \App\Services\Tasks\TaskLifecycle::LABELS[$lifecycleState] }}</h3>
-            @if ($waiting)
-                <x-lifna::badge tone="warning">Waiting on you</x-lifna::badge>
-            @elseif ($withSomeoneElse)
-                {{-- Who has it is in the UAT step; a name here crowded the card title. --}}
-                <x-lifna::badge tone="info">{{ $task->ticket_in_uat ? 'In UAT' : 'In review' }}</x-lifna::badge>
-            @elseif ($failed)
-                <x-lifna::badge tone="danger">Needs a retry</x-lifna::badge>
-            @else
-                <x-lifna::badge :tone="match ($task->statusTone()) { 'purple' => 'accent', default => $task->statusTone() }">{{ $task->statusLabel() }}</x-lifna::badge>
-            @endif
+    <x-task.details-card title="Pilot state" data-task-state="{{ $lifecycleState }}">
+        <x-slot:verdict><x-lifna::badge :tone="$tone">{{ $stateLabel }}</x-lifna::badge></x-slot:verdict>
+
+        <div class="px-3.5 py-3">
+            {{-- Pilot's four states, on lifna-ui's steps: each state has its own shape, and the position is spoken. --}}
+            @php($at = collect($lifecycle)->search(fn ($stage) => $stage['state'] === 'current'))
+            <x-lifna::steps label="Pilot state" data-lifecycle
+                :steps="collect($lifecycle)->pluck('label')->all()"
+                :current="$at === false ? count($lifecycle) : $at" />
         </div>
 
-        {{-- Pilot's four states, on lifna-ui's steps: each state has its own shape, and the position is spoken. --}}
-        @php($at = collect($lifecycle)->search(fn ($stage) => $stage['state'] === 'current'))
-        <x-lifna::steps class="mt-3" label="Pilot state" data-lifecycle
-            :steps="collect($lifecycle)->map(fn ($stage) => $stage['key'] === 'feedback' ? 'Feedback' : $stage['label'])->all()"
-            :current="$at === false ? count($lifecycle) : $at" />
-
-        @if ($current)
-            <div class="mt-3 border-t border-line pt-3 text-sm" data-outstanding="{{ $current['state'] }}">
-                <p @class(['font-medium', 'text-danger-fg' => $current['state'] === 'failed', 'text-fg' => $current['state'] !== 'failed'])>{{ $current['label'] }}</p>
-                @if ($current['detail'])
-                    <p class="mt-0.5 break-words text-xs text-fg-muted">{{ $current['detail'] }}</p>
-                @endif
-                @if ($current['state'] === 'waiting' && $openQuestions && $canChat)
-                    <a href="#questions" data-lifna-drawer-close class="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent-fg hover:underline">Answer {{ count($openQuestions->questions) === 1 ? 'the question' : 'the questions' }} <iconify-icon icon="lucide:arrow-right" aria-hidden="true"></iconify-icon></a>
-                @endif
-                @if ($current['state'] === 'failed' && $canChat)
-                    <form method="POST" action="{{ route('projects.tasks.retry', [$project, $task]) }}" class="mt-2">
-                        @csrf
-                        <x-lifna::button size="sm" variant="secondary" icon="lucide:rotate-ccw">Try again</x-lifna::button>
-                    </form>
-                @endif
-            </div>
-        @endif
-
-        <details class="group/steps mt-3 border-t border-line pt-2" data-workflow-steps>
-            <summary class="flex min-h-8 cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-fg-muted hover:text-fg [&::-webkit-details-marker]:hidden">
-                <iconify-icon icon="lucide:chevron-right" class="text-sm transition-transform group-open/steps:rotate-90" aria-hidden="true"></iconify-icon>
-                <span class="min-w-0 flex-1 truncate">{{ $workflowName ? 'Workflow: '.$workflowName : 'Workflow steps' }}</span>
+        <details class="group/steps border-t border-line" data-workflow-steps>
+            <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3.5 py-2 text-left [&::-webkit-details-marker]:hidden">
+                <iconify-icon icon="lucide:chevron-right" class="text-sm text-fg-muted transition-transform group-open/steps:rotate-90" aria-hidden="true"></iconify-icon>
+                <span class="min-w-0 flex-1">
+                    <span class="block truncate text-sm text-fg">{{ $current['label'] ?? 'Complete' }}</span>
+                    <span class="block truncate text-xs text-fg-muted">{{ $workflowName ?? 'Workflow steps' }}{{ $task->workflowVersion ? ' v'.$task->workflowVersion->version : '' }}</span>
+                </span>
+                <span class="flex-shrink-0 font-mono text-xs tabular-nums text-fg-muted">{{ $position === false ? count($steps) : $position + 1 }} of {{ count($steps) }}</span>
             </summary>
-            <ol class="mt-2">
+            <ol class="px-3.5 pb-3 pl-10">
                 @foreach ($steps as $step)
                     <x-lifna::timeline-item :status="$timeline[$step['state']] ?? 'pending'" :last="$loop->last" :time="$step['at']?->diffForHumans(short: true, syntax: \Carbon\CarbonInterface::DIFF_ABSOLUTE)"
                         :label="match ($step['state']) { 'waiting' => 'Waiting on you', 'failed' => 'Failed', 'done' => 'Done', 'current' => 'In progress', default => 'Not started' }">
@@ -67,5 +65,40 @@
                 @endforeach
             </ol>
         </details>
-    </x-lifna::card>
+
+        <div class="flex items-center gap-2.5 border-t border-line px-3.5 py-2.5" data-outstanding="{{ $current['state'] ?? 'none' }}">
+            @if ($current && (in_array($current['state'], ['waiting', 'failed'], true) || $attention['mine']) && ! $holder)
+                @php([$markClass, $markIcon] = $mark($current['state'] === 'failed' ? 'failed' : 'waiting'))
+                <span class="relative flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full {{ $markClass }}" aria-hidden="true">
+                    @if ($markIcon)<iconify-icon icon="{{ $markIcon }}" class="text-xs"></iconify-icon>@else<span class="text-xs font-bold leading-none">!</span>@endif
+                </span>
+                <div class="min-w-0 flex-1">
+                    <p class="text-sm font-medium text-fg">{{ $current['label'] }}</p>
+                    @if ($current['detail'])
+                        <p class="break-words text-xs text-fg-muted">{{ $current['detail'] }}</p>
+                    @endif
+                </div>
+                @if ($current['state'] === 'failed' && $canChat)
+                    <form method="POST" action="{{ route('projects.tasks.retry', [$project, $task]) }}">
+                        @csrf
+                        <x-lifna::button size="sm" variant="secondary" icon="lucide:rotate-ccw" class="max-sm:h-10">Try again</x-lifna::button>
+                    </form>
+                @else
+                    <x-lifna::button size="sm" variant="secondary" :href="$anchor" data-lifna-drawer-close class="max-sm:h-10">Open</x-lifna::button>
+                @endif
+            @else
+                <p class="min-w-0 flex-1 text-xs text-fg-muted">
+                    @if ($holder)
+                        {{ \Illuminate\Support\Str::before($holder, ' · ') }}{{ \Illuminate\Support\Str::contains($holder, ' · ') ? ', '.\Illuminate\Support\Str::after($holder, ' · ') : '' }}. Nothing needs you.
+                    @elseif ($lifecycleState === 'done')
+                        Delivered. Nothing is outstanding.
+                    @elseif ($attention['state']['group'] === \App\Services\Tasks\TaskAttention::WORKING)
+                        Pilot is working. Nothing needs you.
+                    @else
+                        {{ $current['label'] ?? 'Nothing needs you right now.' }}{{ ($current['detail'] ?? null) ? ': '.lcfirst($current['detail']) : '' }}
+                    @endif
+                </p>
+            @endif
+        </div>
+    </x-task.details-card>
 </div>

@@ -49,7 +49,7 @@ test('the task chat shows the photo of whoever wrote each message', function () 
 
     $this->actingAs($unlinked)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
-        ->assertSeeInOrder(['id="task-chat"', linkedPhoto(), 'Started it'], false)
+        ->assertSeeInOrder(['id="task-chat"', linkedPhoto(), 'Owner'], false)
         ->assertSeeInOrder([linkedPhoto(), 'From Sam', 'data-task-people'], false);
 
     // Each message carries the photo twice, beside it on wide screens and inline on phones, and the people card has it once.

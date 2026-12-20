@@ -1,30 +1,32 @@
 @php
-    // One line under the title: what is happening and whether it needs this person. Nothing else repeats it.
+    // One line under the title, as designed: who holds the task, then what they are doing. Nothing else repeats it;
+    // the ticket and repositories are in the task details.
     $reason = $attention['state']['reason'];
+    $group = $attention['state']['group'];
     $tone = match (true) {
         $task->isArchived() => 'neutral',
         in_array($reason, ['failed', 'checks'], true) => 'danger',
         $attention['mine'] => 'warning',
-        $attention['state']['group'] === \App\Services\Tasks\TaskAttention::WORKING => 'running',
-        $attention['state']['group'] === \App\Services\Tasks\TaskAttention::DONE => 'success',
+        $group === \App\Services\Tasks\TaskAttention::WORKING => 'running',
+        $group === \App\Services\Tasks\TaskAttention::DONE => 'success',
         default => 'neutral',
     };
-    $label = match (true) {
+    $holder = match (true) {
         $task->isArchived() => 'Archived',
+        $task->isWaitingForPickup() => 'Waiting to be picked up',
+        $attention['mine'] => 'Needs you',
+        $reason === 'someone_else' => \Illuminate\Support\Str::before($attention['state']['label'], ' · '),
+        $group === \App\Services\Tasks\TaskAttention::WORKING => 'Pilot is working',
+        $group === \App\Services\Tasks\TaskAttention::DONE => 'Done',
+        default => 'Waiting',
+    };
+    $label = match (true) {
         $task->isWaitingForPickup() => $task->statusLabel(),
+        $reason === 'someone_else' => \Illuminate\Support\Str::contains($attention['state']['label'], ' · ') ? \Illuminate\Support\Str::after($attention['state']['label'], ' · ') : ($task->ticket_in_uat ? 'testing' : ''),
         default => $attention['state']['label'],
     };
 @endphp
-<p id="task-status" class="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted" data-task-status-line="{{ $reason }}">
-    <span class="inline-flex items-center gap-1.5 font-medium text-fg">
-        <x-lifna::status-dot :tone="$tone" :pulse="$tone === 'running'" aria-hidden="true" />
-        {{ $label }}
-    </span>
-    @if ($attention['mine'] && ! $task->isArchived())
-        <span>Needs you</span>
-    @endif
-    @if ($task->ticketRef())
-        <span class="font-mono">{{ $task->ticketRef() }}</span>
-    @endif
-    <span class="min-w-0 truncate font-mono max-sm:hidden">{{ $task->repository?->full_name ?? 'No repository' }}@if ($repositories->count() > 1) +{{ $repositories->count() - 1 }}@endif</span>
+<p id="task-status" class="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-fg-muted lg:text-sm" data-task-status-line="{{ $reason }}" role="status">
+    <x-lifna::status-dot :tone="$tone" :pulse="$tone === 'running'" aria-hidden="true" />
+    <span class="min-w-0 truncate"><span class="font-medium text-fg">{{ $holder }}</span>@if (filled($label) && $label !== $holder) · {{ \Illuminate\Support\Str::lcfirst($label) }}@endif</span>
 </p>

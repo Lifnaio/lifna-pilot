@@ -73,3 +73,10 @@ export function initSubmitOnChange() {
         if (field?.form) field.form.requestSubmit();
     });
 }
+
+// Search or jump to: a team switch is a POST, so the palette's action submits that team's hidden form.
+document.addEventListener('lifna:command', (event) => {
+    const action = event.detail?.action ?? '';
+    if (!action.startsWith('switch-team:')) return;
+    document.querySelector(`form[data-switch-team="${action.slice(12)}"]`)?.requestSubmit();
+});

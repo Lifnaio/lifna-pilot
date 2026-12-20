@@ -40,7 +40,7 @@ test('the owner adds a teammate, who is emailed and shown on the task', function
 
     $this->actingAs($people['priya'])->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
-        ->assertSee('Working on it too')
+        ->assertSee('On the task')
         ->assertSee('Take yourself off this task');
 });
 
@@ -213,7 +213,7 @@ test('someone who leaves the team drops off the task', function () {
     $project->organisation->members()->detach($people['priya']->id);
 
     expect($task->involves($people['priya']))->toBeFalse();
-    $this->actingAs($people['sam'])->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('Working on it too');
+    $this->actingAs($people['sam'])->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('On the task');
 });
 
 test('shared tasks are marked in the sidebar, on the project page and on the overview', function () {

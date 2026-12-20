@@ -10,7 +10,7 @@
     $activityTitle = fn (string $source, ?string $text) => new \Illuminate\Support\HtmlString('<span class="font-medium text-fg">'.e($source).'</span> '.e(Str::limit(Str::squish(strip_tags($markdown($text))), 90)));
     $latestId = $messages->last()?->id;
 @endphp
-<div id="task-chat" data-poll-url="{{ $pending ? route('projects.tasks.messages', [$project, $task]) : '' }}" class="space-y-6">
+<div id="task-chat" data-poll-url="{{ $pending ? route('projects.tasks.messages', [$project, $task]) : '' }}" class="space-y-5">
     @php($opening = app(\App\Services\Tasks\TaskDescription::class)->present($task))
     <x-task.message :author="$task->planned_ahead_at ? 'Planned ahead overnight' : ($task->creator?->name ?? 'A former member')" :user="$task->planned_ahead_at ? null : $task->creator" :time="$ago($task->created_at)">
         @if ($task->planned_ahead_at || $task->isImported())
@@ -81,7 +81,7 @@
                 @endif
             </x-task.message>
         @else
-            <x-task.message author="Pilot agent" icon="lucide:sparkles" tone="pilot" :time="$ago($message->created_at)" :id="$loop->last ? 'latest' : null" class="scroll-mt-4">
+            <x-task.message author="Lifna Pilot" pilot :time="$ago($message->created_at)" :id="$loop->last ? 'latest' : null" class="scroll-mt-4">
                 @if ($message->isPending())
                     <p class="inline-flex items-center gap-2 text-fg-muted" role="status" data-agent-working>
                         <iconify-icon icon="lucide:loader-circle" class="text-base text-accent motion-safe:animate-spin" aria-hidden="true"></iconify-icon> {{ match (true) {
@@ -131,24 +131,22 @@
                     @if ($message->questions)
                         @include('tasks.partials.questions')
                     @endif
-                    @if ($plan = $plans->get($message->id))
-                        @include('tasks.partials.plan', ['plan' => $plan, 'isLatest' => $plan->id === $latestPlanId])
-                    @endif
                     @if ($jiraComment = $jiraComments->get($message->id))
                         @include('tasks.partials.jira-comment', ['comment' => $jiraComment])
                     @endif
-                    @if ($canSeeSpend && $message->model)
-                        <p class="mt-1.5 font-mono text-2xs text-fg-subtle" data-message-spend>{{ $message->model }} · {{ number_format($message->input_tokens + $message->cache_read_tokens + $message->cache_write_tokens) }} in ({{ number_format($message->cache_read_tokens) }} from cache{{ $message->cache_write_tokens ? ', '.number_format($message->cache_write_tokens).' cached for next time' : '' }}) · {{ number_format($message->output_tokens) }} out · ~{{ \App\Services\Reports\AiCurrency::format($message->estimatedCost(), 4) }}@if ($message->helperRuns->isNotEmpty()) · {{ trans_choice('{1} :count helper|[2,*] :count helpers', $message->helperRuns->count()) }} on {{ $message->helperRuns->first()->model }} ~{{ \App\Services\Reports\AiCurrency::format($message->helperRuns->sum(fn ($run) => $run->estimatedCost()), 4) }}@endif</p>
-                    @endif
                 @endif
             </x-task.message>
+            {{-- A plan spans the conversation's full width, as designed, rather than sitting in the message's indent. --}}
+            @if ($plan = $plans->get($message->id))
+                @include('tasks.partials.plan', ['plan' => $plan, 'isLatest' => $plan->id === $latestPlanId])
+            @endif
         @endif
     @endforeach
     @foreach ($pendingNotes as $note)
         @include('tasks.partials.note')
     @endforeach
     @if ($ticketSuggestions->isNotEmpty())
-        <div id="ticket-suggestions" class="scroll-mt-4 space-y-3 sm:pl-11">
+        <div id="ticket-suggestions" class="scroll-mt-4 space-y-3">
             @include('tasks.partials.ticket-suggestions')
         </div>
     @endif
@@ -156,7 +154,7 @@
     @php($latestMessage = $messages->last())
     @if ($canChat && ! $openQuestions && $latestMessage?->role === TaskMessage::ROLE_ASSISTANT && $latestMessage->status === TaskMessage::STATUS_COMPLETE && $latestMessage->suggested_replies)
         {{-- Clicking a suggestion only fills the chat box, so the person can change it before sending. --}}
-        <div class="flex flex-wrap gap-2 sm:pl-11" data-suggested-replies>
+        <div class="flex flex-wrap gap-2" data-suggested-replies>
             <span class="sr-only">Suggested replies</span>
             @foreach ($latestMessage->suggested_replies as $suggestion)
                 <button type="button" data-suggested-reply="{{ $suggestion }}" class="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-control border border-line-strong bg-surface px-2.5 py-1 text-left text-xs font-medium text-fg-muted shadow-surface hover:bg-subtle hover:text-fg">

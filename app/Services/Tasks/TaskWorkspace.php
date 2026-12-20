@@ -82,7 +82,7 @@ class TaskWorkspace
             ->when(filled($search), fn (Builder $query) => $query->where(fn (Builder $match) => $match
                 ->where('title', 'like', '%'.addcslashes((string) $search, '%_\\').'%')
                 ->orWhere('external_id', 'like', '%'.addcslashes((string) $search, '%_\\').'%')))
-            ->with('latestMessage:id,task_id,role,status', 'repository:id,project_id,full_name,provider')
+            ->with('latestMessage:id,task_id,role,status', 'planReviewer:id,name', 'repository:id,project_id,full_name,provider')
             ->withSharedCount()
             ->latest('updated_at')
             ->limit($limit)
@@ -112,12 +112,14 @@ class TaskWorkspace
         if ($scope === self::COMPLETED) {
             $groups = [['key' => 'done', 'title' => 'Completed', 'items' => $shown->values()]];
         } else {
-            [$held, $rest] = $shown->partition(fn (array $item) => $item['state']['reason'] === 'someone_else');
+            // Three holders, as designed: this person, Pilot, or anyone else (a teammate, a tester, a reviewer on GitHub).
+            // Each row's own label says what it is waiting for, so the group heading doesn't have to.
+            [$mine, $rest] = $shown->partition(fn (array $item) => $item['mine'] && $item['state']['reason'] !== 'someone_else');
+            [$working, $others] = $rest->partition(fn (array $item) => $item['state']['reason'] !== 'someone_else' && $item['state']['group'] === TaskAttention::WORKING);
             $groups = [
-                ['key' => 'you', 'title' => 'Needs you', 'items' => $rest->where('mine', true)->values()],
-                ['key' => 'pilot', 'title' => 'Pilot is working', 'items' => $rest->where('mine', false)->filter(fn (array $item) => $item['state']['group'] === TaskAttention::WORKING)->values()],
-                ['key' => 'waiting', 'title' => 'Waiting', 'items' => $rest->where('mine', false)->reject(fn (array $item) => $item['state']['group'] === TaskAttention::WORKING)->values()],
-                ['key' => 'others', 'title' => 'With someone else', 'items' => $held->values()],
+                ['key' => 'you', 'title' => 'Needs you', 'items' => $mine->values()],
+                ['key' => 'pilot', 'title' => 'Pilot is working', 'items' => $working->values()],
+                ['key' => 'others', 'title' => 'With someone else', 'items' => $others->values()],
             ];
         }
 

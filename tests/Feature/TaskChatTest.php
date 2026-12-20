@@ -569,9 +569,9 @@ test('a tagged plan in a reply becomes plan v1 waiting for approval', function (
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('Plan v1')
-        ->assertSee('Waiting for approval')
+        ->assertSee('Awaiting approval')
         ->assertSee('Approve plan')
-        ->assertSee('Plan ready for review');
+        ->assertSee('plan to review');
 });
 
 test('approving a plan records who approved which version', function () {
@@ -1134,7 +1134,8 @@ test('the progress panel follows a task from planning to an open pull request', 
     $task = Task::sole();
 
     $this->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSeeInOrder(['id="task-progress"', 'Waiting on you', 'data-lifecycle', 'Plan', 'Implement', 'Feedback', 'Done', 'The agent has questions. Reply to carry on.', 'data-workflow-steps', 'Plan review', 'Building', 'Pull request', 'UAT sign-off', 'Merged'], false);
+        ->assertSeeInOrder(['id="task-progress"', 'data-lifecycle', 'Plan', 'Implement', 'Awaiting feedback', 'Done', 'data-workflow-steps', 'Plan review', 'Building', 'Pull request', 'UAT sign-off', 'Merged', 'data-outstanding', 'The agent has questions. Reply to carry on.'], false)
+        ->assertSee('Waiting on you');
 });
 
 test('the progress panel shows a plan waiting for review, then the revision', function () {
@@ -1175,7 +1176,7 @@ test('a change that stopped part way shows as failed with Try again, instead of 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('Building failed')
         ->assertSee('Pilot stopped before the change was finished. Try again.')
-        ->assertSee('Needs a retry');
+        ->assertSee('build failed, try again');
 
     expect($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
 

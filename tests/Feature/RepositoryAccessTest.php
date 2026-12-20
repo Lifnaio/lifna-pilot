@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\User;
+use App\Notifications\PlanReviewRequestedNotification;
 use App\Notifications\TaskAccessRequestedNotification;
 use App\Notifications\TaskNeedsYouNotification;
 use App\Notifications\TaskReviewRestrictedNotification;
@@ -192,7 +193,7 @@ test('someone invited to a task they can\'t open sees only who invited them, and
     $task->update(['external_key' => 'PIL-431']);
 
     // The person adding them is told before they try, and the invitation email names nothing.
-    $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Sam Dev (no access to every repository)');
+    $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))->assertSeeInOrder(['data-add-person', 'Sam Dev', 'No access to every repository'], false);
     $this->post(route('projects.tasks.collaborators.store', [$project, $task]), ['user_id' => $sam->id])
         ->assertSessionHas('status', fn (string $status) => str_contains($status, 'GitHub says they can\'t read every repository'));
 
@@ -562,4 +563,50 @@ test('background work sees every task, and the viewer never carries over from a 
         ->and(ProjectRepository::pluck('full_name')->all())->toBe(['acme/shop'])
         ->and(RepositoryAccess::unrestricted(fn () => Task::count()))->toBe(1);
     RepositoryAccess::actAs(null);
+});
+
+test('a plan can be sent for review only to an approver who can read every repository, who is then asked and emailed', function () {
+    [$alex, $sam, , $organisation, $project, $shop, $payments] = accessTeam();
+    $organisation->members()->updateExistingPivot($sam->id, ['approves_plans' => true]);
+    Notification::fake();
+    $both = accessTask($project, $shop, $alex, 'Split the invoice', [$payments]);
+    $plan = $both->plans()->create(['version' => 1, 'body' => "Summary.\n\n## Steps\n1. One", 'status' => 'proposed', 'task_message_id' => $both->messages()->create(['role' => 'assistant', 'status' => 'complete', 'body' => 'Here is a plan.'])->id]);
+
+    // Sam can't read payments: offered, but greyed with the reason, and refused on the server.
+    $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $both]))
+        ->assertSee('Who should review plan v1?')->assertSee('No access to acme/payments');
+    $this->post(route('projects.tasks.plans.reviewer', [$project, $both, $plan]), ['reviewer_id' => $sam->id])->assertSessionHas('error');
+    expect($both->fresh()->plan_reviewer_id)->toBeNull();
+
+    $shopOnly = accessTask($project, $shop, $alex, 'Fix the basket');
+    $plan = $shopOnly->plans()->create(['version' => 1, 'body' => 'Summary.', 'status' => 'proposed', 'task_message_id' => $shopOnly->messages()->create(['role' => 'assistant', 'status' => 'complete', 'body' => 'Here is a plan.'])->id]);
+    $this->post(route('projects.tasks.plans.reviewer', [$project, $shopOnly, $plan]), ['reviewer_id' => $sam->id])->assertSessionHas('status');
+
+    expect($shopOnly->fresh()->plan_reviewer_id)->toBe($sam->id)
+        ->and($shopOnly->collaborators()->whereKey($sam->id)->exists())->toBeTrue()
+        ->and(AuditEvent::where('action', 'task.plan_review_requested')->sole()->metadata)->toMatchArray(['reviewer_id' => $sam->id, 'version' => 1]);
+    Notification::assertSentTo($sam, PlanReviewRequestedNotification::class);
+
+    // It needs Sam now; for Alex it is with Sam, though Alex may still approve it.
+    $samView = app(TaskAttention::class)->forUser($sam, collect([$shopOnly->fresh()->load('planReviewer')]))->first();
+    $alexView = app(TaskAttention::class)->forUser($alex, collect([$shopOnly->fresh()->load('planReviewer')]))->first();
+    expect($samView['mine'])->toBeTrue()->and($samView['state']['label'])->toBe('Plan to review')
+        ->and($alexView['mine'])->toBeFalse()->and($alexView['state']['label'])->toBe('With Sam Dev · reviewing the plan');
+    $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $shopOnly]))
+        ->assertSee('With Sam Dev')->assertSee('reviewing the plan')->assertSee('Sam Dev can approve this version or ask for changes.');
+
+    // Deciding the plan ends the request.
+    $this->actingAs($sam)->post(route('projects.tasks.plans.approve', [$project, $shopOnly, $plan]));
+    expect($shopOnly->fresh()->plan_reviewer_id)->toBeNull();
+});
+
+test('a plan reviewer from another team is refused like a stranger', function () {
+    [$alex, , , , $project, $shop] = accessTeam();
+    [$otherAlex] = accessTeam();
+    $task = accessTask($project, $shop, $alex, 'Fix the basket');
+    $plan = $task->plans()->create(['version' => 1, 'body' => 'Summary.', 'status' => 'proposed']);
+
+    $this->actingAs($alex)->post(route('projects.tasks.plans.reviewer', [$project, $task, $plan]), ['reviewer_id' => $otherAlex->id])
+        ->assertSessionHas('error', 'That person can\'t approve plans on this team.');
+    expect($task->fresh()->plan_reviewer_id)->toBeNull();
 });

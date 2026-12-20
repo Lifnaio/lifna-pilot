@@ -14,6 +14,7 @@ use App\Services\Jira\JiraFollowThrough;
 use App\Services\Jira\JiraTicketStatus;
 use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\OvernightPlanner;
+use App\Services\Tasks\PlanReviewers;
 use App\Services\Tasks\PlanService;
 use App\Services\Tasks\PullRequestSync;
 use App\Services\Tasks\TaskAttention;
@@ -195,7 +196,7 @@ class TaskController extends Controller
         $messages = $task->messages()->with('user:id,name,github_user_id', 'images', 'helperRuns')->get();
         $notes = $task->notes()->with('author:id,name,github_user_id')->get();
 
-        $task->load('creator:id,name,github_user_id', 'repository', 'repositories', 'latestMessage', 'workflowVersion.workflow:id,name');
+        $task->load('creator:id,name,github_user_id', 'repository', 'repositories', 'latestMessage', 'workflowVersion.workflow:id,name', 'planReviewer:id,name');
         $task->setRelation('project', $project);
 
         return [
@@ -233,6 +234,9 @@ class TaskController extends Controller
             'canFixAndPush' => ! $task->isWaitingForPickup() && $request->user()->can('chat', $task) && $this->tasks->canFixAndPush($task, $request->user()),
             'plans' => $task->plans()->with('decider:id,name')->get()->keyBy('task_message_id'),
             'latestPlanId' => $task->latestPlan()?->id,
+            // Only shown while a plan waits for approval and nobody has been asked yet.
+            'reviewCandidates' => $task->status === Task::STATUS_PLAN_READY && $task->plan_reviewer_id === null && ! $task->isWaitingForPickup() && $request->user()->can('approvePlan', $project)
+                ? app(PlanReviewers::class)->candidates($task, $request->user()) : collect(),
             'conflictMessageId' => $this->conflicts->openNotice($task, $messages),
             'jiraComments' => $task->jiraComments()->with('poster:id,name')->get()->keyBy('task_message_id'),
             'steps' => $this->progress->steps($task, $request->user()),

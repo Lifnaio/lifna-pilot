@@ -38,6 +38,8 @@ class PlanService
             // A new plan replaces any earlier one, so an old approval can never apply to new content.
             $task->plans()->whereIn('status', [TaskPlan::STATUS_PROPOSED, TaskPlan::STATUS_APPROVED])
                 ->update(['status' => TaskPlan::STATUS_SUPERSEDED]);
+            // A review was asked for one version; the new one is anyone's again.
+            $task->update(['plan_reviewer_id' => null]);
 
             // Test steps may sit inside the plan or just after it; either way they are approved with it.
             $steps = preg_match('#<test_steps>(.*?)</test_steps>#s', (string) $reply->body, $stepsMatch) ? trim($stepsMatch[1]) : '';
@@ -163,6 +165,7 @@ class PlanService
             }
 
             $plan->update(['status' => TaskPlan::STATUS_APPROVED, 'decided_by' => $actor?->id, 'decided_at' => now(), 'decision_note' => $note]);
+            $task->update(['plan_reviewer_id' => null]);
             $this->audit->record($task->project->organisation, $actor, $actor ? 'task.plan_approved' : 'task.plan_approved_automatically', $plan, array_filter(['task_id' => $task->id, 'version' => $plan->version, 'reason' => $note]));
 
             // Investigation only: the approved plan is what was asked for, so nothing is built.
@@ -196,7 +199,7 @@ class PlanService
         DB::transaction(function () use ($plan, $actor, $note): void {
             $plan = $this->lockedLatest($plan);
             $plan->update(['status' => TaskPlan::STATUS_CHANGES_REQUESTED, 'decided_by' => $actor->id, 'decided_at' => now(), 'decision_note' => $note]);
-            $plan->task->update(['status' => Task::STATUS_PLANNING]);
+            $plan->task->update(['status' => Task::STATUS_PLANNING, 'plan_reviewer_id' => null]);
             $this->audit->record($plan->task->project->organisation, $actor, 'task.plan_changes_requested', $plan, ['task_id' => $plan->task_id, 'version' => $plan->version]);
         });
 

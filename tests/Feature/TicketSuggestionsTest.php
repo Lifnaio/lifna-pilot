@@ -74,9 +74,9 @@ test('reaching a stage suggests the ticket update instead of sending it', functi
     config()->set('services.github.app_id', null);
     $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
         ->assertSee('data-ticket-suggestion="'.$suggestion->id.'"', false)
-        ->assertSee('Update SHOP-12?')
-        ->assertSee('Nothing changes in Jira until you accept.')
-        ->assertSeeInOrder(['Accept', 'Change', 'Decline']);
+        ->assertSee('Update SHOP-12 in Jira?')
+        ->assertSee('Nothing changes in Jira until you accept')
+        ->assertSeeInOrder(['Accept', 'Change', 'Leave it as it is']);
     expect($task->refresh()->status)->toBe(Task::STATUS_PLANNING);
 });
 
@@ -164,7 +164,7 @@ test('only people who can start tasks in the team answer a suggestion, and never
     $this->actingAs($viewer)->post(route('projects.tasks.ticket-suggestions.accept', [$project, $task, $suggestion]))->assertForbidden();
     config()->set('services.github.app_id', null);
     $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()
-        ->assertSee('Update SHOP-12?')->assertDontSee('data-suggestion-accept', false);
+        ->assertSee('Update SHOP-12 in Jira?')->assertDontSee('data-suggestion-accept', false);
 
     // Someone from another team gets nothing, by their own URL or by borrowing this team's.
     [$rival, , $theirProject, $theirTask] = suggestTeam(name: 'rival/secret');

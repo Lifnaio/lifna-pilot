@@ -161,7 +161,7 @@ test('the sidebar puts tasks that need me first, says why, and counts them on th
         ->assertSeeInOrder(['data-task-group="you"', 'Add VAT', 'Plan to review', 'data-task-group="pilot"'], false)
         ->assertSeeInOrder(['data-task-group="you"', 'Fix the basket', 'Questions to answer', 'data-task-group="pilot"'], false)
         ->assertSeeInOrder(['data-task-group="you"', 'Gift wrap', 'Approved, ready to merge', 'data-task-group="pilot"'], false)
-        ->assertSeeInOrder(['Pilot is working', 'Speed up search', 'Writing the change', 'Waiting', 'Tidy footer', 'In review, #8'])
+        ->assertSeeInOrder(['Pilot is working', 'Speed up search', 'Writing the change', 'With someone else', 'Tidy footer', 'In review, #8'])
         ->assertSee('aria-label="3 tasks need you"', false)
         ->assertDontSee('Old work')
         ->getContent();
@@ -329,7 +329,7 @@ test('people added to a task see it under Needs you and are emailed too, but not
 
     $this->actingAs($client)->get(route('projects.show', [$project, 'scope' => 'all']))
         ->assertSee('aria-label="1 task needs you"', false)
-        ->assertSeeInOrder(['data-task-group="you"', 'Fix the basket', 'Questions to answer', 'data-task-group="waiting"', 'Not shared'], false)
+        ->assertSeeInOrder(['data-task-group="you"', 'Fix the basket', 'Questions to answer', 'data-task-group="others"', 'Not shared'], false)
         ->assertSee('data-shared-task', false);
 
     $emails = app(AttentionEmails::class);

@@ -95,6 +95,11 @@ class TaskAttention
                 $state = $this->state(self::IN_REVIEW, 'someone_else', $task->ticket_in_uat ? "In UAT with {$holder}" : "With {$holder}", 'lucide:user-round');
             }
 
+            // A plan someone was asked to review is theirs; for everyone else it is with them, though approvers may still approve.
+            if ($state['reason'] === 'plan' && $task->plan_reviewer_id !== null && $task->plan_reviewer_id !== $user->id) {
+                $state = $this->state(self::IN_REVIEW, 'someone_else', 'With '.($task->planReviewer?->name ?? 'a reviewer').' · reviewing the plan', 'lucide:user-round');
+            }
+
             $mine = $state['group'] === self::NEEDS_YOU && $this->canAct($user, $task, $state['reason'], $abilities);
 
             return ['task' => $task, 'state' => $state, 'mine' => $mine];

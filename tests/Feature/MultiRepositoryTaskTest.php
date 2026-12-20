@@ -334,7 +334,7 @@ test('a failing check in one repository shows there with its own Fix with Pilot'
 
     $page->assertSee('data-task-repository="'.$repositories['api']->id.'" data-checks="failing"', false)
         ->assertSee('data-task-repository="'.$repositories['shop']->id.'" data-checks="passing"', false)
-        ->assertSee('Failing: tests');
+        ->assertSeeText('Failing: tests');
     expect(substr_count($page->getContent(), 'data-fix-with-pilot'))->toBe(1);
 
     legsClaude(legsText('Looking.'));

@@ -38,19 +38,9 @@
                     </a>
                 </x-slot:start>
                 <x-slot:end>
-                    @if ($currentOrganisation)
-                        <x-lifna::dropdown id="team-switcher" align="right" width="lg" class="max-sm:hidden">
-                            <x-slot:trigger>
-                                <button type="button" id="team-switcher-button" data-lifna-menu-button aria-haspopup="menu" aria-expanded="false" aria-controls="team-switcher-menu"
-                                    class="flex h-8 max-w-[14rem] items-center gap-2 rounded-control px-2 text-sm font-medium text-fg transition-colors hover:bg-subtle" title="{{ $currentOrganisation->name }}">
-                                    <iconify-icon icon="{{ $currentOrganisation->personal ? 'lucide:user-round' : 'lucide:building-2' }}" class="text-base text-fg-muted" aria-hidden="true"></iconify-icon>
-                                    <span class="truncate"><span class="sr-only">Team: </span>{{ $currentOrganisation->name }}</span>
-                                    <iconify-icon icon="lucide:chevrons-up-down" class="text-sm text-fg-muted" aria-hidden="true"></iconify-icon>
-                                </button>
-                            </x-slot:trigger>
-                            @include('components.layouts.partials.teams', ['prefix' => 'header'])
-                        </x-lifna::dropdown>
-                    @endif
+                    {{-- Search or jump to: tasks, places and teams in one list, as designed. ⌘K or Ctrl+K opens it anywhere. --}}
+                    <x-lifna::command-trigger for="pilot-command" class="!w-56 max-xl:hidden" />
+                    <x-lifna::command-trigger for="pilot-command" variant="icon" class="xl:hidden" />
                     <x-lifna::dropdown id="needs-you" align="right" width="xl">
                         <x-slot:trigger>
                             <button type="button" id="needs-you-button" data-lifna-menu-button aria-haspopup="menu" aria-expanded="false" aria-controls="needs-you-menu"
@@ -75,10 +65,6 @@
                             <x-lifna::dropdown-item :href="route('settings.account').'#emails'" icon="lucide:mail">Email notifications</x-lifna::dropdown-item>
                         </x-slot:footer>
                     </x-lifna::dropdown>
-                    <a href="{{ route('help.index') }}" class="flex h-10 w-10 items-center justify-center rounded-control text-fg-muted transition-colors hover:bg-subtle hover:text-fg lg:h-8 lg:w-8" @if (request()->routeIs('help.*', 'support.*')) aria-current="page" @endif>
-                        <iconify-icon icon="lucide:life-buoy" class="text-base" aria-hidden="true"></iconify-icon>
-                        <span class="sr-only">Help and support</span>
-                    </a>
                 </x-slot:end>
             </x-lifna::app-header>
         </x-slot:header>
@@ -97,7 +83,7 @@
                         <x-lifna::nav-toggle for="sidebar" action="collapse" />
                     </div>
                     <form method="GET" action="{{ route('tasks.index') }}" role="search" aria-label="Search tasks" data-sidebar-hide class="space-y-2">
-                        <x-lifna::search-input name="q" placeholder="Search tasks" aria-label="Search tasks" />
+                        <x-lifna::search-input name="q" label="Search tasks" />
                     </form>
                     <form method="GET" action="{{ url()->current() }}" data-sidebar-hide data-task-scope>
                         <label for="task-scope" class="sr-only">Show</label>
@@ -113,7 +99,7 @@
 
                 <div data-sidebar-tasks>
                     @forelse ($sidebar['groups'] as $group)
-                        <x-lifna::task-group :title="$group['title']" :count="$group['items']->count()" :open="$group['key'] !== 'others' || $group['items']->contains(fn ($held) => $currentTask?->is($held['task']))"
+                        <x-lifna::task-group :title="$group['title']" :count="$group['items']->count()" :open="true"
                             data-task-group="{{ $group['key'] }}">
                             @foreach ($group['items'] as $item)
                                 <x-sidebar.task :item="$item" :current="$currentTask" />
@@ -136,10 +122,9 @@
 
                 <x-slot:footer class="!block !p-0">
                     <nav aria-label="Workspace" class="space-y-px px-3 py-2" data-sidebar-secondary>
-                        <x-lifna::nav-item :href="route('dashboard')" icon="lucide:layout-dashboard" :active="request()->routeIs('dashboard*')">Overview</x-lifna::nav-item>
                         <x-lifna::nav-item :href="route('tasks.index', ['scope' => 'all'])" icon="lucide:list-checks" :active="request()->routeIs('tasks.index')">All tasks</x-lifna::nav-item>
-                        <x-lifna::nav-item :href="route('repositories.index')" icon="lucide:git-branch" :active="request()->routeIs('repositories.*', 'projects.*') && ! $currentTask && ! request()->routeIs('projects.tasks.*')">Repositories</x-lifna::nav-item>
                         <x-lifna::nav-item :href="route('settings.workflows')" icon="lucide:workflow" :active="request()->routeIs('settings.workflows*')">Workflows</x-lifna::nav-item>
+                        <x-lifna::nav-item :href="route('repositories.index')" icon="lucide:folder-git-2" :active="request()->routeIs('repositories.*', 'projects.*') && ! $currentTask && ! request()->routeIs('projects.tasks.*')">Repositories</x-lifna::nav-item>
                         <x-lifna::nav-item :href="route('members.index')" icon="lucide:settings" :active="request()->routeIs('members.*', 'settings.*', 'reports.*') && ! request()->routeIs('settings.workflows*', 'settings.account*')">Settings</x-lifna::nav-item>
                         @if ($me->isSuperAdmin())
                             <x-lifna::nav-item :href="route('admin.overview')" icon="lucide:shield-check" :active="request()->routeIs('admin.*')">Super admin</x-lifna::nav-item>
@@ -163,10 +148,9 @@
                             <x-lifna::dropdown-item :href="route('help.index')" icon="lucide:life-buoy">Help and support</x-lifna::dropdown-item>
                             <x-lifna::dropdown-item :href="route('privacy')" icon="lucide:shield">Privacy</x-lifna::dropdown-item>
                             @if ($currentOrganisation)
-                                <div class="sm:hidden">
-                                    <x-lifna::dropdown-separator />
-                                    @include('components.layouts.partials.teams', ['prefix' => 'account'])
-                                </div>
+                                <x-lifna::dropdown-separator />
+                                <p class="px-2.5 pb-1 pt-1.5 text-xs font-medium text-fg-muted">Team</p>
+                                @include('components.layouts.partials.teams', ['prefix' => 'account'])
                             @endif
                             <x-lifna::dropdown-separator />
                             <form method="POST" action="{{ route('logout') }}">
@@ -209,6 +193,7 @@
             </div>
         @endif
     </x-lifna::app-shell>
+    @include('components.layouts.partials.command')
     <x-form-errors />
 </body>
 </html>

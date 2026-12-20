@@ -13,14 +13,14 @@
     @include('tasks.partials.live-site')
     @if ($canSeeSpend)
         @php($spend = $task->spendByStage())
-        <x-lifna::card padding="p-0">
+        <section class="overflow-hidden rounded-card border border-line bg-surface shadow-surface">
             <details class="group/spend" data-task-spend-card>
-                <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-sm [&::-webkit-details-marker]:hidden">
+                <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3.5 text-sm [&::-webkit-details-marker]:hidden">
                     <span class="flex-1 font-semibold text-fg">AI spend</span>
                     <span class="font-mono tabular-nums text-fg">~{{ \App\Services\Reports\AiCurrency::format($task->estimatedCost()) }}</span>
                     <iconify-icon icon="lucide:chevron-right" class="text-sm text-fg-muted transition-transform group-open/spend:rotate-90" aria-hidden="true"></iconify-icon>
                 </summary>
-                <dl class="space-y-3 border-t border-line px-4 py-3 text-sm" data-task-spend>
+                <dl class="space-y-3 border-t border-line px-3.5 py-3 text-sm" data-task-spend>
                     <div class="flex items-baseline justify-between gap-2"><dt class="text-xs text-fg-muted">So far</dt><dd class="font-mono font-medium tabular-nums text-fg">~{{ \App\Services\Reports\AiCurrency::format($task->estimatedCost()) }}</dd></div>
                     @foreach ($spend['stages'] as $stage)
                         <div class="flex items-baseline justify-between gap-2">
@@ -31,6 +31,10 @@
                             <dd class="font-mono tabular-nums text-fg">~{{ \App\Services\Reports\AiCurrency::format($stage['cost']) }}</dd>
                         </div>
                     @endforeach
+                    @php($helpers = $task->helperRuns()->get())
+                    @if ($helpers->isNotEmpty())
+                        <p class="text-xs text-fg-muted" data-helper-spend>{{ trans_choice('{1} :count helper|[2,*] :count helpers', $helpers->count()) }} on {{ $helpers->first()->model }} ~{{ \App\Services\Reports\AiCurrency::format($helpers->sum(fn ($run) => $run->estimatedCost()), 4) }}</p>
+                    @endif
                     @if ($spend['stages'] !== [])
                         <p class="text-xs text-fg-muted">{{ number_format($spend['cache_rate'] * 100) }}% of the prompt was served from cache, which costs a fraction of the normal price.</p>
                     @else
@@ -38,7 +42,7 @@
                     @endif
                 </dl>
             </details>
-        </x-lifna::card>
+        </section>
     @endif
     @if ($canArchive && ! $task->isArchived())
         <form method="POST" action="{{ route('projects.tasks.archive', [$project, $task]) }}" class="px-1" data-archive-task>
@@ -50,10 +54,5 @@
                 <p class="mt-1 text-xs text-fg-muted">Tidies it out of the task list and the sidebar. Nothing is deleted, and you can restore it.</p>
             @enderror
         </form>
-    @endif
-    @if ($task->isTriage())
-        <p class="px-1 text-xs text-fg-muted">Support triage: the agent reads the ticket, looks through the repository and drafts a comment. Nothing is posted to Jira until someone who can approve plans reviews it and posts it.</p>
-    @else
-        <p class="px-1 text-xs text-fg-muted">The agent can look through the repository's files. It can't change code until the plan is approved. {{ $project->organisation->approversLabel() }} can approve it.</p>
     @endif
 </div>

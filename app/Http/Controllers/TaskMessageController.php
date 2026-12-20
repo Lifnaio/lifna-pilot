@@ -11,6 +11,7 @@ use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PullRequestSync;
 use App\Services\Tasks\TaskMentions;
 use App\Services\Tasks\TaskService;
+use App\Services\Tasks\TaskStopper;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -140,6 +141,20 @@ class TaskMessageController extends Controller
         }
 
         return redirect()->route('projects.tasks.show', [$project, $task]);
+    }
+
+    public function stop(Request $request, Project $project, Task $task, TaskStopper $stopper): RedirectResponse
+    {
+        $this->authorize('view', $project);
+        $this->authorize('chat', $task);
+
+        try {
+            $stopper->stop($task, $request->user());
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('projects.tasks.show', [$project, $task])->with('status', 'Pilot has stopped. Nothing more is pushed.');
     }
 
     public function replyNow(Request $request, Project $project, Task $task, OvernightPlanner $overnight): RedirectResponse

@@ -190,6 +190,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/tasks/{task}/archive', [TaskArchiveController::class, 'store'])->scopeBindings()->name('projects.tasks.archive');
     Route::delete('/projects/{project}/tasks/{task}/archive', [TaskArchiveController::class, 'destroy'])->scopeBindings()->name('projects.tasks.restore');
     Route::post('/projects/{project}/tasks/{task}/retry', [TaskMessageController::class, 'retry'])->scopeBindings()->name('projects.tasks.retry');
+    Route::post('/projects/{project}/tasks/{task}/stop', [TaskMessageController::class, 'stop'])->scopeBindings()->name('projects.tasks.stop');
     Route::post('/projects/{project}/repositories/{repository}/security/scan', [RepositorySecurityController::class, 'scan'])->middleware('throttle:12,1')->scopeBindings()->name('projects.repositories.security.scan');
     Route::post('/projects/{project}/repositories/{repository}/security/{vulnerability}/task', [RepositorySecurityController::class, 'start'])->scopeBindings()->name('projects.repositories.security.task');
     Route::post('/projects/{project}/repositories/{repository}/security/{vulnerability}/ticket', [RepositorySecurityController::class, 'ticket'])->scopeBindings()->name('projects.repositories.security.ticket');

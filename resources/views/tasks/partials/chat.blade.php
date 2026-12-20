@@ -104,26 +104,32 @@
                         @endif
                     </div>
                 @elseif ($message->status === TaskMessage::STATUS_FAILED)
-                    {{-- A failure is one of the few things that earns colour: it needs someone before the task can move. --}}
-                    <x-lifna::alert tone="danger" data-failed-reply>
-                        {{ $message->error }}
-                        @if ($canSeeErrorDetail && filled($message->error_detail))
-                            <p class="mt-1 break-words text-xs" data-error-detail>{{ $message->error_detail }}</p>
-                        @endif
-                        @if (filled($message->body))
-                            {{-- The agent's own explanation of why it stopped, so the team can adjust the plan. --}}
-                            <div class="pilot-prose mt-2 border-t border-danger-line pt-2 text-fg" data-failure-explanation>{!! $markdown($message->body) !!}</div>
-                        @endif
+                    {{-- Neutral like every card, as decided on 20 Dec: the red icon marks the failure, and Try again sits in the
+                         card's footer where decisions keep their actions. --}}
+                    <div class="overflow-hidden rounded-card border border-line bg-surface" data-failed-reply>
+                        <div class="flex items-start gap-2.5 px-4 py-3 text-sm text-fg">
+                            <iconify-icon icon="lucide:circle-x" class="mt-0.5 flex-shrink-0 text-base text-danger" aria-hidden="true"></iconify-icon>
+                            <div class="min-w-0 flex-1">
+                                <p class="font-medium"><span class="sr-only">Failed: </span>{{ $message->error }}</p>
+                                @if ($canSeeErrorDetail && filled($message->error_detail))
+                                    <p class="mt-1 break-words text-xs text-fg-muted" data-error-detail>{{ $message->error_detail }}</p>
+                                @endif
+                                @if (filled($message->body))
+                                    {{-- The agent's own explanation of why it stopped, so the team can adjust the plan. --}}
+                                    <div class="pilot-prose mt-2 text-fg" data-failure-explanation>{!! $markdown($message->body) !!}</div>
+                                @endif
+                            </div>
+                        </div>
                         {{-- A failed conflict resolution is retried from the conflict notice, not by asking the agent. --}}
                         @if ($canChat && $loop->last && ! str_starts_with((string) $message->external_id, ConflictResolver::PROGRESS_MARKER))
-                            <x-slot:actions>
+                            <div class="border-t border-line bg-subtle px-4 py-2.5">
                                 <form method="POST" action="{{ route('projects.tasks.retry', [$project, $task]) }}">
                                     @csrf
-                                    <x-lifna::button size="sm" variant="secondary" icon="lucide:rotate-ccw">Try again</x-lifna::button>
+                                    <x-lifna::button size="sm" variant="secondary" icon="lucide:rotate-ccw" class="max-sm:h-10">Try again</x-lifna::button>
                                 </form>
-                            </x-slot:actions>
+                            </div>
                         @endif
-                    </x-lifna::alert>
+                    </div>
                 @else
                     @if (filled($message->body) || ! $message->questions)
                         <div class="pilot-prose break-words">{!! $markdown($message->body) !!}</div>

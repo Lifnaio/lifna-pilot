@@ -257,13 +257,13 @@ test('people can be added from beside Send in the chat box, landing back at the 
     expect($task->involves($people['priya']))->toBeTrue();
 });
 
-test('the composer keeps to one calm row: icon buttons, a short hint and Send, with people in Task details', function () {
+test('the composer keeps to one calm row: icon buttons, the model and Send, with people in Task details', function () {
     [$project, $task, $people] = sharedTaskTeam();
     $task->collaborators()->attach($people['rae']->id);
 
     $page = $this->actingAs($people['sam'])->get(route('projects.tasks.show', [$project, $task]))->assertOk();
 
-    $page->assertSeeInOrder(['data-lifna-composer-bar', '<span class="sr-only">Attach screenshots</span>', '<span class="sr-only">Add person</span>', 'Enter to send, Shift+Enter for a new line', 'Send', 'id="task-people"', 'Sam', 'Rae'], false)
+    $page->assertSeeInOrder(['data-lifna-composer-bar', '<span class="sr-only">Add a screenshot</span>', '<span class="sr-only">Add person</span>', 'Send', 'id="task-people"', 'Sam', 'Rae'], false)
         ->assertDontSee('Paste or drop screenshots here.')
         ->assertDontSee('data-composer-people', false);
 });

@@ -1,19 +1,20 @@
 @php($attachments = $task->attachments())
-<x-lifna::card title="Files">
+<x-task.details-card title="Files">
     @if ($canStartTasks)
-        <x-slot:actions>
+        <x-slot:verdict>
             <form method="POST" action="{{ route('projects.tasks.ticket-files', [$project, $task]) }}">
                 @csrf
-                <button type="submit" class="inline-flex h-8 w-8 items-center justify-center rounded-control text-fg-muted hover:bg-subtle hover:text-fg [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10" title="Check Jira for new files">
+                <button type="submit" class="-my-1.5 inline-flex h-8 w-8 items-center justify-center rounded-control text-fg-muted hover:bg-subtle hover:text-fg [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10" title="Check Jira for new files">
                     <iconify-icon icon="lucide:refresh-cw"></iconify-icon><span class="sr-only">Check Jira for new files</span>
                 </button>
             </form>
-        </x-slot:actions>
+        </x-slot:verdict>
     @endif
+    <div class="px-3.5 py-3">
     @if ($attachments === [])
-        <p class="text-sm text-fg-muted">{{ $task->ticket_files_checked_at ? 'The ticket has no attached files.' : 'Not checked yet. Use the refresh button to look for files on the ticket.' }}</p>
+        <p class="text-xs text-fg-muted">{{ $task->ticket_files_checked_at ? 'The ticket has no attached files.' : 'Not checked yet. Use the refresh button to look for files on the ticket.' }}</p>
     @else
-        <ul class="-my-1 space-y-2 text-sm" data-ticket-files>
+        <ul class="space-y-2 text-sm" data-ticket-files>
             @foreach ($attachments as $file)
                 <li class="flex items-start gap-2">
                     <iconify-icon icon="lucide:paperclip" class="mt-0.5 flex-shrink-0 text-fg-subtle"></iconify-icon>
@@ -42,4 +43,5 @@
             <div data-attachment-content class="flex max-h-[80vh] min-h-48 overflow-auto bg-subtle"></div>
         </dialog>
     @endif
-</x-lifna::card>
+    </div>
+</x-task.details-card>

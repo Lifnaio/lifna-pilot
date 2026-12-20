@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreTaskRequest;
 use App\Models\Project;
 use App\Models\Task;
+use App\Models\TaskMessage;
 use App\Models\TaskRepository;
 use App\Models\TicketSuggestion;
 use App\Models\User;
@@ -231,6 +232,9 @@ class TaskController extends Controller
             // Deploy logs and refreshing ticket files stay with people who can start tasks, not reviewers added to one.
             'canStartTasks' => ! $task->isWaitingForPickup() && $request->user()->can('createTask', $project),
             'canApprove' => ! $task->isWaitingForPickup() && $request->user()->can('approvePlan', $project),
+            // Stop is offered only while Pilot is writing a change, the one long run it can still give up before pushing.
+            'canStop' => $task->status === Task::STATUS_IMPLEMENTING && $request->user()->can('chat', $task)
+                && $task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->where('status', TaskMessage::STATUS_PENDING)->exists(),
             'canFixAndPush' => ! $task->isWaitingForPickup() && $request->user()->can('chat', $task) && $this->tasks->canFixAndPush($task, $request->user()),
             'plans' => $task->plans()->with('decider:id,name')->get()->keyBy('task_message_id'),
             'latestPlanId' => $task->latestPlan()?->id,

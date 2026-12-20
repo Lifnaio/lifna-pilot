@@ -56,6 +56,11 @@ return [
         ],
     ],
 
+    'security' => [
+        // Caps how many remediation tasks a scheduled scan starts for one repository, worst first, so a backlog of alerts can't start dozens of AI replies at once.
+        'tasks_per_scan' => 3,
+    ],
+
     'jira' => [
         // A ticket with this label in a Pilot project's Jira project becomes a task automatically, where the project allows it.
         'pickup_label' => env('PILOT_JIRA_LABEL', 'lifna-pilot'),

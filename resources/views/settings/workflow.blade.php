@@ -122,6 +122,29 @@
                             </x-lifna::select>
                             <p class="mt-1.5 text-xs text-fg-muted">Pilot never makes a second ticket for the same vulnerability in the same repository, and the workflow runs without a ticket provider.</p>
                         </div>
+                        <div class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-1" data-security-ticket-destination>
+                            <div>
+                                <x-lifna::label for="security-ticket-project">Jira project key</x-lifna::label>
+                                <x-lifna::input id="security-ticket-project" name="security_ticket_project" :value="$settings->securityTicketProject" placeholder="SEC" maxlength="20" autocapitalize="characters" data-step-input />
+                            </div>
+                            <div>
+                                <x-lifna::label for="security-ticket-type">Issue type</x-lifna::label>
+                                <x-lifna::input id="security-ticket-type" name="security_ticket_type" :value="$settings->securityTicketType" placeholder="Task" maxlength="60" data-step-input />
+                            </div>
+                            <div>
+                                <x-lifna::label for="security-ticket-labels">Labels</x-lifna::label>
+                                <x-lifna::input id="security-ticket-labels" name="security_ticket_labels" :value="$settings->securityTicketLabels" placeholder="security, dependencies" maxlength="190" data-step-input />
+                            </div>
+                            <div>
+                                <x-lifna::label for="security-ticket-priority">Priority</x-lifna::label>
+                                <x-lifna::input id="security-ticket-priority" name="security_ticket_priority" :value="$settings->securityTicketPriority" placeholder="High" maxlength="60" data-step-input />
+                            </div>
+                            <div class="sm:col-span-2 xl:col-span-1">
+                                <x-lifna::label for="security-ticket-assignee">Default assignee</x-lifna::label>
+                                <x-lifna::input id="security-ticket-assignee" name="security_ticket_assignee" :value="$settings->securityTicketAssignee" placeholder="Jira account ID" maxlength="128" data-step-input />
+                                <p class="mt-1.5 text-xs text-fg-muted">Leave the project empty when your team has no ticket provider. Priority and assignee are optional.</p>
+                            </div>
+                        </div>
                     </x-lifna::card>
 
                     <x-lifna::card id="step-plan" title="Plan" subtitle="Pilot reads the code, asks what it needs to and writes a plan with test steps." data-step-panel="plan">

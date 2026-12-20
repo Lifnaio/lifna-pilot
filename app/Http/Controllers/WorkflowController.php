@@ -93,6 +93,11 @@ class WorkflowController extends Controller
             'build' => ['sometimes', 'boolean'],
             'security_tickets' => ['sometimes', Rule::in(array_keys(WorkflowSettings::SECURITY_TICKETS))],
             'security_scan' => ['sometimes', Rule::in(array_keys(WorkflowSettings::SECURITY_SCANS))],
+            'security_ticket_project' => ['sometimes', 'nullable', 'string', 'max:20'],
+            'security_ticket_type' => ['sometimes', 'nullable', 'string', 'max:60'],
+            'security_ticket_labels' => ['sometimes', 'nullable', 'string', 'max:190'],
+            'security_ticket_priority' => ['sometimes', 'nullable', 'string', 'max:60'],
+            'security_ticket_assignee' => ['sometimes', 'nullable', 'string', 'max:128'],
             'action' => ['sometimes', Rule::in(['draft', 'publish'])],
             'uat' => ['boolean'],
             'uat_before_merge' => ['required', 'boolean'],
@@ -112,6 +117,11 @@ class WorkflowController extends Controller
             build: $request->has('build') ? $request->boolean('build') : $current->build,
             securityTickets: $data['security_tickets'] ?? $current->securityTickets,
             securityScan: $data['security_scan'] ?? $current->securityScan,
+            securityTicketProject: array_key_exists('security_ticket_project', $data) ? strtoupper(trim((string) $data['security_ticket_project'])) : $current->securityTicketProject,
+            securityTicketType: array_key_exists('security_ticket_type', $data) ? (trim((string) $data['security_ticket_type']) ?: 'Task') : $current->securityTicketType,
+            securityTicketLabels: array_key_exists('security_ticket_labels', $data) ? trim((string) $data['security_ticket_labels']) : $current->securityTicketLabels,
+            securityTicketPriority: array_key_exists('security_ticket_priority', $data) ? trim((string) $data['security_ticket_priority']) : $current->securityTicketPriority,
+            securityTicketAssignee: array_key_exists('security_ticket_assignee', $data) ? trim((string) $data['security_ticket_assignee']) : $current->securityTicketAssignee,
         );
         $name = trim($data['name']);
         $back = redirect()->route('settings.workflows.show', $workflow);

@@ -114,7 +114,7 @@ class RepositoryAccess
     {
         $organisation = $repository->project->organisation;
 
-        if ($this->follows($organisation) && $repository->provider === ProjectRepository::PROVIDER_GITHUB && $repository->installation) {
+        if ($this->follows($organisation) && ! $repository->isGitLab() && $repository->installation) {
             $this->refreshRepository($repository, $organisation->members()->whereNotNull('github_user_id')->get(['users.id', 'github_user_id']), $organisation->members()->pluck('users.id'));
         }
     }
@@ -160,7 +160,7 @@ class RepositoryAccess
             return false;
         }
 
-        if (! $this->follows($organisation) || $repository->provider !== ProjectRepository::PROVIDER_GITHUB) {
+        if (! $this->follows($organisation) || $repository->isGitLab()) {
             return true;
         }
 
@@ -179,7 +179,7 @@ class RepositoryAccess
             return false;
         }
 
-        if (! $this->follows($organisation) || $repository->provider !== ProjectRepository::PROVIDER_GITHUB) {
+        if (! $this->follows($organisation) || $repository->isGitLab()) {
             return true;
         }
 

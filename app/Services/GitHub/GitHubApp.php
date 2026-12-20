@@ -574,6 +574,32 @@ class GitHubApp
     }
 
     /**
+     * A repository's open Dependabot alerts, newest first, at most a hundred. Needs the App's
+     * "Dependabot alerts" read permission: throws a 403 RequestException without it, and a 404
+     * when alerts are turned off for the repository.
+     *
+     * @return list<array{number: int, advisory_id: string, cve_id: ?string, package: string, ecosystem: ?string, manifest_path: ?string, severity: string, summary: string, patched_version: ?string, vulnerable_range: ?string, url: string}>
+     */
+    public function dependabotAlerts(int $installationId, string $fullName): array
+    {
+        $alerts = $this->repo($installationId)->get("/repos/{$fullName}/dependabot/alerts", ['state' => 'open', 'per_page' => 100])->throw()->json() ?? [];
+
+        return array_values(array_filter(array_map(fn (array $alert) => [
+            'number' => (int) ($alert['number'] ?? 0),
+            'advisory_id' => (string) ($alert['security_advisory']['ghsa_id'] ?? ''),
+            'cve_id' => $alert['security_advisory']['cve_id'] ?? null,
+            'package' => (string) ($alert['dependency']['package']['name'] ?? ''),
+            'ecosystem' => $alert['dependency']['package']['ecosystem'] ?? null,
+            'manifest_path' => $alert['dependency']['manifest_path'] ?? null,
+            'severity' => (string) ($alert['security_advisory']['severity'] ?? 'unknown'),
+            'summary' => (string) ($alert['security_advisory']['summary'] ?? ''),
+            'patched_version' => $alert['security_vulnerability']['first_patched_version']['identifier'] ?? null,
+            'vulnerable_range' => $alert['security_vulnerability']['vulnerable_version_range'] ?? null,
+            'url' => (string) ($alert['html_url'] ?? ''),
+        ], $alerts), fn (array $alert) => $alert['advisory_id'] !== '' && $alert['package'] !== ''));
+    }
+
+    /**
      * Every check run on a commit (the latest run of each), with what each one reported. Throws
      * a 403 RequestException when the App can't read Checks.
      *

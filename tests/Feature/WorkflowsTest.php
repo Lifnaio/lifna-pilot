@@ -56,7 +56,7 @@ test('every team starts with a default workflow: three automatic check fixes and
             'code_review' => ['answer_reviews' => true, 'fix_failed_checks' => true, 'resolve_conflicts' => true, 'check_fix_limit' => 3],
             'uat' => ['enabled' => true, 'before_merge' => true],
             'tickets' => ['updates' => 'suggest'],
-            'security' => ['tickets' => 'suggest', 'scan' => 'off'],
+            'security' => ['tickets' => 'suggest', 'scan' => 'off', 'ticket_project' => '', 'ticket_type' => 'Task', 'ticket_labels' => 'security', 'ticket_priority' => '', 'ticket_assignee' => ''],
         ]);
 
     // Visiting again never makes a second default.

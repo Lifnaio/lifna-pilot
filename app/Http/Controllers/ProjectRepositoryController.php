@@ -24,7 +24,7 @@ class ProjectRepositoryController extends Controller
 
         return view('projects.repositories.index', [
             'project' => $project,
-            'repositories' => $project->repositories()->orderBy('full_name')->with(['siteFindings' => fn ($query) => $query->open()->latest('opened_at')])->get(),
+            'repositories' => $project->repositories()->orderBy('full_name')->with(['siteFindings' => fn ($query) => $query->open()->latest('opened_at'), 'vulnerabilities' => fn ($query) => $query->open()->with('task:id,project_id,title,status'), 'workflow'])->get(),
             'canUpdate' => $request->user()->can('update', $project),
             'canCreateTask' => $request->user()->can('createTask', $project),
         ]);

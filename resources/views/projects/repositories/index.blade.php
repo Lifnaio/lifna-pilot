@@ -104,6 +104,70 @@
         </x-lifna::card>
     @endforeach
 
+    @foreach ($repositories->reject->isGitLab() as $repository)
+        @php($open = $repository->vulnerabilities->sortBy(fn ($each) => array_search($each->severity, \App\Models\RepositoryVulnerability::SEVERITIES, true))->values())
+        <x-lifna::card class="mt-6" :title="'Security updates · '.$repository->full_name" padding="p-0" data-security-updates="{{ $repository->id }}"
+            :subtitle="$repository->security_scanned_at
+                ? ($open->isEmpty() ? 'No open vulnerabilities' : $open->count().' open '.Str::plural('vulnerability', $open->count())).' · scanned '.$repository->security_scanned_at->diffForHumans()
+                : 'Reads GitHub\'s Dependabot alerts and starts a task to update each vulnerable package.'">
+            @if ($canCreateTask)
+                <x-slot:actions>
+                    <form method="POST" action="{{ route('projects.repositories.security.scan', [$project, $repository]) }}">
+                        @csrf
+                        <x-lifna::button size="sm" variant="secondary" icon="lucide:shield-check">Scan now</x-lifna::button>
+                    </form>
+                </x-slot:actions>
+            @endif
+            @if ($repository->security_scan_error)
+                <div class="border-t border-line px-4 py-3 sm:px-5">
+                    <x-lifna::alert tone="warning" title="The last scan didn't finish" data-security-scan-error>{{ $repository->security_scan_error }}</x-lifna::alert>
+                </div>
+            @endif
+            @foreach ($open as $vulnerability)
+                <div class="flex flex-col gap-2 border-t border-line px-4 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-5" data-vulnerability="{{ $vulnerability->id }}">
+                    <div class="min-w-0 flex-1">
+                        <p class="flex flex-wrap items-center gap-2 text-sm">
+                            <x-lifna::badge :tone="$vulnerability->severityTone()">{{ ucfirst($vulnerability->severity) }}</x-lifna::badge>
+                            <span class="break-all font-mono font-medium text-fg">{{ $vulnerability->package }}</span>
+                            <a href="{{ $vulnerability->url }}" target="_blank" rel="noopener noreferrer" class="font-mono text-xs text-accent-fg hover:underline">{{ $vulnerability->reference() }}</a>
+                        </p>
+                        <p class="mt-1 break-words text-xs text-fg-muted">
+                            {{ $vulnerability->summary }}
+                            {{ $vulnerability->patched_version ? 'Fixed in '.$vulnerability->patched_version.'.' : 'No patched version yet.' }}
+                        </p>
+                        @if ($vulnerability->ticket_key)
+                            <p class="mt-1 text-xs text-fg-muted" data-vulnerability-ticket>
+                                Ticket
+                                @if ($vulnerability->ticket_url)
+                                    <a href="{{ $vulnerability->ticket_url }}" target="_blank" rel="noopener noreferrer" class="font-mono text-accent-fg hover:underline">{{ $vulnerability->ticket_key }}</a>
+                                @else
+                                    <span class="font-mono">{{ $vulnerability->ticket_key }}</span>
+                                @endif
+                            </p>
+                        @elseif ($vulnerability->ticket_state === \App\Models\RepositoryVulnerability::TICKET_SUGGESTED && $canCreateTask)
+                            <form method="POST" action="{{ route('projects.repositories.security.ticket', [$project, $repository, $vulnerability]) }}" class="mt-2 flex flex-wrap items-center gap-2" data-ticket-suggestion>
+                                @csrf
+                                <span class="text-xs text-fg-muted">Create a ticket for this vulnerability?</span>
+                                <x-lifna::button size="sm" variant="secondary" name="decision" value="create">Create ticket</x-lifna::button>
+                                <x-lifna::button size="sm" variant="ghost" name="decision" value="decline">Not needed</x-lifna::button>
+                            </form>
+                        @endif
+                    </div>
+                    <div class="flex-shrink-0">
+                        @if ($vulnerability->task)
+                            <x-lifna::button size="sm" variant="secondary" :href="route('projects.tasks.show', [$vulnerability->task->project_id, $vulnerability->task])">{{ $vulnerability->task->statusLabel() }}</x-lifna::button>
+                        @elseif ($canCreateTask)
+                            <form method="POST" action="{{ route('projects.repositories.security.task', [$project, $repository, $vulnerability]) }}">
+                                @csrf
+                                <x-lifna::button size="sm" icon="lucide:wrench">Start the update</x-lifna::button>
+                            </form>
+                        @endif
+                    </div>
+                </div>
+            @endforeach
+        </x-lifna::card>
+    @endforeach
+
     @foreach ($repositories as $repository)
         @php($checks = collect($repository->health_report['checks'] ?? []))
         @php($gaps = $checks->where('status', '!=', \App\Services\Repositories\RepositoryHealthScanner::STATUS_PASS))

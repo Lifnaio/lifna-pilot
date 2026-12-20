@@ -40,6 +40,7 @@ use App\Http\Controllers\RepositoryHostingController;
 use App\Http\Controllers\RepositoryIndexController;
 use App\Http\Controllers\RepositoryLogsController;
 use App\Http\Controllers\RepositoryNotesController;
+use App\Http\Controllers\RepositorySecurityController;
 use App\Http\Controllers\RepositorySettingsController;
 use App\Http\Controllers\SiteWatchController;
 use App\Http\Controllers\SpendReportController;
@@ -184,6 +185,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/tasks/{task}/archive', [TaskArchiveController::class, 'store'])->scopeBindings()->name('projects.tasks.archive');
     Route::delete('/projects/{project}/tasks/{task}/archive', [TaskArchiveController::class, 'destroy'])->scopeBindings()->name('projects.tasks.restore');
     Route::post('/projects/{project}/tasks/{task}/retry', [TaskMessageController::class, 'retry'])->scopeBindings()->name('projects.tasks.retry');
+    Route::post('/projects/{project}/repositories/{repository}/security/scan', [RepositorySecurityController::class, 'scan'])->middleware('throttle:12,1')->scopeBindings()->name('projects.repositories.security.scan');
+    Route::post('/projects/{project}/repositories/{repository}/security/{vulnerability}/task', [RepositorySecurityController::class, 'start'])->scopeBindings()->name('projects.repositories.security.task');
+    Route::post('/projects/{project}/repositories/{repository}/security/{vulnerability}/ticket', [RepositorySecurityController::class, 'ticket'])->scopeBindings()->name('projects.repositories.security.ticket');
     Route::post('/projects/{project}/repositories/{repository}/scan', [RepositoryHealthController::class, 'scan'])->scopeBindings()->name('projects.repositories.scan');
     Route::post('/projects/{project}/repositories/{repository}/suggestions/{check}', [RepositoryHealthController::class, 'createTask'])->scopeBindings()->name('projects.repositories.suggestions.task');
     Route::get('/projects/{project}/repositories/{repository}/notes', [RepositoryNotesController::class, 'show'])->scopeBindings()->name('projects.repositories.notes');

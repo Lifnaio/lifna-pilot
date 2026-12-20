@@ -40,6 +40,13 @@ final readonly class WorkflowSettings
         /** What a security workflow does about a ticket for each vulnerability it finds (A48). */
         public string $securityTickets = 'suggest',
         public string $securityScan = 'off',
+        /** Where a security ticket goes: a Jira project key, and how the ticket is filed. Empty project means nowhere, so none is made. */
+        public string $securityTicketProject = '',
+        public string $securityTicketType = 'Task',
+        /** Comma-separated, so every setting stays a single value in the audit trail. */
+        public string $securityTicketLabels = 'security',
+        public string $securityTicketPriority = '',
+        public string $securityTicketAssignee = '',
     ) {}
 
     /** Unknown keys are dropped and missing ones take the behaviour workflows had before the option existed, so old versions keep working. */
@@ -47,6 +54,7 @@ final readonly class WorkflowSettings
     {
         $flag = fn (string $path, bool $default): bool => (bool) data_get($settings, $path, $default);
         $choice = fn (string $path, array $allowed, string $default): string => in_array($value = data_get($settings, $path), $allowed, true) ? $value : $default;
+        $text = fn (string $path, int $max, string $default): string => is_string($value = data_get($settings, $path, $default)) ? mb_substr(trim($value), 0, $max) : $default;
 
         return new self(
             answerReviews: $flag('code_review.answer_reviews', true),
@@ -62,6 +70,11 @@ final readonly class WorkflowSettings
             build: $flag('build.enabled', true),
             securityTickets: $choice('security.tickets', array_keys(self::SECURITY_TICKETS), 'suggest'),
             securityScan: $choice('security.scan', array_keys(self::SECURITY_SCANS), 'off'),
+            securityTicketProject: $text('security.ticket_project', 20, ''),
+            securityTicketType: $text('security.ticket_type', 60, 'Task') ?: 'Task',
+            securityTicketLabels: $text('security.ticket_labels', 190, 'security'),
+            securityTicketPriority: $text('security.ticket_priority', 60, ''),
+            securityTicketAssignee: $text('security.ticket_assignee', 128, ''),
         );
     }
 
@@ -79,8 +92,22 @@ final readonly class WorkflowSettings
             ],
             'uat' => ['enabled' => $this->uat, 'before_merge' => $this->uatBeforeMerge],
             'tickets' => ['updates' => $this->ticketUpdates],
-            'security' => ['tickets' => $this->securityTickets, 'scan' => $this->securityScan],
+            'security' => [
+                'tickets' => $this->securityTickets,
+                'scan' => $this->securityScan,
+                'ticket_project' => $this->securityTicketProject,
+                'ticket_type' => $this->securityTicketType,
+                'ticket_labels' => $this->securityTicketLabels,
+                'ticket_priority' => $this->securityTicketPriority,
+                'ticket_assignee' => $this->securityTicketAssignee,
+            ],
         ];
+    }
+
+    /** @return list<string> */
+    public function securityTicketLabelList(): array
+    {
+        return array_values(array_filter(array_map(fn (string $label) => str_replace(' ', '-', trim($label)), explode(',', $this->securityTicketLabels))));
     }
 
     public function equals(self $other): bool
@@ -104,6 +131,14 @@ final readonly class WorkflowSettings
 
         if (! $this->build && $this->uat) {
             $problems[] = 'An investigation-only workflow has nothing to test, so turn off UAT.';
+        }
+
+        if ($this->securityTickets === 'create' && $this->securityTicketProject === '') {
+            $problems[] = 'Choose the Jira project security tickets are created in, or change the ticket setting to "Suggest creation" or "Do not create".';
+        }
+
+        if ($this->securityTicketProject !== '' && ! preg_match('/^[A-Z][A-Z0-9_]{1,19}$/', $this->securityTicketProject)) {
+            $problems[] = 'The Jira project for security tickets must be a project key, such as SEC.';
         }
 
         if ($this->securityScan !== 'off' && ! $this->build) {

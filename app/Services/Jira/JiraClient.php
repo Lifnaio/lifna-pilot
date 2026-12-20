@@ -230,6 +230,29 @@ class JiraClient
     }
 
     /**
+     * Opens a ticket as the given person, or as the Pilot app. Only fields that were set are sent,
+     * so a project without priorities or with required custom fields answers with Jira's own error.
+     *
+     * @param  array{project: string, issue_type: string, summary: string, description: string, labels?: list<string>, priority?: ?string, assignee?: ?string}  $ticket
+     * @return string the new ticket's key
+     */
+    public function createIssue(JiraConnection|JiraAppInstallation $connection, string $cloudId, array $ticket): string
+    {
+        return (string) $this->site($connection, $cloudId)
+            ->post('/rest/api/3/issue', ['fields' => array_filter([
+                'project' => ['key' => $ticket['project']],
+                'issuetype' => ['name' => $ticket['issue_type']],
+                'summary' => mb_substr($ticket['summary'], 0, 250),
+                'description' => $this->textToAdf($ticket['description']),
+                'labels' => array_values($ticket['labels'] ?? []),
+                'priority' => filled($ticket['priority'] ?? null) ? ['name' => $ticket['priority']] : null,
+                'assignee' => filled($ticket['assignee'] ?? null) ? ['accountId' => $ticket['assignee']] : null,
+            ], fn ($value) => $value !== null && $value !== [])])
+            ->throw()
+            ->json('key');
+    }
+
+    /**
      * The ticket's latest comments, oldest first, or null when the ticket is gone or this person can't see it.
      *
      * @return list<array{id: string, author: string, created: string, body: string, from_pilot: bool}>|null

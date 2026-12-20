@@ -47,6 +47,9 @@ class Task extends Model
 
     public const SOURCE_GITLAB_ISSUE = 'gitlab_issue';
 
+    /** Started from a vulnerable dependency GitHub reported (A48). */
+    public const SOURCE_SECURITY = 'security';
+
     public const MODE_CHANGE = 'change';
 
     /** Support tickets: the agent investigates and drafts a Jira comment instead of planning a code change. */
@@ -243,6 +246,7 @@ class Task extends Model
             self::SOURCE_GITHUB_ISSUE => 'GitHub issue '.$this->external_id,
             self::SOURCE_GITLAB_ISSUE => 'GitLab issue '.$this->external_id,
             self::SOURCE_JIRA => 'Jira '.$this->external_id,
+            self::SOURCE_SECURITY => 'Security alert',
             default => 'Created in Pilot',
         };
     }

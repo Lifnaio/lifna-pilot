@@ -34,3 +34,6 @@ Schedule::command('pilot:archive-finished-tickets')->everyTenMinutes()->withoutO
 
 // Teams that follow GitHub's permissions: who can read each repository is asked again, so access removed on GitHub disappears from Pilot's lists. Opening a task asks GitHub directly.
 Schedule::command('pilot:refresh-repository-access')->everyFifteenMinutes()->withoutOverlapping();
+
+// Repositories whose workflow schedules a security scan (daily, or weekly on Mondays) have their Dependabot alerts read, and a few remediation tasks started.
+Schedule::command('pilot:scan-vulnerabilities')->dailyAt('03:30')->withoutOverlapping();

@@ -17,6 +17,7 @@
         (bool) $openQuestions => '#questions',
         $task->status === \App\Models\Task::STATUS_PLAN_READY => '#plan-v'.($task->latestPlan()?->version ?? 1),
         $ticketSuggestions->isNotEmpty() => '#ticket-suggestions',
+        ($openTest ?? null) || ($testingReady ?? null) => '#testing',
         default => '#latest',
     };
     $mark = fn (string $state) => match ($state) {

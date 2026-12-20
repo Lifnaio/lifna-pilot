@@ -1135,7 +1135,7 @@ test('the progress panel follows a task from planning to an open pull request', 
     $task = Task::sole();
 
     $this->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSeeInOrder(['id="task-progress"', 'data-lifecycle', 'Plan', 'Implement', 'Awaiting feedback', 'Done', 'data-workflow-steps', 'Plan review', 'Building', 'Pull request', 'UAT sign-off', 'Merged', 'data-outstanding', 'The agent has questions. Reply to carry on.'], false)
+        ->assertSeeInOrder(['id="task-progress"', 'data-lifecycle', 'Plan', 'Implement', 'Awaiting feedback', 'Done', 'data-workflow-steps', 'Plan review', 'Building', 'Pull request', 'Testing', 'Merged', 'data-outstanding', 'The agent has questions. Reply to carry on.'], false)
         ->assertSee('Waiting on you');
 });
 

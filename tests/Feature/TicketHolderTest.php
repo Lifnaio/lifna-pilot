@@ -195,7 +195,7 @@ test('the task page reads the ticket and shows the UAT step and who has it', fun
         ->assertSee('In UAT with Alex McClune')
         // Only the sidebar says who has it: a badge on the progress card crowded long names.
         ->assertDontSee('data-ticket-holder', false)
-        ->assertDontSee('Coming soon to Pilot');
+        ->assertDontSee('Ready for testing on the preview');
 
     $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
@@ -213,7 +213,7 @@ test('a slow or broken Jira never stops the task page loading', function () {
 
     $this->actingAs($chris)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
-        ->assertSee('Coming soon to Pilot')
+        ->assertDontSee('Jira status:')
         ->assertDontSee('In UAT with Alex McClune');
 });
 

@@ -1,0 +1,184 @@
+<?php
+
+namespace App\Services\Tasks;
+
+use App\Models\Task;
+use App\Models\TaskMessage;
+use App\Models\TaskTestRun;
+use App\Models\User;
+use App\Notifications\TestingRequestedNotification;
+use App\Services\AuditLogger;
+use App\Services\Repositories\RepositoryAccess;
+use App\Services\Workflows\WorkflowService;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
+use Throwable;
+
+/**
+ * Testing inside Pilot (UAT): a task is handed to someone who tests the preview and records a pass or a fail against
+ * the commits they tested. A fail goes back to the agent with the tester's note, so the task returns to Implement.
+ * Whether testing comes before or after merging is the workflow's choice; merging itself always stays with people.
+ * Testers are the people who may sign off UAT, which the roles say are the team's approvers, and they must be able to
+ * read every repository the task works on, checked before they are asked (decided 19 Dec).
+ */
+class TaskTesting
+{
+    public function __construct(
+        private readonly RepositoryAccess $access,
+        private readonly WorkflowService $workflows,
+        private readonly TaskService $tasks,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    /**
+     * Whether the task can be handed for testing now: 'before_merge', 'after_merge', or null when it can't (testing
+     * is off in its workflow, there is nothing to test yet, someone is already testing it, or the latest commits passed).
+     */
+    public function readiness(Task $task): ?string
+    {
+        if ($task->isArchived() || $task->tester_id !== null || $task->isWaitingForPickup()) {
+            return null;
+        }
+
+        $settings = $this->workflows->settingsFor($task);
+        if (! $settings->uat || ! $settings->build) {
+            return null;
+        }
+
+        $stage = match (true) {
+            $settings->uatBeforeMerge && $task->status === Task::STATUS_PR_OPEN && ! $task->hasFailingChecks() => 'before_merge',
+            ! $settings->uatBeforeMerge && $task->status === Task::STATUS_MERGED => 'after_merge',
+            default => null,
+        };
+
+        return $stage !== null && ! $this->passedOn($task) ? $stage : null;
+    }
+
+    /**
+     * Teammates who could test, the actor included, each with whether they can and why not.
+     *
+     * @return Collection<int, array{user: User, allowed: bool, note: string}>
+     */
+    public function candidates(Task $task): Collection
+    {
+        $organisation = $task->project->organisation;
+        $repositories = $task->repositories->isNotEmpty() ? $task->repositories : collect([$task->repository])->filter();
+
+        return $organisation->members()->orderBy('name')->get()
+            ->map(function (User $user) use ($organisation, $repositories) {
+                $missing = $repositories->first(fn ($repository) => ! $this->access->can($user, $repository));
+                $signs = $organisation->canApprovePlans($user);
+
+                return [
+                    'user' => $user,
+                    'allowed' => $signs && $missing === null,
+                    'note' => match (true) {
+                        ! $signs => 'Not an approver on this team, so can\'t sign off testing yet',
+                        $missing !== null => "No access to {$missing->full_name}. Its administrators can grant it. Pilot can't.",
+                        default => $user->membership?->role?->label() ?? 'On this team',
+                    },
+                ];
+            })
+            ->values();
+    }
+
+    public function request(Task $task, User $actor, User $tester): TaskTestRun
+    {
+        if ($this->readiness($task) === null) {
+            throw new InvalidArgumentException('This task isn\'t ready for testing right now.');
+        }
+
+        $candidate = $this->candidates($task)->first(fn (array $c) => $c['user']->is($tester));
+        // Someone outside the team gets the same answer as someone who may not sign off, so ids can't be probed.
+        if ($candidate === null) {
+            throw new InvalidArgumentException('That person can\'t sign off testing on this team.');
+        }
+        if (! $candidate['allowed']) {
+            throw new InvalidArgumentException($candidate['note'].'.');
+        }
+
+        $run = DB::transaction(function () use ($task, $actor, $tester): TaskTestRun {
+            $run = $task->testRuns()->create(['tester_id' => $tester->id, 'requested_by' => $actor->id, 'commits' => $this->commits($task)]);
+            $task->update(['tester_id' => $tester->id]);
+            if ($tester->id !== $task->created_by && ! $task->collaborators()->whereKey($tester->id)->exists()) {
+                $task->collaborators()->attach($tester->id, ['added_by' => $actor->id]);
+            }
+            $this->audit->record($task->project->organisation, $actor, 'task.testing_requested', $task, ['tester_id' => $tester->id, 'commits' => $run->commits]);
+
+            return $run;
+        });
+
+        if (! $tester->is($actor)) {
+            try {
+                $tester->notify(new TestingRequestedNotification($task, $actor));
+            } catch (Throwable $e) {
+                Log::warning('Could not email a tester', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+            }
+        }
+
+        return $run;
+    }
+
+    public function record(TaskTestRun $run, User $actor, bool $passed, ?string $note): void
+    {
+        $task = $run->task;
+        $note = trim((string) $note);
+
+        if ($run->status !== TaskTestRun::STATUS_REQUESTED || $task->tester_id !== $run->tester_id) {
+            throw new InvalidArgumentException('This test has already been recorded.');
+        }
+        if ($run->tester_id !== $actor->id) {
+            throw new InvalidArgumentException('Only the person asked to test can record the result.');
+        }
+        if (! $passed && $note === '') {
+            throw new InvalidArgumentException('Say what went wrong, so Pilot knows what to fix.');
+        }
+
+        // A result is for the commits that were tested. A newer push means the preview changed underneath them.
+        if (array_filter($this->commits($task)) !== array_filter($run->commits ?? [])) {
+            DB::transaction(function () use ($run, $task): void {
+                $run->update(['status' => TaskTestRun::STATUS_OUTDATED]);
+                $task->update(['tester_id' => null]);
+            });
+
+            throw new InvalidArgumentException('Pilot pushed a newer commit after testing was asked for, so this result wouldn\'t match the preview. Ask for testing again on the latest commit.');
+        }
+
+        DB::transaction(function () use ($run, $task, $actor, $passed, $note): void {
+            $run->update(['status' => $passed ? TaskTestRun::STATUS_PASSED : TaskTestRun::STATUS_FAILED, 'note' => $note ?: null, 'recorded_at' => now()]);
+            $task->update(['tester_id' => null, 'testing_passed_at' => $passed ? now() : null]);
+            $this->audit->record($task->project->organisation, $actor, $passed ? 'task.testing_passed' : 'task.testing_failed', $task, ['commits' => $run->commits]);
+        });
+
+        if ($passed) {
+            $task->touch();
+
+            return;
+        }
+
+        // The fail goes to the agent as the tester's own message, so the next plan answers it.
+        $body = "Testing failed on {$run->commitLabel()}.\n\n{$note}";
+        try {
+            $this->tasks->sendMessage($task->fresh(), $actor, $body);
+        } catch (InvalidArgumentException) {
+            // The agent is busy: the note still lands in the chat, and the next reply reads it.
+            $task->messages()->create(['user_id' => $actor->id, 'role' => TaskMessage::ROLE_USER, 'body' => $body]);
+        }
+    }
+
+    /** The latest result counts only while it is for the commits now on the task. */
+    private function passedOn(Task $task): bool
+    {
+        $last = $task->testRuns()->where('status', TaskTestRun::STATUS_PASSED)->first();
+
+        return $last !== null && array_filter($last->commits ?? []) === array_filter($this->commits($task));
+    }
+
+    /** @return array<string, ?string> each repository's latest commit, by its full name */
+    private function commits(Task $task): array
+    {
+        return $task->fresh()->legs()->mapWithKeys(fn (Task $leg) => [(string) ($leg->repository?->full_name ?? $leg->project_repository_id) => $leg->checks_sha])->all();
+    }
+}

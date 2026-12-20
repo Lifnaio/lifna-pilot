@@ -30,7 +30,7 @@ class Dashboard
 
         $open = Task::query()->pickedUp()->notArchived()->whereIn('project_id', $projectIds)
             ->whereNotIn('status', [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE])
-            ->with(['latestMessage:id,task_id,role,status', 'creator:id,name', 'planReviewer:id,name'])->withSharedCount()
+            ->with(['latestMessage:id,task_id,role,status', 'creator:id,name', 'planReviewer:id,name', 'tester:id,name'])->withSharedCount()
             ->latest('updated_at')->limit(500)->get()
             ->each(fn (Task $task) => $task->setRelation('project', $projects->firstWhere('id', $task->project_id)));
         $items = $this->attention->forUser($user, $open);

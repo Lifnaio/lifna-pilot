@@ -151,6 +151,9 @@
     @foreach ($pendingNotes as $note)
         @include('tasks.partials.note')
     @endforeach
+    @if (($openTest ?? null) || ($testingReady ?? null))
+        @include('tasks.partials.testing')
+    @endif
     @if ($ticketSuggestions->isNotEmpty())
         <div id="ticket-suggestions" class="scroll-mt-4 space-y-3">
             @include('tasks.partials.ticket-suggestions')

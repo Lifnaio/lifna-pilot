@@ -6,6 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $title ?? 'Dashboard' }} · Lifna Pilot</title>
     <x-lifna::theme-script />
+    {{-- Marks the page as scripted before it paints, so parts that open on a press (the tester picker) start closed. --}}
+    <script nonce="{{ Vite::cspNonce() }}">document.documentElement.setAttribute('data-js', '');</script>
     <x-favicon />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     {{-- Browsers that support it start loading a page while the pointer rests on its link, so the click

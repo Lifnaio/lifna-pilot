@@ -8,6 +8,7 @@ export function initTaskWorkspace() {
 
     initDetails();
     initPlanCard();
+    initTesting();
     initMentionButton();
     initKeyboard();
 
@@ -93,11 +94,28 @@ function initKeyboard() {
 // The plan card: a version switcher that shows one version at a time, and Request changes or Ask someone to review
 // opening their small form in place of the buttons, as designed. Without JavaScript every version stays readable in
 // the thread and the forms are plain forms.
-function initPlanCard() {
-    const card = document.querySelector('[data-plan-card]');
-    if (!card) return;
+// Delegate testing opens the tester picker in the card; Cancel closes it and gives focus back.
+function initTesting() {
+    document.addEventListener('click', (event) => {
+        const open = event.target.closest('[data-testing-delegate]');
+        const cancel = event.target.closest('[data-testing-cancel]');
+        if (!open && !cancel) return;
+        const card = (open ?? cancel).closest('[data-testing-ready]');
+        const picker = card?.querySelector('[data-testing-picker]');
+        if (!picker) return;
+        const opening = Boolean(open) && !picker.hasAttribute('data-open');
+        picker.toggleAttribute('data-open', opening);
+        card.querySelector('[data-testing-delegate]')?.setAttribute('aria-expanded', String(opening));
+        if (opening) picker.querySelector('input:not([disabled])')?.focus();
+        else card.querySelector('[data-testing-delegate]')?.focus();
+    });
+}
 
-    card.addEventListener('click', (event) => {
+function initPlanCard() {
+    // Delegated, because the chat (and the plan card in it) is replaced each time it refreshes.
+    document.addEventListener('click', (event) => {
+        const card = event.target.closest('[data-plan-card]');
+        if (!card) return;
         const show = event.target.closest('[data-plan-show]');
         if (show) {
             card.querySelectorAll('[data-plan-version]').forEach((panel) => { panel.hidden = panel.dataset.planVersion !== show.dataset.planShow; });

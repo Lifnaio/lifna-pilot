@@ -6,7 +6,9 @@ use App\Http\Requests\StoreTaskRequest;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\TaskMessage;
+use App\Models\TaskPlan;
 use App\Models\TaskRepository;
+use App\Models\TaskTestRun;
 use App\Models\TicketSuggestion;
 use App\Models\User;
 use App\Services\Billing\Billing;
@@ -25,6 +27,7 @@ use App\Services\Tasks\TaskLiveSite;
 use App\Services\Tasks\TaskProgress;
 use App\Services\Tasks\TaskRepositories;
 use App\Services\Tasks\TaskService;
+use App\Services\Tasks\TaskTesting;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -197,7 +200,7 @@ class TaskController extends Controller
         $messages = $task->messages()->with('user:id,name,github_user_id', 'images', 'helperRuns')->get();
         $notes = $task->notes()->with('author:id,name,github_user_id')->get();
 
-        $task->load('creator:id,name,github_user_id', 'repository', 'repositories', 'latestMessage', 'workflowVersion.workflow:id,name', 'planReviewer:id,name');
+        $task->load('creator:id,name,github_user_id', 'repository', 'repositories', 'latestMessage', 'workflowVersion.workflow:id,name', 'planReviewer:id,name', 'tester:id,name');
         $task->setRelation('project', $project);
 
         return [
@@ -241,6 +244,8 @@ class TaskController extends Controller
             // Only shown while a plan waits for approval and nobody has been asked yet.
             'reviewCandidates' => $task->status === Task::STATUS_PLAN_READY && $task->plan_reviewer_id === null && ! $task->isWaitingForPickup() && $request->user()->can('approvePlan', $project)
                 ? app(PlanReviewers::class)->candidates($task, $request->user()) : collect(),
+            // Testing inside Pilot: offered when the workflow's testing step is due, and the open test for the tester.
+            ...$this->testingData($task, $request->user()),
             'conflictMessageId' => $this->conflicts->openNotice($task, $messages),
             'jiraComments' => $task->jiraComments()->with('poster:id,name')->get()->keyBy('task_message_id'),
             'steps' => $this->progress->steps($task, $request->user()),
@@ -253,6 +258,23 @@ class TaskController extends Controller
             'liveSiteShortLabel' => $this->liveSite->shortLabel($task),
             'logsNotSetUp' => $this->liveSite->logsNotSetUp($task),
             'canSetUpLogs' => $request->user()->can('manageIntegrations', $project->organisation),
+        ];
+    }
+
+    /** @return array{testingReady: ?string, testCandidates: Collection, openTest: ?TaskTestRun, testSteps: ?string} */
+    private function testingData(Task $task, User $user): array
+    {
+        $testing = app(TaskTesting::class);
+        $ready = $user->can('chat', $task) ? $testing->readiness($task) : null;
+        $open = $task->tester_id === $user->id ? $task->testRuns()->where('status', TaskTestRun::STATUS_REQUESTED)->with('requester:id,name')->first() : null;
+        $plan = $task->plans()->where('status', TaskPlan::STATUS_APPROVED)->reorder('version', 'desc')->first();
+
+        return [
+            'testingReady' => $ready,
+            'testCandidates' => $ready ? $testing->candidates($task) : collect(),
+            'openTest' => $open,
+            // The plan's own test steps for a tester, when it has them.
+            'testSteps' => filled($plan?->test_steps) ? $plan->test_steps : null,
         ];
     }
 }

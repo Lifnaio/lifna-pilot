@@ -1,4 +1,4 @@
-<p>Each task has a status, shown as a badge on the project page. In the sidebar and on the Overview, tasks are sorted by what they need: tasks that need you come first, with the reason in words, and each project shows how many need you. The task page also shows the steps the task has been through and what comes next.</p>
+<p>Each task has a status, shown as a badge beside its title. In the sidebar and on the Overview, tasks are sorted by what they need: tasks that need you come first, with the reason in words, and each group shows how many need you. The task page also shows the steps the task has been through and what comes next.</p>
 
 <h2>Statuses</h2>
 <dl>
@@ -12,7 +12,7 @@
     <div><dt>Follow-up plan ready</dt><dd>The pull request is still open and the agent has a plan to answer a review or comment. It needs approval like any plan.</dd></div>
     <div><dt>Updating the pull request</dt><dd>Pilot is adding a commit to the open pull request.</dd></div>
     <div><dt>Merged</dt><dd>A person merged the pull request in GitHub. The task is done and leaves the sidebar.</dd></div>
-    <div><dt>Closed without merging</dt><dd>The pull request was closed. The task leaves the sidebar but stays on the project page.</dd></div>
+    <div><dt>Closed without merging</dt><dd>The pull request was closed. The task leaves the sidebar but stays under <strong>All tasks</strong>.</dd></div>
 </dl>
 <p>Support triage tasks from Jira have their own statuses: <strong>Triaging</strong>, <strong>Comment ready</strong> when a draft reply is waiting to be reviewed, and <strong>Comment posted</strong> once someone has posted it to Jira.</p>
 
@@ -29,7 +29,7 @@
 <p>For a Jira ticket, Pilot checks the ticket's status and assignee every few minutes and whenever you open the task. When the ticket is in UAT, the UAT step shows its Jira status and who it is assigned to. When it is assigned to someone else and its pull request is open, the sidebar shows <strong>With</strong> and their name and lists it under other tasks instead of asking you to review or merge it. Questions, plans and failed steps still need the team.</p>
 
 <h2>What's waiting on me?</h2>
-<p>The <strong>Needs you</strong> card on the Overview lists every task with questions to answer, plans to approve, Jira comments to post, failed steps or pull requests ready to merge, across all your projects. Everything else is grouped below under <strong>In progress</strong>.</p>
+<p>The <strong>Needs you</strong> card on the Overview lists every task with questions to answer, plans to approve, Jira comments to post, failed steps or pull requests ready to merge, across all your repositories. Everything else is grouped below under <strong>In progress</strong>.</p>
 <p>If a task you picked up or were added to has needed you for 10 minutes, Pilot emails you once about it, so nothing is sent if you've already dealt with it. Approved pull requests aren't emailed, because GitHub already tells you. You can turn these emails off under <strong>Your account</strong>.</p>
 
 <h2>Working on a task together</h2>

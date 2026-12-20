@@ -1,9 +1,9 @@
-<x-lifna::card title="Spend by project" :subtitle="now()->format('F').' so far'" padding="p-0" data-spend-by-project>
+<x-lifna::card title="Spend by group" :subtitle="now()->format('F').' so far'" padding="p-0" data-spend-by-project>
     @php($top = max(0.01, (float) ($spend['projects']->max('cost') ?? 0)))
     @forelse ($spend['projects'] as $row)
         <div class="border-t border-line px-5 py-3 first:border-t-0">
             <div class="flex items-center justify-between gap-3 text-sm">
-                <span class="truncate font-medium text-fg">{{ $row['label'] ?? 'Deleted project' }}</span>
+                <span class="truncate font-medium text-fg">{{ $row['label'] ?? 'Deleted group' }}</span>
                 <span class="text-fg-muted" data-project-spend>{{ $money($row['cost']) }}</span>
             </div>
             <div class="mt-1.5 h-1.5 rounded-full bg-subtle">

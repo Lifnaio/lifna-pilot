@@ -1,12 +1,12 @@
 <p>Pilot uses your team's own Claude API key, so Anthropic bills your team directly. Pilot shows an estimate of what each task costs, so there are no surprises.</p>
 
 <h2>What a task costs</h2>
-<p>Beside each task, <strong>So far</strong> shows the estimated AI spend, split by stage, with the number of calls and tokens for each. Pilot caches the project and repository between replies, so follow-up messages cost much less than the first one. The card shows how much of the prompt came from the cache.</p>
+<p>Beside each task, <strong>So far</strong> shows the estimated AI spend, split by stage, with the number of calls and tokens for each. Pilot caches the repository between replies, so follow-up messages cost much less than the first one. The card shows how much of the prompt came from the cache.</p>
 <p>While planning, the agent can send helpers to explore the repository in parallel. They run on a cheaper model (Claude Haiku 5.5 by default) and appear on the card as <strong>Exploring the code</strong>. Their tokens count towards the task's limit and the team's budget like any other call.</p>
 <p>Each reply and each task has a cap on tokens, so a long chat can't run up a surprise bill.</p>
 
 <h2>Usage and spend report</h2>
-<p>Owners and admins can open <strong>Usage and spend</strong> in the sidebar. It shows estimated spend, tokens and agent replies over a period you choose, with a daily chart and breakdowns by project, team member and model, plus the most expensive tasks. The Overview also shows this month's spend.</p>
+<p>Owners and admins can open <strong>Usage and spend</strong> in the sidebar. It shows estimated spend, tokens and agent replies over a period you choose, with a daily chart and breakdowns by group, team member and model, plus the most expensive tasks. The Overview also shows this month's spend.</p>
 <p>Figures are estimates from the token counts the AI provider returns. The Claude Console is your actual bill.</p>
 
 <h2>Monthly budget</h2>

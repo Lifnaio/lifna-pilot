@@ -86,6 +86,11 @@
 
     @if ($projects->count() > 1 || $emptyProjects->isNotEmpty())
         <x-lifna::card title="Groups" subtitle="Repositories that share tickets, hosting and log settings sit in a group." padding="p-0" data-repository-groups>
+            @if ($canManage)
+                <x-slot:actions>
+                    <x-lifna::button size="sm" variant="secondary" icon="lucide:plus" :href="route('projects.create')">New group</x-lifna::button>
+                </x-slot:actions>
+            @endif
             @foreach ($projects as $project)
                 <a href="{{ route('projects.show', $project) }}" class="flex min-h-11 items-center gap-3 border-t border-line px-4 py-2 text-sm hover:bg-subtle sm:px-5">
                     <iconify-icon icon="lucide:folder" class="text-base text-fg-muted" aria-hidden="true"></iconify-icon>

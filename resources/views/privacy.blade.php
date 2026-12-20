@@ -43,7 +43,7 @@
                     </div>
                     <div>
                         <dt class="font-medium text-fg">Connected GitHub accounts</dt>
-                        <dd class="mt-1">When a team installs the Pilot GitHub App, we store the installation ID and the GitHub account or organisation name, and which repositories are linked to projects. We don't store GitHub passwords or long-lived GitHub tokens: Pilot asks GitHub for a short-lived token each time it needs one.</dd>
+                        <dd class="mt-1">When a team installs the Pilot GitHub App, we store the installation ID and the GitHub account or organisation name, and which repositories are linked to Pilot. We don't store GitHub passwords or long-lived GitHub tokens: Pilot asks GitHub for a short-lived token each time it needs one.</dd>
                         <dd class="mt-1">When you link your own GitHub account under Your account, we store your GitHub username and account number. Pilot then shows your public GitHub photo to people who can see you in Pilot; their browser loads it straight from GitHub. Unlinking removes it.</dd>
                     </div>
                     <div>
@@ -56,7 +56,7 @@
                     </div>
                     <div>
                         <dt class="font-medium text-fg">Your work</dt>
-                        <dd class="mt-1">Projects, tasks, task chats, plans, and links to branches and pull requests. When you import a GitHub issue or Jira ticket, we store its key, title, description, type, status, priority and the name of its reporter. While working on a task, Pilot reads files from the linked repository. Pilot also keeps short notes about each linked repository, such as how it is laid out and lessons from merged tasks, with every earlier version. The notes are written by the AI provider, leave out names, email addresses and client details, and your team can edit or clear them.</dd>
+                        <dd class="mt-1">Repository groups, tasks, task chats, plans, and links to branches and pull requests. When you import a GitHub issue or Jira ticket, we store its key, title, description, type, status, priority and the name of its reporter. While working on a task, Pilot reads files from the linked repository. Pilot also keeps short notes about each linked repository, such as how it is laid out and lessons from merged tasks, with every earlier version. The notes are written by the AI provider, leave out names, email addresses and client details, and your team can edit or clear them.</dd>
                     </div>
                     <div>
                         <dt class="font-medium text-fg">Usage and spend</dt>

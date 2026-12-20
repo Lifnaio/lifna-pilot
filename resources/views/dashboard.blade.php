@@ -1,12 +1,12 @@
-<x-layouts.app title="Dashboard">
-    <x-lifna::page-header title="Dashboard" :subtitle="$organisation?->name">
+<x-layouts.app title="Overview">
+    <x-lifna::page-header title="Overview" :subtitle="$organisation?->name">
         @if ($canCreate || $dashboard)
             <x-slot:actions>
                 @if ($dashboard && $dashboard['projects']->isNotEmpty())
                     <x-lifna::button variant="ghost" icon="lucide:layout-dashboard" data-dashboard-customise>Arrange</x-lifna::button>
                 @endif
                 @if ($canCreate)
-                    <x-lifna::button variant="secondary" :href="route('projects.create')" icon="lucide:plus">New project</x-lifna::button>
+                    <x-lifna::button variant="secondary" :href="route('repositories.add')" icon="lucide:plus">Add repository</x-lifna::button>
                 @endif
             </x-slot:actions>
         @endif
@@ -27,11 +27,11 @@
         <x-lifna::card>
             <x-lifna::empty-state
                 icon="lucide:rocket"
-                title="Create your first project"
-                description="A project groups the repositories and tasks you'll hand to Pilot. You approve every plan and pull request.">
+                title="Add your first repository"
+                description="Connect a repository and hand Pilot a task. You approve every plan and pull request.">
                 @if ($canCreate)
                     <x-slot:action>
-                        <x-lifna::button :href="route('projects.create')" icon="lucide:plus">New project</x-lifna::button>
+                        <x-lifna::button :href="route('repositories.add')" icon="lucide:plus">Add repository</x-lifna::button>
                     </x-slot:action>
                 @endif
             </x-lifna::empty-state>
@@ -45,7 +45,7 @@
 
         <div class="space-y-6">
             @if ($dashboard['setup'] !== [])
-                <x-lifna::card title="Finish setting up Pilot" subtitle="A few steps before the agent can plan and open pull requests." tone="accent">
+                <x-lifna::card title="Finish setting up Pilot" subtitle="A few steps before the agent can plan and open pull requests.">
                     <ul class="grid gap-2 sm:grid-cols-2">
                         @foreach ($dashboard['setup'] as $step)
                             <li>
@@ -64,7 +64,7 @@
 
             @php($layout = $dashboard['layout'])
             <div data-dashboard>
-                <x-lifna::card title="Arrange your Dashboard" subtitle="Drag cards by their handle or use the arrows. Only you see this layout." tone="accent" class="mb-6 hidden" data-dashboard-editor>
+                <x-lifna::card title="Arrange your Overview" subtitle="Drag cards by their handle or use the arrows. Only you see this layout." class="mb-6 hidden" data-dashboard-editor>
                     <x-slot:actions>
                         <form method="POST" action="{{ route('dashboard.layout.reset') }}">
                             @csrf
@@ -93,12 +93,12 @@
                             </li>
                         @endforeach
                     </ul>
-                    <p @class(['text-sm text-fg-muted', 'hidden' => $layout['hidden'] !== []]) data-dashboard-tray-empty>Every card is on your Dashboard. Hide one to see it here.</p>
+                    <p @class(['text-sm text-fg-muted', 'hidden' => $layout['hidden'] !== []]) data-dashboard-tray-empty>Every card is on your Overview. Hide one to see it here.</p>
                 </x-lifna::card>
 
                 <div class="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                     @foreach ([\App\Services\Reports\DashboardLayout::MAIN, \App\Services\Reports\DashboardLayout::SIDE] as $column)
-                        <div class="space-y-6" data-dashboard-column="{{ $column }}">
+                        <div class="min-w-0 space-y-6" data-dashboard-column="{{ $column }}">
                             @foreach ($layout[$column] as $card)
                                 @include('dashboard.card', ['card' => $card, 'placeholder' => false])
                             @endforeach

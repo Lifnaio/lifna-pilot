@@ -1,6 +1,6 @@
 <x-layouts.app title="Pick up a Jira ticket">
     <x-lifna::page-header title="Pick up a Jira ticket" :subtitle="$project->name"
-        :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'Jira']]" />
+        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'Jira']]" />
 
     <div class="max-w-4xl space-y-4">
         @if (! $configured || ! $organisation->hasJiraSite() || ! $connection)
@@ -17,7 +17,7 @@
             </x-lifna::card>
         @elseif (! $repository)
             <x-lifna::card>
-                <x-lifna::empty-state icon="lucide:github" title="No repositories yet" description="Add a GitHub repository to this project first, then pick up Jira tickets as tasks." />
+                <x-lifna::empty-state icon="lucide:github" title="No repositories yet" description="Add a GitHub repository to this group first, then pick up Jira tickets as tasks." />
             </x-lifna::card>
         @else
             <form method="GET" action="{{ route('projects.jira.index', $project) }}" class="flex flex-wrap items-end gap-3">

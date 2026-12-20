@@ -11,7 +11,7 @@
             </span>
             <div class="min-w-0 flex-1">
                 <p class="truncate text-sm font-medium text-fg">{{ $item['task']->title }}</p>
-                <p class="text-xs text-fg-muted"><span class="font-medium text-warning-fg">{{ $item['state']['label'] }}</span> · {{ $item['task']->project->name }}@unless ($item['yours']) · started by {{ $item['task']->creator?->name ?? 'someone else' }}@endunless · {{ $item['task']->updated_at->diffForHumans() }}</p>
+                <p class="text-xs text-fg-muted"><span class="font-medium text-warning-fg">{{ $item['state']['label'] }}</span> · {{ $item['task']->repository?->full_name ?? $item['task']->project->name }}@unless ($item['yours']) · started by {{ $item['task']->creator?->name ?? 'someone else' }}@endunless · {{ $item['task']->updated_at->diffForHumans() }}</p>
             </div>
             <iconify-icon icon="lucide:chevron-right" class="text-fg-subtle"></iconify-icon>
         </a>

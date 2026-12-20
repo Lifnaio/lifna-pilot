@@ -1,6 +1,6 @@
 <x-layouts.app :title="'Repositories · '.$project->name">
     <x-lifna::page-header :title="$project->name" :subtitle="$project->description" icon="lucide:folder-git-2"
-        :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'Repositories']]" />
+        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'Repositories']]" />
 
     @include('projects.partials.tabs', ['current' => 'repositories'])
 
@@ -31,7 +31,7 @@
                     <form method="POST" action="{{ route('projects.repositories.destroy', [$project, $repository]) }}" data-confirm="Remove {{ $repository->full_name }} from this project? Nothing changes in the repository itself.">
                         @csrf
                         @method('DELETE')
-                        <button type="submit" class="rounded-control p-1.5 text-fg-subtle hover:bg-subtle hover:text-danger-fg" title="Remove from project" aria-label="Remove {{ $repository->full_name }} from project">
+                        <button type="submit" class="rounded-control p-1.5 text-fg-subtle hover:bg-subtle hover:text-danger-fg" title="Remove from group" aria-label="Remove {{ $repository->full_name }} from group">
                             <iconify-icon icon="lucide:x"></iconify-icon>
                         </button>
                     </form>
@@ -43,7 +43,7 @@
                 title="No repositories yet"
                 :description="$canUpdate
                     ? 'Add a GitHub or GitLab repository so Pilot can work on it. Pilot only sees repositories you choose.'
-                    : 'An owner or admin can add repositories to this project.'">
+                    : 'An owner or admin can add repositories to this group.'">
                 @if ($canUpdate)
                     <x-slot:action>
                         <x-lifna::button icon="lucide:plus" :href="route('projects.repositories.create', $project)">Add repository</x-lifna::button>

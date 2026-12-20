@@ -198,6 +198,9 @@
             <div class="px-4 pb-10 pt-6 sm:px-6 lg:px-8">
                 <div @class(['mx-auto', $width])>
                     @include('components.layouts.partials.notices', ['class' => 'mb-6'])
+                    @if ($currentOrganisation && request()->routeIs('members.*', 'reports.spend*', 'settings.jira*', 'settings.ai*', 'settings.hosting*', 'settings.logs*', 'settings.billing*'))
+                        @include('components.layouts.partials.settings-nav')
+                    @endif
                     {{ $slot }}
                 </div>
             </div>

@@ -67,7 +67,7 @@
         @elseif ($preview['state'] === PreviewFinder::WAITING)
             <p class="text-sm text-fg-muted">The preview appears here once Pilot opens a pull request and {{ $preview['provider'] }} builds it.</p>
         @elseif ($preview['state'] === PreviewFinder::NOT_FOUND)
-            <p class="text-sm text-fg-muted">{{ $preview['site'] ?? $preview['provider'] }} has no environment for this pull request or branch yet. {{ $preview['provider'] }} builds one when the pull request opens, if the project is set up to build pull requests.</p>
+            <p class="text-sm text-fg-muted">{{ $preview['site'] ?? $preview['provider'] }} has no environment for this pull request or branch yet. {{ $preview['provider'] }} builds one when the pull request opens, if the group is set up to build pull requests.</p>
         @elseif ($preview['state'] === PreviewFinder::NOT_CONNECTED)
             <p class="text-sm text-fg-muted">{{ $preview['provider'] }} isn't connected for this team any more, so Pilot can't look up the preview.</p>
         @else

@@ -84,16 +84,15 @@ class Dashboard
         $first = $projects->first();
         $steps = [
             ['label' => 'Add an AI provider key', 'done' => $organisation->aiCredentials()->exists(), 'url' => route('settings.ai')],
-            ['label' => 'Create a project', 'done' => $first !== null, 'url' => route('projects.create')],
             [
                 'label' => 'Connect GitHub and add a repository',
                 'done' => $organisation->githubInstallations()->exists() && Project::whereIn('id', $projects->pluck('id'))->whereHas('repositories')->exists(),
-                'url' => $first ? route('projects.repositories.create', $first) : route('projects.create'),
+                'url' => route('repositories.add'),
             ],
             ['label' => 'Connect Jira (optional)', 'done' => $organisation->hasJiraSite(), 'url' => route('settings.jira')],
         ];
 
         // Once everything that matters is done, the checklist gets out of the way.
-        return collect($steps)->take(3)->every('done') ? [] : $steps;
+        return collect($steps)->take(2)->every('done') ? [] : $steps;
     }
 }

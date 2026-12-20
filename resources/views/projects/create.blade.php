@@ -1,6 +1,6 @@
-<x-layouts.app title="New project">
-    <x-lifna::page-header title="New project" :subtitle="$organisation->name"
-        :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => 'New project']]" />
+<x-layouts.app title="New group">
+    <x-lifna::page-header title="New group" :subtitle="$organisation->name"
+        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => 'New group']]" />
 
     @if ($planLimit && ! session('plan_limit'))
         <x-plan-limit :message="$planLimit" :organisation="$organisation" class="mb-6 max-w-2xl" />
@@ -25,7 +25,7 @@
                 <x-lifna::field-error :messages="$errors->get('description')" />
             </div>
             <div class="flex items-center gap-2">
-                <x-lifna::button icon="lucide:plus">Create project</x-lifna::button>
+                <x-lifna::button icon="lucide:plus">Create group</x-lifna::button>
                 <x-lifna::button variant="ghost" :href="route('projects.index')">Cancel</x-lifna::button>
             </div>
         </form>

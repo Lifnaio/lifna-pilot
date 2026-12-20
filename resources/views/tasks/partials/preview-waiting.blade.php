@@ -11,6 +11,6 @@
             {!! $task->pull_request_url ? $link(ucfirst($pullRequestName)) : e(ucfirst($pullRequestName)) !!} is still a draft. {{ $preview['provider'] }} builds the preview once it's marked ready for review.
             @break
         @default
-            {{ $preview['provider'] }} hasn't built a preview for {!! $task->pull_request_url ? $link($pullRequestName) : e($pullRequestName) !!} yet. It builds one once the {{ $task->repository?->isGitLab() ? 'merge request' : 'pull request' }} is ready for review, if the project is set up to build them.
+            {{ $preview['provider'] }} hasn't built a preview for {!! $task->pull_request_url ? $link($pullRequestName) : e($pullRequestName) !!} yet. It builds one once the {{ $task->repository?->isGitLab() ? 'merge request' : 'pull request' }} is ready for review, if the group is set up to build them.
     @endswitch
 </p>

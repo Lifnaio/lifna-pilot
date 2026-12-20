@@ -4,7 +4,7 @@
 @endphp
 <x-layouts.app :title="'Deploy activity · '.$task->title">
     <x-lifna::page-header title="Deploy activity" :subtitle="$environment ? $preview['provider'].' · '.$environment->name : $task->title" icon="lucide:rocket"
-        :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => $task->title, 'url' => route('projects.tasks.show', [$project, $task])], ['label' => 'Deploy activity']]" />
+        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => $task->title, 'url' => route('projects.tasks.show', [$project, $task])], ['label' => 'Deploy activity']]" />
 
     <div class="max-w-4xl space-y-4">
         @if ($deployments === null)

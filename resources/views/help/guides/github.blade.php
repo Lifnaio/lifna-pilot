@@ -2,15 +2,15 @@
 
 <h2>Connect GitHub to a team</h2>
 <ol>
-    <li>Open a project and choose <strong>Add repository</strong>.</li>
+    <li>Open <strong>Repositories</strong> in the sidebar and choose <strong>Add repository</strong>.</li>
     <li>Choose <strong>Connect GitHub</strong>. GitHub asks where to install the Pilot app: your personal account or an organisation you manage.</li>
     <li>Choose <strong>Only select repositories</strong> and pick the ones Pilot should work on, or allow all of them.</li>
-    <li>Back in Pilot, choose a repository from the list and add it to the project.</li>
+    <li>Back in Pilot, choose a repository from the list and add it.</li>
 </ol>
 <p>To add repositories from another GitHub account, or to change which repositories Pilot can see, choose <strong>Connect another GitHub account or change repository access</strong> on the same page. Owners and admins manage repositories.</p>
 
 <h2>Repository settings</h2>
-<p>Each repository on a project has its own settings, under <strong>Branches and workflow</strong> on the project's <strong>Settings</strong> tab:</p>
+<p>Each repository has its own settings. On <strong>Repositories</strong>, open the menu beside a repository and choose <strong>Settings</strong>, then <strong>Branches and workflow</strong>:</p>
 <dl>
     <div><dt>Branch name pattern</dt><dd>How Pilot names branches, using <code>{task}</code>, <code>{slug}</code>, <code>{issue}</code> or <code>{jira}</code>. For example, <code>feature/{jira}-{slug}</code>.</dd></div>
     <div><dt>Base branch</dt><dd>The branch pull requests target. Leave it empty to use the repository's default branch.</dd></div>
@@ -21,7 +21,7 @@
 </dl>
 
 <h2>Repository health</h2>
-<p>On a project, each repository has a health card. <strong>Scan now</strong> checks the repository's file list for good practice, such as a README, tests or a committed <code>.env</code> file, at no Claude cost. Choose <strong>Create task</strong> beside anything missing to have the agent add it.</p>
+<p>Each repository has a health card. <strong>Scan now</strong> checks the repository's file list for good practice, such as a README, tests or a committed <code>.env</code> file, at no Claude cost. Choose <strong>Create task</strong> beside anything missing to have the agent add it.</p>
 
 <h2>Link your own GitHub account</h2>
 <p>Under <strong>Your account</strong> (the menu at the bottom of the sidebar), choose <strong>Link GitHub account</strong>. Pilot keeps only your GitHub username and account number, and linking doesn't give Pilot access to any repositories. It lets Pilot show GitHub issues assigned to you, and, where the people running Pilot have turned it on, lets you sign in with GitHub.</p>

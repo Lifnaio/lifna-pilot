@@ -4,7 +4,7 @@
             <iconify-icon icon="lucide:git-pull-request" class="text-success-fg"></iconify-icon>
             <div class="min-w-0 flex-1">
                 <p class="truncate text-sm font-medium text-fg">{{ $task->title }}</p>
-                <p class="text-xs text-fg-muted">#{{ $task->pull_request_number }} · {{ $task->statusLabel() }} · {{ $task->project->name }} · updated {{ $task->updated_at->diffForHumans() }}</p>
+                <p class="text-xs text-fg-muted">#{{ $task->pull_request_number }} · {{ $task->statusLabel() }} · {{ $task->repository?->full_name ?? $task->project->name }} · updated {{ $task->updated_at->diffForHumans() }}</p>
             </div>
             <iconify-icon icon="lucide:chevron-right" class="text-fg-subtle"></iconify-icon>
         </a>

@@ -153,10 +153,10 @@
                         <x-lifna::card padding="p-0">
                             <div class="flex h-full flex-col p-6" data-plan="starter">
                                 <h3 class="text-lg font-semibold text-fg">Starter</h3>
-                                <p class="mt-1 text-sm text-fg-muted">For trying Pilot on one project.</p>
+                                <p class="mt-1 text-sm text-fg-muted">For trying Pilot on one group of repositories.</p>
                                 <p class="mt-5 text-4xl font-semibold text-fg">Free</p>
                                 <ul class="mt-6 space-y-3 text-sm text-fg-muted">
-                                    <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>{{ $starter['projects'] }} project</li>
+                                    <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>{{ $starter['projects'] }} repository group</li>
                                     <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>Up to {{ $starter['paid_seats'] }} owners, admins or developers</li>
                                     <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>{{ $starter['tasks_per_month'] }} new tasks a month</li>
                                     <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>Every feature, including Jira and GitHub</li>
@@ -166,7 +166,7 @@
                                 </div>
                             </div>
                         </x-lifna::card>
-                        <x-lifna::card padding="p-0" tone="accent">
+                        <x-lifna::card padding="p-0">
                             <div class="flex h-full flex-col p-6" data-plan="team">
                                 <div class="flex items-center justify-between">
                                     <h3 class="text-lg font-semibold text-fg">Team</h3>
@@ -176,7 +176,7 @@
                                 <p class="mt-5 text-4xl font-semibold text-fg">{{ $money($seatPrice['monthly']) }}<span class="text-base font-normal text-fg-muted"> a seat a month</span></p>
                                 <p class="mt-1 text-sm text-fg-muted">or {{ $money($seatPrice['yearly']) }} a seat a month, paid yearly</p>
                                 <ul class="mt-6 space-y-3 text-sm text-fg-muted">
-                                    <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>Unlimited projects and tasks</li>
+                                    <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>Unlimited repositories and tasks</li>
                                     <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>Owners, admins and developers are seats</li>
                                     <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>Reviewers and viewers are free, so clients can approve plans at no cost</li>
                                     <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>Seats follow your members, and Stripe adjusts the next invoice</li>
@@ -200,7 +200,7 @@
             <div class="mx-auto max-w-6xl px-4 py-16 sm:px-6">
                 <div class="rounded-card bg-fg px-6 py-12 text-center text-fg-inverse sm:px-12">
                     <h2 class="text-3xl font-semibold tracking-tight">Hand Pilot your next ticket</h2>
-                    <p class="mx-auto mt-3 max-w-xl text-fg-inverse/70">Set up a project, connect GitHub and pick up a ticket. You'll see the plan before anything changes.</p>
+                    <p class="mx-auto mt-3 max-w-xl text-fg-inverse/70">Connect GitHub, add a repository and pick up a ticket. You'll see the plan before anything changes.</p>
                     <div class="mt-8 flex flex-wrap justify-center gap-3">
                         @if ($canRegister)
                             <a href="{{ route('register') }}" class="inline-flex items-center gap-1.5 rounded-control bg-surface px-5 py-2.5 text-sm font-semibold text-fg shadow-surface hover:bg-subtle">Just me</a>

@@ -1,6 +1,6 @@
 <x-layouts.app title="Add repository">
     <x-lifna::page-header title="Add repository" :subtitle="$project->name"
-        :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'Add repository']]" />
+        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'Add repository']]" />
 
     @php($canConnectGitHub = $githubConfigured && auth()->user()->can('manageIntegrations', $project->organisation))
     @php($choices = collect($available)->filter(fn ($group) => count($group['repositories']) > 0)->isNotEmpty() || collect($gitlabSites)->contains(fn ($site) => count($site['projects']) > 0))
@@ -10,7 +10,7 @@
             <x-lifna::alert tone="danger">{{ $loadError }}</x-lifna::alert>
         @endif
 
-        <x-lifna::card title="Choose a repository" subtitle="Pilot only sees the repositories you add to this project." data-repository-picker>
+        <x-lifna::card title="Choose a repository" subtitle="Pilot only sees the repositories you add to this group." data-repository-picker>
             @if ($choices)
                 <form method="POST" action="{{ route('projects.repositories.store', $project) }}" class="flex items-end gap-2">
                     @csrf

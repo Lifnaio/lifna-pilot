@@ -1,13 +1,13 @@
 <x-layouts.app :title="'Tickets · '.$project->name">
     <x-lifna::page-header :title="$project->name" :subtitle="$project->description" icon="lucide:folder-git-2"
-        :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'Tickets']]" />
+        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'Tickets']]" />
 
     @include('projects.partials.tabs', ['current' => 'tickets'])
 
     @if ($repositories->isEmpty())
         <x-lifna::card>
             <x-lifna::empty-state icon="lucide:git-branch" title="No repositories yet"
-                description="Add a GitHub or GitLab repository to this project first. Then tickets from Jira, GitHub and GitLab show up here to pick up." />
+                description="Add a GitHub or GitLab repository to this group first. Then tickets from Jira, GitHub and GitLab show up here to pick up." />
         </x-lifna::card>
     @else
         <div class="space-y-4">

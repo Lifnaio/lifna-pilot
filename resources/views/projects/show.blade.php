@@ -1,6 +1,6 @@
 <x-layouts.app :title="$project->name">
     <x-lifna::page-header :title="$project->name" :subtitle="$project->description" icon="lucide:folder-git-2"
-        :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => $project->name]]">
+        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => $project->name]]">
         @if ($canCreateTask && ! $archived)
             <x-slot:actions>
                 <x-lifna::button icon="lucide:plus" :href="route('projects.tasks.create', $project)">New task</x-lifna::button>
@@ -57,7 +57,7 @@
             @endif
         @endunless
 
-        <x-lifna::card :title="$archived ? 'Archived tasks' : 'Everything else in this project'" padding="p-0" data-task-list="{{ $archived ? 'archived' : 'open' }}">
+        <x-lifna::card :title="$archived ? 'Archived tasks' : 'Everything else in this group'" padding="p-0" data-task-list="{{ $archived ? 'archived' : 'open' }}">
             @if ($archived || $archivedCount > 0)
                 <x-slot:actions>
                     @if ($archived)

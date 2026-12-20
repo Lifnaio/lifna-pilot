@@ -1,8 +1,8 @@
-<x-layouts.app title="Projects">
-    <x-lifna::page-header title="Projects" :subtitle="$organisation->name">
+<x-layouts.app title="Repository groups">
+    <x-lifna::page-header title="Repository groups" :subtitle="$organisation->name">
         @if ($canCreate && $projects->isNotEmpty())
             <x-slot:actions>
-                <x-lifna::button :href="route('projects.create')" icon="lucide:plus">New project</x-lifna::button>
+                <x-lifna::button :href="route('projects.create')" icon="lucide:plus">New group</x-lifna::button>
             </x-slot:actions>
         @endif
     </x-lifna::page-header>
@@ -24,13 +24,13 @@
         @empty
             <x-lifna::empty-state
                 icon="lucide:folder-plus"
-                title="No projects yet"
+                title="No groups yet"
                 :description="$canCreate
-                    ? 'Create a project, then connect a repository so Pilot can start on tasks.'
+                    ? 'Create a group, then connect a repository so Pilot can start on tasks.'
                     : 'Ask an owner or admin of this organisation to create one.'">
                 @if ($canCreate)
                     <x-slot:action>
-                        <x-lifna::button :href="route('projects.create')" icon="lucide:plus">New project</x-lifna::button>
+                        <x-lifna::button :href="route('projects.create')" icon="lucide:plus">New group</x-lifna::button>
                     </x-slot:action>
                 @endif
             </x-lifna::empty-state>

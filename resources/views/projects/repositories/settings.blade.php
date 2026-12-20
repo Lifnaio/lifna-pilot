@@ -1,6 +1,6 @@
 <x-layouts.app :title="'Settings · '.$repository->full_name">
     <x-lifna::page-header title="Repository settings" :subtitle="$repository->full_name" icon="lucide:settings-2"
-        :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => $repository->full_name]]" />
+        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => $repository->full_name]]" />
 
     <x-lifna::card class="max-w-3xl" title="Branches and pull requests" subtitle="How Pilot names branches and opens pull requests when a plan is approved.">
         <form method="POST" action="{{ route('projects.repositories.settings.update', [$project, $repository]) }}" class="space-y-5">
@@ -70,7 +70,7 @@
 
             <div class="flex items-center gap-2">
                 <x-lifna::button icon="lucide:check">Save settings</x-lifna::button>
-                <x-lifna::button variant="ghost" :href="route('projects.show', $project)">Back to project</x-lifna::button>
+                <x-lifna::button variant="ghost" :href="route('projects.show', $project)">Back to group</x-lifna::button>
             </div>
         </form>
     </x-lifna::card>

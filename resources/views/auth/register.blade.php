@@ -13,7 +13,7 @@
                 <legend class="text-sm font-medium text-fg-muted">Who is this account for?</legend>
                 <div class="mt-2 grid gap-2 sm:grid-cols-2">
                     @foreach ([
-                        'personal' => ['Just me', 'A personal workspace for your own projects.', 'lucide:user-round'],
+                        'personal' => ['Just me', 'A personal workspace for your own work.', 'lucide:user-round'],
                         'team' => ['A team', 'A shared workspace for an agency or company. You\'ll be the owner.', 'lucide:users-round'],
                     ] as $value => [$label, $hint, $icon])
                         <label class="flex cursor-pointer items-start gap-3 rounded-card px-3 py-2.5 ring-1 ring-line hover:bg-subtle has-[:checked]:bg-accent-soft has-[:checked]:ring-2 has-[:checked]:ring-accent">

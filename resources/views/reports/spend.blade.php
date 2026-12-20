@@ -18,9 +18,9 @@
             </select>
         </div>
         <div>
-            <x-lifna::label for="project">Project</x-lifna::label>
+            <x-lifna::label for="project">Group</x-lifna::label>
             <select id="project" name="project" data-auto-submit class="block rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
-                <option value="">All projects</option>
+                <option value="">All groups</option>
                 @foreach ($projects as $project)
                     <option value="{{ $project->id }}" @selected($projectId === $project->id)>{{ $project->name }}</option>
                 @endforeach

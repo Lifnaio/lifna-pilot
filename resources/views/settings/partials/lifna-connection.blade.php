@@ -29,5 +29,5 @@
 </form>
 
 @if ($connection)
-    <p class="mt-4 text-xs text-fg-muted">Next, link each repository to its Lifna site in its project's settings.</p>
+    <p class="mt-4 text-xs text-fg-muted">Next, link each repository to its Lifna site in its group's settings.</p>
 @endif

@@ -1,7 +1,7 @@
 <p>Most tasks start from a ticket someone has already written. Pilot can pick up Jira tickets and GitHub issues, or you can write a task yourself.</p>
 
 <h2>The Tickets tab</h2>
-<p>On a project, choose <strong>Pick up → All tickets</strong> to see Jira tickets and GitHub issues in one list. Choose <strong>Pick up</strong> beside a ticket to start a task from it. The task keeps the ticket's key and a link back to it, and Pilot brings in the ticket's description, files and links.</p>
+<p>On <strong>Repositories</strong>, open the menu beside a repository and choose <strong>Pick up a ticket</strong> to see Jira tickets and GitHub issues in one list. Choose <strong>Pick up</strong> beside a ticket to start a task from it. The task keeps the ticket's key and a link back to it, and Pilot brings in the ticket's description, files and links.</p>
 <p>You can filter the list:</p>
 <ul>
     <li><strong>Source</strong>: Jira, GitHub or both.</li>

@@ -18,7 +18,7 @@
         @endif
 
         @if ($freePlan)
-            <x-lifna::card title="Team plan" subtitle="Unlimited projects and tasks, Jira and GitHub pickup, and pull request follow-ups.">
+            <x-lifna::card title="Team plan" subtitle="Unlimited repositories and tasks, Jira and GitHub pickup, and pull request follow-ups.">
                 <div class="flex flex-wrap items-center gap-3">
                     <x-lifna::badge tone="success" icon="lucide:gift">Free</x-lifna::badge>
                     <p class="text-sm text-fg-muted" data-plan-summary>
@@ -30,7 +30,7 @@
                 @endif
             </x-lifna::card>
         @elseif ($onTeamPlan)
-            <x-lifna::card title="Team plan" subtitle="Unlimited projects and tasks, Jira and GitHub pickup, and pull request follow-ups.">
+            <x-lifna::card title="Team plan" subtitle="Unlimited repositories and tasks, Jira and GitHub pickup, and pull request follow-ups.">
                 <div class="flex flex-wrap items-center gap-3">
                     <x-lifna::badge tone="success" icon="lucide:check">Active</x-lifna::badge>
                     <p class="text-sm text-fg-muted" data-plan-summary>
@@ -61,7 +61,7 @@
                     </x-lifna::alert>
                 @endif
                 <div class="space-y-4">
-                    <x-lifna::usage-meter label="Projects" :used="$usage['projects']['used']" :quota="$usage['projects']['limit']" unit="" :decimals="0" />
+                    <x-lifna::usage-meter label="Repository groups" :used="$usage['projects']['used']" :quota="$usage['projects']['limit']" unit="" :decimals="0" />
                     <x-lifna::usage-meter label="Owners, admins and developers (including invitations)" :used="$usage['paid_seats']['used']" :quota="$usage['paid_seats']['limit']" unit="" :decimals="0" />
                     <x-lifna::usage-meter label="Tasks this month" :used="$usage['tasks']['used']" :quota="$usage['tasks']['limit']" unit="" :decimals="0" />
                 </div>

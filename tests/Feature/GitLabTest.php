@@ -233,7 +233,7 @@ test('GitLab tokens belong to one person in one team', function () {
     $this->actingAs($user)->post(route('projects.repositories.store', $project), ['source' => 'gitlab:git.drupalcode.org:77'])->assertNotFound();
     $this->delete(route('projects.gitlab.disconnect', $project), ['host' => 'git.drupalcode.org'])->assertNotFound();
     $this->post(route('projects.repositories.store', $otherProject), ['source' => 'gitlab:git.drupalcode.org:77'])->assertForbidden();
-    $this->get(route('projects.repositories.create', $project))->assertDontSee('ending');
+    $this->get(route('projects.repositories.create', $project))->assertDontSee('token ending');
 
     expect(ProjectRepository::count())->toBe(0)
         ->and(GitLabConnection::count())->toBe(2);

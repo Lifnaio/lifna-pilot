@@ -20,15 +20,11 @@
             @endif
         </div>
 
-        {{-- Pilot's four states. Colour is not the only signal: each segment is named for screen readers and in the list below. --}}
-        <ol class="mt-3 grid grid-cols-4 gap-1" aria-label="Pilot state" data-lifecycle>
-            @foreach ($lifecycle as $stage)
-                <li @if ($stage['state'] === 'current') aria-current="step" @endif>
-                    <span @class(['block h-1 rounded-full', 'bg-fg' => $stage['state'] === 'done', 'bg-accent' => $stage['state'] === 'current', 'bg-line-strong' => $stage['state'] === 'upcoming']) aria-hidden="true"></span>
-                    <span @class(['mt-1 block truncate text-2xs', 'font-medium text-fg' => $stage['state'] === 'current', 'text-fg-muted' => $stage['state'] !== 'current'])><span aria-hidden="true">{{ $stage['key'] === 'feedback' ? 'Feedback' : $stage['label'] }}</span><span class="sr-only">{{ $stage['label'] }}, {{ $stage['state'] === 'done' ? 'done' : ($stage['state'] === 'current' ? 'current' : 'not started') }}</span></span>
-                </li>
-            @endforeach
-        </ol>
+        {{-- Pilot's four states, on lifna-ui's steps: each state has its own shape, and the position is spoken. --}}
+        @php($at = collect($lifecycle)->search(fn ($stage) => $stage['state'] === 'current'))
+        <x-lifna::steps class="mt-3" label="Pilot state" data-lifecycle
+            :steps="collect($lifecycle)->map(fn ($stage) => $stage['key'] === 'feedback' ? 'Feedback' : $stage['label'])->all()"
+            :current="$at === false ? count($lifecycle) : $at" />
 
         @if ($current)
             <div class="mt-3 border-t border-line pt-3 text-sm" data-outstanding="{{ $current['state'] }}">

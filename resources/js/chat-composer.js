@@ -19,14 +19,27 @@ export function initChatComposer(root = document) {
 
     root.querySelectorAll('form[data-chat-composer]').forEach((form) => {
         const input = form.querySelector('[data-chat-images]');
-        const previews = form.querySelector('[data-chat-image-previews]');
-        const error = form.querySelector('[data-chat-image-error]');
+        // The shared composer (lifna-ui) holds an attachments area that hides itself while empty, and shows a server
+        // error under the text. Previews and Pilot's own messages about screenshots go in the same places.
+        const slot = form.querySelector('[data-lifna-composer-attachments]');
+        const previews = document.createElement('ul');
+        previews.className = 'flex flex-wrap gap-2';
+        previews.dataset.chatImagePreviews = '';
+        let error = form.querySelector(`#${form.id}-error`);
         const body = form.querySelector('textarea[name="body"]');
         const maxImages = Number(form.dataset.maxImages);
         const maxBytes = Number(form.dataset.maxBytes);
         let files = [];
 
         const say = (message) => {
+            if (!error && !message) return;
+            if (!error) {
+                error = document.createElement('p');
+                error.id = `${form.id}-error`;
+                error.className = 'px-3 pt-1 text-xs text-danger-fg';
+                error.setAttribute('role', 'alert');
+                form.querySelector('[data-lifna-composer-bar]').before(error);
+            }
             error.textContent = message;
             error.classList.toggle('hidden', !message);
         };
@@ -57,6 +70,9 @@ export function initChatComposer(root = document) {
                 item.append(img, remove);
                 return item;
             }));
+            // Kept out of the area while there is nothing to show, so it hides itself.
+            if (files.length) slot.append(previews);
+            else previews.remove();
         };
 
         const add = (incoming) => {
@@ -114,10 +130,8 @@ export function initChatComposer(root = document) {
         });
 
         form.addEventListener('submit', (event) => {
-            if ('sending' in form.dataset) {
-                event.preventDefault();
-                return;
-            }
+            // The shared composer refuses a second send while the first is loading; just don't show it twice.
+            if ('sending' in form.dataset) return;
             // Fix and push needs no words: pressing it is the go-ahead, and the server fills in the message.
             if (!event.submitter?.hasAttribute('data-fix-and-push') && !body.value.trim() && !files.length) {
                 event.preventDefault();
@@ -125,18 +139,16 @@ export function initChatComposer(root = document) {
                 body.focus();
                 return;
             }
-            // A second Enter or click while the first send is still loading would post the message twice.
-            form.dataset.sending = '';
             showSending(form, body.value, files);
         });
 
         body.addEventListener('input', () => {
-            if (body.value.trim() && error.textContent === EMPTY) say('');
+            if (body.value.trim() && error?.textContent === EMPTY) say('');
         });
 
-        // Coming back with the browser's Back button restores the page as it was, mid-send.
+        // Coming back with the browser's Back button restores the page as it was, mid-send. The shared
+        // composer makes the form ready again; the message shown while sending goes.
         window.addEventListener('pageshow', () => {
-            delete form.dataset.sending;
             document.querySelectorAll('[data-sending-message]').forEach((message) => message.remove());
         });
     });

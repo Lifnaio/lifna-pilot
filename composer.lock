@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "39f1665fefd2911bbba084b94c16b577",
+    "content-hash": "332e98d93e9b5a36a67dacf8c1ef6c7d",
     "packages": [
         {
             "name": "anthropic-ai/sdk",
@@ -3446,16 +3446,16 @@
         },
         {
             "name": "lifnaio/lifna-ui",
-            "version": "v0.2.1",
+            "version": "v0.3.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Lifnaio/lifna-ui.git",
-                "reference": "56a981b235b448fb7c80c02a0f35dc898e3a14c3"
+                "reference": "0270875ba086839e37ccc93a058725faca8b6815"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Lifnaio/lifna-ui/zipball/56a981b235b448fb7c80c02a0f35dc898e3a14c3",
-                "reference": "56a981b235b448fb7c80c02a0f35dc898e3a14c3",
+                "url": "https://api.github.com/repos/Lifnaio/lifna-ui/zipball/0270875ba086839e37ccc93a058725faca8b6815",
+                "reference": "0270875ba086839e37ccc93a058725faca8b6815",
                 "shasum": ""
             },
             "require": {
@@ -3499,10 +3499,10 @@
             ],
             "description": "Lifna's shared Blade components",
             "support": {
-                "source": "https://github.com/Lifnaio/lifna-ui/tree/v0.2.1",
+                "source": "https://github.com/Lifnaio/lifna-ui/tree/v0.3.0",
                 "issues": "https://github.com/Lifnaio/lifna-ui/issues"
             },
-            "time": "2026-12-20T20:34:51+00:00"
+            "time": "2026-12-20T21:55:47+00:00"
         },
         {
             "name": "marc-mabe/php-enum",

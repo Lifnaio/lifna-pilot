@@ -1,5 +1,5 @@
-// The task page: a conversation that scrolls inside the viewport, a message box that grows with what
-// is typed, and a details panel that people can close on wide screens.
+// The task page: a conversation that scrolls inside the viewport and a details panel that people can close on
+// wide screens. The message box grows by itself (lifna-ui's composer).
 const DETAILS_KEY = 'pilot-task-details';
 
 export function initTaskWorkspace() {
@@ -7,7 +7,6 @@ export function initTaskWorkspace() {
     if (!thread) return;
 
     initDetails();
-    initAutogrow();
     initMentionButton();
     initKeyboard();
 
@@ -38,17 +37,6 @@ function initDetails() {
     // Links that point into the panel, such as "Ask someone to review", bring it back first.
     document.addEventListener('click', (event) => {
         if (event.target.closest?.('[data-open-details]')) apply(false);
-    });
-}
-
-function initAutogrow() {
-    const grow = (field) => {
-        field.style.height = 'auto';
-        field.style.height = `${field.scrollHeight}px`;
-    };
-    document.querySelectorAll('textarea[data-autogrow]').forEach((field) => {
-        grow(field);
-        field.addEventListener('input', () => grow(field));
     });
 }
 

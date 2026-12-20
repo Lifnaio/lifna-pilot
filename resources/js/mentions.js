@@ -1,8 +1,11 @@
 // "@" in the chat box suggests teammates. Picking one writes "@Full Name", which the server reads
 // as a mention: the message becomes a note to them and anyone new is added to the task.
 export function initMentions() {
-    document.querySelectorAll('[data-mention-people]').forEach((field) => {
-        const people = JSON.parse(field.dataset.mentionPeople || '[]');
+    document.querySelectorAll('[data-mention-people]').forEach((holder) => {
+        // The list sits on the composer's form; the field is its text box.
+        const field = holder.matches('textarea') ? holder : holder.querySelector('textarea[name="body"]');
+        if (!field) return;
+        const people = JSON.parse(holder.dataset.mentionPeople || '[]');
         if (!people.length) return;
 
         const list = document.createElement('ul');

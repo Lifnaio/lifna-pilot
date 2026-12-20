@@ -2,7 +2,7 @@ import { initQuestionCards } from './question-card';
 
 // Refreshes the chat while the agent is replying, and sends on Enter.
 export function initTaskChat() {
-    document.querySelectorAll('[data-submit-on-enter]').forEach(sendOnEnter);
+    document.querySelectorAll('form[data-chat-composer] [data-lifna-composer-input]').forEach(sendOnEnter);
 
     const poll = async () => {
         const chat = document.getElementById('task-chat');
@@ -47,7 +47,8 @@ function sendOnEnter(field) {
     field.addEventListener('compositionend', () => { composing = false; });
 
     field.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter' || event.shiftKey || event.altKey) return;
+        // Ctrl+Enter and Cmd+Enter are the shared composer's own, so they aren't handled twice.
+        if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
         if (event.isComposing || composing || event.keyCode === 229) return;
         event.preventDefault();
 
@@ -56,7 +57,7 @@ function sendOnEnter(field) {
 
         // Clicking Send, rather than requestSubmit(), runs the same path as the button and
         // still works in browsers without requestSubmit(), where Enter used to do nothing.
-        const send = form.querySelector('[data-send]');
+        const send = form.querySelector('[data-lifna-composer-send]');
         if (send) send.click();
         else if (form.requestSubmit) form.requestSubmit();
         else form.submit();

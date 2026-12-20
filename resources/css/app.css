@@ -70,3 +70,24 @@ html[data-keyboard] .pilot-workspace-main .sticky {
     .pilot-prose :where(table) { display: block; overflow-x: auto; }
     .pilot-prose :where(th, td) { border: 1px solid rgb(var(--lifna-line)); padding: 0.25rem 0.5rem; text-align: left; }
 }
+
+/* Send and Fix and push are 36px tall on phones, like the composer's other buttons, so they are easy to tap. The
+   shared composer keeps its compact size elsewhere. A candidate for lifna-ui's composer itself. */
+@layer components {
+    @media (max-width: 639.98px) {
+        form[data-chat-composer] :is([data-lifna-composer-send], [data-fix-and-push]) { height: 2.25rem; }
+        form[data-chat-composer] [data-lifna-composer-send] { padding-inline: 0.875rem; }
+    }
+}
+
+/* The approved design keeps the composer's tools and Send on one row: on a phone the model menu shrinks to its arrow
+   instead of pushing Send onto a second row, as the shared composer's wrapping would. */
+@layer components {
+    form[data-chat-composer] :is([data-lifna-composer-bar], [data-lifna-composer-tools]) { flex-wrap: nowrap; }
+}
+
+/* Lifecycle labels in the narrow details panel stay whole words ("Implement", not "Impleme nt"); the segments give
+   up the width instead. */
+@layer components {
+    [data-lifecycle] > li { min-width: max-content; }
+}

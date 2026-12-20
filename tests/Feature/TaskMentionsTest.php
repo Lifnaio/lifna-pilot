@@ -135,7 +135,8 @@ test('the chat box suggests only teammates who can be mentioned', function () {
     Organisation::factory()->create()->members()->attach($stranger->id, ['role' => OrganisationRole::Owner]);
 
     $html = $this->actingAs($people['sam'])->get(route('projects.tasks.show', [$project, $task]))->getContent();
-    preg_match("/data-mention-people='([^']*)'/", $html, $found);
+    preg_match('/data-mention-people=(?:\'([^\']*)\'|"([^"]*)")/', $html, $found);
+    $found[1] = ($found[1] ?? '') !== '' ? $found[1] : ($found[2] ?? '');
     $names = collect(json_decode(html_entity_decode($found[1]), true))->pluck('name')->all();
 
     expect($names)->toBe(['Olive Owner', 'Priya Shah', 'Rae Client']);

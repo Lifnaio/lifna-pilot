@@ -6,6 +6,8 @@
     $markdown = fn (?string $text) => Str::markdown((string) $text, ['html_input' => 'escape', 'allow_unsafe_links' => false]);
     $oneLine = fn (?string $text) => Str::limit(Str::squish(strip_tags($markdown($text))), 140);
     $ago = fn ($at) => $at?->diffForHumans();
+    // Activity from outside Pilot folds to one short line: where it came from, then what it says.
+    $activityTitle = fn (string $source, ?string $text) => new \Illuminate\Support\HtmlString('<span class="font-medium text-fg">'.e($source).'</span> '.e(Str::limit(Str::squish(strip_tags($markdown($text))), 90)));
     $latestId = $messages->last()?->id;
 @endphp
 <div id="task-chat" data-poll-url="{{ $pending ? route('projects.tasks.messages', [$project, $task]) : '' }}" class="space-y-6">
@@ -39,8 +41,8 @@
         @if ($message->isFromGitHub())
             {{-- Pull request activity from GitHub folds to a line; the newest one, and a conflict that needs someone, stay open. --}}
             @php($needsAction = $message->id === ($conflictMessageId ?? null))
-            <x-task.activity source="GitHub" icon="lucide:github" :time="$ago($message->created_at)" :summary="$oneLine($message->body)" :open="$needsAction || $message->id === $latestId" data-github-activity>
-                {!! $markdown($message->body) !!}
+            <x-lifna::activity-summary :title="$activityTitle('GitHub', $message->body)" icon="lucide:github" :meta="$ago($message->created_at)" :open="$needsAction || $message->id === $latestId" data-github-activity>
+                <div class="pilot-prose leading-6">{!! $markdown($message->body) !!}</div>
                 @if ($needsAction)
                     <div class="mt-3 rounded-card border border-line bg-surface px-4 py-3" data-resolve-conflicts>
                         @if ($canApprove)
@@ -54,11 +56,11 @@
                         @endif
                     </div>
                 @endif
-            </x-task.activity>
+            </x-lifna::activity-summary>
         @elseif ($message->isFromJira())
-            <x-task.activity source="Jira" icon="lucide:ticket" :time="$ago($message->created_at)" :summary="$oneLine($message->body)" :open="$message->id === $latestId" data-jira-activity>
-                {!! $markdown($message->body) !!}
-            </x-task.activity>
+            <x-lifna::activity-summary :title="$activityTitle('Jira', $message->body)" icon="lucide:ticket" :meta="$ago($message->created_at)" :open="$message->id === $latestId" data-jira-activity>
+                <div class="pilot-prose leading-6">{!! $markdown($message->body) !!}</div>
+            </x-lifna::activity-summary>
         @elseif ($message->role === TaskMessage::ROLE_USER)
             <x-task.message :author="$message->user?->name ?? 'A former member'" :user="$message->user" :time="$ago($message->created_at)">
                 @if ($message->fix_and_push)

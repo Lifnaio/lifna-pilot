@@ -29,7 +29,7 @@ class TaskLifecycle
     public function stateOf(Task $task): string
     {
         return match ($task->status) {
-            Task::STATUS_MERGED, Task::STATUS_PR_CLOSED, Task::STATUS_COMMENT_POSTED => self::DONE,
+            Task::STATUS_MERGED, Task::STATUS_PR_CLOSED, Task::STATUS_COMMENT_POSTED, Task::STATUS_INVESTIGATED => self::DONE,
             Task::STATUS_PR_OPEN, Task::STATUS_COMMENT_READY => self::FEEDBACK,
             Task::STATUS_IMPLEMENTING => self::IMPLEMENT,
             // A follow-up plan on an open pull request is still feedback on work that exists.
@@ -46,7 +46,7 @@ class TaskLifecycle
     {
         $keys = array_keys(self::LABELS);
         $at = array_search($this->stateOf($task), $keys, true);
-        $finished = in_array($task->status, [Task::STATUS_MERGED, Task::STATUS_COMMENT_POSTED], true);
+        $finished = in_array($task->status, [Task::STATUS_MERGED, ...Task::DONE_WITHOUT_CHANGE], true);
 
         return array_map(fn (string $key, int $i) => [
             'key' => $key,

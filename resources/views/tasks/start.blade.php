@@ -59,7 +59,7 @@
                         </summary>
                         <fieldset class="border-t border-line px-3 py-2">
                             <legend class="sr-only">Other repositories this task works on</legend>
-                            <p class="pb-1 text-xs text-fg-muted">Pilot plans across all of them and opens one pull request in each. Everyone on the task needs access to every repository.</p>
+                            <p class="pb-1 text-xs text-fg-muted">Pilot plans with all of them in mind and says what each needs. For now it writes the change and opens the pull request in the main repository only. Everyone on the task needs access to every repository.</p>
                             <div class="grid gap-x-4 sm:grid-cols-2">
                                 @foreach ($repositories as $repository)
                                     <x-lifna::checkbox id="also-{{ $repository->id }}" name="also[]" value="{{ $repository->id }}" :label="$repository->full_name" :checked="in_array((string) $repository->id, array_map('strval', (array) old('also', [])), true)" />
@@ -68,6 +68,17 @@
                             <x-lifna::field-error :messages="$errors->get('also')" />
                         </fieldset>
                     </details>
+                @endif
+                @if ($workflows->count() > 1)
+                    <div data-workflow-choice>
+                        <x-lifna::label for="workflow_id">Workflow</x-lifna::label>
+                        <x-lifna::select id="workflow_id" name="workflow_id" :error="$errors->get('workflow_id')" hint="Pilot suggests the main repository's workflow. Another choice can add steps, but never lowers the plan approvals a repository requires.">
+                            <option value="">Suggested: the repository's workflow</option>
+                            @foreach ($workflows as $workflow)
+                                <option value="{{ $workflow->id }}" @selected((string) old('workflow_id') === (string) $workflow->id)>{{ $workflow->name }}{{ $workflow->is_default ? ' (team default)' : '' }}</option>
+                            @endforeach
+                        </x-lifna::select>
+                    </div>
                 @endif
                 <label class="flex cursor-pointer items-start gap-2.5 rounded-control border border-line px-3 py-2.5 text-sm">
                     <input type="checkbox" name="overnight" value="1" @checked(old('overnight')) class="mt-0.5 h-4 w-4 rounded-[4px] border-line-control bg-surface text-accent focus:ring-2 focus:ring-accent/25 focus:ring-offset-0">

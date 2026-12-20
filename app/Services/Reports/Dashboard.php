@@ -29,7 +29,7 @@ class Dashboard
         $tasks = fn () => Task::query()->pickedUp()->whereIn('project_id', $projectIds)->with('project:id,name');
 
         $open = Task::query()->pickedUp()->notArchived()->whereIn('project_id', $projectIds)
-            ->whereNotIn('status', [...Task::FINISHED, Task::STATUS_COMMENT_POSTED])
+            ->whereNotIn('status', [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE])
             ->with(['latestMessage:id,task_id,role,status', 'creator:id,name'])->withSharedCount()
             ->latest('updated_at')->limit(500)->get()
             ->each(fn (Task $task) => $task->setRelation('project', $projects->firstWhere('id', $task->project_id)));
@@ -60,7 +60,7 @@ class Dashboard
             'merged' => $tasks()->where('status', Task::STATUS_MERGED)->where('merged_at', '>=', now()->subDays(14))->latest('merged_at')->limit(5)->get(),
             'pullRequests' => $tasks()->notArchived()->where('status', Task::STATUS_PR_OPEN)->latest('updated_at')->limit(5)->get(),
             'stats' => [
-                'active' => $tasks()->notArchived()->whereNotIn('status', [...Task::FINISHED, Task::STATUS_COMMENT_POSTED])->count(),
+                'active' => $tasks()->notArchived()->whereNotIn('status', [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE])->count(),
                 'pull_requests' => $tasks()->notArchived()->where('status', Task::STATUS_PR_OPEN)->count(),
                 'merged' => $tasks()->where('status', Task::STATUS_MERGED)->where('merged_at', '>=', now()->startOfMonth())->count(),
                 'overnight' => TaskMessage::query()->where('status', TaskMessage::STATUS_QUEUED)->whereHas('task', fn ($query) => $query->whereIn('project_id', $projectIds))->count(),

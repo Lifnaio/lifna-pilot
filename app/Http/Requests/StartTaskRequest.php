@@ -17,6 +17,7 @@ class StartTaskRequest extends FormRequest
             'also' => ['sometimes', 'array', 'max:'.(TaskRepositories::LIMIT - 1)],
             'also.*' => ['integer'],
             'overnight' => ['sometimes', 'boolean'],
+            'workflow_id' => ['sometimes', 'nullable', 'integer'],
         ];
     }
 

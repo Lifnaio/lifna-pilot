@@ -21,6 +21,7 @@ use App\Services\Tasks\TaskLifecycle;
 use App\Services\Tasks\TaskLiveSite;
 use App\Services\Tasks\TaskProgress;
 use App\Services\Tasks\TaskService;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -179,6 +180,7 @@ class TaskController extends Controller
             'checkFixPause' => $task->status === Task::STATUS_PLAN_READY && $task->hasFailingChecks() ? app(PlanService::class)->checkFixPause($task) : null,
             'ticketSuggestions' => $task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)->oldest('id')->get()->each->setRelation('task', $task),
             'canAnswerSuggestions' => $request->user()->can('createTask', $project),
+            'planApprovalsNeeded' => app(WorkflowService::class)->settingsFor($task)->planApprovals,
             'lifecycle' => $this->lifecycle->stages($task),
             'lifecycleState' => $this->lifecycle->stateOf($task),
             'workflowName' => $task->workflowVersion?->workflow?->name,

@@ -13,6 +13,7 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
+use App\Models\Workflow;
 use App\Services\AuditLogger;
 use App\Services\Billing\Billing;
 use App\Services\Jira\JiraFollowThrough;
@@ -39,7 +40,7 @@ class TaskService
     /**
      * @param  iterable<ProjectRepository>  $also  other repositories of the same team the task works on (see TaskRepositories)
      */
-    public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false, iterable $also = []): Task
+    public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false, iterable $also = [], ?Workflow $workflow = null): Task
     {
         if ($repository && $repository->project_id !== $project->id) {
             throw new InvalidArgumentException('That repository is not part of this project.');
@@ -62,7 +63,7 @@ class TaskService
             'title' => $needsName ? Str::limit(Str::squish($description), 80) : trim($title),
             'description' => $description,
             'source' => Task::SOURCE_MANUAL,
-        ], $needsName, $overnight, also: $also->all());
+        ], $needsName, $overnight, also: $also->all(), workflow: $workflow);
     }
 
     /**
@@ -111,17 +112,20 @@ class TaskService
      * @param  array<string, mixed>  $attributes
      * @param  list<ProjectRepository>  $also
      */
-    private function start(Project $project, User $actor, array $attributes, bool $needsName = false, bool $overnight = false, bool $plannedAhead = false, array $also = []): Task
+    private function start(Project $project, User $actor, array $attributes, bool $needsName = false, bool $overnight = false, bool $plannedAhead = false, array $also = [], ?Workflow $workflow = null): Task
     {
         // A plan-ahead task counts towards the plan's limit when someone picks it up, not when it's planned.
         if (! $plannedAhead) {
             $this->billing->assertCanStartTask($project->organisation);
         }
 
-        $task = DB::transaction(function () use ($project, $actor, $attributes, $plannedAhead, $also): Task {
+        // Worked out before anything is saved, so a workflow the task may not follow stops it starting at all.
+        $versionId = $this->workflowVersionId($project, $attributes['project_repository_id'] ?? null, $also, $workflow);
+
+        $task = DB::transaction(function () use ($project, $actor, $attributes, $plannedAhead, $also, $versionId): Task {
             $task = $project->tasks()->create([
                 ...$attributes,
-                'workflow_version_id' => $this->workflowVersionId($project, $attributes['project_repository_id'] ?? null),
+                'workflow_version_id' => $versionId,
                 'created_by' => $actor->id,
                 'planned_ahead_at' => $plannedAhead ? now() : null,
             ]);
@@ -180,11 +184,12 @@ class TaskService
         return $claimed;
     }
 
-    private function workflowVersionId(Project $project, ?int $repositoryId): ?int
+    /** @param  list<ProjectRepository>  $also */
+    private function workflowVersionId(Project $project, ?int $repositoryId, array $also = [], ?Workflow $workflow = null): ?int
     {
         $repository = $repositoryId ? $project->repositories()->find($repositoryId) : null;
 
-        return $repository ? $this->workflows->currentVersionFor($repository)->id : null;
+        return $repository ? $this->workflows->versionForTask($repository, $also, $workflow)->id : null;
     }
 
     /**

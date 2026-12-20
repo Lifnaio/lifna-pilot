@@ -51,10 +51,12 @@ test('every team starts with a default workflow: three automatic check fixes and
     expect($workflow->is_default)->toBeTrue()
         ->and($workflow->latestVersion->version)->toBe(1)
         ->and($workflow->latestVersion->settings()->toArray())->toBe([
-            'plan' => ['live_site' => false],
+            'plan' => ['live_site' => false, 'approvals' => 1],
+            'build' => ['enabled' => true],
             'code_review' => ['answer_reviews' => true, 'fix_failed_checks' => true, 'resolve_conflicts' => true, 'check_fix_limit' => 3],
             'uat' => ['enabled' => true, 'before_merge' => true],
             'tickets' => ['updates' => 'suggest'],
+            'security' => ['tickets' => 'suggest', 'scan' => 'off'],
         ]);
 
     // Visiting again never makes a second default.

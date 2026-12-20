@@ -39,6 +39,7 @@ class TaskStartController extends Controller
         return view('tasks.start', [
             'organisation' => $organisation,
             'repositories' => $repositories,
+            'workflows' => $organisation->workflows()->with('latestVersion')->orderByDesc('is_default')->orderBy('name')->get(),
             'selected' => $repositories->firstWhere('id', (int) old('repository_id', $request->query('repository'))) ?? ($repositories->count() === 1 ? $repositories->first() : null),
             'ticketGroups' => $organisation->projects()->whereHas('repositories')->orderBy('name')->get(['id', 'name']),
             'hasKey' => $organisation->aiCredentials()->exists(),
@@ -60,10 +61,13 @@ class TaskStartController extends Controller
 
         $also = $this->repositories($organisation)->whereKey($data['also'] ?? [])->get();
 
+        // A workflow from another team is not found, the same as a repository from one.
+        $workflow = filled($data['workflow_id'] ?? null) ? $organisation->workflows()->findOrFail($data['workflow_id']) : null;
+
         try {
-            $task = $this->tasks->create($project, $request->user(), $data['title'] ?? null, $data['description'], $repository, $request->boolean('overnight'), $also);
+            $task = $this->tasks->create($project, $request->user(), $data['title'] ?? null, $data['description'], $repository, $request->boolean('overnight'), $also, $workflow);
         } catch (InvalidArgumentException $e) {
-            return back()->withInput()->withErrors(['also' => $e->getMessage()]);
+            return back()->withInput()->withErrors([str_contains($e->getMessage(), 'plan approvals') ? 'workflow_id' : 'also' => $e->getMessage()]);
         }
 
         return redirect()->route('projects.tasks.show', [$project, $task]);

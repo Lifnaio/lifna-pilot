@@ -24,7 +24,12 @@ class TaskPlanController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
-        return redirect()->route('projects.tasks.show', [$project, $task])->with('status', "Plan v{$plan->version} approved.");
+        // A workflow can ask for more than one approver; say so rather than claim the plan is approved.
+        $approved = $plan->fresh()->status === TaskPlan::STATUS_APPROVED;
+
+        return redirect()->route('projects.tasks.show', [$project, $task])->with('status', $approved
+            ? "Plan v{$plan->version} approved."
+            : "Your approval of plan v{$plan->version} is recorded. It needs another approver before Pilot starts.");
     }
 
     public function requestChanges(Request $request, Project $project, Task $task, TaskPlan $plan): RedirectResponse

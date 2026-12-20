@@ -27,7 +27,7 @@ class RepositoryIndexController extends Controller
 
         $openTasks = Task::query()->pickedUp()->notArchived()
             ->whereIn('project_id', $projects->pluck('id'))
-            ->whereNotIn('status', [...Task::FINISHED, Task::STATUS_COMMENT_POSTED])
+            ->whereNotIn('status', [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE])
             ->join('task_repositories', 'task_repositories.task_id', '=', 'tasks.id')
             ->selectRaw('task_repositories.project_repository_id as repository_id, count(*) as open_tasks')
             ->groupBy('task_repositories.project_repository_id')

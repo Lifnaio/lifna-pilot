@@ -29,7 +29,13 @@
             <x-lifna::badge :tone="$tone">{{ $label }}</x-lifna::badge>
             <p class="min-w-0 flex-1 text-xs text-fg-muted">
                 @switch($status)
-                    @case('proposed') Waiting for approval @break
+                    @case('proposed')
+                        @if (($planApprovalsNeeded ?? 1) > 1)
+                            <span data-plan-approvals>{{ $plan->approvers->count() }} of {{ $planApprovalsNeeded }} approvals{{ $plan->approvers->isNotEmpty() ? ' ('.$plan->approvers->pluck('name')->join(', ', ' and ').')' : '' }}</span>
+                        @else
+                            Waiting for approval
+                        @endif
+                        @break
                     @case('approved') Approved by {{ $plan->approverName() }} {{ $plan->decided_at?->diffForHumans() }} @break
                     @case('changes_requested') Changes requested by {{ $plan->decider?->name ?? 'a former member' }} @break
                     @default Replaced by a newer plan

@@ -140,7 +140,7 @@ test('owners and admins choose in the workflow whether new tasks start with the 
     [$user, $organisation, $project, $repository] = liveSiteTeam(OrganisationRole::Admin);
     $workflow = app(WorkflowService::class)->defaultFor($organisation);
 
-    $this->actingAs($user)->get(route('settings.workflows'))->assertSee('Turn on live server logs and monitoring for every new task');
+    $this->actingAs($user)->get(route('settings.workflows.show', $workflow))->assertSee('Read the live site\'s errors and logs while planning', false);
     $this->put(route('settings.workflows.update', $workflow), [
         'name' => 'Standard', 'live_site' => '1', 'answer_reviews' => '1', 'fix_failed_checks' => '1', 'resolve_conflicts' => '1', 'uat' => '1', 'uat_before_merge' => '1',
     ])->assertRedirect();

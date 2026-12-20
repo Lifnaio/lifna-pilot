@@ -44,6 +44,43 @@ class WorkflowService
         return $chosen && $chosen->organisation_id === $organisation->id ? $chosen : $this->defaultFor($organisation);
     }
 
+    /**
+     * The workflow version a new task follows. The order is: the workflow someone chose for the
+     * task, then the main repository's own workflow, then the team default. Whichever it is, the
+     * task never needs fewer plan approvals than any repository it works on asks for: where the
+     * natural choice would, the strictest of the repositories' workflows is used instead, and an
+     * explicit choice that would lower the bar is refused (A47).
+     *
+     * @param  iterable<ProjectRepository>  $also  the task's other repositories
+     *
+     * @throws InvalidArgumentException when the chosen workflow belongs to another team or would weaken a repository's approval rule
+     */
+    public function versionForTask(ProjectRepository $repository, iterable $also = [], ?Workflow $chosen = null): WorkflowVersion
+    {
+        $organisation = $repository->project->organisation;
+        $versions = collect([$repository, ...$also])->map(fn (ProjectRepository $each) => $this->currentVersionFor($each));
+        $required = $versions->max(fn (WorkflowVersion $version) => $version->settings()->planApprovals);
+
+        if ($chosen) {
+            if ($chosen->organisation_id !== $organisation->id) {
+                throw new InvalidArgumentException('That workflow belongs to another team.');
+            }
+
+            $version = $chosen->latestVersion()->firstOrFail();
+
+            if ($version->settings()->planApprovals < $required) {
+                throw new InvalidArgumentException("{$chosen->name} asks for fewer plan approvals than one of this task's repositories requires ({$required}). Choose a workflow with at least {$required}.");
+            }
+
+            return $version;
+        }
+
+        // The main repository's workflow, unless another of the task's repositories is stricter.
+        return $versions->first()->settings()->planApprovals >= $required
+            ? $versions->first()
+            : $versions->first(fn (WorkflowVersion $version) => $version->settings()->planApprovals === $required);
+    }
+
     public function currentVersionFor(ProjectRepository $repository): WorkflowVersion
     {
         return $this->workflowFor($repository)->latestVersion()->firstOrFail();
@@ -66,6 +103,76 @@ class WorkflowService
         $from = $this->defaultFor($organisation)->latestVersion()->firstOrFail()->settings();
 
         return DB::transaction(fn (): Workflow => $this->make($organisation, $actor, $name, $from));
+    }
+
+    /**
+     * A new workflow from a library template. Custom starts from the team default, like create().
+     * It is published straight away as version 1, so repositories can be pointed at it.
+     */
+    public function createFromTemplate(Organisation $organisation, User $actor, string $name, string $template): Workflow
+    {
+        $from = $template === WorkflowTemplates::CUSTOM || ! WorkflowTemplates::has($template)
+            ? $this->defaultFor($organisation)->latestVersion()->firstOrFail()->settings()
+            : WorkflowTemplates::all()[$template]['settings'];
+
+        return DB::transaction(function () use ($organisation, $actor, $name, $from, $template): Workflow {
+            $workflow = $this->make($organisation, $actor, $name, $from);
+            $workflow->update(['template' => WorkflowTemplates::has($template) ? $template : WorkflowTemplates::CUSTOM]);
+
+            return $workflow;
+        });
+    }
+
+    /**
+     * Keeps changes without putting them into effect. No task or repository follows a draft; it
+     * becomes the workflow's next version only when someone publishes it.
+     */
+    public function saveDraft(Workflow $workflow, User $actor, WorkflowSettings $settings): void
+    {
+        $published = $workflow->latestVersion()->firstOrFail()->settings();
+
+        if ($published->equals($settings)) {
+            $this->discardDraft($workflow, $actor);
+
+            return;
+        }
+
+        $workflow->update(['draft_settings' => $settings->toArray(), 'draft_by' => $actor->id, 'draft_at' => now()]);
+        $this->audit->record($workflow->organisation, $actor, 'workflow.draft_saved', $workflow, ['changed' => $this->differences($published, $settings)]);
+    }
+
+    public function discardDraft(Workflow $workflow, User $actor): void
+    {
+        if ($workflow->draft_settings === null) {
+            return;
+        }
+
+        $workflow->update(['draft_settings' => null, 'draft_by' => null, 'draft_at' => null]);
+        $this->audit->record($workflow->organisation, $actor, 'workflow.draft_discarded', $workflow);
+    }
+
+    /**
+     * Puts the draft into effect as a new version, once it passes validation. New tasks follow it;
+     * tasks under way stay on the version they started with.
+     *
+     * @throws InvalidArgumentException naming what has to change first
+     */
+    public function publish(Workflow $workflow, User $actor): void
+    {
+        $draft = $workflow->draft();
+
+        if (! $draft) {
+            throw new InvalidArgumentException('There are no changes to publish.');
+        }
+
+        if ($problems = $draft->problems()) {
+            throw new InvalidArgumentException(implode(' ', $problems));
+        }
+
+        DB::transaction(function () use ($workflow, $actor, $draft): void {
+            $this->update($workflow, $actor, $workflow->name, $draft);
+            $workflow->update(['draft_settings' => null, 'draft_by' => null, 'draft_at' => null]);
+        });
     }
 
     public function update(Workflow $workflow, User $actor, string $name, WorkflowSettings $settings): void

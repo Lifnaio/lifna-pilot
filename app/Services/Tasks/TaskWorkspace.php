@@ -72,8 +72,8 @@ class TaskWorkspace
             ->whereIn('project_id', $projects->pluck('id'))
             ->accessibleTo($user)
             ->when($scope === self::COMPLETED,
-                fn (Builder $query) => $query->whereIn('status', [...Task::FINISHED, Task::STATUS_COMMENT_POSTED]),
-                fn (Builder $query) => $query->whereNotIn('status', [...Task::FINISHED, Task::STATUS_COMMENT_POSTED]))
+                fn (Builder $query) => $query->whereIn('status', [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE]),
+                fn (Builder $query) => $query->whereNotIn('status', [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE]))
             ->when($scope === self::MINE, fn (Builder $query) => $query->where(fn (Builder $mine) => $mine
                 ->where('created_by', $user->id)
                 ->orWhere('ticket_assignee_user_id', $user->id)

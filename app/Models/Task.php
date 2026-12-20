@@ -67,6 +67,12 @@ class Task extends Model
 
     public const STATUS_COMMENT_POSTED = 'comment_posted';
 
+    /** An investigation-only workflow ends here: the approved plan is the outcome and no code was written (A47). */
+    public const STATUS_INVESTIGATED = 'investigated';
+
+    /** Finished with nothing to merge. */
+    public const DONE_WITHOUT_CHANGE = [self::STATUS_COMMENT_POSTED, self::STATUS_INVESTIGATED];
+
     /** Finished tasks drop out of the sidebar but stay on the project page and in reports. */
     public const FINISHED = [self::STATUS_MERGED, self::STATUS_PR_CLOSED];
 
@@ -213,6 +219,7 @@ class Task extends Model
             self::STATUS_PR_CLOSED => 'Closed without merging',
             self::STATUS_COMMENT_READY => 'Comment ready',
             self::STATUS_COMMENT_POSTED => 'Comment posted',
+            self::STATUS_INVESTIGATED => 'Investigation complete',
             default => $this->isTriage() ? 'Triaging' : 'Planning',
         };
     }
@@ -284,7 +291,7 @@ class Task extends Model
             self::STATUS_MERGED => 'neutral',
             self::STATUS_PR_CLOSED => 'neutral',
             self::STATUS_PLAN_READY, self::STATUS_COMMENT_READY => 'warning',
-            self::STATUS_COMMENT_POSTED => 'success',
+            self::STATUS_COMMENT_POSTED, self::STATUS_INVESTIGATED => 'success',
             self::STATUS_APPROVED => 'danger',
             default => 'purple',
         };

@@ -125,28 +125,62 @@ class PlanService
         return $before->user;
     }
 
-    /** With no actor, Pilot approved it itself under the team's rules, and $note says why. */
+    /**
+     * With no actor, Pilot approved it itself under the team's rules, and $note says why.
+     *
+     * A workflow may ask for more than one approver: each person's approval is recorded, and the
+     * plan is only approved, and built, once enough different people have (A47). Pilot's own
+     * approval of a check fix is the one case that never waits for more, as A17 lets the team choose.
+     */
     public function approve(TaskPlan $plan, ?User $actor, ?string $note = null): void
     {
         if ($plan->task->isWaitingForPickup()) {
             throw new InvalidArgumentException('Pick up this ticket first.');
         }
 
-        [$plan, $progress] = DB::transaction(function () use ($plan, $actor, $note): array {
+        [$plan, $progress, $approved] = DB::transaction(function () use ($plan, $actor, $note): array {
             $plan = $this->lockedLatest($plan);
             $task = $plan->task;
+            $settings = $this->workflows->settingsFor($task);
+
+            if ($actor && $settings->planApprovals > 1) {
+                if ($plan->approvers()->whereKey($actor->id)->exists()) {
+                    throw new InvalidArgumentException('You have already approved this plan. It needs another approver.');
+                }
+
+                $plan->approvers()->attach($actor->id, ['created_at' => now()]);
+                $have = $plan->approvers()->count();
+
+                if ($have < $settings->planApprovals) {
+                    $this->audit->record($task->project->organisation, $actor, 'task.plan_approval_added', $plan, ['task_id' => $task->id, 'version' => $plan->version, 'approvals' => $have, 'needed' => $settings->planApprovals]);
+
+                    return [$plan, null, false];
+                }
+            }
 
             $plan->update(['status' => TaskPlan::STATUS_APPROVED, 'decided_by' => $actor?->id, 'decided_at' => now(), 'decision_note' => $note]);
-            $task->update(['status' => Task::STATUS_IMPLEMENTING]);
             $this->audit->record($task->project->organisation, $actor, $actor ? 'task.plan_approved' : 'task.plan_approved_automatically', $plan, array_filter(['task_id' => $task->id, 'version' => $plan->version, 'reason' => $note]));
 
+            // Investigation only: the approved plan is what was asked for, so nothing is built.
+            if (! $settings->build && ! $task->hasOpenPullRequest()) {
+                $task->update(['status' => Task::STATUS_INVESTIGATED]);
+
+                return [$plan, null, true];
+            }
+
+            $task->update(['status' => Task::STATUS_IMPLEMENTING]);
             $progress = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
 
-            return [$plan, $progress];
+            return [$plan, $progress, true];
         });
 
-        ImplementApprovedPlan::dispatchAfterResponse($plan, $progress);
-        $this->followThrough->reached($plan->task, JiraProjectLink::STAGE_PLAN_APPROVED);
+        if ($progress) {
+            ImplementApprovedPlan::dispatchAfterResponse($plan, $progress);
+        }
+
+        if ($approved) {
+            $this->followThrough->reached($plan->task, JiraProjectLink::STAGE_PLAN_APPROVED);
+        }
     }
 
     public function requestChanges(TaskPlan $plan, User $actor, string $note): void

@@ -41,3 +41,5 @@ When a plan on a GitLab repository is approved, Pilot writes the files with Clau
 ## Not built yet
 
 Review and pipeline activity in the task, issue forks for contributors who aren't maintainers, sign in with GitLab and self-managed instances.
+
+To try this safely with test accounts and short-lived credentials, see `docs/testing-integrations.md`.

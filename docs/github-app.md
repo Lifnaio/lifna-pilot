@@ -77,3 +77,4 @@ Anyone can link their own GitHub account under **Your account**. Pilot runs the 
 
 With `PILOT_GITHUB_SIGN_IN=true`, the sign-in page also offers **Sign in with GitHub**. It signs in only the Pilot user whose linked account GitHub vouches for (matched by GitHub's account id, never by email) and never creates accounts (decision A14).
 
+To try GitHub safely with a test organisation and a test App, see `docs/testing-integrations.md`.

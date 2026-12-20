@@ -87,6 +87,26 @@ class TaskRepositories
         $this->audit->record($task->project->organisation, $actor, 'task.merge_order_set', $task, ['order' => $ordered->map(fn (TaskRepository $row) => $row->repository?->full_name)->all()]);
     }
 
+    /** Moves one of the task's repositories a place earlier or later in the merge order. */
+    public function move(Task $task, ProjectRepository $repository, bool $earlier, User $actor): void
+    {
+        $names = $task->legs()->map(fn (Task $leg) => $leg->repository->full_name)->values();
+        $at = $names->search($repository->full_name);
+        $to = $at === false ? false : $at + ($earlier ? -1 : 1);
+
+        if ($at === false || ! $names->has($to)) {
+            return;
+        }
+
+        if (TaskRepository::query()->where('task_id', $task->id)->whereNotNull('pull_request_number')->exists()) {
+            throw new InvalidArgumentException('The merge order is set once pull requests are open, because each one says which to merge first.');
+        }
+
+        $names = $names->all();
+        [$names[$at], $names[$to]] = [$names[$to], $names[$at]];
+        $this->order($task, $names, $actor);
+    }
+
     /**
      * The team's repositories a task could also work on.
      *

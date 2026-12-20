@@ -9,7 +9,7 @@
         default => null,
     };
 @endphp
-<x-lifna::card padding="p-0" data-task-repositories>
+<x-lifna::card padding="p-0" id="task-repositories" data-task-repositories>
     <div class="flex items-center justify-between gap-2 px-4 pt-4">
         <h3 class="text-sm font-semibold text-fg">{{ $repositoryRows->count() === 1 ? 'Repository' : 'Repositories' }}</h3>
         @if ($verdict)
@@ -52,7 +52,25 @@
                 <p class="mt-0.5 truncate pl-6 font-mono text-xs text-fg-muted" title="{{ $row['branch'] }}">{{ $row['branch'] }}</p>
             @endif
             @if ($row['order'])
-                <p class="mt-0.5 break-words pl-6 text-xs text-fg-muted" data-merge-order>{{ $row['order'] }}</p>
+                <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 pl-6">
+                    <p class="min-w-0 flex-1 break-words text-xs text-fg-muted" data-merge-order>{{ $row['order'] }}</p>
+                    @if ($canOrderRepositories ?? false)
+                        <form method="POST" action="{{ route('projects.tasks.repositories.move', [$project, $task]) }}" class="flex flex-shrink-0 gap-1" data-move-repository>
+                            @csrf
+                            <input type="hidden" name="repository_id" value="{{ $repository->id }}">
+                            @unless ($loop->first)
+                                <button name="direction" value="earlier" class="flex h-8 w-8 items-center justify-center rounded-control text-fg-muted hover:bg-subtle hover:text-fg" aria-label="Merge {{ $repository->full_name }} earlier" title="Merge earlier">
+                                    <iconify-icon icon="lucide:arrow-up" class="text-base" aria-hidden="true"></iconify-icon>
+                                </button>
+                            @endunless
+                            @unless ($loop->last)
+                                <button name="direction" value="later" class="flex h-8 w-8 items-center justify-center rounded-control text-fg-muted hover:bg-subtle hover:text-fg" aria-label="Merge {{ $repository->full_name }} later" title="Merge later">
+                                    <iconify-icon icon="lucide:arrow-down" class="text-base" aria-hidden="true"></iconify-icon>
+                                </button>
+                            @endunless
+                        </form>
+                    @endif
+                </div>
             @endif
             @if ($row['checks'] === \App\Models\Task::CHECKS_FAILING)
                 {{-- The failure is shown once, here, with the two things a person can do about it. --}}

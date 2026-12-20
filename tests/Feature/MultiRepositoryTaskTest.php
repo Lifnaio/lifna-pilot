@@ -367,3 +367,47 @@ test('another team\'s webhook can\'t finish a repository of this task', function
     expect($task->fresh()->open_pull_requests)->toBe(2)
         ->and($task->legIn($repositories['api']->id)->status)->toBe(Task::STATUS_PR_OPEN);
 });
+
+test('people set the merge order until the first pull request opens, and viewers can\'t', function () {
+    [$user, $project, $task, $repositories] = legsTeam(['shop', 'api']);
+    $order = fn () => $task->fresh()->legs()->map(fn (Task $leg) => $leg->repository->full_name)->all();
+    expect($order())->toBe(['acme/api', 'acme/shop']);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertSee('Merge first')->assertSee('Merge after acme/api')->assertSee('Merge acme/shop earlier');
+
+    $this->post(route('projects.tasks.repositories.move', [$project, $task]), ['repository_id' => $repositories['shop']->id, 'direction' => 'earlier'])->assertRedirect();
+    expect($order())->toBe(['acme/shop', 'acme/api'])
+        ->and(AuditEvent::where('action', 'task.merge_order_set')->latest('id')->first()->actor_id)->toBe($user->id);
+
+    // A repository that isn't on the task can't be slipped into the order.
+    $other = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/payroll']);
+    $this->post(route('projects.tasks.repositories.move', [$project, $task]), ['repository_id' => $other->id, 'direction' => 'earlier'])->assertNotFound();
+
+    $viewer = User::factory()->create();
+    $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+    $this->actingAs($viewer)->post(route('projects.tasks.repositories.move', [$project, $task]), ['repository_id' => $repositories['api']->id, 'direction' => 'earlier'])->assertForbidden();
+
+    // Once a pull request is open it has told reviewers the order, so the order stays.
+    $task->legIn($repositories['shop']->id)->update(['status' => Task::STATUS_PR_OPEN, 'branch' => 'b', 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
+    $this->actingAs($user)->post(route('projects.tasks.repositories.move', [$project, $task]), ['repository_id' => $repositories['api']->id, 'direction' => 'earlier'])->assertSessionHas('error');
+    expect($order())->toBe(['acme/shop', 'acme/api']);
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-move-repository', false);
+});
+
+test('review is coordinated: the task is ready to merge only when every pull request is approved', function () {
+    [$user, $project, $task, $repositories] = legsOpen();
+    $task->legIn($repositories['api']->id)->recordReview('chris', Task::REVIEW_APPROVED, '2026-12-20T10:00:00Z');
+
+    expect($task->fresh()->reviewState())->toBeNull();
+
+    $task->legIn($repositories['shop']->id)->recordReview('dana', Task::REVIEW_APPROVED, '2026-12-20T11:00:00Z');
+
+    expect($task->fresh()->reviewState())->toBe(Task::REVIEW_APPROVED)
+        ->and($task->fresh()->reviewers(Task::REVIEW_APPROVED))->toBe(['chris', 'dana']);
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('0 of 2 merged, approved by @chris and @dana', false)->assertSee('Merge acme/api first.');
+
+    $task->legIn($repositories['api']->id)->recordReview('sam', Task::REVIEW_CHANGES_REQUESTED);
+    expect($task->fresh()->reviewState())->toBe(Task::REVIEW_CHANGES_REQUESTED);
+});

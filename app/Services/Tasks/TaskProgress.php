@@ -65,6 +65,24 @@ class TaskProgress
         $gitlab = $task->repository?->isGitLab() ?? false;
         $kind = $gitlab ? 'Merge request' : 'Pull request';
         $number = ($gitlab ? '!' : '#').$task->pull_request_number;
+        $checks = $task->checks_state;
+        $failing = $task->checks_failing;
+        $mergeNext = '';
+
+        // With several repositories this one step stands for all of their pull requests: what is merged, what is failing and which to merge next.
+        if ($task->leg === null && ($legs = $task->legs())->count() > 1 && ($opened = $legs->filter(fn (Task $leg) => $leg->pull_request_number !== null))->isNotEmpty()) {
+            $open = $opened->filter(fn (Task $leg) => $leg->hasOpenPullRequest())->values();
+            $broken = $open->filter(fn (Task $leg) => $leg->checks_state === Task::CHECKS_FAILING);
+            $kind = 'Pull requests';
+            $number = $opened->count() - $open->count().' of '.$opened->count().' merged';
+            $failing = $broken->map(fn (Task $leg) => $leg->repository->full_name)->implode(', ');
+            $checks = match (true) {
+                $broken->isNotEmpty() => Task::CHECKS_FAILING,
+                $open->contains(fn (Task $leg) => $leg->checks_state === Task::CHECKS_PENDING) => Task::CHECKS_PENDING,
+                default => null,
+            };
+            $mergeNext = $open->isNotEmpty() ? " Merge {$open->first()->repository->full_name} first." : '';
+        }
 
         // A ticket someone else holds in Jira, such as a tester in UAT, is theirs to move on, so merging doesn't wait on this person.
         $holder = $viewer ? $task->ticketHolder($viewer) : null;
@@ -73,17 +91,17 @@ class TaskProgress
             $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_APPROVED && $holder !== null => $this->step('pull_request', 'Approved', self::CURRENT,
                 "{$number}, approved by ".$this->logins($task->reviewers(Task::REVIEW_APPROVED)).". {$holder} has the ticket in Jira.", $this->reviewedAt($task)),
             $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_APPROVED => $this->step('pull_request', 'Approved, ready to merge', self::WAITING,
-                "#{$task->pull_request_number}, approved by ".$this->logins($task->reviewers(Task::REVIEW_APPROVED)).'. Merge it on GitHub when you\'re happy.', $this->reviewedAt($task)),
+                "{$number}, approved by ".$this->logins($task->reviewers(Task::REVIEW_APPROVED)).($mergeNext === '' ? '. Merge it on GitHub when you\'re happy.' : '. Merge on GitHub when you\'re happy.'.$mergeNext), $this->reviewedAt($task)),
             $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_CHANGES_REQUESTED => $this->step('pull_request', 'Changes requested', self::CURRENT,
-                "#{$task->pull_request_number}, ".$this->logins($task->reviewers(Task::REVIEW_CHANGES_REQUESTED)).' asked for changes on GitHub', $this->reviewedAt($task)),
+                "{$number}, ".$this->logins($task->reviewers(Task::REVIEW_CHANGES_REQUESTED)).' asked for changes on GitHub', $this->reviewedAt($task)),
             // A follow-up plan moves the task's status on, but the pull request is still open.
             $task->hasOpenPullRequest() => $this->step('pull_request', "{$kind} open", self::CURRENT, "{$number}, ".match ($task->status) {
                 Task::STATUS_PLANNING => 'the agent is looking at the latest activity',
                 Task::STATUS_PLAN_READY => 'a follow-up plan is waiting for approval',
                 Task::STATUS_IMPLEMENTING => 'Pilot is adding a commit',
                 Task::STATUS_APPROVED => 'the follow-up commit needs a retry',
-                default => match ($task->checks_state) {
-                    Task::CHECKS_FAILING => 'checks failing: '.$task->checks_failing,
+                default => match ($checks) {
+                    Task::CHECKS_FAILING => 'checks failing: '.$failing,
                     Task::CHECKS_PENDING => 'checks running',
                     Task::CHECKS_UNREADABLE => "Pilot can't read its checks. The GitHub App needs read-only Checks access",
                     default => $gitlab ? 'waiting for review in GitLab' : 'waiting for review in GitHub',

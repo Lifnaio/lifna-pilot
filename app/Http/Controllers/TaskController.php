@@ -215,6 +215,8 @@ class TaskController extends Controller
             'canAddRepository' => $canAdd = $request->user()->can('createTask', $project) && ! $task->isWaitingForPickup()
                 && ! in_array($task->status, [Task::STATUS_IMPLEMENTING, ...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE], true)
                 && $task->repositories->count() < TaskRepositories::LIMIT && $task->project_repository_id !== null,
+            // People can set which repository merges first until the first pull request says so.
+            'canOrderRepositories' => $canAdd && $task->pull_request_number === null && $task->open_pull_requests === 0,
             'repositoryCandidates' => $canAdd ? app(TaskRepositories::class)->candidates($task) : collect(),
             'canShare' => $this->collaborators->canShare($task, $request->user()),
             'messages' => $messages,

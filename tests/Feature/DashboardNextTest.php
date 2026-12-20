@@ -95,7 +95,7 @@ test('Needs you leads the Overview, with my own tasks first and tasks with someo
 
     expect($html)->toMatch('/data-needs-you-total[^>]*>\s*2\s*</');
 
-    preg_match('/data-needs-you.*?(?=data-pick-up-next)/s', $html, $needsYou);
+    preg_match('/\sdata-needs-you[\s>=].*?(?=data-pick-up-next)/s', $html, $needsYou);
     expect($needsYou[0])->not->toContain('Sam in UAT')->not->toContain('started by Sam');
 });
 

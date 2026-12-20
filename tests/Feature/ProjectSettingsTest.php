@@ -43,7 +43,7 @@ test('project settings bring the project\'s Jira, issues, hosting and logs toget
             'Watch the live site',
             'Error logs on Logz.io', 'Which logs belong to this site',
             'Branches and workflow',
-            'Delete project',
+            'Delete group',
         ])
         ->assertSee('action="'.route('projects.jira', $project).'"', false)
         ->assertSee(route('settings.jira'))->assertSee(route('settings.hosting'))->assertSee(route('settings.logs'));
@@ -67,7 +67,7 @@ test('a project with no repositories asks for one before repository settings', f
     $site->delete();
 
     $this->actingAs($user)->get(route('projects.settings', $project))
-        ->assertOk()->assertSee('No repositories yet')->assertDontSee('Watch the live site')->assertSee('Delete project');
+        ->assertOk()->assertSee('No repositories yet')->assertDontSee('Watch the live site')->assertSee('Delete group');
 });
 
 test('saving one repository\'s issue settings returns to that section and keeps errors on its own form', function () {

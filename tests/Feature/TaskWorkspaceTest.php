@@ -1,0 +1,289 @@
+<?php
+
+use App\Enums\OrganisationRole;
+use App\Models\AiCredential;
+use App\Models\AuditEvent;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectRepository;
+use App\Models\Task;
+use App\Models\User;
+use App\Services\AI\AnthropicChat;
+use App\Services\Tasks\PlanSections;
+use App\Services\Tasks\TaskLifecycle;
+use App\Services\Tasks\TaskRepositories;
+use App\Services\Tasks\TaskWorkspace;
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Response;
+
+/** @return array{User, Organisation, Project, ProjectRepository} */
+function workspaceTeam(OrganisationRole $role = OrganisationRole::Developer, string $name = 'acme/shop'): array
+{
+    $user = User::factory()->create();
+    $organisation = Organisation::factory()->create();
+    $organisation->members()->attach($user->id, ['role' => $role]);
+    $organisation->aiCredentials()->create(['provider' => AiCredential::ANTHROPIC, 'api_key' => 'sk-ant-test-key', 'key_hint' => '-key']);
+    $project = Project::factory()->for($organisation)->create();
+    $repository = ProjectRepository::factory()->for($project)->create(['full_name' => $name]);
+
+    return [$user, $organisation, $project, $repository];
+}
+
+/** Queues the agent's replies and returns the requests sent to Claude. */
+function workspaceClaude(string ...$replies): ArrayObject
+{
+    $sent = new ArrayObject;
+    $stack = HandlerStack::create(new MockHandler(array_map(fn (string $text) => new Response(200, ['Content-Type' => 'application/json'], json_encode([
+        'id' => 'msg_test', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-opus-5-5',
+        'content' => [['type' => 'text', 'text' => $text]], 'stop_reason' => 'end_turn', 'stop_sequence' => null,
+        'usage' => ['input_tokens' => 120, 'output_tokens' => 80, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0],
+    ])), $replies)));
+    $stack->push(Middleware::history($sent));
+    app()->instance(AnthropicChat::class, new AnthropicChat(new Client(['handler' => $stack])));
+
+    return $sent;
+}
+
+function workspaceTask(Project $project, ProjectRepository $repository, ?User $creator, string $title, string $status = Task::STATUS_IMPLEMENTING): Task
+{
+    return Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'created_by' => $creator?->id, 'title' => $title, 'status' => $status]);
+}
+
+test('the sidebar opens on my tasks and remembers the list I choose', function () {
+    [$sam, $organisation, $project, $repository] = workspaceTeam();
+    $alex = User::factory()->create();
+    $organisation->members()->attach($alex->id, ['role' => OrganisationRole::Developer]);
+    workspaceTask($project, $repository, $sam, 'Mine to build');
+    workspaceTask($project, $repository, $alex, 'Alex is building');
+    workspaceTask($project, $repository, $sam, 'Shipped last week', Task::STATUS_MERGED);
+    $shared = workspaceTask($project, $repository, $alex, 'Shared with me');
+    $shared->collaborators()->attach($sam->id, ['added_by' => $alex->id]);
+
+    $tasks = fn (string $html) => substr($html, strpos($html, 'data-sidebar-tasks'), strpos($html, 'data-sidebar-secondary') - strpos($html, 'data-sidebar-tasks'));
+
+    $mine = $tasks($this->actingAs($sam)->get(route('dashboard'))->assertOk()->getContent());
+    expect($mine)->toContain('Mine to build')->toContain('Shared with me')
+        ->not->toContain('Alex is building')->not->toContain('Shipped last week');
+
+    $all = $tasks($this->get(route('dashboard', ['scope' => TaskWorkspace::ALL]))->getContent());
+    expect($all)->toContain('Mine to build')->toContain('Alex is building')->not->toContain('Shipped last week');
+
+    // The choice sticks without the query string, so moving between pages doesn't reset it.
+    expect($tasks($this->get(route('repositories.index'))->getContent()))->toContain('Alex is building');
+
+    $done = $tasks($this->get(route('dashboard', ['scope' => TaskWorkspace::COMPLETED]))->getContent());
+    expect($done)->toContain('Shipped last week')->not->toContain('Mine to build');
+
+    // Anything else in the query string is ignored and the last real choice stays.
+    expect($tasks($this->get(route('dashboard', ['scope' => 'everything']))->getContent()))->toContain('Shipped last week');
+});
+
+test('awaiting my feedback lists only what needs me, and the bell counts it whichever list is showing', function () {
+    [$sam, $organisation, $project, $repository] = workspaceTeam(OrganisationRole::Owner);
+    $alex = User::factory()->create();
+    $organisation->members()->attach($alex->id, ['role' => OrganisationRole::Developer]);
+    workspaceTask($project, $repository, $alex, 'Plan from Alex', Task::STATUS_PLAN_READY);
+    workspaceTask($project, $repository, $sam, 'Still building');
+
+    $items = app(TaskWorkspace::class)->items($sam, $organisation, TaskWorkspace::FEEDBACK);
+    expect($items->pluck('task.title')->all())->toBe(['Plan from Alex']);
+
+    // My tasks doesn't list a teammate's task, but the plan still waits on me as an approver.
+    $this->actingAs($sam)->get(route('dashboard', ['scope' => TaskWorkspace::COMPLETED]))
+        ->assertSee('aria-label="1 task needs you"', false)
+        ->assertSee('data-needs-you-count="1"', false);
+});
+
+test('the task lists never show another team\'s tasks or repositories', function () {
+    [$sam, , $project, $repository] = workspaceTeam();
+    [$other, $otherOrganisation, $otherProject, $otherRepository] = workspaceTeam(OrganisationRole::Owner, 'rival/secret');
+    workspaceTask($project, $repository, $sam, 'Our work');
+    workspaceTask($otherProject, $otherRepository, $other, 'Their secret work');
+
+    foreach ([TaskWorkspace::MINE, TaskWorkspace::ALL, TaskWorkspace::FEEDBACK, TaskWorkspace::COMPLETED] as $scope) {
+        $this->actingAs($sam)->get(route('tasks.index', ['scope' => $scope]))->assertOk()
+            ->assertDontSee('Their secret work')->assertDontSee('rival/secret');
+    }
+
+    // Asking for another team's repository by id narrows nothing and reveals nothing.
+    $this->get(route('tasks.index', ['scope' => 'all', 'repository' => $otherRepository->id]))->assertOk()
+        ->assertSee('Our work')->assertDontSee('rival/secret');
+    $this->get(route('repositories.index'))->assertOk()->assertSee('shop')->assertDontSee('secret');
+
+    // Even asked for the other team outright, the list is read through what this person may see.
+    expect(app(TaskWorkspace::class)->items($sam, $otherOrganisation, TaskWorkspace::ALL))->toHaveCount(0)
+        ->and(Task::query()->accessibleTo($sam)->pluck('title')->all())->toBe(['Our work']);
+});
+
+test('all tasks can be searched by title or ticket and narrowed to one repository', function () {
+    [$sam, , $project, $shop] = workspaceTeam();
+    $docs = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/docs']);
+    workspaceTask($project, $shop, $sam, 'Fix VAT rounding')->update(['external_id' => 'SHOP-12']);
+    workspaceTask($project, $docs, $sam, 'Write the guide');
+
+    $this->actingAs($sam)->get(route('tasks.index', ['scope' => 'all', 'q' => 'vat']))->assertOk()
+        ->assertSee('Fix VAT rounding')->assertDontSee('data-task-row>Write the guide', false);
+    $this->get(route('tasks.index', ['scope' => 'all', 'q' => 'SHOP-12']))->assertSee('Fix VAT rounding');
+    expect(app(TaskWorkspace::class)->items($sam, $project->organisation, TaskWorkspace::ALL, null, $docs->id)->pluck('task.title')->all())->toBe(['Write the guide'])
+        ->and(app(TaskWorkspace::class)->items($sam, $project->organisation, TaskWorkspace::ALL, '100%')->all())->toBe([]);
+});
+
+test('a task starts from a repository, not a project, and can name other repositories it changes', function () {
+    [$sam, , $project, $shop] = workspaceTeam();
+    $api = ProjectRepository::factory()->for(Project::factory()->for($project->organisation)->create())->create(['full_name' => 'acme/api']);
+    workspaceClaude('Which pages?');
+
+    $this->actingAs($sam)->get(route('tasks.create'))->assertOk()
+        ->assertSee('acme/shop')->assertSee('acme/api')->assertDontSee('rival/');
+
+    $this->post(route('tasks.store'), ['description' => 'Show VAT in the basket and the API.', 'repository_id' => $shop->id, 'also' => [$api->id]])
+        ->assertRedirect();
+
+    $task = Task::sole();
+    expect($task->project_id)->toBe($project->id)
+        ->and($task->repositories->pluck('full_name')->all())->toBe(['acme/shop', 'acme/api'])
+        ->and($task->repositories->first()->pivot->primary)->toBeTrue()
+        ->and($task->spansRepositories())->toBeTrue()
+        ->and(AuditEvent::query()->where('action', 'task.repository_added')->count())->toBe(1);
+
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee('acme/api');
+});
+
+test('a task cannot start on, or reach into, another team\'s repository', function () {
+    [$sam, , $project, $shop] = workspaceTeam();
+    [, , , $theirs] = workspaceTeam(OrganisationRole::Owner, 'rival/secret');
+    workspaceClaude('Which pages?');
+
+    $this->actingAs($sam)->post(route('tasks.store'), ['description' => 'Read their code', 'repository_id' => $theirs->id])->assertNotFound();
+
+    // An id from another team in "also" is dropped by the team-scoped lookup, so the task stays on its own repository.
+    $this->post(route('tasks.store'), ['description' => 'Read their code', 'repository_id' => $shop->id, 'also' => [$theirs->id]])->assertRedirect();
+    $task = Task::sole();
+    expect($task->repositories->pluck('full_name')->all())->toBe(['acme/shop']);
+
+    // The service refuses it too, whoever calls it.
+    expect(fn () => app(TaskRepositories::class)->add($task, $theirs, $sam))->toThrow(InvalidArgumentException::class, 'its own team');
+    expect($task->repositories()->count())->toBe(1);
+});
+
+test('viewers cannot start tasks, and a task is capped at five repositories', function () {
+    [$sam, $organisation, $project, $shop] = workspaceTeam();
+    $viewer = User::factory()->create();
+    $organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+
+    $this->actingAs($viewer)->get(route('tasks.create'))->assertForbidden();
+    $this->post(route('tasks.store'), ['description' => 'Hello', 'repository_id' => $shop->id])->assertForbidden();
+
+    $task = workspaceTask($project, $shop, $sam, 'Wide change');
+    foreach (range(1, TaskRepositories::LIMIT - 1) as $n) {
+        app(TaskRepositories::class)->add($task, ProjectRepository::factory()->for($project)->create(), $sam);
+    }
+
+    expect(fn () => app(TaskRepositories::class)->add($task, ProjectRepository::factory()->for($project)->create(), $sam))
+        ->toThrow(InvalidArgumentException::class, 'up to 5 repositories');
+});
+
+test('every task keeps a row for its main repository, old tasks included', function () {
+    [$sam, , $project, $shop] = workspaceTeam();
+    $task = workspaceTask($project, $shop, $sam, 'One repository');
+
+    expect($task->repositories()->sole()->is($shop))->toBeTrue()
+        ->and($task->spansRepositories())->toBeFalse()
+        ->and(Task::query()->onRepository($shop->id)->count())->toBe(1);
+});
+
+test('adding a repository files it for a new team without asking for a project first', function () {
+    $owner = User::factory()->create();
+    $organisation = Organisation::factory()->create(['name' => 'Northwind']);
+    $organisation->members()->attach($owner->id, ['role' => OrganisationRole::Owner]);
+
+    $this->actingAs($owner)->get(route('repositories.index'))->assertOk()->assertSee('No repositories yet');
+    $this->get(route('repositories.add'))->assertRedirect(route('projects.repositories.create', Project::sole()));
+    expect(Project::sole()->name)->toBe('Northwind');
+
+    // A second visit reuses the group rather than making another.
+    $this->get(route('repositories.add'));
+    expect(Project::count())->toBe(1);
+
+    $developer = User::factory()->create();
+    $organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer]);
+    $this->actingAs($developer)->get(route('repositories.add'))->assertForbidden();
+});
+
+test('repositories are grouped by their Git organisation and can be filtered by it', function () {
+    [$sam, , $project] = workspaceTeam();
+    ProjectRepository::factory()->for($project)->create(['full_name' => 'lifnaio/lifna-ui']);
+
+    $this->actingAs($sam)->get(route('repositories.index'))->assertOk()
+        ->assertSeeInOrder(['data-owner-filter', 'data-repository-owner="acme"', 'data-repository-owner="lifnaio"'], false);
+    $this->get(route('repositories.index', ['owner' => 'lifnaio']))
+        ->assertSee('data-repository-owner="lifnaio"', false)->assertDontSee('data-repository-owner="acme"', false);
+});
+
+test('a plan splits into a summary and sections that fold', function () {
+    $plan = app(PlanSections::class)->split("Show VAT in the basket.\n\n## Files\n\n- `Basket.php`\n\n```md\n## not a heading\n```\n\n## Risks\n\nRounding.");
+
+    expect($plan['summary'])->toBe('Show VAT in the basket.')
+        ->and(array_column($plan['sections'], 'title'))->toBe(['Files', 'Risks'])
+        ->and($plan['sections'][0]['body'])->toContain('## not a heading');
+
+    $titled = app(PlanSections::class)->split("## Summary\n\nShort.\n\n## Steps\n\n1. Do it");
+    expect($titled['summary'])->toBe('Short.')->and(array_column($titled['sections'], 'title'))->toBe(['Steps']);
+
+    expect(app(PlanSections::class)->split('Just one paragraph.'))->toBe(['summary' => 'Just one paragraph.', 'sections' => []]);
+});
+
+test('Pilot\'s four states follow the task, whatever the ticket says', function (string $status, string $state) {
+    [$sam, , $project, $shop] = workspaceTeam();
+    $task = workspaceTask($project, $shop, $sam, 'Any', $status);
+    $task->update(['ticket_status' => 'Blocked', 'pull_request_number' => $status === Task::STATUS_PR_OPEN ? 7 : null]);
+
+    $lifecycle = app(TaskLifecycle::class);
+    expect($lifecycle->stateOf($task))->toBe($state)
+        ->and(collect($lifecycle->stages($task))->firstWhere('state', 'current')['key'] ?? null)->toBe($state === TaskLifecycle::DONE ? null : $state);
+})->with([
+    'planning' => [Task::STATUS_PLANNING, TaskLifecycle::PLAN],
+    'plan ready' => [Task::STATUS_PLAN_READY, TaskLifecycle::PLAN],
+    'implementing' => [Task::STATUS_IMPLEMENTING, TaskLifecycle::IMPLEMENT],
+    'pull request open' => [Task::STATUS_PR_OPEN, TaskLifecycle::FEEDBACK],
+    'merged' => [Task::STATUS_MERGED, TaskLifecycle::DONE],
+]);
+
+test('people who can start tasks choose a task\'s model from the composer; the agent then uses it', function () {
+    [$sam, $organisation, $project, $shop] = workspaceTeam();
+    $task = workspaceTask($project, $shop, $sam, 'Docs', Task::STATUS_PLANNING);
+    $sent = workspaceClaude('On it.', 'Again.');
+
+    $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-chat-model', false);
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Use the cheaper one', 'chat_model' => 'claude-sonnet-5-5'])->assertRedirect();
+
+    expect($task->refresh()->chat_model)->toBe('claude-sonnet-5-5')
+        ->and(json_decode((string) $sent[0]['request']->getBody(), true)['model'])->toBe('claude-sonnet-5-5')
+        ->and(AuditEvent::query()->where('action', 'task.model_changed')->sole()->metadata)->toMatchArray(['from' => null, 'to' => 'claude-sonnet-5-5']);
+
+    // Back to the team's model, and nothing is recorded when the choice doesn't change.
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'And back', 'chat_model' => ''])->assertRedirect();
+    expect($task->refresh()->chat_model)->toBeNull()
+        ->and(json_decode((string) $sent[1]['request']->getBody(), true)['model'])->toBe(array_key_first(config('pilot.ai.chat_models')))
+        ->and(AuditEvent::query()->where('action', 'task.model_changed')->count())->toBe(2);
+
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Hi', 'chat_model' => 'gpt-9'])->assertSessionHasErrors('chat_model');
+});
+
+test('a reviewer added to a task can message it but cannot change its model', function () {
+    [$sam, $organisation, $project, $shop] = workspaceTeam();
+    $task = workspaceTask($project, $shop, $sam, 'Docs', Task::STATUS_PLANNING);
+    $reviewer = User::factory()->create();
+    $organisation->members()->attach($reviewer->id, ['role' => OrganisationRole::Reviewer]);
+    $task->collaborators()->attach($reviewer->id, ['added_by' => $sam->id]);
+    workspaceClaude('Noted.');
+
+    $this->actingAs($reviewer)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('data-chat-model', false);
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Looks right', 'chat_model' => 'claude-sonnet-5-5'])->assertRedirect();
+
+    expect($task->refresh()->chat_model)->toBeNull()
+        ->and(AuditEvent::query()->where('action', 'task.model_changed')->exists())->toBeFalse();
+});

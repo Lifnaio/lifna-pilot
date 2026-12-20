@@ -26,7 +26,7 @@ test('owners and admins see the delete option in project settings', function (Or
     $this->actingAs($user)->get(route('projects.show', $project))->assertSee(route('projects.settings', $project));
     $this->actingAs($user)->get(route('projects.settings', $project))
         ->assertOk()
-        ->assertSee('Delete project')
+        ->assertSee('Delete group')
         ->assertSee('2 tasks')
         ->assertSee('1 repository')
         ->assertSee('Type <span class="font-semibold text-fg">Auctioneer</span> to confirm', false);

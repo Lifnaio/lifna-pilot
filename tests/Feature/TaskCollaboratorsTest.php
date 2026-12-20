@@ -104,9 +104,9 @@ test('a reviewer added to a task can chat and answer on it, but not on other tas
         ->and($rae->can('approvePlan', $project))->toBeFalse();
 
     $this->actingAs($rae)->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSee('Reply to the agent')
+        ->assertSee('Message Pilot')
         ->assertDontSee('Add someone');
-    $this->actingAs($rae)->get(route('projects.tasks.show', [$project, $other]))->assertDontSee('Reply to the agent');
+    $this->actingAs($rae)->get(route('projects.tasks.show', [$project, $other]))->assertDontSee('Message Pilot');
     $this->actingAs($rae)->post(route('projects.tasks.messages.store', [$project, $other]), ['body' => 'Hi'])->assertForbidden();
     $this->actingAs($rae)
         ->post(route('projects.tasks.collaborators.store', [$project, $task]), ['user_id' => $people['priya']->id])
@@ -226,7 +226,7 @@ test('shared tasks are marked in the sidebar, on the project page and on the ove
 
     $this->actingAs($people['sam'])->get(route('projects.show', $project))
         ->assertSee('shared with 2 others')
-        ->assertSee('Shared task');
+        ->assertSee('data-shared-task="true"', false);
     $this->actingAs($people['sam'])->get(route('dashboard'))->assertSee('shared with 2 others');
 
     // Someone who left the team no longer makes the task look shared.
@@ -234,7 +234,7 @@ test('shared tasks are marked in the sidebar, on the project page and on the ove
     expect(Task::withSharedCount()->find($task->id)->shared_with_count)->toBe(0);
     $this->actingAs($people['sam'])->get(route('projects.show', $project))
         ->assertDontSee('shared with')
-        ->assertDontSee('Shared task');
+        ->assertDontSee('data-shared-task="true"', false);
 });
 
 test('people can be added from beside Send in the chat box, landing back at the conversation', function () {
@@ -249,7 +249,6 @@ test('people can be added from beside Send in the chat box, landing back at the 
         ->assertSee('id="add-person-'.$people['priya']->id.'"', false)
         ->assertDontSee('id="add-person-'.$people['vic']->id.'"', false)
         ->assertDontSee('id="add-person-'.$people['rae']->id.'"', false);
-    expect($page->getContent())->toContain('Sam and Rae');
 
     $this->actingAs($people['sam'])
         ->post(route('projects.tasks.collaborators.store', [$project, $task]), ['user_id' => $people['priya']->id, 'from' => 'chat'])
@@ -258,15 +257,15 @@ test('people can be added from beside Send in the chat box, landing back at the 
     expect($task->involves($people['priya']))->toBeTrue();
 });
 
-test('the chat bar keeps to one calm row: icon buttons, faces for the people involved and a short hint', function () {
+test('the composer keeps to one calm row: icon buttons, a short hint and Send, with people in Task details', function () {
     [$project, $task, $people] = sharedTaskTeam();
     $task->collaborators()->attach($people['rae']->id);
 
     $page = $this->actingAs($people['sam'])->get(route('projects.tasks.show', [$project, $task]))->assertOk();
 
-    $page->assertSeeInOrder(['data-composer-bar', '<span class="sr-only">Attach screenshots</span>', 'title="Working on this: Sam and Rae"', 'data-composer-people', 'Enter to send, Shift+Enter for a new line', '<span class="sr-only">Add person</span>', 'Send'], false)
-        ->assertDontSee('Paste or drop screenshots here.');
-    expect(substr_count($page->getContent(), 'data-composer-person='))->toBe(2);
+    $page->assertSeeInOrder(['data-composer-bar', '<span class="sr-only">Attach screenshots</span>', '<span class="sr-only">Add person</span>', 'Enter to send, Shift+Enter for a new line', 'Send', 'id="task-people"', 'Sam', 'Rae'], false)
+        ->assertDontSee('Paste or drop screenshots here.')
+        ->assertDontSee('data-composer-people', false);
 });
 
 test('the chat box offers no Add person to someone who cannot share the task', function () {
@@ -275,7 +274,7 @@ test('the chat box offers no Add person to someone who cannot share the task', f
     $project->organisation->members()->attach($dev->id, ['role' => OrganisationRole::Developer]);
 
     $this->actingAs($dev)->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSee('Reply to the agent')
+        ->assertSee('Message Pilot')
         ->assertDontSee('data-add-person', false)
         ->assertDontSee('id="add-person-', false);
 });

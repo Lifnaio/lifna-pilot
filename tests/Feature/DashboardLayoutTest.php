@@ -135,5 +135,5 @@ test('spend by project shows the team\'s spend this month', function () {
     $task->messages()->create(['role' => 'assistant', 'status' => 'complete', 'body' => 'x', 'model' => 'claude-opus-5-5', 'input_tokens' => 1_000_000, 'output_tokens' => 0]);
     $this->actingAs($owner)->put(route('dashboard.layout'), ['side' => ['spend-by-project']]);
 
-    $this->actingAs($owner)->get(route('dashboard'))->assertSeeInOrder(['Spend by project', 'Shop', '$4.00']);
+    $this->actingAs($owner)->get(route('dashboard'))->assertSeeInOrder(['Spend by group', 'Shop', '$4.00']);
 });

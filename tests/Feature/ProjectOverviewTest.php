@@ -31,7 +31,7 @@ test('your unfinished tasks lead the overview, and everyone else\'s follow', fun
 
     $html = $this->actingAs($user)->get(route('projects.show', $project))
         ->assertOk()
-        ->assertSeeInOrder(['Your tasks', 'Fix VAT rounding', 'Pick up next', 'Everything else in this project', 'Gift wrap option'])
+        ->assertSeeInOrder(['Your tasks', 'Fix VAT rounding', 'Pick up next', 'Everything else in this group', 'Gift wrap option'])
         ->getContent();
 
     preg_match('/data-your-tasks.*?(?=data-pick-up-next)/s', $html, $yours);

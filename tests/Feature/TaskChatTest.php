@@ -527,22 +527,22 @@ test('the project page and sidebar list tasks and offer a new one', function () 
         ->assertSee(route('projects.tasks.show', [$project, $task]));
 });
 
-test('the sidebar shows each task\'s state as an icon with a label', function () {
+test('the sidebar shows each task\'s state as a dot with a label', function () {
     [$user, $project] = taskTeam();
     $waiting = Task::factory()->for($project)->create(['title' => 'Fix the basket', 'status' => Task::STATUS_PLAN_READY]);
     Task::factory()->for($project)->create(['title' => 'Speed up search', 'status' => Task::STATUS_IMPLEMENTING]);
     Task::factory()->for($project)->create(['title' => 'Old work', 'status' => Task::STATUS_MERGED]);
 
-    $html = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $waiting]))
-        ->assertSee('title="Fix the basket · Plan to review"', false)
+    $html = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $waiting, 'scope' => 'all']))
+        ->assertSeeInOrder(['data-task-status="plan_ready"', 'Fix the basket', 'Plan to review'], false)
         ->assertSee('Writing the change')
         ->assertDontSee('data-task-status="merged"', false)
         ->getContent();
 
-    // Only the task the agent is writing pulses; the one waiting on a person is a still amber dot.
-    expect($html)->toMatch('/data-task-status="implementing"[^>]*>\s*<span[^>]*animate-ping/')
-        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*>\s*<span[^>]*bg-warning/')
-        ->and($html)->not->toMatch('/data-task-status="plan_ready"[^>]*>\s*<span[^>]*animate-ping/');
+    // The task the agent is writing has a violet dot; the one waiting on a person an amber one. Neither moves.
+    expect($html)->toMatch('/data-task-status="implementing"[^>]*>(\s*<span[^>]*aria-hidden="true"><\/span>)?\s*<span[^>]*bg-accent/')
+        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*>(\s*<span[^>]*aria-hidden="true"><\/span>)?\s*<span[^>]*bg-warning/')
+        ->and($html)->not->toContain('animate-ping');
 });
 
 function taskWithPlan(OrganisationRole $role = OrganisationRole::Developer): array
@@ -1133,7 +1133,7 @@ test('the progress panel follows a task from planning to an open pull request', 
     $task = Task::sole();
 
     $this->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSeeInOrder(['Progress', 'Waiting on you', 'The agent has questions. Reply to carry on.', 'Plan review', 'Building', 'Pull request', 'UAT sign-off', 'Merged']);
+        ->assertSeeInOrder(['id="task-progress"', 'Waiting on you', 'data-lifecycle', 'Plan', 'Implement', 'Awaiting feedback', 'Done', 'The agent has questions. Reply to carry on.', 'data-workflow-steps', 'Plan review', 'Building', 'Pull request', 'UAT sign-off', 'Merged'], false);
 });
 
 test('the progress panel shows a plan waiting for review, then the revision', function () {

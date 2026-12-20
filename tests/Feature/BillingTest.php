@@ -98,10 +98,10 @@ test('owners see the billing page; admins and other teams cannot', function () {
         ->assertSee('£15')
         ->assertSee('£12')
         ->assertSee('Reviewers and viewers are free');
-    $this->get('/dashboard')->assertSee(route('settings.billing'));
+    $this->get('/settings/members')->assertSee(route('settings.billing'));
 
     $this->actingAs($admin)->get('/settings/billing')->assertForbidden();
-    $this->get('/dashboard')->assertDontSee(route('settings.billing'));
+    $this->get('/settings/members')->assertDontSee(route('settings.billing'));
 });
 
 test('owners, admins and developers are paid seats; reviewers and viewers are free', function () {

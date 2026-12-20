@@ -261,7 +261,7 @@ test('picking up a planned ticket hands its plan to that person, and only then c
     $this->actingAs($pat)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertSessionHas('error', 'Pick up this ticket first.');
     $this->actingAs($sam)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'hi'])->assertSessionHas('composer_error', 'Pick up this ticket first.');
     $this->post(route('projects.tasks.reply-now', [$project, $task]))->assertSessionHas('error', 'Pick up this ticket first.');
-    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Planned ahead overnight')->assertSee('Nobody yet')->assertDontSee('Reply to the agent');
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Planned ahead overnight')->assertSee('Nobody yet')->assertDontSee('Message Pilot');
 
     $this->post(route('projects.jira.store', $project), ['repository_id' => $task->project_repository_id, 'key' => 'SHOP-12'])
         ->assertRedirect(route('projects.tasks.show', [$project, $task]));
@@ -276,7 +276,7 @@ test('picking up a planned ticket hands its plan to that person, and only then c
         ->and(AuditEvent::where('action', 'task.picked_up')->sole()->actor_id)->toBe($sam->id);
     Bus::assertDispatched(MoveJiraTicket::class, fn ($job) => $job->stage === JiraProjectLink::STAGE_PICKED_UP);
 
-    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Sam Developer')->assertSee('Reply to the agent');
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Sam Developer')->assertSee('Message Pilot');
 });
 
 test('automatic pickup hands a planned ticket to the person who turned pickup on', function () {

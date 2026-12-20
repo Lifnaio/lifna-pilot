@@ -52,8 +52,8 @@ test('the task chat shows the photo of whoever wrote each message', function () 
         ->assertSeeInOrder(['id="task-chat"', linkedPhoto(), 'Started it'], false)
         ->assertSeeInOrder([linkedPhoto(), 'From Sam', 'data-task-people'], false);
 
-    // The task's first message, Sam's reply, the faces in the chat bar, and the people card.
-    expect(substr_count($this->get(route('projects.tasks.show', [$project, $task]))->getContent(), linkedPhoto()))->toBe(4);
+    // Each message carries the photo twice, beside it on wide screens and inline on phones, and the people card has it once.
+    expect(substr_count($this->get(route('projects.tasks.show', [$project, $task]))->getContent(), linkedPhoto()))->toBe(5);
 });
 
 test('people without a linked GitHub account keep their initial, even with a typed username', function () {

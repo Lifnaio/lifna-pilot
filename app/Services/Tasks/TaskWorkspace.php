@@ -98,13 +98,16 @@ class TaskWorkspace
      * The sidebar's list: grouped by who holds the task, with everything that needs this person
      * kept visible however long the rest is.
      *
-     * @return array{groups: list<array{key: string, title: string, items: Collection<int, array<string, mixed>>}>, more: int, needsYou: int}
+     * @return array{groups: list<array{key: string, title: string, items: Collection<int, array<string, mixed>>}>, more: int, needsYou: int, waiting: Collection<int, array<string, mixed>>}
      */
     public function sidebar(User $user, Organisation $organisation, string $scope): array
     {
         $items = $this->items($user, $organisation, $scope);
-        $needsYou = $items->where('mine', true)->count();
-        $shown = $items->take(max(self::SIDEBAR_LIMIT, $needsYou));
+        // The bell counts everything waiting on this person, whichever list the sidebar is showing.
+        $waiting = in_array($scope, [self::ALL, self::FEEDBACK], true)
+            ? $items->where('mine', true)->values()
+            : $this->items($user, $organisation, self::FEEDBACK);
+        $shown = $items->take(max(self::SIDEBAR_LIMIT, $items->where('mine', true)->count()));
 
         if ($scope === self::COMPLETED) {
             $groups = [['key' => 'done', 'title' => 'Completed', 'items' => $shown->values()]];
@@ -121,7 +124,8 @@ class TaskWorkspace
         return [
             'groups' => array_values(array_filter($groups, fn (array $group) => $group['items']->isNotEmpty())),
             'more' => max(0, $items->count() - $shown->count()),
-            'needsYou' => $needsYou,
+            'needsYou' => $waiting->count(),
+            'waiting' => $waiting,
         ];
     }
 }

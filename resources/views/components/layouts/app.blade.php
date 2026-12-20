@@ -26,7 +26,7 @@
         $routeTask = request()->route('task');
         $currentTask = $routeTask instanceof \App\Models\Task ? $routeTask : null;
         $canStartTask = $currentOrganisation && $currentOrganisation->roleOf($me)?->canCreateTasks();
-        $needsYouItems = collect($sidebar['groups'])->firstWhere('key', 'you')['items'] ?? collect();
+        $needsYouItems = $sidebar['waiting'];
     @endphp
     <x-lifna::app-shell @class(['pilot-workspace' => $flush])>
         <x-slot:header>

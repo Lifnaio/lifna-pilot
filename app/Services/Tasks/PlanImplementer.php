@@ -147,7 +147,7 @@ class PlanImplementer
     private function implement(Task $task, TaskPlan $plan, TaskMessage $progress, array &$usage): string
     {
         $repository = $task->repository ?? throw new PlanImplementationFailed('This task has no repository, so there is nowhere to open a pull request.');
-        $credential = $task->project->organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->first()
+        $credential = $task->project->organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->first()?->forTask($task)
             ?? throw new PlanImplementationFailed('Add a Claude API key under AI providers first.');
 
         if ($reason = $this->budget->blockReason($task->project->organisation)) {

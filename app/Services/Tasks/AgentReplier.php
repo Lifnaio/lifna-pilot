@@ -312,7 +312,7 @@ class AgentReplier
     public function prepare(TaskMessage $reply, bool $withTools = false): ?array
     {
         $task = $reply->task()->with('project.organisation', 'repository.installation')->first();
-        $credential = $task->project->organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->first();
+        $credential = $task->project->organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->first()?->forTask($task);
 
         if (! $credential) {
             $this->fail($reply, 'Add a Claude API key under AI providers so the agent can reply.');

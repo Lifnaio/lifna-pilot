@@ -263,6 +263,24 @@ class TaskService
         return $this->sendMessage($task, $actor, AgentQuestions::answerBody($questions->questions, $answers, $note), $fixAndPush);
     }
 
+    /**
+     * The model the agent uses for this task from now on. It changes what the task costs, so it stays
+     * with people who may start tasks; anyone else's choice is ignored rather than refused, because
+     * the field rides along with an ordinary message.
+     */
+    public function chooseModel(Task $task, User $actor, ?string $model): void
+    {
+        $model = filled($model) ? $model : null;
+
+        if ($model === $task->chat_model || ! $actor->can('createTask', $task->project)) {
+            return;
+        }
+
+        $from = $task->chat_model;
+        $task->update(['chat_model' => $model]);
+        $this->audit->record($task->project->organisation, $actor, 'task.model_changed', $task, ['from' => $from, 'to' => $model]);
+    }
+
     public function canFixAndPush(Task $task, User $actor): bool
     {
         return ! $task->isTriage() && $task->hasOpenPullRequest() && $actor->can('approvePlan', $task->project);

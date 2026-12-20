@@ -111,8 +111,8 @@ test('the dashboard and sidebar render for a new user', function () {
 
     $this->actingAs($user)->get('/dashboard')
         ->assertOk()
-        ->assertSee('Create your first project')
-        ->assertSee(route('projects.index'));
+        ->assertSee('Add your first repository')
+        ->assertSee(route('repositories.index'));
 });
 
 test('the sidebar lists the current organisation\'s projects only', function () {

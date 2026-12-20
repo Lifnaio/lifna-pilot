@@ -63,7 +63,7 @@ class AppServiceProvider extends ServiceProvider
                 'organisations' => $user ? $current->available($user) : collect(),
                 'taskScope' => $scope,
                 // The task list is the sidebar: what this person is working on, whatever repository it is in.
-                'sidebar' => $user && $organisation ? $workspace->sidebar($user, $organisation, $scope) : ['groups' => [], 'more' => 0, 'needsYou' => 0],
+                'sidebar' => $user && $organisation ? $workspace->sidebar($user, $organisation, $scope) : ['groups' => [], 'more' => 0, 'needsYou' => 0, 'waiting' => collect()],
             ]);
         });
     }

@@ -122,13 +122,13 @@ test('the sidebar flags a ticket in UAT with someone else and keeps it out of Ne
 
     $page = $this->actingAs($chris)->get(route('projects.show', $project))
         ->assertOk()
-        ->assertSee('With Alex McClune')
+        ->assertSee('In UAT with Alex McClune')
         ->assertSee('With Sam Tester')
         ->assertSee('In review, #7')
         ->assertDontSee('data-needs-you-count', false);
 
     // Only the ticket in UAT gets the pill; both held elsewhere are greyed with who has them.
-    expect(substr_count($page->getContent(), 'data-uat-pill'))->toBe(1)
+    expect(substr_count($page->getContent(), 'data-in-uat'))->toBe(1)
         ->and(substr_count($page->getContent(), 'data-with-someone-else'))->toBe(2);
 });
 
@@ -143,31 +143,32 @@ test('tasks held elsewhere fold into a closed no-action group that doesn\'t use 
     Http::fake();
 
     $page = $this->actingAs($chris)->get(route('projects.show', $project))->assertOk()
-        ->assertSeeInOrder(['data-held-tasks', 'In UAT', 'No action needed'], false)
-        ->assertSee('data-held-count>3<', false)
+        ->assertSeeInOrder(['data-task-group="others"', 'With someone else'], false)
         ->assertDontSee('more</a>', false);
     $html = $page->getContent();
-    $sidebar = substr($html, strpos($html, '<aside id="sidebar"'), strpos($html, '</aside>') - strpos($html, '<aside id="sidebar"'));
-    [$list, $folder] = explode('data-held-tasks', $sidebar, 2);
+    $sidebar = substr($html, strpos($html, 'data-sidebar-tasks'), strpos($html, 'data-sidebar-secondary') - strpos($html, 'data-sidebar-tasks'));
+    [$list, $folder] = explode('data-task-group="others"', $sidebar, 2);
 
     // All eight active tasks stay in the list, the three in UAT sit inside the folder, and it starts closed.
     expect(substr_count($list, '>Needs a look '))->toBe(8)
         ->and(substr_count($list, '>Testing '))->toBe(0)
         ->and(substr_count($folder, '>Testing '))->toBe(3)
-        ->and(preg_match('/data-held-tasks\s+open/', $html))->toBe(0);
+        ->and(preg_match('/data-task-group="others"\s+open/', $html))->toBe(0);
 });
 
-test('the folder opens when you are on one of its tasks, and says "With others" when not every ticket is in UAT', function () {
+test('the folder opens when you are on one of its tasks, and says who has each ticket', function () {
     [$chris, , $project] = holderTeam();
     $testing = holderTask($project, $chris, ['title' => 'Testing it', 'ticket_status' => 'UAT', 'ticket_in_uat' => true, 'ticket_assignee' => 'Alex McClune', 'ticket_checked_at' => now()]);
     holderTask($project, $chris, ['title' => 'Building it', 'external_id' => 'SHOP-13', 'ticket_status' => 'In Progress', 'ticket_assignee' => 'Sam Tester', 'ticket_checked_at' => now()]);
     Http::fake();
 
     $html = $this->actingAs($chris)->get(route('projects.tasks.show', [$project, $testing]))->assertOk()
-        ->assertSeeInOrder(['data-held-tasks', 'With others', 'No action needed'], false)
+        ->assertSeeInOrder(['data-task-group="others"', 'With someone else'], false)
+        ->assertSee('In UAT with Alex McClune')
+        ->assertSee('With Sam Tester')
         ->getContent();
 
-    expect(preg_match('/data-held-tasks\s+open/', $html))->toBe(1);
+    expect(preg_match('/data-task-group="others"\s+open/', $html))->toBe(1);
 });
 
 test('a task assigned elsewhere still needs you when the agent has questions', function () {
@@ -244,10 +245,10 @@ test('each sidebar task shows its ticket number, and tasks without a ticket show
     Http::fake();
 
     $html = $this->actingAs($chris)->get(route('projects.show', $project))->assertOk()->getContent();
-    $sidebar = substr($html, strpos($html, '<aside id="sidebar"'), strpos($html, '</aside>') - strpos($html, '<aside id="sidebar"'));
+    $sidebar = substr($html, strpos($html, 'data-sidebar-tasks'), strpos($html, 'data-sidebar-secondary') - strpos($html, 'data-sidebar-tasks'));
 
-    expect($sidebar)->toContain('data-ticket-ref>VS-5410<')
-        ->toContain('data-ticket-ref>VS-5411<')
-        ->toContain('data-ticket-ref>#12<')
+    expect($sidebar)->toContain('data-ticket-ref="VS-5410"')
+        ->toContain('data-ticket-ref="VS-5411"')
+        ->toContain('data-ticket-ref="#12"')
         ->and(substr_count($sidebar, 'data-ticket-ref'))->toBe(3);
 });

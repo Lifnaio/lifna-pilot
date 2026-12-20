@@ -148,7 +148,7 @@ test('reviews from outsiders and on other teams\' repositories leave the task al
         ->and($theirs->fresh()->reviewState())->toBe(Task::REVIEW_APPROVED);
 });
 
-test('the sidebar puts tasks that need me first, says why, and counts them on the project', function () {
+test('the sidebar puts tasks that need me first, says why, and counts them on the bell', function () {
     [$user, $project] = attentionTeam(OrganisationRole::Owner);
     attentionTask($project, $user, 'Speed up search', Task::STATUS_IMPLEMENTING);
     attentionPullRequest($project, $user, 'Gift wrap', ['pull_request_reviews' => ['chris' => ['state' => 'approved', 'at' => null]]]);
@@ -158,17 +158,18 @@ test('the sidebar puts tasks that need me first, says why, and counts them on th
     attentionPullRequest($project, $user, 'Tidy footer', ['pull_request_number' => 8]);
 
     $html = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $planned]))
-        ->assertSeeInOrder(['Needs you', 'Add VAT', 'Plan to review', 'Other tasks'])
-        ->assertSeeInOrder(['Needs you', 'Fix the basket', 'Questions to answer', 'Other tasks'])
-        ->assertSeeInOrder(['Needs you', 'Gift wrap', 'Approved, ready to merge', 'Other tasks'])
-        ->assertSeeInOrder(['Other tasks', 'Speed up search', 'Writing the change', 'Tidy footer', 'In review, #8'])
-        ->assertSee('title="3 tasks need you"', false)
+        ->assertSeeInOrder(['data-task-group="you"', 'Add VAT', 'Plan to review', 'data-task-group="pilot"'], false)
+        ->assertSeeInOrder(['data-task-group="you"', 'Fix the basket', 'Questions to answer', 'data-task-group="pilot"'], false)
+        ->assertSeeInOrder(['data-task-group="you"', 'Gift wrap', 'Approved, ready to merge', 'data-task-group="pilot"'], false)
+        ->assertSeeInOrder(['Pilot is working', 'Speed up search', 'Writing the change', 'Waiting', 'Tidy footer', 'In review, #8'])
+        ->assertSee('aria-label="3 tasks need you"', false)
         ->assertDontSee('Old work')
         ->getContent();
 
-    expect($html)->toMatch('/data-task-status="implementing"[^>]*>\s*<span[^>]*animate-ping/')
-        ->and($html)->not->toMatch('/data-task-status="plan_ready"[^>]*>\s*<span[^>]*animate-ping/')
-        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*>\s*<span[^>]*bg-warning/');
+    // The sidebar stays calm: a violet dot for work in progress, an amber one for what needs a person, and no motion.
+    expect($html)->toMatch('/data-task-status="implementing"[^>]*>(\s*<span[^>]*aria-hidden="true"><\/span>)?\s*<span[^>]*bg-accent/')
+        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*>(\s*<span[^>]*aria-hidden="true"><\/span>)?\s*<span[^>]*bg-warning/')
+        ->and($html)->not->toContain('animate-ping');
 });
 
 test('people who can\'t approve plans aren\'t told a plan needs them', function () {
@@ -177,10 +178,10 @@ test('people who can\'t approve plans aren\'t told a plan needs them', function 
     $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
     attentionTask($project, $owner, 'Add VAT', Task::STATUS_PLAN_READY);
 
-    $this->actingAs($viewer)->get(route('projects.show', $project))
+    $this->actingAs($viewer)->get(route('projects.show', [$project, 'scope' => 'all']))
         ->assertSee('Plan to review')
         ->assertDontSee('data-needs-you-count', false)
-        ->assertDontSee('>Needs you<', false);
+        ->assertDontSee('data-task-group="you"', false);
 
     $this->actingAs($viewer)->get(route('dashboard'))
         ->assertSee('Nothing needs you right now.')
@@ -326,9 +327,9 @@ test('people added to a task see it under Needs you and are emailed too, but not
     $other = attentionTask($project, $owner, 'Not shared', Task::STATUS_PLANNING);
     attentionReply($other);
 
-    $this->actingAs($client)->get(route('projects.show', $project))
-        ->assertSee('title="1 task needs you"', false)
-        ->assertSeeInOrder(['Needs you', 'Fix the basket', 'Questions to answer', 'Other tasks', 'Not shared'])
+    $this->actingAs($client)->get(route('projects.show', [$project, 'scope' => 'all']))
+        ->assertSee('aria-label="1 task needs you"', false)
+        ->assertSeeInOrder(['data-task-group="you"', 'Fix the basket', 'Questions to answer', 'data-task-group="waiting"', 'Not shared'], false)
         ->assertSee('data-shared-task', false);
 
     $emails = app(AttentionEmails::class);
@@ -352,7 +353,7 @@ test('owners and admins nobody ticked as approvers are still told a plan needs t
     $task->collaborators()->attach($admin->id, ['added_by' => $owner->id]);
 
     foreach ([$owner, $admin, $otherOwner] as $person) {
-        $this->actingAs($person)->get(route('projects.show', $project))->assertSee('title="1 task needs you"', false);
+        $this->actingAs($person)->get(route('projects.show', $project))->assertSee('aria-label="1 task needs you"', false);
     }
 
     $emails = app(AttentionEmails::class);

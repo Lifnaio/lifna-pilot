@@ -16,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Number;
+use Illuminate\Validation\Rule;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 
@@ -34,6 +35,7 @@ class TaskMessageController extends Controller
         $data = $request->validate([
             'body' => ['required_without_all:images,fix_and_push', 'nullable', 'string', 'max:20000'],
             'fix_and_push' => ['nullable', 'boolean'],
+            'chat_model' => ['sometimes', 'nullable', 'string', Rule::in(array_keys(config('pilot.ai.chat_models')))],
             'images' => ['array', 'max:'.config('pilot.chat_images.per_message')],
             // The service checks the bytes; this only stops oversized uploads early.
             'images.*' => ['file', 'max:'.intdiv((int) config('pilot.chat_images.max_bytes'), 1024)],
@@ -49,6 +51,10 @@ class TaskMessageController extends Controller
             ->withInput()->with('composer_error', $error);
 
         try {
+            if ($request->has('chat_model')) {
+                $this->tasks->chooseModel($task, $request->user(), $data['chat_model'] ?? null);
+            }
+
             if ($images === []) {
                 $mentioned = $this->mentions->post($task, $request->user(), $body);
                 if ($mentioned !== null) {

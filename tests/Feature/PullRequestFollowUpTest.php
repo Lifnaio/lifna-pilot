@@ -971,7 +971,7 @@ test('the sidebar marks a task whose checks are failing', function () {
     config()->set('services.github.app_id', null);
 
     $this->actingAs($user)->get(route('projects.show', $project))
-        ->assertSee('Docs · Checks failing');
+        ->assertSeeInOrder(['data-task-reason="checks"', 'Docs', 'Checks failing'], false);
 });
 
 test('Fix and push from an approver plans the change and pushes it to the pull request without waiting', function () {
@@ -1087,7 +1087,7 @@ test('a refused message comes back to the message box, not the top of the page',
         ->assertSee('Wait for the agent to finish replying first.');
 });
 
-test('the Fix and push button turns green when checks pass and red when they fail', function (?string $state, string $shown, ?string $colour) {
+test('the Fix and push button says whether checks passed or failed, without colouring the button', function (?string $state, string $shown, ?string $title) {
     [$user, $project, $task] = followUpTeam();
     $task->update(['checks_state' => $state]);
     // Without the GitHub App, opening the page can't refresh the checks from GitHub.
@@ -1096,10 +1096,12 @@ test('the Fix and push button turns green when checks pass and red when they fai
     $page = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('data-fix-and-push-checks="'.$shown.'"', false);
 
-    $colour ? $page->assertSee($colour, false) : $page->assertDontSee('!bg-success-solid', false)->assertDontSee('Checks failed on pull request #7', false);
+    // Colour marks status, never a control (neutral cards and buttons); the title and the Task details panel carry the verdict.
+    $page->assertDontSee('!bg-success-solid', false)->assertDontSee('bg-danger-solid', false);
+    $title ? $page->assertSee($title, false) : $page->assertDontSee('Checks failed on pull request #7', false)->assertDontSee('Checks passed on pull request #7', false);
 })->with([
-    'passing' => [Task::CHECKS_PASSING, 'passing', '!bg-success-solid'],
-    'failing' => [Task::CHECKS_FAILING, 'failing', 'bg-danger-solid'],
+    'passing' => [Task::CHECKS_PASSING, 'passing', 'Checks passed on pull request #7'],
+    'failing' => [Task::CHECKS_FAILING, 'failing', 'Checks failed on pull request #7'],
     'running' => [Task::CHECKS_PENDING, 'unknown', null],
     'unreadable' => [Task::CHECKS_UNREADABLE, 'unknown', null],
     'not yet known' => [null, 'unknown', null],

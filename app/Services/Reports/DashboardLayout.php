@@ -22,7 +22,7 @@ class DashboardLayout
         'open-pull-requests' => ['title' => 'Open pull requests', 'description' => 'Pull requests from Pilot that are waiting to be merged.', 'column' => self::MAIN, 'shown' => false],
         'stats' => ['title' => 'At a glance', 'description' => 'Tasks in progress, open pull requests, merges and spend this month.', 'column' => self::SIDE, 'shown' => true],
         'spend-chart' => ['title' => 'AI spend', 'description' => 'Daily AI spend this month against your budget.', 'column' => self::SIDE, 'shown' => true],
-        'spend-by-project' => ['title' => 'Spend by group', 'description' => 'Which projects your AI spend went on this month.', 'column' => self::SIDE, 'shown' => false],
+        'spend-by-project' => ['title' => 'Spend by group', 'description' => 'Which groups of repositories your AI spend went on this month.', 'column' => self::SIDE, 'shown' => false],
         'recently-merged' => ['title' => 'Recently merged', 'description' => 'Pull requests merged in the last two weeks.', 'column' => self::SIDE, 'shown' => true],
         'projects' => ['title' => 'Repository groups', 'description' => 'Your team\'s most recently updated groups of repositories.', 'column' => self::SIDE, 'shown' => true],
     ];

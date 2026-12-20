@@ -30,6 +30,7 @@ use App\Http\Controllers\LifnaConnectionController;
 use App\Http\Controllers\LogSettingsController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\OrganisationSwitchController;
+use App\Http\Controllers\PricingController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\ProjectGitLabController;
 use App\Http\Controllers\ProjectJiraController;
@@ -70,6 +71,7 @@ use Laravel\Cashier\Http\Controllers\WebhookController as StripeWebhookControlle
 use Laravel\Cashier\Http\Middleware\VerifyWebhookSignature;
 
 Route::get('/', HomeController::class)->name('home');
+Route::get('/pricing', PricingController::class)->name('pricing');
 Route::view('/privacy', 'privacy')->name('privacy');
 
 // GitHub signs every delivery, so this needs neither a session nor a CSRF token.

@@ -24,30 +24,44 @@ function signUp(array $overrides = []): TestResponse
 test('signed-out visitors see the Pilot landing page', function () {
     $this->get('/')
         ->assertOk()
-        ->assertSee('Turn tickets into pull requests')
-        ->assertSee('How it works')
-        ->assertSee('Pick up Jira and GitHub tickets')
-        ->assertSee('Question cards')
-        ->assertSee('Pull request follow-up')
-        ->assertSee('AI spend you can see')
+        ->assertSee('From ticket to reviewed pull request, with your team deciding each step.')
+        ->assertSee('How a task moves')
+        ->assertSee('What works today, and what is next')
+        ->assertSee('Managed by Lifna, or self-hosted by you')
+        ->assertSee('href="https://lifna.io/managed-or-self-hosted/"', false)
         ->assertSee(route('register'), false)
         ->assertSee(route('login'), false);
+});
+
+// Self-hosting stays In development until the install is documented and verified.
+test('the landing page never sells self-hosting as ready', function () {
+    $this->get('/')
+        ->assertOk()
+        ->assertSee('Self-hosted by you')
+        ->assertSee('In development');
 });
 
 test('signed-in people go straight to their dashboard', function () {
     $this->actingAs(User::factory()->create())->get('/')->assertRedirect(route('dashboard'));
 });
 
-test('the landing page shows the plans when billing is on', function () {
+test('the landing page links to pricing when billing is on', function () {
     config(['pilot.billing.enabled' => true]);
 
     $this->get('/')
         ->assertOk()
-        ->assertSee('id="pricing"', false)
+        ->assertSee('href="'.route('pricing').'"', false)
+        ->assertSee('Starter is free for 3 people and 25 tasks a month.');
+});
+
+test('the pricing page shows the plans from the billing config', function () {
+    config(['pilot.billing.enabled' => true, 'pilot.billing.seat_price.monthly' => 18, 'pilot.billing.starter.tasks_per_month' => 40]);
+
+    $this->get('/pricing')
+        ->assertOk()
         ->assertSee('Free')
-        ->assertSee('£15')
-        ->assertSee('£12 a seat a month, paid yearly')
-        ->assertSee('25 new tasks a month')
+        ->assertSee('£18')
+        ->assertSee('40 new tasks a month')
         ->assertSee('Reviewers and viewers are free')
         ->assertSee(route('register', ['account' => 'team']), false);
 });
@@ -57,9 +71,11 @@ test('a self-hosted install without billing shows no prices', function () {
 
     $this->get('/')
         ->assertOk()
-        ->assertDontSee('id="pricing"', false)
         ->assertDontSee('£15')
+        ->assertDontSee('/pricing', false)
         ->assertSee('Open source under the Apache-2.0 licence.');
+
+    $this->get('/pricing')->assertNotFound();
 });
 
 test('the sign-up form offers a personal account or a team, and the pricing link picks the team', function () {

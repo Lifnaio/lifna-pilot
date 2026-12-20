@@ -2,227 +2,137 @@
     $money = fn (int|float $pounds) => '£'.number_format($pounds, floor($pounds) == $pounds ? 0 : 2);
     $startUrl = $canRegister ? route('register') : route('login');
     $startLabel = $canRegister ? ($billing ? 'Start free' : 'Create an account') : 'Sign in';
+    $nav = array_values(array_filter([
+        ['How it works', '#how-it-works', false],
+        ['Teams', '#teams', false],
+        ['Security', 'https://lifna.io/security-updates/', false],
+        ['Self-host', 'https://lifna.io/managed-or-self-hosted/', false],
+        $billing ? ['Pricing', route('pricing'), false] : null,
+    ]));
+    $footer = [['Privacy', route('privacy')], ['Source code', 'https://github.com/Lifnaio/lifna-pilot'], ['Cloud', 'https://cloud.lifna.io']];
+
+    // Demo data for the walkthroughs. Each step is something Pilot does today.
+    $walkthroughs = [
+        'code' => ['product' => 'Pilot', 'context' => 'issue #231 · GitHub', 'title' => 'Rate-limit the CSV export endpoint', 'steps' => [
+            ['tab' => 'Pick up the issue', 'badge' => 'Picked up', 'tone' => 'progress', 'lead' => 'Pilot picks up the GitHub issue and reads the parts of the TypeScript service it touches.', 'rows' => [['ok', 'source', 'acme/orders-api · issue #231'], ['ok', 'stack', 'TypeScript · Fastify · Vitest'], ['ok', 'notes', 'routes in src/routes; tests beside code']]],
+            ['tab' => 'Write a plan', 'badge' => 'Waiting for approval', 'tone' => 'progress', 'lead' => 'A plan in plain English, before any code is written.', 'rows' => [['progress', 'change', 'Limit /export to 5 requests a minute per key'], ['progress', 'change', 'Return 429 with a Retry-After header'], ['progress', 'test', 'Sixth request in a minute gets 429']]],
+            ['tab' => 'A person approves', 'badge' => 'Plan approved', 'tone' => 'ok', 'lead' => 'Priya approves the plan. A material change later would need approval again.', 'rows' => [['ok', 'Priya N', 'Approved for revision 2'], ['waiting', 'policy', 'merging stays with your team']]],
+            ['tab' => 'Draft pull request', 'badge' => 'Draft PR #418', 'tone' => 'progress', 'lead' => 'Pilot opens a draft pull request. Your CI runs and one check fails.', 'rows' => [['ok', 'branch', 'pilot/231-rate-limit-export'], ['ok', 'diff', '4 files, +121 −6'], ['bad', 'vitest', '1 test failed', 'Failed']]],
+            ['tab' => 'Fix the failing check', 'badge' => 'Checks passing', 'tone' => 'ok', 'lead' => 'The failure comes back into the task and Pilot pushes a fix. Your team reviews and merges.', 'rows' => [['ok', 'vitest', 'passed', 'Passed'], ['ok', 'eslint', 'passed', 'Passed'], ['waiting', 'review', 'waiting for your team', 'Waiting']]],
+        ]],
+        'drupal' => ['product' => 'Pilot', 'context' => 'ACME-142 · Jira', 'title' => 'Let editors hide the cookie banner per page', 'steps' => [
+            ['tab' => 'Pick up the ticket', 'badge' => 'Picked up', 'tone' => 'progress', 'lead' => 'Pilot picks up the Jira ticket with its attachment and reads the code it touches.', 'rows' => [['ok', 'source', 'ACME-142 · banner-spec.pdf'], ['ok', 'repo', 'acme/website · main'], ['ok', 'notes', 'config in config/sync; tests per module']]],
+            ['tab' => 'Write a plan', 'badge' => 'Waiting for approval', 'tone' => 'progress', 'lead' => 'A plan in plain English, before any code is written.', 'rows' => [['progress', 'change', 'Add a "Hide cookie banner" field'], ['progress', 'change', 'Skip the banner when it is ticked'], ['progress', 'test', 'Banner gone on /about, still on /']]],
+            ['tab' => 'A person approves', 'badge' => 'Plan approved', 'tone' => 'ok', 'lead' => 'Sam approves with a note. Pilot updates the plan and carries on.', 'rows' => [['ok', 'Sam K', 'Approved. Keep it off the home page too.'], ['ok', 'Pilot', 'Front page always shows the banner.']]],
+            ['tab' => 'Draft pull request', 'badge' => 'Draft PR #87', 'tone' => 'progress', 'lead' => 'Pilot opens a draft pull request on its own branch. One check fails.', 'rows' => [['ok', 'branch', 'pilot/acme-142-hide-cookie-banner'], ['ok', 'diff', '3 files, +84 −2'], ['bad', 'phpunit', '1 test failed', 'Failed']]],
+            ['tab' => 'Fix the failing check', 'badge' => 'Checks passing', 'tone' => 'ok', 'lead' => 'The failure comes back into the task and Pilot fixes it as a new commit. Your team reviews and merges.', 'rows' => [['ok', 'phpunit', 'passed', 'Passed'], ['ok', 'phpcs', 'passed', 'Passed'], ['waiting', 'review', 'waiting for your team', 'Waiting']]],
+        ]],
+    ];
+
+    $flow = [
+        ['Bring a request', 'Type it in, or import a GitHub, GitLab or Jira ticket.', 'You', false],
+        ['Pilot reads the code', 'It gathers the files and notes the change needs.', 'Pilot', true],
+        ['Approve the plan', 'Approval belongs to that revision. A material change asks again.', 'You', false],
+        ['Draft pull request', 'On its own branch, on GitHub or as a GitLab draft merge request.', 'Pilot', true],
+        ['CI until green, then review', 'Pilot fixes failing checks and answers reviews. Your team merges.', 'Pilot, then you', false],
+    ];
+
     $features = [
-        ['lucide:ticket', 'Pick up Jira and GitHub tickets', 'Pick up a ticket from the Tickets tab, or let Pilot pick up the ones that match your rules. Jira files and links come with it.'],
-        ['lucide:git-branch', 'Link GitLab projects', 'Link projects on gitlab.com and git.drupalcode.org, and Pilot plans against their code. Merge requests aren\'t supported yet.'],
-        ['lucide:clipboard-check', 'Plans you approve', 'Every change starts as a plan in plain English: what changes, which files, and how to test it. Your team chooses who may approve.'],
-        ['lucide:git-pull-request', 'Draft pull requests', 'An approved plan becomes a draft pull request on a new branch. Pilot never merges or deploys on its own.'],
-        ['lucide:message-circle-question', 'Question cards', 'When a ticket is unclear, Pilot asks instead of guessing. Answer with a click and the task carries on.'],
-        ['lucide:refresh-cw', 'Pull request follow-up', 'Pilot answers review comments with a new plan for you to approve, and fixes failing checks and simple merge conflicts as new commits.'],
-        ['lucide:chart-column', 'AI spend you can see', 'See what every task cost, by project and by person. Your team uses its own Anthropic key, with no mark-up from Pilot.'],
-        ['lucide:shield-check', 'Open source, no tracking', 'Apache-2.0 licensed, so you can run your own copy. No analytics, no ads and no tracking.'],
+        ['title' => 'Plans approved by a person', 'text' => 'Nothing is written until someone approves the plan.', 'status' => 'available'],
+        ['title' => 'GitHub and GitLab', 'text' => 'Draft pull requests on GitHub, draft merge requests on GitLab.', 'status' => 'available'],
+        ['title' => 'Issues and tickets as tasks', 'text' => 'Import GitHub or GitLab issues and Jira tickets, with attachments. Pilot can plan tickets overnight.', 'status' => 'available'],
+        ['title' => 'Follows through on the pull request', 'text' => 'Fixes failing checks from their output, answers review comments and resolves conflicts.', 'status' => 'available'],
+        ['title' => 'Team roles and audit trail', 'text' => 'Organisations, roles and an append-only log of every decision.', 'status' => 'available'],
+        ['title' => 'AI spend you can see', 'text' => 'Every task shows what it cost. Your team uses its own Anthropic key, with no mark-up from Pilot.', 'status' => 'available'],
+        ['title' => 'Active repositories', 'text' => 'Connect your Git organisations and choose which repositories are active. No projects to set up.', 'status' => 'development'],
+        ['title' => 'Tasks across several repositories', 'text' => 'One task covers up to five repositories, with one plan and one approval. Changes in every repository come later.', 'status' => 'development'],
+        ['title' => 'Workflow library and builder', 'text' => 'Start from a template, set approvals, UAT timing and CI retry limits, and publish versions.', 'status' => 'development'],
+        ['title' => 'Ticket updates as suggestions', 'text' => 'Pilot suggests Jira status changes; you accept, change or decline them.', 'status' => 'development'],
+        ['title' => 'Security update workflow', 'text' => 'Scheduled scan of GitHub Dependabot alerts: one task per vulnerability and repository. Merging stays with people.', 'status' => 'development'],
+        ['title' => 'Self-hosting', 'text' => 'Install Pilot on your own servers with no usage limits. Early access once the install guide is verified.', 'status' => 'development'],
+        ['title' => 'Isolated test runs', 'text' => 'Run your tests in a sandbox before the pull request.', 'status' => 'planned'],
+        ['title' => 'UAT sign-off in Pilot', 'text' => 'Record sign-off against the latest commit, optionally required before merge.', 'status' => 'planned'],
+        ['title' => 'More AI providers and local models', 'text' => 'Today Pilot uses Anthropic models with your own key.', 'status' => 'planned'],
+    ];
+
+    $teams = [
+        ['title' => 'Product teams', 'text' => 'Turn the backlog into reviewed pull requests in any language your repositories use.'],
+        ['title' => 'Agencies', 'text' => 'Client tickets from Jira, with approvals and a record of who decided what. Reviewers and viewers are free.'],
+        ['title' => 'Drupal developers', 'text' => 'Knows config sync, modules and Drush conventions. Pairs with Lifna Cloud.', 'link' => ['Lifna Cloud', 'https://cloud.lifna.io']],
+        ['title' => 'Open-source maintainers', 'text' => 'Read every line of Pilot, run it yourself, and contribute back.', 'link' => ['Pilot on GitHub', 'https://github.com/Lifnaio/lifna-pilot']],
+    ];
+
+    $hosting = [
+        ['cells' => ['Managed by Lifna', 'We run Pilot. Sign up and connect GitHub or GitLab; bring your own AI provider key.', $billing ? 'Starter free' : '—'], 'status' => 'available'],
+        ['cells' => ['Self-hosted by you', 'The same Apache-2.0 code on your infrastructure, with no usage limits', 'free'], 'status' => 'development'],
+        ['cells' => ['On your laptop', 'DDEV setup for trying and contributing', 'free'], 'status' => 'available'],
+    ];
+
+    $faq = [
+        ['Which languages and frameworks does Pilot work with?', 'Pilot works from your repository and your CI, so it is not tied to one stack. Drupal is one audience among several.'],
+        ['Will Pilot merge or deploy anything on its own?', 'No. It opens draft pull requests. Merging and deploying stay with your team.'],
+        ['Which AI models does it use?', 'Anthropic models, with your organisation’s own API key. More providers and local models are planned.'],
+        ['Does Pilot run my tests?', 'Today it reads the results from your CI. Running tests in an isolated sandbox is planned.'],
+        ['Can I run it myself?', 'Yes. Self-hosting is part of Pilot, not a paid extra, and has no usage limits. The code is Apache-2.0 on GitHub; the install guide is in development and becomes early access once it is verified.'],
     ];
 @endphp
-<!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Lifna Pilot · Tickets to pull requests, with people in control</title>
-    <meta name="description" content="Pilot picks up Jira and GitHub tickets, writes a plan for you to approve and opens a draft pull request. Nothing merges without a person saying so.">
-    <x-lifna::theme-script />
-    <x-favicon />
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
-</head>
-<body class="min-h-screen bg-canvas font-sans text-fg antialiased">
-    <header class="sticky top-0 z-30 border-b border-line/70 bg-surface/80 backdrop-blur">
-        <div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-            <a href="{{ route('home') }}" aria-label="Lifna Pilot home"><x-logo /></a>
-            <nav class="hidden items-center gap-6 text-sm font-medium text-fg-muted md:flex" aria-label="Sections">
-                <a href="#how-it-works" class="hover:text-fg">How it works</a>
-                <a href="#features" class="hover:text-fg">Features</a>
-                @if ($billing)
-                    <a href="#pricing" class="hover:text-fg">Pricing</a>
-                @endif
-            </nav>
-            <div class="flex items-center gap-2">
-                <x-lifna::button variant="ghost" :href="route('login')">Sign in</x-lifna::button>
-                @if ($canRegister)
-                    <x-lifna::button :href="route('register')" class="hidden sm:inline-flex">{{ $startLabel }}</x-lifna::button>
-                @endif
+<x-marketing.layout
+    product="Pilot"
+    title="Lifna Pilot: from ticket to reviewed pull request, with people deciding"
+    description="Open-source, AI-assisted development for any language. Pilot reads a ticket and the code, writes a plan for a person to approve, opens a draft pull request and works through your CI. It never merges on its own."
+    :nav="$nav"
+    :sign-in="route('login')"
+    :cta="$canRegister ? [$startLabel, route('register')] : null"
+    :footer-links="$footer"
+    :schema="['@type' => 'SoftwareApplication', 'name' => 'Lifna Pilot', 'applicationCategory' => 'DeveloperApplication', 'operatingSystem' => 'Web', 'license' => 'https://www.apache.org/licenses/LICENSE-2.0', 'codeRepository' => 'https://github.com/Lifnaio/lifna-pilot', 'url' => route('home')]"
+>
+    <x-marketing.hero
+        eyebrow="Open source · Apache-2.0 · Any language"
+        title="From ticket to reviewed pull request, with your team deciding each step."
+        lead="Pilot reads a ticket and the code it touches, writes a plan for a person to approve, then opens a draft pull request and works through your CI until it passes. It never merges on its own."
+        :note="$billing ? 'Starter is free for '.$starter['paid_seats'].' people and '.$starter['tasks_per_month'].' tasks a month. No card needed.' : 'Open source under the Apache-2.0 licence.'"
+    >
+        <x-slot:actions>
+            <x-lifna::button size="lg" :href="$startUrl">{{ $startLabel }}</x-lifna::button>
+            <x-lifna::button size="lg" variant="secondary" href="https://github.com/Lifnaio/lifna-pilot">Read the code on GitHub</x-lifna::button>
+        </x-slot:actions>
+        <div class="mt-14" data-walkthrough-tabs>
+            <div role="tablist" aria-label="Choose a walkthrough" class="mb-3 flex flex-wrap gap-2">
+                @foreach (['code' => 'TypeScript API · GitHub issue', 'drupal' => 'Drupal site · Jira ticket'] as $key => $label)
+                    <button type="button" role="tab" id="tab-{{ $key }}" aria-controls="panel-{{ $key }}" aria-selected="{{ $loop->first ? 'true' : 'false' }}" tabindex="{{ $loop->first ? 0 : -1 }}" class="rounded-control border border-line-control px-3 py-1.5 text-[13px] font-medium aria-selected:border-fg aria-selected:bg-fg aria-selected:text-fg-inverse">{{ $label }}</button>
+                @endforeach
             </div>
+            @foreach ($walkthroughs as $key => $w)
+                <div role="tabpanel" id="panel-{{ $key }}" aria-labelledby="tab-{{ $key }}" @if (! $loop->first) hidden @endif><x-marketing.walkthrough :w="$w" /></div>
+            @endforeach
         </div>
-    </header>
+    </x-marketing.hero>
 
-    <main>
-        {{-- Hero --}}
-        <section class="relative overflow-hidden">
-            <div class="relative mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:py-24">
-                <div>
-                    <x-lifna::badge icon="lucide:user-check">People decide, Pilot does the work</x-lifna::badge>
-                    <h1 class="mt-5 text-4xl font-semibold tracking-tight text-fg sm:text-5xl">
-                        Turn tickets into pull requests, <span class="text-fg-muted">with you approving every step</span>
-                    </h1>
-                    <p class="mt-5 max-w-xl text-lg leading-8 text-fg-muted">
-                        Pilot picks up a Jira or GitHub ticket, reads your code and writes a plan. Once someone on your team approves it, Pilot opens a draft pull request for you to review.
-                    </p>
-                    <div class="mt-8 flex flex-wrap items-center gap-3">
-                        <x-lifna::button size="lg" :href="$startUrl" icon-right="lucide:arrow-right">{{ $startLabel }}</x-lifna::button>
-                        <x-lifna::button size="lg" variant="secondary" href="#how-it-works">See how it works</x-lifna::button>
-                    </div>
-                    <p class="mt-4 text-sm text-fg-muted">
-                        @if ($billing)
-                            Free for {{ $starter['projects'] }} project and up to {{ $starter['paid_seats'] }} people. No card needed.
-                        @else
-                            Open source under the Apache-2.0 licence.
-                        @endif
-                    </p>
-                </div>
+    <x-marketing.section :n="1" id="how-it-works" title="How a task moves">
+        <ol class="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-5">
+            @foreach ($flow as $i => [$title, $text, $who, $byPilot])
+                <li @class(['border-t-2 pt-4', 'border-accent' => $byPilot, 'border-line-strong' => ! $byPilot])>
+                    <span class="font-mono text-xs text-fg-subtle">{{ $i + 1 }}</span>
+                    <h3 class="mt-1 text-[15px] font-semibold">{{ $title }}</h3>
+                    <p class="mt-1.5 text-sm text-fg-muted">{{ $text }}</p>
+                    <p class="mt-2 text-xs text-fg-subtle">{{ $who }}</p>
+                </li>
+            @endforeach
+        </ol>
+    </x-marketing.section>
 
-                {{-- A static picture of a task, drawn in HTML so it stays sharp and needs no image. --}}
-                <div aria-hidden="true" class="relative">
-                    <x-lifna::card class="relative" padding="p-0">
-                        <div class="flex items-center justify-between border-b border-line px-5 py-4">
-                            <div>
-                                <p class="text-xs font-medium text-fg-muted">ACME-142 · Jira</p>
-                                <p class="mt-0.5 text-sm font-semibold text-fg">Let editors hide the cookie banner per page</p>
-                            </div>
-                            <x-lifna::badge tone="success" icon="lucide:check">Plan approved</x-lifna::badge>
-                        </div>
-                        <div class="space-y-4 px-5 py-5 text-sm">
-                            <div class="rounded-control bg-subtle px-4 py-3">
-                                <p class="font-medium text-fg">Plan</p>
-                                <ol class="mt-2 space-y-1.5 text-fg-muted">
-                                    <li class="flex gap-2"><iconify-icon icon="lucide:file-code" class="mt-0.5 text-fg-subtle"></iconify-icon>Add a "Hide cookie banner" field to basic pages</li>
-                                    <li class="flex gap-2"><iconify-icon icon="lucide:file-code" class="mt-0.5 text-fg-subtle"></iconify-icon>Skip the banner when the field is ticked</li>
-                                    <li class="flex gap-2"><iconify-icon icon="lucide:list-checks" class="mt-0.5 text-fg-subtle"></iconify-icon>Test steps for UAT</li>
-                                </ol>
-                            </div>
-                            <div class="flex items-start gap-3">
-                                <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-subtle text-xs font-semibold text-fg-muted">SK</span>
-                                <p class="rounded-control bg-subtle px-3 py-2 text-fg-muted">Approved. Keep it off the home page too, please.</p>
-                            </div>
-                            <div class="flex items-center justify-between rounded-control border border-line px-4 py-3">
-                                <span class="flex items-center gap-2 font-medium text-fg"><iconify-icon icon="lucide:git-pull-request" class="text-success-fg"></iconify-icon>Draft pull request #87</span>
-                                <span class="text-xs text-fg-muted">Waiting for your review</span>
-                            </div>
-                        </div>
-                    </x-lifna::card>
-                </div>
-            </div>
-        </section>
+    <x-marketing.section :n="2" id="features" title="What works today, and what is next" intro="Every feature carries its status. Nothing marked planned is sold as ready." alt>
+        <x-marketing.features :items="$features" />
+    </x-marketing.section>
 
-        {{-- How it works --}}
-        <section id="how-it-works" class="scroll-mt-20 border-y border-line bg-surface">
-            <div class="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-                <h2 class="text-3xl font-semibold tracking-tight text-fg">How it works</h2>
-                <p class="mt-3 max-w-2xl text-fg-muted">Three steps, and a person signs off on each one that matters.</p>
-                <ol class="mt-10 grid gap-6 md:grid-cols-3">
-                    @foreach ([
-                        ['lucide:inbox', 'Pick up a ticket', 'Choose a ticket from Jira or GitHub, or write one in Pilot. Pilot gathers the ticket, its files and the code it touches.'],
-                        ['lucide:clipboard-check', 'Approve the plan', 'Pilot explains what it will change and how to test it. Ask questions or request changes in the task chat, then approve.'],
-                        ['lucide:git-pull-request', 'Review the pull request', 'Pilot opens a draft pull request and follows up on review comments. Your team merges when it\'s ready.'],
-                    ] as $step => [$icon, $title, $text])
-                        <li class="relative rounded-card border border-line bg-canvas p-6">
-                            <span class="font-mono text-2xs uppercase tracking-[0.08em] text-fg-subtle">Step {{ $step + 1 }}</span>
-                            <span class="mt-3 flex"><iconify-icon icon="{{ $icon }}" class="text-2xl text-fg"></iconify-icon></span>
-                            <h3 class="mt-3 text-lg font-semibold text-fg">{{ $title }}</h3>
-                            <p class="mt-2 text-sm leading-6 text-fg-muted">{{ $text }}</p>
-                        </li>
-                    @endforeach
-                </ol>
-            </div>
-        </section>
+    <x-marketing.section :n="3" id="teams" title="Built for the way your team already works">
+        <x-marketing.features :items="$teams" :columns="4" />
+    </x-marketing.section>
 
-        {{-- Features --}}
-        <section id="features" class="scroll-mt-20">
-            <div class="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-                <h2 class="text-3xl font-semibold tracking-tight text-fg">Built for agencies and the clients they work with</h2>
-                <p class="mt-3 max-w-2xl text-fg-muted">Pilot fits around the tools you already use, and it never does anything your team hasn't agreed to.</p>
-                <div class="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    @foreach ($features as [$icon, $title, $text])
-                        <x-lifna::card class="h-full">
-                            <span class="flex h-10 w-10 items-center justify-center rounded-control border border-line bg-surface text-fg">
-                                <iconify-icon icon="{{ $icon }}" class="text-xl"></iconify-icon>
-                            </span>
-                            <h3 class="mt-4 text-base font-semibold text-fg">{{ $title }}</h3>
-                            <p class="mt-2 text-sm leading-6 text-fg-muted">{{ $text }}</p>
-                        </x-lifna::card>
-                    @endforeach
-                </div>
-            </div>
-        </section>
+    <x-marketing.section :n="4" id="self-host" title="Managed by Lifna, or self-hosted by you" intro="Managed means Lifna runs Pilot for you. Self-hosted means you install the same open-source software on your own servers, with no Lifna account and no usage limits." alt>
+        <x-marketing.table :cols="['Option', 'What you get', 'Price', 'Status']" :rows="$hosting" :mono="[2]" />
+        <p class="mt-6 text-sm"><a href="https://lifna.io/managed-or-self-hosted/" class="underline decoration-line-strong underline-offset-4 hover:decoration-fg">Compare managed and self-hosted Lifna</a></p>
+    </x-marketing.section>
 
-        @if ($billing)
-            {{-- Pricing --}}
-            <section id="pricing" class="scroll-mt-20 border-y border-line bg-surface">
-                <div class="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-                    <h2 class="text-3xl font-semibold tracking-tight text-fg">Simple pricing</h2>
-                    <p class="mt-3 max-w-2xl text-fg-muted">Pay for the people who do the work. Clients who only review and sign off are free.</p>
-                    <div class="mt-10 grid gap-6 lg:grid-cols-2">
-                        <x-lifna::card padding="p-0">
-                            <div class="flex h-full flex-col p-6" data-plan="starter">
-                                <h3 class="text-lg font-semibold text-fg">Starter</h3>
-                                <p class="mt-1 text-sm text-fg-muted">For trying Pilot on one group of repositories.</p>
-                                <p class="mt-5 text-4xl font-semibold text-fg">Free</p>
-                                <ul class="mt-6 space-y-3 text-sm text-fg-muted">
-                                    <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>{{ $starter['projects'] }} repository group</li>
-                                    <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>Up to {{ $starter['paid_seats'] }} owners, admins or developers</li>
-                                    <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>{{ $starter['tasks_per_month'] }} new tasks a month</li>
-                                    <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>Every feature, including Jira and GitHub</li>
-                                </ul>
-                                <div class="mt-auto pt-8">
-                                    <x-lifna::button variant="secondary" size="lg" class="w-full" :href="$startUrl">{{ $canRegister ? 'Start free' : 'Sign in' }}</x-lifna::button>
-                                </div>
-                            </div>
-                        </x-lifna::card>
-                        <x-lifna::card padding="p-0">
-                            <div class="flex h-full flex-col p-6" data-plan="team">
-                                <div class="flex items-center justify-between">
-                                    <h3 class="text-lg font-semibold text-fg">Team</h3>
-                                    <x-lifna::badge tone="purple">Save 20% yearly</x-lifna::badge>
-                                </div>
-                                <p class="mt-1 text-sm text-fg-muted">For agencies and product teams.</p>
-                                <p class="mt-5 text-4xl font-semibold text-fg">{{ $money($seatPrice['monthly']) }}<span class="text-base font-normal text-fg-muted"> a seat a month</span></p>
-                                <p class="mt-1 text-sm text-fg-muted">or {{ $money($seatPrice['yearly']) }} a seat a month, paid yearly</p>
-                                <ul class="mt-6 space-y-3 text-sm text-fg-muted">
-                                    <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>Unlimited repositories and tasks</li>
-                                    <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>Owners, admins and developers are seats</li>
-                                    <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>Reviewers and viewers are free, so clients can approve plans at no cost</li>
-                                    <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>Seats follow your members, and Stripe adjusts the next invoice</li>
-                                </ul>
-                                <div class="mt-auto pt-8">
-                                    <x-lifna::button size="lg" class="w-full" :href="$canRegister ? route('register', ['account' => 'team']) : route('login')">{{ $canRegister ? 'Start a team' : 'Sign in' }}</x-lifna::button>
-                                </div>
-                            </div>
-                        </x-lifna::card>
-                    </div>
-                    <div class="mt-6 flex gap-3 rounded-card bg-subtle px-5 py-4 text-sm text-fg-muted">
-                        <iconify-icon icon="lucide:bot" class="mt-0.5 shrink-0 text-lg text-fg-muted"></iconify-icon>
-                        <p><strong class="font-semibold text-fg">AI is billed by Anthropic, not by Pilot.</strong> Your team adds its own Anthropic key, so you pay Anthropic's prices directly and see each task's cost in Pilot. Prices are in pounds, plus VAT where it applies. Teams start on Starter and can upgrade at any time.</p>
-                    </div>
-                </div>
-            </section>
-        @endif
-
-        {{-- Closing call to action --}}
-        <section>
-            <div class="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-                <div class="rounded-card bg-fg px-6 py-12 text-center text-fg-inverse sm:px-12">
-                    <h2 class="text-3xl font-semibold tracking-tight">Hand Pilot your next ticket</h2>
-                    <p class="mx-auto mt-3 max-w-xl text-fg-inverse/70">Connect GitHub, add a repository and pick up a ticket. You'll see the plan before anything changes.</p>
-                    <div class="mt-8 flex flex-wrap justify-center gap-3">
-                        @if ($canRegister)
-                            <a href="{{ route('register') }}" class="inline-flex items-center gap-1.5 rounded-control bg-surface px-5 py-2.5 text-sm font-semibold text-fg shadow-surface hover:bg-subtle">Just me</a>
-                            <a href="{{ route('register', ['account' => 'team']) }}" class="inline-flex items-center gap-1.5 rounded-control border border-fg-inverse/30 px-5 py-2.5 text-sm font-semibold text-fg-inverse hover:bg-fg-inverse/10">Start a team</a>
-                        @else
-                            <a href="{{ route('login') }}" class="inline-flex items-center gap-1.5 rounded-control bg-surface px-5 py-2.5 text-sm font-semibold text-fg shadow-surface hover:bg-subtle">Sign in</a>
-                        @endif
-                    </div>
-                </div>
-            </div>
-        </section>
-    </main>
-
-    <footer class="border-t border-line">
-        <div class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-sm text-fg-muted sm:flex-row sm:px-6">
-            <p>Lifna Pilot. Open-source AI development with humans in control.</p>
-            <nav class="flex items-center gap-5" aria-label="Footer">
-                <a href="{{ route('privacy') }}" class="hover:text-fg">Privacy</a>
-                <a href="https://github.com/Lifnaio/lifna-pilot" class="hover:text-fg" rel="noopener">Source code</a>
-                <a href="{{ route('login') }}" class="hover:text-fg">Sign in</a>
-            </nav>
-        </div>
-    </footer>
-</body>
-</html>
+    <x-marketing.faq :items="$faq" />
+</x-marketing.layout>

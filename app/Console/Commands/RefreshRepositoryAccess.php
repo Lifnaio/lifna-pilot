@@ -10,7 +10,7 @@ class RefreshRepositoryAccess extends Command
 {
     protected $signature = 'pilot:refresh-repository-access';
 
-    protected $description = 'Ask GitHub who can read each repository, for teams that follow GitHub\'s permissions';
+    protected $description = 'Ask GitHub and GitLab who can read each repository, for teams that follow their permissions';
 
     public function handle(RepositoryAccess $access): int
     {

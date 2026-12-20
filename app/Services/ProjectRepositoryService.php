@@ -107,6 +107,7 @@ class ProjectRepositoryService
         ]);
 
         $this->audit->record($project->organisation, $actor, 'project.repository.added', $repository, ['full_name' => $repo['full_name'], 'host' => $connection->host]);
+        app(RepositoryAccess::class)->added($repository);
         ScanRepository::dispatchAfterResponse($repository);
 
         return $repository;

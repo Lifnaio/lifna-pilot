@@ -3,6 +3,7 @@
 use App\Http\Controllers\AcceptInvitationController;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AccountGitHubController;
+use App\Http\Controllers\AccountGitLabController;
 use App\Http\Controllers\Admin\PersonController;
 use App\Http\Controllers\Admin\PlanController;
 use App\Http\Controllers\Admin\PlatformController;
@@ -119,6 +120,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/settings/account/github', [AccountGitHubController::class, 'start'])->middleware('verified')->name('settings.account.github');
     Route::get('/settings/account/github/callback', [AccountGitHubController::class, 'callback'])->middleware('verified')->name('settings.account.github.callback');
     Route::delete('/settings/account/github', [AccountGitHubController::class, 'destroy'])->name('settings.account.github.destroy');
+    Route::put('/settings/account/gitlab', [AccountGitLabController::class, 'store'])->middleware(['verified', 'throttle:10,1'])->name('settings.account.gitlab');
+    Route::delete('/settings/account/gitlab', [AccountGitLabController::class, 'destroy'])->name('settings.account.gitlab.destroy');
 
     // Laid out as Lifna Cloud does it. Starting setup asks for the password, so a stolen session can't tie the
     // account to someone else's phone; the throttle slows guessing the code or the current password.

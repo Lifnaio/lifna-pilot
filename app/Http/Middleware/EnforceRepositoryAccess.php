@@ -46,7 +46,7 @@ class EnforceRepositoryAccess
                     'task' => $task,
                     'inviter' => $this->access->inviter($task, $user),
                     'requested' => $this->access->hasRequested($task, $user),
-                    'linked' => $user->github_user_id !== null,
+                    'linked' => ! $this->access->lacksIdentity($user, $task),
                 ], 403);
             }
         }

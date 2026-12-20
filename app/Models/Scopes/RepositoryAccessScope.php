@@ -11,8 +11,8 @@ use Illuminate\Database\Eloquent\Scope;
 use Illuminate\Database\Query\Builder as Query;
 
 /**
- * While a signed-in person is using the web app, hides repositories GitHub says they can't read
- * and every task that touches one, in teams that follow GitHub's permissions (A49). It sits on the
+ * While a signed-in person is using the web app, hides repositories GitHub or GitLab says they can't read
+ * and every task that touches one, in teams that follow their hosts' permissions (A49). It sits on the
  * models so a list, count or lookup added later is covered without remembering to ask.
  *
  * Background work (jobs, webhooks, scheduled commands) has no viewer and sees everything.
@@ -45,7 +45,7 @@ class RepositoryAccessScope implements Scope
         }
     }
 
-    /** Repositories (as ra_pr) in a team that follows GitHub, which this person has no current grant for. */
+    /** Repositories (as ra_pr) in a team that follows its hosts, which this person has no current grant for. */
     private function restricted(Query $query, int $viewer): Query
     {
         return $query->selectRaw('1')
@@ -53,7 +53,6 @@ class RepositoryAccessScope implements Scope
             ->join('projects as ra_p', 'ra_p.id', '=', 'ra_pr.project_id')
             ->join('organisations as ra_o', 'ra_o.id', '=', 'ra_p.organisation_id')
             ->where('ra_o.repository_access', RepositoryAccess::MODE_PROVIDER)
-            ->where('ra_pr.provider', ProjectRepository::PROVIDER_GITHUB)
             ->whereNotExists(fn (Query $grant) => $grant->selectRaw('1')->from('repository_access as ra_g')
                 ->whereColumn('ra_g.project_repository_id', 'ra_pr.id')
                 ->where('ra_g.user_id', $viewer)

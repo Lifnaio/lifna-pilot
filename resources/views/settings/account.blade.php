@@ -145,5 +145,52 @@
                 <p class="text-sm text-fg-muted">GitHub isn't set up on this Pilot yet. Whoever runs it needs to register a GitHub App; the steps are in <code>docs/github-app.md</code>.</p>
             @endif
         </x-lifna::card>
+
+        @if ($gitlabSites)
+            <x-lifna::card :level="2" title="GitLab accounts" id="gitlab" class="scroll-mt-6" data-gitlab-accounts
+                subtitle="Connect your own GitLab token for {{ $team->name }}, so Pilot knows which GitLab account is yours.">
+                <p class="mb-4 text-sm text-fg-muted">Where a team follows GitLab's permissions, Pilot asks GitLab with your token which repositories you can read, and shows you only those and their tasks. A token belongs to one team; Pilot stores it encrypted and never shows it again.</p>
+                <ul class="divide-y divide-line">
+                    @foreach ($gitlabSites as $site)
+                        <li class="py-3 first:pt-0 last:pb-0" data-gitlab-site="{{ $site['host'] }}">
+                            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                <p class="min-w-0 flex-1 text-sm">
+                                    <span class="font-medium text-fg">{{ $site['host'] }}</span>
+                                    <span class="block text-fg-muted">{{ $site['connection'] ? "Connected as {$site['connection']->gitlab_username}, token ending {$site['connection']->token_hint}".($site['connection']->expires_at ? ', expires '.$site['connection']->expires_at->toFormattedDateString() : '') : 'Not connected' }}</span>
+                                </p>
+                                @if ($site['connection'])
+                                    <form method="POST" action="{{ route('settings.account.gitlab.destroy') }}">
+                                        @csrf
+                                        @method('DELETE')
+                                        <input type="hidden" name="host" value="{{ $site['host'] }}">
+                                        <x-lifna::button variant="ghost" size="sm" icon="lucide:unlink" aria-label="Remove your {{ $site['host'] }} token">Remove</x-lifna::button>
+                                    </form>
+                                @endif
+                            </div>
+                            <details class="group mt-2" @if (old('host') === $site['host']) open @endif>
+                                <summary class="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-control text-sm font-medium text-accent-fg hover:text-fg">
+                                    <iconify-icon icon="lucide:key-round" aria-hidden="true"></iconify-icon> {{ $site['connection'] ? 'Replace token' : 'Add your token' }}
+                                    <iconify-icon icon="lucide:chevron-down" class="transition group-open:rotate-180" aria-hidden="true"></iconify-icon>
+                                </summary>
+                                <form method="POST" action="{{ route('settings.account.gitlab') }}" class="mt-3 space-y-3">
+                                    @csrf
+                                    @method('PUT')
+                                    <input type="hidden" name="host" value="{{ $site['host'] }}">
+                                    <div>
+                                        <x-lifna::label for="account-gitlab-token-{{ $loop->index }}">Personal access token for {{ $site['host'] }}</x-lifna::label>
+                                        <x-lifna::input id="account-gitlab-token-{{ $loop->index }}" name="token" type="password" required autocomplete="off" spellcheck="false" :invalid="old('host') === $site['host'] && $errors->has('token')" />
+                                        @if (old('host') === $site['host'])
+                                            <x-lifna::field-error :messages="$errors->get('token')" />
+                                        @endif
+                                        <p class="mt-1 text-xs text-fg-muted">On {{ $site['host'] }}, go to Preferences, then Access tokens, and create a token with an expiry date and the read_api scope. That is enough for Pilot to see what you can read.</p>
+                                    </div>
+                                    <x-lifna::button size="sm" icon="lucide:check">Save and verify</x-lifna::button>
+                                </form>
+                            </details>
+                        </li>
+                    @endforeach
+                </ul>
+            </x-lifna::card>
+        @endif
     </div>
 </x-layouts.app>

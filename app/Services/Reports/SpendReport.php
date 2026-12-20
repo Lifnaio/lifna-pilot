@@ -3,6 +3,7 @@
 namespace App\Services\Reports;
 
 use App\Models\Organisation;
+use App\Models\Task;
 use App\Models\TaskMessage;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
@@ -49,7 +50,8 @@ class SpendReport
             'models' => $byModel->groupBy('model')->map(fn ($rows, $model) => ['label' => $model, ...$this->summarise($rows)])->sortByDesc('cost')->values(),
             'projects' => $this->grouped($base(), 'p.id', 'p.name'),
             'members' => $this->grouped($base()->leftJoin('users as u', 'u.id', '=', 't.created_by'), 't.created_by', 'u.name'),
-            'tasks' => $this->grouped($base(), 't.id', 't.title', 't.project_id')->take(10)->values(),
+            // Totals count every task, but a task is only named to someone who may see it (A49).
+            'tasks' => $this->grouped($base()->whereIn('t.id', Task::query()->select('id')), 't.id', 't.title', 't.project_id')->take(10)->values(),
         ];
     }
 

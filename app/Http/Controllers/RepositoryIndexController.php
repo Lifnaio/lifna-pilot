@@ -49,6 +49,7 @@ class RepositoryIndexController extends Controller
             'canManage' => $request->user()->can('createProject', $organisation),
             'canManageAccess' => $request->user()->can('manageWorkflows', $organisation),
             'followsProvider' => $organisation->repository_access === RepositoryAccess::MODE_PROVIDER,
+            'needsReview' => $organisation->repository_access_reviewed_at === null && $request->user()->can('manageWorkflows', $organisation),
             'gitHubLinked' => $request->user()->github_user_id !== null,
             'canCreateTask' => (bool) $organisation->roleOf($request->user())?->canCreateTasks(),
         ]);

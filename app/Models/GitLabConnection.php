@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Repositories\RepositoryAccess;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
@@ -13,6 +14,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class GitLabConnection extends Model
 {
     protected $table = 'gitlab_connections';
+
+    protected static function booted(): void
+    {
+        // Repository grants were checked as this GitLab account (A49), so they go when the token is
+        // removed or now belongs to a different account.
+        $forget = fn (GitLabConnection $connection) => app(RepositoryAccess::class)->forgetGitLab($connection);
+        static::deleted($forget);
+        static::updated(fn (GitLabConnection $connection) => $connection->wasChanged('gitlab_user_id') ? $forget($connection) : null);
+    }
 
     protected function casts(): array
     {

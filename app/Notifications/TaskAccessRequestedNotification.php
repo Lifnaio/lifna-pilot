@@ -27,15 +27,16 @@ class TaskAccessRequestedNotification extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
-        $who = $this->person->name.($this->person->github_username ? " ({$this->person->github_username} on GitHub)" : '');
+        $host = $this->repository->providerName();
+        $who = $this->person->name.(! $this->repository->isGitLab() && $this->person->github_username ? " ({$this->person->github_username} on GitHub)" : '');
 
         return (new MailMessage)
             ->subject("{$this->person->name} asked for access to {$this->repository->full_name}")
-            ->line("{$who} was invited to review a task in Lifna Pilot that works on **{$this->repository->full_name}**, but GitHub says they can't read that repository, so Pilot shows them nothing about the task.")
+            ->line("{$who} was invited to review a task in Lifna Pilot that works on **{$this->repository->full_name}**, but {$host} says they can't read that repository, so Pilot shows them nothing about the task.")
             ->line($this->administers
-                ? 'You administer the repository on GitHub. If they should see it, give them access there. Pilot follows GitHub and can\'t grant access itself.'
-                : 'You invited them. A repository administrator on GitHub has to give them access; Pilot follows GitHub and can\'t grant it.')
-            ->action('Open the repository\'s access settings', $this->repository->webUrl().'/settings/access')
-            ->line('Pilot picks up the change within a few minutes of it being made on GitHub.');
+                ? "You administer the repository on {$host}. If they should see it, give them access there. Pilot follows {$host} and can't grant access itself."
+                : "You invited them. A repository administrator on {$host} has to give them access; Pilot follows {$host} and can't grant it.")
+            ->action('Open the repository', $this->repository->isGitLab() ? $this->repository->webUrl().'/-/project_members' : $this->repository->webUrl().'/settings/access')
+            ->line("Pilot picks up the change within a few minutes of it being made on {$host}.");
     }
 }

@@ -30,8 +30,8 @@ class RepositoryAccessController extends Controller
         }
 
         return back()->with('status', $data['repository_access'] === RepositoryAccess::MODE_PROVIDER
-            ? 'Pilot now follows GitHub: each person sees only the repositories GitHub lets them read, and the tasks that work on those.'
-            : 'Everyone in the team can see every repository and task again.');
+            ? 'Pilot follows GitHub and GitLab: each person sees only the repositories their own account can read there, and the tasks that work on those.'
+            : 'Everyone in the team can see every repository and task.');
     }
 
     /**

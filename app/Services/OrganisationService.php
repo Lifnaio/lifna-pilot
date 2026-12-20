@@ -7,6 +7,7 @@ use App\Jobs\SyncBillingSeats;
 use App\Models\Organisation;
 use App\Models\User;
 use App\Services\Billing\Billing;
+use App\Services\Repositories\RepositoryAccess;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -27,6 +28,9 @@ class OrganisationService
                 'slug' => $this->uniqueSlug($name),
                 'personal' => $personal,
             ]);
+            // New teams follow GitHub and GitLab from the start (A49). Older teams keep what they
+            // had until an owner or admin has looked at it, which this timestamp records.
+            $organisation->forceFill(['repository_access' => RepositoryAccess::MODE_PROVIDER, 'repository_access_reviewed_at' => now()])->save();
 
             $organisation->members()->attach($owner->id, ['role' => OrganisationRole::Owner]);
             $this->audit->record($organisation, $owner, 'organisation.created', $organisation);

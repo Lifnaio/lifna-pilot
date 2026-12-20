@@ -2,6 +2,7 @@
 
 use App\Enums\OrganisationRole;
 use App\Models\AuditEvent;
+use App\Models\GitLabConnection;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
@@ -11,6 +12,8 @@ use App\Notifications\TaskAccessRequestedNotification;
 use App\Notifications\TaskNeedsYouNotification;
 use App\Notifications\TaskReviewRestrictedNotification;
 use App\Notifications\TaskSharedNotification;
+use App\Services\OrganisationService;
+use App\Services\Reports\SpendReport;
 use App\Services\Repositories\RepositoryAccess;
 use App\Services\Tasks\AttentionEmails;
 use App\Services\Tasks\TaskAttention;
@@ -19,6 +22,7 @@ use App\Services\Workflows\WorkflowService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 
 /**
@@ -323,20 +327,225 @@ test('a workflow still followed by a repository someone can\'t see can\'t be rem
     expect($workflow->fresh())->not->toBeNull();
 });
 
-test('another team\'s access setting can\'t be changed, and GitLab repositories stay shared with the team', function () {
-    [, $sam, , $organisation, $project] = accessTeam();
-    $gitlab = ProjectRepository::factory()->for($project)->create(['provider' => ProjectRepository::PROVIDER_GITLAB, 'full_name' => 'acme/legacy', 'github_installation_id' => null, 'github_repository_id' => null]);
+test('another team\'s access setting can\'t be changed', function () {
+    [, , , $organisation] = accessTeam();
     [$outsider, , , $theirs] = accessTeam(follow: false);
 
     // The setting changed is always the signed-in person's own team's.
     $this->actingAs($outsider)->put(route('repositories.access'), ['repository_access' => 'provider'])->assertSessionHas('status');
     $this->put(route('repositories.access'), ['repository_access' => 'team'])->assertSessionHas('status');
-    expect($organisation->fresh()->repository_access)->toBe('provider')
-        ->and($theirs->fresh()->repository_access)->toBe('team')
-        ->and(app(RepositoryAccess::class)->can($sam, $gitlab->fresh()))->toBeTrue()
-        ->and(app(RepositoryAccess::class)->can($outsider, $gitlab->fresh()))->toBeFalse();
 
-    $this->actingAs($sam)->get(route('repositories.index'))->assertSee('acme/legacy');
+    expect($organisation->fresh()->repository_access)->toBe('provider')
+        ->and($theirs->fresh()->repository_access)->toBe('team');
+});
+
+test('a new team follows GitHub and GitLab from the start, and an older team keeps its setting until an owner reviews it', function () {
+    $founder = User::factory()->create();
+    $new = app(OrganisationService::class)->create($founder, 'Fresh Start');
+
+    expect($new->fresh()->repository_access)->toBe('provider')
+        ->and($new->fresh()->repository_access_reviewed_at)->not->toBeNull();
+
+    // A team from before the change: still shared with everyone, and nothing moves by itself.
+    [$alex, $sam, , $organisation] = accessTeam(follow: false);
+    expect($organisation->repository_access)->toBe('team')->and($organisation->repository_access_reviewed_at)->toBeNull();
+
+    $this->actingAs($sam)->get(route('repositories.index'))->assertOk()->assertSee('acme/payments')->assertDontSee('data-access-review', false);
+    $this->actingAs($alex)->get(route('repositories.index'))->assertSee('data-access-review', false);
+
+    // Confirming what the team already has is a review too, and is audited.
+    $this->put(route('repositories.access'), ['repository_access' => 'team'])->assertSessionHas('status');
+    expect($organisation->fresh()->repository_access)->toBe('team')
+        ->and($organisation->fresh()->repository_access_reviewed_at)->not->toBeNull()
+        ->and(AuditEvent::where('action', 'organisation.repository_access_changed')->where('organisation_id', $organisation->id)->latest('id')->first()->metadata)->toMatchArray(['from' => 'team', 'to' => 'team']);
+
+    $this->get(route('repositories.index'))->assertDontSee('data-access-review', false);
+});
+
+/**
+ * A GitLab repository beside the team's GitHub ones, and what gitlab.com shows each person's own
+ * token. $levels maps a token to the access level GitLab reports for it; a token left out gets a 404.
+ */
+function accessGitLab(Organisation $organisation, Project $project, array $people, array $levels, string $visibility = 'private'): ProjectRepository
+{
+    config()->set('pilot.gitlab.hosts', ['gitlab.com']);
+    config()->set('testing.gitlab', $levels);
+    config()->set('testing.gitlab_visibility', $visibility);
+    $linker = null;
+
+    foreach ($people as $index => $person) {
+        $connection = GitLabConnection::create(['organisation_id' => $organisation->id, 'user_id' => $person->id, 'host' => 'gitlab.com', 'token' => "glpat-{$person->id}", 'token_hint' => 'x', 'gitlab_user_id' => 900 + $index, 'gitlab_username' => "gl-{$person->id}", 'verified_at' => now()]);
+        $linker ??= $connection;
+    }
+
+    Http::fake(['gitlab.com/api/v4/projects/77' => function ($request) {
+        $level = config('testing.gitlab')[Str::after($request->header('PRIVATE-TOKEN')[0] ?? $request->header('Authorization')[0] ?? '', 'Bearer ')] ?? null;
+
+        return config('testing.gitlab_down') ? Http::response('', 503)
+            : ($level === null ? Http::response(['message' => '404 Project Not Found'], 404)
+                : Http::response(['id' => 77, 'path_with_namespace' => 'acme/legacy', 'default_branch' => 'main', 'visibility' => config('testing.gitlab_visibility'), 'permissions' => ['project_access' => $level ? ['access_level' => $level] : null, 'group_access' => null]]));
+    }]);
+
+    return ProjectRepository::factory()->for($project)->create([
+        'provider' => ProjectRepository::PROVIDER_GITLAB, 'full_name' => 'acme/legacy', 'github_installation_id' => null, 'github_repository_id' => null,
+        'gitlab_connection_id' => $linker?->id, 'gitlab_host' => 'gitlab.com', 'gitlab_project_id' => 77,
+    ]);
+}
+
+test('a GitLab repository is shown only to people whose own GitLab account can read it', function () {
+    [$alex, $sam, $riley, $organisation, $project] = accessTeam();
+    // Alex maintains it, Sam is only a guest of the private project, and Riley has connected no token.
+    $legacy = accessGitLab($organisation, $project, [$alex, $sam], ["glpat-{$alex->id}" => 40, "glpat-{$sam->id}" => 10]);
+    $access = app(RepositoryAccess::class);
+    $access->refresh($organisation);
+    $task = accessTask($project, $legacy->fresh(), $alex, 'Retire the legacy importer');
+
+    expect($access->can($alex, $legacy->fresh()))->toBeTrue()
+        ->and($access->can($sam, $legacy->fresh()))->toBeFalse()
+        ->and($access->can($riley, $legacy->fresh()))->toBeFalse()
+        ->and(DB::table('repository_access')->where('project_repository_id', $legacy->id)->where('user_id', $alex->id)->value('permission'))->toBe('admin');
+
+    $this->actingAs($alex)->get(route('repositories.index'))->assertSee('acme/legacy');
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+    $this->actingAs($sam)->get(route('repositories.index'))->assertDontSee('acme/legacy');
+    $this->get(route('tasks.index'))->assertDontSee('Retire the legacy importer');
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertNotFound();
+    $this->actingAs($riley)->get(route('projects.tasks.show', [$project, $task]))->assertNotFound();
+
+    // GitLab makes Sam a reporter: Pilot follows at the next refresh, with no setting to change in Pilot.
+    config()->set('testing.gitlab', ["glpat-{$alex->id}" => 40, "glpat-{$sam->id}" => 20]);
+    $access->refresh($organisation);
+    $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+});
+
+test('a team that shares everything still shares its GitLab repositories, and an internal GitLab project is read by anyone GitLab shows it to', function () {
+    [$alex, $sam, , $organisation, $project] = accessTeam(follow: false);
+    $legacy = accessGitLab($organisation, $project, [$alex, $sam], ["glpat-{$alex->id}" => 40, "glpat-{$sam->id}" => 0], 'internal');
+    $access = app(RepositoryAccess::class);
+
+    expect($access->can($sam, $legacy->fresh()))->toBeTrue();
+
+    $access->setMode($organisation, $alex, RepositoryAccess::MODE_PROVIDER);
+
+    // No membership, but GitLab shows an internal project's code to every signed-in account.
+    expect($access->can($sam, $legacy->fresh()))->toBeTrue()
+        ->and(DB::table('repository_access')->where('project_repository_id', $legacy->id)->where('user_id', $sam->id)->value('permission'))->toBe('read');
+});
+
+test('GitLab access is asked again when a task is opened, survives an outage only for a day, and goes with the token', function () {
+    [$alex, $sam, , $organisation, $project] = accessTeam();
+    $legacy = accessGitLab($organisation, $project, [$alex, $sam], ["glpat-{$alex->id}" => 40, "glpat-{$sam->id}" => 30]);
+    $access = app(RepositoryAccess::class);
+    $access->refresh($organisation);
+    $task = accessTask($project, $legacy->fresh(), $alex, 'Retire the legacy importer');
+    $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+
+    // Removed from the project on GitLab: the open task closes once the answer is a few minutes old.
+    config()->set('testing.gitlab', ["glpat-{$alex->id}" => 40]);
+    accessAges();
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertNotFound();
+
+    // An outage is not a refusal and not a grant.
+    config()->set('testing.gitlab', ["glpat-{$alex->id}" => 40, "glpat-{$sam->id}" => 30]);
+    $access->refresh($organisation);
+    config()->set('testing.gitlab_down', true);
+    accessAges();
+    expect($access->refresh($organisation))->toBe(2);
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+    accessAges(60 * 25);
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertNotFound();
+
+    // Sam's token is removed: nothing is left to say who Sam is on GitLab.
+    config()->set('testing.gitlab_down', false);
+    $access->refresh($organisation);
+    expect($access->can($sam, $legacy->fresh()))->toBeTrue();
+    GitLabConnection::where('user_id', $sam->id)->first()->delete();
+    expect($access->can($sam, $legacy->fresh()))->toBeFalse()
+        ->and($access->verify($sam, $legacy->fresh()))->toBeFalse();
+});
+
+test('any member connects their own GitLab token on their account page, and sees what GitLab lets that account read', function () {
+    [$alex, , $riley, $organisation, $project] = accessTeam();
+    $legacy = accessGitLab($organisation, $project, [$alex], ["glpat-{$alex->id}" => 40, 'glpat-rileys-own-token-0001' => 30]);
+    Http::fake([
+        'gitlab.com/api/v4/user' => Http::response(['id' => 955, 'username' => 'riley-gl']),
+        'gitlab.com/api/v4/personal_access_tokens/self' => Http::response(['scopes' => ['read_api'], 'expires_at' => now()->addMonth()->toDateString()]),
+    ]);
+    app(RepositoryAccess::class)->refresh($organisation);
+
+    // Riley is a developer, not an admin: no group settings page is needed to prove who they are on GitLab.
+    $this->actingAs($riley)->get(route('repositories.index'))->assertDontSee('acme/legacy');
+    $this->get(route('settings.account'))->assertOk()->assertSee('GitLab accounts')->assertSee('gitlab.com');
+
+    $this->put(route('settings.account.gitlab'), ['host' => 'gitlab.com', 'token' => 'glpat-rileys-own-token-0001'])->assertSessionHas('status');
+
+    expect(GitLabConnection::where('user_id', $riley->id)->value('gitlab_username'))->toBe('riley-gl')
+        ->and(AuditEvent::where('action', 'gitlab.connection.saved')->where('actor_id', $riley->id)->exists())->toBeTrue();
+    $this->get(route('repositories.index'))->assertSee('acme/legacy');
+    $this->get(route('settings.account'))->assertSee('Connected as riley-gl')->assertDontSee('glpat-rileys-own-token-0001');
+
+    $this->delete(route('settings.account.gitlab.destroy'), ['host' => 'gitlab.com'])->assertSessionHas('status');
+    $this->get(route('repositories.index'))->assertDontSee('acme/legacy');
+
+    // A host this Pilot isn't set up for is refused before anything is sent to it.
+    $this->put(route('settings.account.gitlab'), ['host' => 'gitlab.example.test', 'token' => 'glpat-rileys-own-token-0001'])->assertSessionHasErrors('host');
+});
+
+test('everything under a hidden task is refused on the server: messages, plans, images, ticket files, people and search', function () {
+    [$alex, $sam, , , $project, $shop, $payments] = accessTeam();
+    $task = accessTask($project, $shop, $alex, 'Rotate the card keys', [$payments]);
+    $message = $task->messages()->create(['role' => 'assistant', 'status' => 'complete', 'body' => 'Here is the secret plan.']);
+    $plan = $task->plans()->create(['version' => 1, 'body' => 'Rotate everything.', 'status' => 'proposed', 'task_message_id' => $message->id]);
+    $this->actingAs($sam);
+
+    // Every route under a task, present and future, rather than a list someone has to keep up.
+    $routes = collect(Route::getRoutes()->getRoutes())->filter(fn ($route) => in_array('task', $route->parameterNames(), true));
+    expect($routes->count())->toBeGreaterThan(20);
+
+    foreach ($routes as $route) {
+        $method = strtolower(collect($route->methods())->reject(fn ($verb) => $verb === 'HEAD')->first());
+        $url = route($route->getName(), collect($route->parameterNames())->mapWithKeys(fn ($name) => [$name => match ($name) {
+            'project' => $project->id, 'task' => $task->id, 'plan' => $plan->id, 'message' => $message->id, default => 1,
+        }])->all());
+
+        expect($this->{$method}($url, ['body' => 'Let me in', 'note' => 'x', 'user_id' => $sam->id])->status())->toBe(404, "{$method} {$url}");
+    }
+
+    expect($plan->fresh()->status)->toBe('proposed')
+        ->and($task->messages()->count())->toBe(1);
+
+    $this->get(route('tasks.index', ['q' => 'card keys']))->assertOk()->assertDontSee('Rotate the card keys');
+    $this->get(route('tasks.index', ['scope' => 'all']))->assertDontSee('Rotate the card keys');
+    $this->get(route('dashboard'))->assertDontSee('Rotate the card keys')->assertDontSee('acme/payments');
+});
+
+test('every signed-in route that names a task goes through the repository access check', function () {
+    $routes = collect(Route::getRoutes()->getRoutes())->filter(fn ($route) => in_array('task', $route->parameterNames(), true) || in_array('restricted', $route->parameterNames(), true));
+
+    expect($routes)->not->toBeEmpty();
+
+    foreach ($routes as $route) {
+        // The check is part of the web group, so a task route outside it would skip it.
+        expect($route->gatherMiddleware())->toContain('web', 'auth');
+    }
+});
+
+test('the spend report names only the tasks its reader can see, while totals still count them all', function () {
+    [$alex, $sam, , $organisation, $project, $shop, $payments] = accessTeam();
+    $organisation->members()->updateExistingPivot($sam->id, ['role' => OrganisationRole::Admin]);
+    $hidden = accessTask($project, $payments, $alex, 'Rotate the card keys');
+    $seen = accessTask($project, $shop, $alex, 'Tidy the basket');
+
+    foreach ([$hidden, $seen] as $task) {
+        $task->messages()->create(['role' => 'assistant', 'status' => 'complete', 'body' => 'Done', 'model' => 'claude-sonnet-5-5', 'input_tokens' => 1000, 'output_tokens' => 1000]);
+    }
+
+    RepositoryAccess::actAs($sam);
+    $report = app(SpendReport::class)->for($organisation, now()->subDay(), now()->addDay());
+    RepositoryAccess::actAs(null);
+
+    expect($report['tasks']->pluck('label')->all())->toBe(['Tidy the basket'])
+        ->and($report['total']['replies'])->toBe(2);
 });
 
 test('background work sees every task, and the viewer never carries over from a request', function () {

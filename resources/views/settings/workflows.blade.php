@@ -96,8 +96,14 @@
                                     <label class="flex items-start gap-2">
                                         <input type="hidden" name="fix_failed_checks" value="0">
                                         <input type="checkbox" name="fix_failed_checks" value="1" @checked($settings->fixFailedChecks) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
-                                        <span>Fix failed checks on its own, without waiting for approval, and keep going until they pass.</span>
+                                        <span>Fix failed checks on its own, without waiting for approval.</span>
                                     </label>
+                                    <div class="flex flex-wrap items-center gap-2 pl-6">
+                                        <label for="check-fix-limit-{{ $workflow->id }}">Stop and ask after</label>
+                                        <input type="number" id="check-fix-limit-{{ $workflow->id }}" name="check_fix_limit" min="1" max="{{ \App\Services\Workflows\WorkflowSettings::MAX_CHECK_FIX_LIMIT }}" value="{{ $settings->checkFixLimit }}"
+                                            class="w-16 rounded-control border-line-control bg-surface py-1 text-sm text-fg shadow-surface focus:border-accent focus:ring-accent">
+                                        <span>automatic attempts. Pilot then explains what it tried and waits for you.</span>
+                                    </div>
                                     <label class="flex items-start gap-2">
                                         <input type="hidden" name="resolve_conflicts" value="0">
                                         <input type="checkbox" name="resolve_conflicts" value="1" @checked($settings->resolveConflicts) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">

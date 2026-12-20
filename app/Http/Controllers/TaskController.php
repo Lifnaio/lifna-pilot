@@ -12,6 +12,7 @@ use App\Services\Jira\JiraFollowThrough;
 use App\Services\Jira\JiraTicketStatus;
 use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\OvernightPlanner;
+use App\Services\Tasks\PlanService;
 use App\Services\Tasks\PullRequestSync;
 use App\Services\Tasks\TaskAttention;
 use App\Services\Tasks\TaskCollaborators;
@@ -173,6 +174,8 @@ class TaskController extends Controller
             'project' => $project,
             'task' => $task,
             'attention' => $this->attention->forUser($request->user(), collect([$task]))->first(),
+            // Pilot stops fixing failed checks on its own at the workflow's limit and says so on the plan it is holding (A45).
+            'checkFixPause' => $task->status === Task::STATUS_PLAN_READY && $task->hasFailingChecks() ? app(PlanService::class)->checkFixPause($task) : null,
             'lifecycle' => $this->lifecycle->stages($task),
             'lifecycleState' => $this->lifecycle->stateOf($task),
             'workflowName' => $task->workflowVersion?->workflow?->name,

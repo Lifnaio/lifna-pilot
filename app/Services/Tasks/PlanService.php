@@ -53,9 +53,14 @@ class PlanService
             return $plan;
         });
 
-        // The team chose to let Pilot fix its own failing checks without waiting for approval (A17).
+        // The team chose to let Pilot fix its own failing checks without waiting for approval (A17),
+        // up to the workflow's limit (A45). Past it the plan waits for a person like any other.
         if ($this->answersFailedChecks($task, $reply)) {
-            $this->approve($plan, null, TaskPlan::AUTOMATIC_CHECKS_NOTE);
+            if ($this->checkFixPause($task) === null) {
+                $this->approve($plan, null, TaskPlan::AUTOMATIC_CHECKS_NOTE);
+            } else {
+                $this->audit->record($task->project->organisation, null, 'task.check_fixes_paused', $plan, ['task_id' => $task->id, 'attempts' => $this->automaticCheckFixes($task)]);
+            }
         } elseif ($requester = $this->fixAndPushRequester($task, $reply)) {
             $this->approve($plan, $requester, TaskPlan::FIX_AND_PUSH_NOTE);
         }
@@ -76,6 +81,32 @@ class PlanService
         $before = $task->messages()->where('id', '<', $reply->id)->where('role', TaskMessage::ROLE_USER)->reorder('id', 'desc')->first();
 
         return $before !== null && $before->isFromGitHub() && str_starts_with((string) $before->external_id, 'checks:');
+    }
+
+    /**
+     * How many times in a row Pilot has approved its own fix for failed checks on this task. A plan a
+     * person decided, or a Fix and push, starts the count again: they have looked and chosen to go on.
+     */
+    public function automaticCheckFixes(Task $task): int
+    {
+        $lastByPerson = $task->plans()->whereNotNull('decided_by')->max('id') ?? 0;
+
+        // Not by status: an approved plan is marked replaced once the next one arrives, and it still counts.
+        return $task->plans()->where('id', '>', $lastByPerson)->whereNull('decided_by')
+            ->where('decision_note', TaskPlan::AUTOMATIC_CHECKS_NOTE)->count();
+    }
+
+    /**
+     * Set when Pilot has used up its automatic fixes for failed checks and is waiting for a person.
+     *
+     * @return array{attempts: int, limit: int}|null
+     */
+    public function checkFixPause(Task $task): ?array
+    {
+        $limit = $this->workflows->settingsFor($task)->checkFixLimit;
+        $attempts = $this->automaticCheckFixes($task);
+
+        return $attempts >= $limit ? ['attempts' => $attempts, 'limit' => $limit] : null;
     }
 
     /**

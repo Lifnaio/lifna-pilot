@@ -405,19 +405,48 @@ test('failed checks on an older commit are ignored', function () {
     expect($task->messages()->count())->toBe(0)->and($sent)->toHaveCount(0);
 });
 
-test('Pilot keeps fixing failed checks until they pass, however many rounds it takes', function () {
-    [, , $task] = followUpTeam();
-    foreach (range(1, 6) as $i) {
-        $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'source' => TaskMessage::SOURCE_GITHUB, 'external_id' => "checks:{$i}", 'body' => 'Checks failed']);
+test('Pilot fixes failed checks on its own up to the workflow limit, then stops, explains and asks', function () {
+    [$user, $project, $task] = followUpTeam();
+    // Three fixes Pilot already approved for itself, none of which got the checks to pass.
+    foreach (range(1, 3) as $version) {
+        $task->plans()->create(['version' => $version, 'body' => "Fix {$version}", 'status' => TaskPlan::STATUS_APPROVED, 'decided_at' => now(), 'decision_note' => TaskPlan::AUTOMATIC_CHECKS_NOTE]);
     }
-    $sent = followUpFakeClaude(followUpClaude("<plan>\nMention composer test.\n</plan>"));
+    followUpFakeClaude(followUpClaude("<plan>\nTry a fourth fix.\n</plan>"));
 
     failingChecks();
     followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
 
-    expect($task->messages()->where('external_id', 'checks:head456')->sole()->body)->not->toContain("won't fix them")
-        ->and(count($sent))->toBeGreaterThan(0)
-        ->and($task->plans()->count())->toBe(1);
+    $plan = $task->plans()->reorder('version', 'desc')->first();
+    expect($plan->status)->toBe(TaskPlan::STATUS_PROPOSED)
+        ->and($task->refresh()->status)->toBe(Task::STATUS_PLAN_READY)
+        ->and(AuditEvent::query()->where('action', 'task.check_fixes_paused')->sole()->metadata)->toMatchArray(['attempts' => 3]);
+
+    $task->update(['checks_state' => Task::CHECKS_FAILING]);
+    config()->set('services.github.app_id', null);
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('data-check-fix-pause', false)
+        ->assertSee('Pilot has stopped fixing the checks on its own')
+        ->assertSee('It tried 3 times in a row');
+
+    // A person approving starts the count again: they looked and chose to carry on.
+    app(PlanService::class)->approve($plan, $user);
+    expect(app(PlanService::class)->automaticCheckFixes($task))->toBe(0)
+        ->and(app(PlanService::class)->checkFixPause($task))->toBeNull();
+});
+
+test('a workflow can raise the limit on automatic check fixes', function () {
+    [$user, , $task] = followUpTeam();
+    changeWorkflow($task->repository, $user, ['code_review' => ['check_fix_limit' => 5]]);
+    foreach (range(1, 3) as $version) {
+        $task->plans()->create(['version' => $version, 'body' => "Fix {$version}", 'status' => TaskPlan::STATUS_APPROVED, 'decided_at' => now(), 'decision_note' => TaskPlan::AUTOMATIC_CHECKS_NOTE]);
+    }
+    followUpFakeClaude(followUpClaude("<plan>\nTry a fourth fix.\n</plan>"), followUpClaude('Done.'));
+
+    failingChecks();
+    followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
+
+    expect($task->plans()->reorder('version', 'desc')->first()->wasApprovedAutomatically())->toBeTrue()
+        ->and(AuditEvent::query()->where('action', 'task.check_fixes_paused')->exists())->toBeFalse();
 });
 
 test('activity that arrives while the agent is replying is answered once it finishes', function () {

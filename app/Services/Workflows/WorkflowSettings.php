@@ -15,7 +15,13 @@ final readonly class WorkflowSettings
         public bool $uat = true,
         public bool $uatBeforeMerge = true,
         public bool $liveSite = false,
+        /** How many times Pilot fixes failed checks on its own before it stops and asks (A45). */
+        public int $checkFixLimit = self::DEFAULT_CHECK_FIX_LIMIT,
     ) {}
+
+    public const DEFAULT_CHECK_FIX_LIMIT = 3;
+
+    public const MAX_CHECK_FIX_LIMIT = 10;
 
     /** Unknown keys are dropped and missing ones take today's behaviour, so old versions keep working. */
     public static function fromArray(array $settings): self
@@ -29,10 +35,11 @@ final readonly class WorkflowSettings
             uat: $flag('uat.enabled', true),
             uatBeforeMerge: $flag('uat.before_merge', true),
             liveSite: $flag('plan.live_site', false),
+            checkFixLimit: max(1, min(self::MAX_CHECK_FIX_LIMIT, (int) data_get($settings, 'code_review.check_fix_limit', self::DEFAULT_CHECK_FIX_LIMIT))),
         );
     }
 
-    /** @return array{plan: array{live_site: bool}, code_review: array{answer_reviews: bool, fix_failed_checks: bool, resolve_conflicts: bool}, uat: array{enabled: bool, before_merge: bool}} */
+    /** @return array{plan: array{live_site: bool}, code_review: array{answer_reviews: bool, fix_failed_checks: bool, resolve_conflicts: bool, check_fix_limit: int}, uat: array{enabled: bool, before_merge: bool}} */
     public function toArray(): array
     {
         return [
@@ -41,6 +48,7 @@ final readonly class WorkflowSettings
                 'answer_reviews' => $this->answerReviews,
                 'fix_failed_checks' => $this->fixFailedChecks,
                 'resolve_conflicts' => $this->resolveConflicts,
+                'check_fix_limit' => $this->checkFixLimit,
             ],
             'uat' => ['enabled' => $this->uat, 'before_merge' => $this->uatBeforeMerge],
         ];

@@ -37,6 +37,15 @@
             </p>
         </header>
 
+        @if ($decide && ($checkFixPause ?? null))
+            <div class="border-t border-line px-4 py-3" data-check-fix-pause>
+                <x-lifna::alert tone="warning" title="Pilot has stopped fixing the checks on its own">
+                    It tried {{ $checkFixPause['attempts'] }} {{ str('time')->plural($checkFixPause['attempts']) }} in a row and the checks still fail, which is this workflow's limit.
+                    This plan is what it would try next. Approve it to let Pilot carry on, or say what to do instead.
+                </x-lifna::alert>
+            </div>
+        @endif
+
         @if ($parts['summary'] !== '')
             <div class="pilot-prose border-t border-line px-4 py-3 text-sm leading-6 text-fg" data-plan-summary>{!! $markdown($parts['summary']) !!}</div>
         @endif

@@ -20,6 +20,17 @@
                 <dd class="mt-0.5 text-xs text-fg-muted">Assigned to {{ $task->ticket_assignee }}{{ $task->ticket_in_uat ? ', in UAT' : '' }}</dd>
             @endif
         </div>
+        @if ($ticketSuggestions->isNotEmpty())
+            <div class="border-t border-line pt-3" data-ticket-suggestions-count="{{ $ticketSuggestions->count() }}">
+                <dt class="text-xs font-medium text-fg-muted">Suggested updates</dt>
+                <dd class="mt-1 text-fg">
+                    @foreach ($ticketSuggestions as $suggestion)
+                        <p class="flex items-start gap-1.5"><x-lifna::status-dot tone="warning" class="mt-1.5" /> <span>{{ $suggestion->summary() }}.</span></p>
+                    @endforeach
+                    <a href="#ticket-suggestions" data-lifna-drawer-close class="mt-1 inline-block text-xs font-medium text-accent-fg hover:underline">Answer in the conversation</a>
+                </dd>
+            </div>
+        @endif
         @if ($jiraUpdate)
             <div data-jira-update="{{ $jiraUpdate['state'] }}" class="border-t border-line pt-3">
                 <dt class="text-xs font-medium text-fg-muted">Jira updates</dt>

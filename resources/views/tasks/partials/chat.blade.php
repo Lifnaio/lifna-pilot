@@ -145,6 +145,12 @@
     @foreach ($pendingNotes as $note)
         @include('tasks.partials.note')
     @endforeach
+    @if ($ticketSuggestions->isNotEmpty())
+        <div id="ticket-suggestions" class="scroll-mt-4 space-y-3 sm:pl-11">
+            @include('tasks.partials.ticket-suggestions')
+        </div>
+    @endif
+
     @php($latestMessage = $messages->last())
     @if ($canChat && ! $openQuestions && $latestMessage?->role === TaskMessage::ROLE_ASSISTANT && $latestMessage->status === TaskMessage::STATUS_COMPLETE && $latestMessage->suggested_replies)
         {{-- Clicking a suggestion only fills the chat box, so the person can change it before sending. --}}

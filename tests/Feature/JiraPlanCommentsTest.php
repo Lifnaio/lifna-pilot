@@ -30,7 +30,7 @@ function planCommentsTeam(array $link = [], bool $uatBeforeMerge = true, bool $u
     $organisation->jiraConnections()->create(['user_id' => $user->id, 'access_token' => 'at-live', 'refresh_token' => 'rt-1', 'expires_at' => now()->addHour()]);
     $project = Project::factory()->for($organisation)->create();
     $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop', 'github_repository_id' => 555]);
-    changeWorkflow($repository, $user, ['uat' => ['enabled' => $uat, 'before_merge' => $uatBeforeMerge]]);
+    changeWorkflow($repository, $user, ['uat' => ['enabled' => $uat, 'before_merge' => $uatBeforeMerge], 'tickets' => ['updates' => 'automatic']]);
     $link = $project->jiraLinks()->create(['jira_project_key' => 'SHOP', 'purpose' => JiraProjectLink::PURPOSE_WORK, ...$link]);
     $task = Task::factory()->for($project)->create([
         'project_repository_id' => $repository->id, 'created_by' => $user->id, 'title' => 'Fix VAT',

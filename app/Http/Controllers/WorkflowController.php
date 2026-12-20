@@ -61,6 +61,7 @@ class WorkflowController extends Controller
             'fix_failed_checks' => ['boolean'],
             'resolve_conflicts' => ['boolean'],
             'check_fix_limit' => ['sometimes', 'integer', 'min:1', 'max:'.WorkflowSettings::MAX_CHECK_FIX_LIMIT],
+            'ticket_updates' => ['sometimes', Rule::in([WorkflowSettings::TICKETS_SUGGEST, WorkflowSettings::TICKETS_AUTOMATIC])],
             'uat' => ['boolean'],
             'uat_before_merge' => ['required', 'boolean'],
         ]);
@@ -73,6 +74,7 @@ class WorkflowController extends Controller
             uatBeforeMerge: $request->boolean('uat_before_merge'),
             liveSite: $request->boolean('live_site'),
             checkFixLimit: (int) ($data['check_fix_limit'] ?? $workflow->latestVersion->settings()->checkFixLimit),
+            ticketUpdates: $data['ticket_updates'] ?? $workflow->latestVersion->settings()->ticketUpdates,
         ));
 
         return redirect()->to(route('settings.workflows').'#workflow-'.$workflow->id)->with('status', "{$workflow->name} saved. New tasks follow it; tasks already under way keep the rules they started with.");

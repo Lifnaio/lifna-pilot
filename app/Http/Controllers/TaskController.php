@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreTaskRequest;
 use App\Models\Project;
 use App\Models\Task;
+use App\Models\TicketSuggestion;
 use App\Models\User;
 use App\Services\Billing\Billing;
 use App\Services\Hosting\PreviewFinder;
@@ -176,6 +177,8 @@ class TaskController extends Controller
             'attention' => $this->attention->forUser($request->user(), collect([$task]))->first(),
             // Pilot stops fixing failed checks on its own at the workflow's limit and says so on the plan it is holding (A45).
             'checkFixPause' => $task->status === Task::STATUS_PLAN_READY && $task->hasFailingChecks() ? app(PlanService::class)->checkFixPause($task) : null,
+            'ticketSuggestions' => $task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)->oldest('id')->get()->each->setRelation('task', $task),
+            'canAnswerSuggestions' => $request->user()->can('createTask', $project),
             'lifecycle' => $this->lifecycle->stages($task),
             'lifecycleState' => $this->lifecycle->stateOf($task),
             'workflowName' => $task->workflowVersion?->workflow?->name,

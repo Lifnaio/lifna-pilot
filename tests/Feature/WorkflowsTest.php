@@ -36,7 +36,7 @@ function workflowForm(array $overrides = []): array
     ];
 }
 
-test('every team starts with a default workflow that keeps today\'s behaviour', function () {
+test('every team starts with a default workflow: three automatic check fixes and suggested ticket updates', function () {
     [$user, $organisation] = workflowTeam(OrganisationRole::Developer);
 
     $this->actingAs($user)->get(route('settings.workflows'))
@@ -54,6 +54,7 @@ test('every team starts with a default workflow that keeps today\'s behaviour', 
             'plan' => ['live_site' => false],
             'code_review' => ['answer_reviews' => true, 'fix_failed_checks' => true, 'resolve_conflicts' => true, 'check_fix_limit' => 3],
             'uat' => ['enabled' => true, 'before_merge' => true],
+            'tickets' => ['updates' => 'suggest'],
         ]);
 
     // Visiting again never makes a second default.

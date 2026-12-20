@@ -360,6 +360,12 @@ class Task extends Model
         return $this->created_by === $user->id || $this->collaborators()->whereKey($user->id)->exists();
     }
 
+    /** @return HasMany<TicketSuggestion, $this> */
+    public function ticketSuggestions(): HasMany
+    {
+        return $this->hasMany(TicketSuggestion::class);
+    }
+
     /** @return HasMany<TaskPlan, $this> */
     public function plans(): HasMany
     {

@@ -30,6 +30,8 @@ function movesTeam(array $moves = [], bool $comment = false, string $purpose = J
     $organisation->jiraConnections()->create(['user_id' => $user->id, 'access_token' => 'at-live', 'refresh_token' => 'rt-1', 'expires_at' => now()->addHour()]);
     $project = Project::factory()->for($organisation)->create();
     $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop', 'github_repository_id' => 555]);
+    // These tests are about what reaches Jira, so the workflow sends updates straight away; suggestions have their own tests.
+    changeWorkflow($repository, $user, ['tickets' => ['updates' => 'automatic']]);
     $link = $project->jiraLinks()->create(['jira_project_key' => 'SHOP', 'purpose' => $purpose, 'status_moves' => $moves ?: null, 'comment_on_pull_request' => $comment]);
     $task = Task::factory()->for($project)->create([
         'project_repository_id' => $repository->id, 'created_by' => $user->id, 'title' => 'Fix VAT',

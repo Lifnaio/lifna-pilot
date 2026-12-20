@@ -39,7 +39,7 @@ function aheadTeam(array $link = [], OrganisationRole $role = OrganisationRole::
     $organisation->jiraConnections()->create(['user_id' => $user->id, 'access_token' => 'at-live', 'refresh_token' => 'rt-1', 'expires_at' => now()->addHour()]);
     $organisation->aiCredentials()->create(['provider' => AiCredential::ANTHROPIC, 'api_key' => 'sk-ant-test', 'key_hint' => 'test']);
     $project = Project::factory()->for($organisation)->create();
-    ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']);
+    changeWorkflow(ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']), $user, ['tickets' => ['updates' => 'automatic']]);
     $link = $project->jiraLinks()->create(['jira_project_key' => 'SHOP', 'purpose' => JiraProjectLink::PURPOSE_WORK, 'plan_ahead_by' => $user->id, ...$link]);
 
     return [$user, $organisation, $project, $link];

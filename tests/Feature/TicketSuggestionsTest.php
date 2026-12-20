@@ -1,0 +1,193 @@
+<?php
+
+use App\Enums\OrganisationRole;
+use App\Jobs\MoveJiraTicket;
+use App\Models\AuditEvent;
+use App\Models\JiraProjectLink;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectRepository;
+use App\Models\Task;
+use App\Models\TicketSuggestion;
+use App\Models\User;
+use App\Services\Jira\JiraFollowThrough;
+use App\Services\Workflows\WorkflowSettings;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Http;
+
+const SUGGEST_API = 'api.atlassian.com/ex/jira/cloud-1/rest/api/3';
+
+/** A team on the default workflow (ticket updates are suggested) with a task picked up from SHOP-12. */
+function suggestTeam(array $link = ['status_moves' => ['picked_up' => '10002']], string $name = 'acme/shop'): array
+{
+    $user = User::factory()->create(['name' => 'Sam Picker']);
+    $organisation = Organisation::factory()->create(['jira_cloud_id' => 'cloud-1', 'jira_site_url' => 'https://acme.atlassian.net', 'jira_site_name' => 'Acme']);
+    $organisation->members()->attach($user->id, ['role' => OrganisationRole::Developer]);
+    $organisation->jiraConnections()->create(['user_id' => $user->id, 'access_token' => 'at-live', 'refresh_token' => 'rt-1', 'expires_at' => now()->addHour()]);
+    $project = Project::factory()->for($organisation)->create();
+    $repository = ProjectRepository::factory()->for($project)->create(['full_name' => $name]);
+    $project->jiraLinks()->create(['jira_project_key' => 'SHOP', 'purpose' => JiraProjectLink::PURPOSE_WORK, ...$link]);
+    $task = Task::factory()->for($project)->create([
+        'project_repository_id' => $repository->id, 'created_by' => $user->id, 'title' => 'Fix VAT', 'status' => Task::STATUS_PLANNING,
+        'source' => Task::SOURCE_JIRA, 'external_id' => 'SHOP-12', 'external_url' => 'https://acme.atlassian.net/browse/SHOP-12',
+    ]);
+
+    return [$user, $organisation, $project, $task];
+}
+
+function suggestFakeJira(string $current = '10001'): void
+{
+    Http::fake([
+        SUGGEST_API.'/issue/SHOP-12/transitions' => fn (Request $request) => $request->method() === 'GET'
+            ? Http::response(['transitions' => [
+                ['id' => 't2', 'name' => 'Start', 'to' => ['id' => '10002', 'name' => 'In progress']],
+                ['id' => 't3', 'name' => 'Block', 'to' => ['id' => '10009', 'name' => 'Blocked']],
+            ]])
+            : Http::response(null, 204),
+        SUGGEST_API.'/issue/SHOP-12/comment' => Http::response(['id' => '777'], 201),
+        SUGGEST_API.'/issue/SHOP-12*' => Http::response(['key' => 'SHOP-12', 'fields' => ['status' => ['id' => $current, 'name' => 'To do']]]),
+    ]);
+}
+
+function suggestMovesSent(): array
+{
+    return Http::recorded(fn (Request $request) => $request->method() === 'POST' && str_ends_with($request->url(), '/transitions'))
+        ->map(fn ($pair) => $pair[0]->data()['transition']['id'])->values()->all();
+}
+
+test('reaching a stage suggests the ticket update instead of sending it', function () {
+    [$sam, , $project, $task] = suggestTeam();
+    Bus::fake([MoveJiraTicket::class]);
+    Http::fake();
+
+    app(JiraFollowThrough::class)->reached($task, JiraProjectLink::STAGE_PICKED_UP);
+
+    Bus::assertNotDispatched(MoveJiraTicket::class);
+    Http::assertNothingSent();
+    $suggestion = $task->ticketSuggestions()->sole();
+    expect($suggestion->isPending())->toBeTrue()
+        ->and($suggestion->target)->toBe('10002')
+        ->and(AuditEvent::query()->where('action', 'ticket.update_suggested')->sole()->metadata)->toMatchArray(['key' => 'SHOP-12', 'stage' => 'picked_up']);
+
+    // Pilot's own state carries on; the ticket is a separate matter the page puts to a person.
+    config()->set('services.github.app_id', null);
+    $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertSee('data-ticket-suggestion="'.$suggestion->id.'"', false)
+        ->assertSee('Update SHOP-12?')
+        ->assertSee('Nothing changes in Jira until you accept.')
+        ->assertSeeInOrder(['Accept', 'Change', 'Decline']);
+    expect($task->refresh()->status)->toBe(Task::STATUS_PLANNING);
+});
+
+test('a stage reached twice keeps one open suggestion, and nothing is suggested when the Jira project asks for nothing', function () {
+    [, , , $task] = suggestTeam();
+
+    app(JiraFollowThrough::class)->reached($task, JiraProjectLink::STAGE_PICKED_UP);
+    app(JiraFollowThrough::class)->reached($task, JiraProjectLink::STAGE_PICKED_UP);
+    // No comment or move is chosen for this stage.
+    app(JiraFollowThrough::class)->reached($task, JiraProjectLink::STAGE_PR_OPENED);
+
+    expect($task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)->count())->toBe(1)
+        ->and($task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_REPLACED)->count())->toBe(1);
+});
+
+test('accepting sends the update as before and records who accepted', function () {
+    [$sam, , $project, $task] = suggestTeam();
+    app(JiraFollowThrough::class)->reached($task, JiraProjectLink::STAGE_PICKED_UP);
+    $suggestion = $task->ticketSuggestions()->sole();
+    suggestFakeJira();
+
+    $this->actingAs($sam)->post(route('projects.tasks.ticket-suggestions.accept', [$project, $task, $suggestion]))
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]));
+
+    expect(suggestMovesSent())->toBe(['t2'])
+        ->and($suggestion->refresh()->status)->toBe(TicketSuggestion::STATUS_ACCEPTED)
+        ->and($suggestion->decided_by)->toBe($sam->id)
+        ->and(AuditEvent::query()->where('action', 'ticket.suggestion_accepted')->sole()->metadata)->toMatchArray(['suggested' => '10002', 'sent' => '10002', 'changed' => false])
+        ->and(AuditEvent::query()->where('action', 'jira.status_moved')->exists())->toBeTrue();
+
+    // Answered once: a second press, or a stale tab, sends nothing more.
+    $this->post(route('projects.tasks.ticket-suggestions.accept', [$project, $task, $suggestion]))->assertStatus(409);
+    expect(suggestMovesSent())->toBe(['t2']);
+});
+
+test('a suggestion can be changed to another status Jira offers, or to leave the status alone', function () {
+    [$sam, , $project, $task] = suggestTeam(['status_moves' => ['picked_up' => '10002']]);
+    $follow = app(JiraFollowThrough::class);
+    $follow->reached($task, JiraProjectLink::STAGE_PICKED_UP);
+    $suggestion = $task->ticketSuggestions()->sole();
+    suggestFakeJira();
+
+    $this->actingAs($sam)->get(route('projects.tasks.ticket-suggestions.edit', [$project, $task, $suggestion]))->assertOk()
+        ->assertSeeInOrder(['In progress', '(suggested)', 'Blocked', 'Leave the status as it is']);
+
+    $this->post(route('projects.tasks.ticket-suggestions.accept', [$project, $task, $suggestion]), ['target' => '10009'])->assertRedirect();
+    expect(suggestMovesSent())->toBe(['t3'])
+        ->and($suggestion->refresh()->sent_target)->toBe('10009')
+        ->and(AuditEvent::query()->where('action', 'ticket.suggestion_accepted')->sole()->metadata)->toMatchArray(['sent' => '10009', 'changed' => true]);
+
+    // Leaving the status alone sends no move at all.
+    $follow->reached($task, JiraProjectLink::STAGE_PICKED_UP);
+    $second = $task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)->sole();
+    $this->post(route('projects.tasks.ticket-suggestions.accept', [$project, $task, $second]), ['target' => ''])->assertRedirect();
+    expect(suggestMovesSent())->toBe(['t3']);
+
+    $follow->reached($task, JiraProjectLink::STAGE_PICKED_UP);
+    $third = $task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)->sole();
+    $this->post(route('projects.tasks.ticket-suggestions.accept', [$project, $task, $third]), ['target' => 'Done; DROP'])->assertSessionHasErrors('target');
+});
+
+test('declining leaves the ticket alone and is audited', function () {
+    [$sam, , $project, $task] = suggestTeam();
+    app(JiraFollowThrough::class)->reached($task, JiraProjectLink::STAGE_PICKED_UP);
+    $suggestion = $task->ticketSuggestions()->sole();
+    Http::fake();
+
+    $this->actingAs($sam)->post(route('projects.tasks.ticket-suggestions.decline', [$project, $task, $suggestion]))->assertRedirect();
+
+    Http::assertNothingSent();
+    expect($suggestion->refresh()->status)->toBe(TicketSuggestion::STATUS_DECLINED)
+        ->and(AuditEvent::query()->where('action', 'ticket.suggestion_declined')->sole()->actor_id)->toBe($sam->id);
+    config()->set('services.github.app_id', null);
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-ticket-suggestion=', false);
+});
+
+test('only people who can start tasks in the team answer a suggestion, and never another team\'s', function () {
+    [$sam, $organisation, $project, $task] = suggestTeam();
+    app(JiraFollowThrough::class)->reached($task, JiraProjectLink::STAGE_PICKED_UP);
+    $suggestion = $task->ticketSuggestions()->sole();
+    Http::fake();
+
+    $viewer = User::factory()->create();
+    $organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+    $this->actingAs($viewer)->post(route('projects.tasks.ticket-suggestions.accept', [$project, $task, $suggestion]))->assertForbidden();
+    config()->set('services.github.app_id', null);
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertSee('Update SHOP-12?')->assertDontSee('data-suggestion-accept', false);
+
+    // Someone from another team gets nothing, by their own URL or by borrowing this team's.
+    [$rival, , $theirProject, $theirTask] = suggestTeam(name: 'rival/secret');
+    foreach (['accept', 'decline'] as $action) {
+        $this->actingAs($rival)->post(route("projects.tasks.ticket-suggestions.{$action}", [$project, $task, $suggestion]))->assertNotFound();
+        $this->post(route("projects.tasks.ticket-suggestions.{$action}", [$theirProject, $theirTask, $suggestion]))->assertNotFound();
+    }
+    $this->get(route('projects.tasks.ticket-suggestions.edit', [$theirProject, $theirTask, $suggestion]))->assertNotFound();
+
+    expect($suggestion->refresh()->isPending())->toBeTrue();
+    Http::assertNothingSent();
+});
+
+test('a workflow set to automatic sends ticket updates straight away, and workflows saved before suggestions still do', function () {
+    [$sam, , , $task] = suggestTeam();
+    changeWorkflow($task->repository, $sam, ['tickets' => ['updates' => 'automatic']]);
+    Bus::fake([MoveJiraTicket::class]);
+
+    app(JiraFollowThrough::class)->finishing();
+    app(JiraFollowThrough::class)->reached($task, JiraProjectLink::STAGE_PICKED_UP);
+
+    Bus::assertDispatched(MoveJiraTicket::class);
+    expect($task->ticketSuggestions()->count())->toBe(0)
+        ->and(WorkflowSettings::fromArray(['uat' => ['enabled' => true]])->ticketUpdates)->toBe('automatic')
+        ->and((new WorkflowSettings)->ticketUpdates)->toBe('suggest');
+});

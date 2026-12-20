@@ -28,6 +28,7 @@ On GitHub, go to **Settings → Developer settings → GitHub Apps → New GitHu
 | Issues | Read-only | Import GitHub issues as tasks |
 | Checks | Read-only | Read why checks failed on Pilot's own pull requests, so the agent can propose a fix |
 | Actions | Read-only | Read the end of a failed GitHub Actions job's log for the same reason |
+| Dependabot alerts | Read-only | Optional. Lets the security update workflow read a repository's open alerts (A48). Without it, scans say so and nothing else changes |
 
 ### Organisation permissions
 

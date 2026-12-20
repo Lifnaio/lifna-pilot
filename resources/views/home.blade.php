@@ -77,6 +77,7 @@
     ];
 @endphp
 <x-marketing.layout
+    :assets="['resources/css/app.css', 'resources/js/app.js']"
     product="Pilot"
     title="Lifna Pilot: from ticket to reviewed pull request, with people deciding"
     description="Open-source, AI-assisted development for any language. Pilot reads a ticket and the code, writes a plan for a person to approve, opens a draft pull request and works through your CI. It never merges on its own."

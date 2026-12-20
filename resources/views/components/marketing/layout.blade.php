@@ -1,4 +1,14 @@
-@props(['title', 'description', 'product', 'nav' => [], 'signIn' => null, 'cta' => null, 'footerLinks' => [], 'schema' => null])
+@props([
+    'title',
+    'description',
+    'product',
+    'nav' => [],
+    'signIn' => null,
+    'cta' => null,
+    'footerLinks' => [],
+    'schema' => null,
+    'assets' => ['resources/css/app.css'],
+])
 @php
     // The product's marketing pages for signed-out visitors. lifna.io is the ecosystem site and links here;
     // these pages link back to it and to the other product.
@@ -24,7 +34,9 @@
     <meta property="og:description" content="{{ $description }}">
     <meta property="og:url" content="{{ url()->current() }}">
     <x-favicon />
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    {{-- Each app passes the entry points it builds; head holds anything else it needs, such as its icon loader. --}}
+    @vite($assets)
+    {{ $head ?? '' }}
     @if ($schema)
         <script type="application/ld+json">{!! json_encode(['@context' => 'https://schema.org', ...$schema], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) !!}</script>
     @endif

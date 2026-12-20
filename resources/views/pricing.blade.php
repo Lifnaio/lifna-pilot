@@ -37,6 +37,7 @@
     ];
 @endphp
 <x-marketing.layout
+    :assets="['resources/css/app.css', 'resources/js/app.js']"
     product="Pilot"
     title="Lifna Pilot pricing: managed from free, self-hosted with no limits"
     description="Managed Pilot starts free and you bring your own AI provider key. Team is {{ $money($seatPrice['monthly']) }} a seat a month, and reviewers and viewers are free. Self-hosted Pilot has no limits."

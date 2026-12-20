@@ -10,4 +10,5 @@
         'not-offered' => ['Not offered', 'border border-line-strong', 'text-fg-subtle'],
     ][$status];
 @endphp
-<span {{ $attributes->class(['inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium', $s[2]]) }} data-status="{{ $status }}"><span class="box-border h-2 w-2 rounded-full {{ $s[1] }}" aria-hidden="true"></span>{{ $s[0] }}</span>
+<span {{ $attributes->class(['inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium', $s[2]]) }}
+    data-status="{{ $status }}"><span class="box-border h-2 w-2 rounded-full {{ $s[1] }}" aria-hidden="true"></span>{{ $s[0] }}</span>

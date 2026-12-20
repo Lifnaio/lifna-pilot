@@ -2,7 +2,7 @@
     <x-lifna::page-header title="Super admin" subtitle="Everything on this Pilot installation" icon="lucide:shield-check" />
     @include('admin.partials.tabs', ['current' => 'users'])
 
-    <x-lifna::card padding="p-0" :title="number_format($users->total()).' '.str('person')->plural($users->total())" subtitle="Everyone with a Pilot account, newest first.">
+    <x-lifna::card :level="2" padding="p-0" :title="number_format($users->total()).' '.str('person')->plural($users->total())" subtitle="Everyone with a Pilot account, newest first.">
         @include('admin.partials.search', ['label' => 'Search by name or email'])
         @if ($users->isEmpty())
             <div class="px-5 pb-5">

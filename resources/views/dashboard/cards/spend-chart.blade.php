@@ -1,5 +1,5 @@
 <x-lifna::chart-panel :columns="1">
-    <x-lifna::chart type="bar" title="AI spend" height="h-20"
+    <x-lifna::chart :level="2" type="bar" title="AI spend" height="h-20"
         :series="[['label' => 'Spend', 'values' => array_column($spend['daily'], 'cost'), 'tone' => 'ink']]"
         :labels="array_map(fn ($day) => \Illuminate\Support\Carbon::parse($day['date'])->format('D j M'), $spend['daily'])"
         :stats="[['label' => now()->format('F').' so far', 'value' => $money($spend['month'])]]"

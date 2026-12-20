@@ -83,7 +83,7 @@
         </section>
 
         @if ($canManage)
-            <x-lifna::card title="Add a workflow" subtitle="Start from a template and change any step afterwards. Templates only set options: plan approval and merging always stay with people." data-workflow-templates>
+            <x-lifna::card :level="2" title="Add a workflow" subtitle="Start from a template and change any step afterwards. Templates only set options: plan approval and merging always stay with people." data-workflow-templates>
                 <form method="POST" action="{{ route('settings.workflows.store') }}" class="space-y-4">
                     @csrf
                     <fieldset>

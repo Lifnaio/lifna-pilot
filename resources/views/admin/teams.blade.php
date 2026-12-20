@@ -3,7 +3,7 @@
     @include('admin.partials.tabs', ['current' => 'teams'])
 
     @php($noun = $personal ? 'personal workspace' : 'team')
-    <x-lifna::card padding="p-0" :title="number_format($teams->total()).' '.str($noun)->plural($teams->total())" :subtitle="$personal ? 'One-person workspaces, named after their owner, newest first. Spend is this month\'s estimate.' : 'Teams people work in together, newest first. Spend is this month\'s estimate.'">
+    <x-lifna::card :level="2" padding="p-0" :title="number_format($teams->total()).' '.str($noun)->plural($teams->total())" :subtitle="$personal ? 'One-person workspaces, named after their owner, newest first. Spend is this month\'s estimate.' : 'Teams people work in together, newest first. Spend is this month\'s estimate.'">
         <nav class="flex gap-2 px-5 pb-3" aria-label="Show teams or personal workspaces">
             @foreach ([[false, 'Teams', $counts['teams']], [true, 'Personal workspaces', $counts['workspaces']]] as [$isPersonal, $label, $count])
                 <a href="{{ route('admin.teams', $isPersonal ? ['show' => 'personal'] : []) }}" @if ($isPersonal === $personal) aria-current="page" @endif

@@ -1,4 +1,4 @@
-<x-lifna::card title="Open pull requests" padding="p-0" data-open-pull-requests>
+<x-lifna::card :level="2" title="Open pull requests" padding="p-0" data-open-pull-requests>
     @forelse ($dashboard['pullRequests'] as $task)
         <a href="{{ route('projects.tasks.show', [$task->project_id, $task]) }}" class="flex items-center gap-3 border-t border-line px-5 py-3 first:border-t-0 hover:bg-subtle">
             <iconify-icon icon="lucide:git-pull-request" class="text-success-fg"></iconify-icon>

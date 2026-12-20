@@ -1,4 +1,4 @@
-<x-lifna::card title="In progress" padding="p-0" data-in-progress>
+<x-lifna::card :level="2" title="In progress" padding="p-0" data-in-progress>
     @php($groups = ['needs_you' => ['Waiting on a teammate', 'text-warning-fg'], 'working' => ['Pilot is working', 'text-accent-fg'], 'in_review' => ['In review on GitHub', 'text-success-fg']])
     @foreach ($groups as $group => [$heading, $tone])
         @continue(! $dashboard['active']->has($group))

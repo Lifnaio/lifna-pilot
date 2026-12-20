@@ -25,7 +25,7 @@
     {{-- The card is always neutral; the badge says where the plan stands. --}}
     <section id="plan-v{{ $plan->version }}" class="mt-3 scroll-mt-4 rounded-card border border-line bg-surface shadow-surface" aria-label="Plan version {{ $plan->version }}" data-plan="{{ $plan->id }}" data-plan-status="{{ $status }}">
         <header class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
-            <h3 class="text-sm font-semibold text-fg">Plan v{{ $plan->version }}</h3>
+            <h2 class="text-sm font-semibold text-fg">Plan v{{ $plan->version }}</h2>
             <x-lifna::badge :tone="$tone">{{ $label }}</x-lifna::badge>
             <p class="min-w-0 flex-1 text-xs text-fg-muted">
                 @switch($status)

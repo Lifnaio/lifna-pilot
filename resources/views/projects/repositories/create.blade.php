@@ -10,7 +10,7 @@
             <x-lifna::alert tone="danger">{{ $loadError }}</x-lifna::alert>
         @endif
 
-        <x-lifna::card title="Choose a repository" subtitle="Pilot only sees the repositories you add to this group." data-repository-picker>
+        <x-lifna::card :level="2" title="Choose a repository" subtitle="Pilot only sees the repositories you add to this group." data-repository-picker>
             @if ($choices)
                 <form method="POST" action="{{ route('projects.repositories.store', $project) }}" class="flex items-end gap-2">
                     @csrf
@@ -46,7 +46,7 @@
             @endif
         </x-lifna::card>
 
-        <x-lifna::card title="Accounts" subtitle="Where Pilot finds repositories. GitLab tokens are yours: Pilot works in GitLab as you." padding="p-0" data-repository-accounts>
+        <x-lifna::card :level="2" title="Accounts" subtitle="Where Pilot finds repositories. GitLab tokens are yours: Pilot works in GitLab as you." padding="p-0" data-repository-accounts>
             <ul class="divide-y divide-line">
                 @foreach ($available as $group)
                     <li class="flex items-center gap-3 px-6 py-3">

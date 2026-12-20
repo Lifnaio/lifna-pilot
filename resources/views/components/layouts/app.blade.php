@@ -86,6 +86,8 @@
         <x-slot:sidebar>
             <x-lifna::app-sidebar id="sidebar" label="Menu" width="lg" collapsible persist="pilot-sidebar">
                 <x-slot:header>
+                    {{-- Landmarks, so screen reader users can jump to the task tools, the workspace links and the account controls. --}}
+                    <section aria-label="Task list tools" class="contents">
                     <div class="flex items-center gap-2">
                         @if ($canStartTask)
                             <x-lifna::button :href="route('tasks.create')" icon="lucide:plus" size="sm" class="min-w-0 flex-1" data-new-task><span data-sidebar-label>New task</span></x-lifna::button>
@@ -94,7 +96,7 @@
                         @endif
                         <x-lifna::nav-toggle for="sidebar" action="collapse" />
                     </div>
-                    <form method="GET" action="{{ route('tasks.index') }}" role="search" data-sidebar-hide class="space-y-2">
+                    <form method="GET" action="{{ route('tasks.index') }}" role="search" aria-label="Search tasks" data-sidebar-hide class="space-y-2">
                         <x-lifna::search-input name="q" placeholder="Search tasks" aria-label="Search tasks" />
                     </form>
                     <form method="GET" action="{{ url()->current() }}" data-sidebar-hide data-task-scope>
@@ -106,6 +108,7 @@
                         </x-lifna::select>
                         <noscript><x-lifna::button size="sm" variant="secondary" class="mt-2 w-full">Show</x-lifna::button></noscript>
                     </form>
+                    </section>
                 </x-slot:header>
 
                 <div data-sidebar-tasks>
@@ -132,7 +135,7 @@
                 </div>
 
                 <x-slot:footer class="!block !p-0">
-                    <div class="space-y-px px-3 py-2" data-sidebar-secondary>
+                    <nav aria-label="Workspace" class="space-y-px px-3 py-2" data-sidebar-secondary>
                         <x-lifna::nav-item :href="route('dashboard')" icon="lucide:layout-dashboard" :active="request()->routeIs('dashboard*')">Overview</x-lifna::nav-item>
                         <x-lifna::nav-item :href="route('tasks.index', ['scope' => 'all'])" icon="lucide:list-checks" :active="request()->routeIs('tasks.index')">All tasks</x-lifna::nav-item>
                         <x-lifna::nav-item :href="route('repositories.index')" icon="lucide:git-branch" :active="request()->routeIs('repositories.*', 'projects.*') && ! $currentTask && ! request()->routeIs('projects.tasks.*')">Repositories</x-lifna::nav-item>
@@ -141,8 +144,8 @@
                         @if ($me->isSuperAdmin())
                             <x-lifna::nav-item :href="route('admin.overview')" icon="lucide:shield-check" :active="request()->routeIs('admin.*')">Super admin</x-lifna::nav-item>
                         @endif
-                    </div>
-                    <div class="flex items-center gap-2 border-t border-line px-3 py-2.5" data-sidebar-account>
+                    </nav>
+                    <section aria-label="Account and theme" class="flex items-center gap-2 border-t border-line px-3 py-2.5" data-sidebar-account>
                         <x-lifna::dropdown id="account-menu" width="lg" class="min-w-0 flex-1">
                             <x-slot:trigger>
                                 <button type="button" id="account-menu-button" data-lifna-menu-button aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu-menu"
@@ -179,7 +182,7 @@
                             @endif
                         </x-lifna::dropdown>
                         <x-lifna::theme-toggle data-sidebar-hide />
-                    </div>
+                    </section>
                 </x-slot:footer>
             </x-lifna::app-sidebar>
         </x-slot:sidebar>

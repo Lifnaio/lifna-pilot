@@ -7,11 +7,11 @@
         @endif
 
         @unless ($configured)
-            <x-lifna::card title="Jira isn't set up on this Pilot yet">
+            <x-lifna::card :level="2" title="Jira isn't set up on this Pilot yet">
                 <p class="text-sm text-fg-muted">Whoever runs this Pilot needs to register an Atlassian OAuth app and set <code>ATLASSIAN_CLIENT_ID</code> and <code>ATLASSIAN_CLIENT_SECRET</code>. The steps are in <code>docs/jira.md</code>.</p>
             </x-lifna::card>
         @else
-            <x-lifna::card title="Team Jira site" subtitle="Tickets are picked up from one Jira site per team.">
+            <x-lifna::card :level="2" title="Team Jira site" subtitle="Tickets are picked up from one Jira site per team.">
                 @if ($organisation->hasJiraSite())
                     <div class="flex items-center gap-3 rounded-control border border-success-line bg-success-soft px-4 py-3">
                         <x-lifna::status-dot tone="success" />
@@ -54,7 +54,7 @@
             </x-lifna::card>
 
             @if ($organisation->hasJiraSite() && $appConfigured)
-                <x-lifna::card title="Pilot in Jira" subtitle="Let comments, status moves and picked-up tickets show as Pilot in Jira, not as a person.">
+                <x-lifna::card :level="2" title="Pilot in Jira" subtitle="Let comments, status moves and picked-up tickets show as Pilot in Jira, not as a person.">
                     @if ($organisation->usesJiraApp())
                         @if ($appInstallation?->isWorking())
                             <div class="flex items-center gap-3">
@@ -94,7 +94,7 @@
             @endif
 
             @if ($organisation->hasJiraSite())
-                <x-lifna::card title="Your Atlassian account" subtitle="Each person links their own account, so Pilot only shows the tickets you can see in Jira.">
+                <x-lifna::card :level="2" title="Your Atlassian account" subtitle="Each person links their own account, so Pilot only shows the tickets you can see in Jira.">
                     @if ($connection)
                         <div class="flex items-center gap-3">
                             <x-lifna::badge tone="success">Linked</x-lifna::badge>
@@ -115,7 +115,7 @@
             @endif
 
             @if ($organisation->hasJiraSite() && $projects->isNotEmpty())
-                <x-lifna::card title="Jira projects" subtitle="Each Pilot project chooses its Jira projects, pick-up rules, plan ahead and comments in its own settings." padding="p-0" data-jira-project-list>
+                <x-lifna::card :level="2" title="Jira projects" subtitle="Each Pilot project chooses its Jira projects, pick-up rules, plan ahead and comments in its own settings." padding="p-0" data-jira-project-list>
                     @foreach ($projects as $project)
                         <div class="flex items-center gap-3 border-t border-line px-5 py-3 first:border-t-0">
                             <div class="min-w-0 flex-1">

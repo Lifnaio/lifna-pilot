@@ -21,7 +21,7 @@
     </div>
     <div data-dashboard-body>
         @if ($placeholder)
-            <x-lifna::card :title="$definition['title']" :subtitle="$definition['description']">
+            <x-lifna::card :level="2" :title="$definition['title']" :subtitle="$definition['description']">
                 <p class="flex items-center gap-2 text-sm text-fg-muted"><iconify-icon icon="lucide:info"></iconify-icon> This card fills in once you save your layout.</p>
             </x-lifna::card>
         @else

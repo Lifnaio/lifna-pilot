@@ -4,7 +4,7 @@
         icon="lucide:shield-check" />
 
     <div class="max-w-2xl space-y-4">
-        <x-lifna::card title="Scan the QR code" subtitle="Use an authenticator app such as 1Password, Google Authenticator, Microsoft Authenticator or Authy.">
+        <x-lifna::card :level="2" title="Scan the QR code" subtitle="Use an authenticator app such as 1Password, Google Authenticator, Microsoft Authenticator or Authy.">
             <div class="flex flex-col gap-6 sm:flex-row sm:items-start">
                 <div class="mx-auto shrink-0 rounded-card border border-line bg-surface p-3 sm:mx-0" data-two-factor-qr>
                     {!! $qrCode !!}

@@ -8,7 +8,7 @@
         </p>
     </div>
 
-    <x-lifna::card title="Preview sites" subtitle="Each task shows the preview environment for its branch or pull request." padding="p-0" data-hosting-settings>
+    <x-lifna::card :level="2" title="Preview sites" subtitle="Each task shows the preview environment for its branch or pull request." padding="p-0" data-hosting-settings>
         @if ($connectedProviders->isEmpty())
             <p class="px-5 pb-5 text-sm text-fg-muted">
                 No hosting is connected for this team yet.
@@ -58,7 +58,7 @@
         @endif
     </x-lifna::card>
 
-    <x-lifna::card id="site-watch" class="scroll-mt-6" title="Watch the live site" subtitle="Pilot checks the production site every 15 minutes and raises problems early, such as memory or disk filling up, more errors, or slower pages." padding="p-0" data-site-watch>
+    <x-lifna::card :level="2" id="site-watch" class="scroll-mt-6" title="Watch the live site" subtitle="Pilot checks the production site every 15 minutes and raises problems early, such as memory or disk filling up, more errors, or slower pages." padding="p-0" data-site-watch>
         @foreach ($repositories as $repository)
             @php($mine = old('form') === 'watch-'.$repository->id)
             <div class="space-y-3 border-t border-line px-5 py-5">

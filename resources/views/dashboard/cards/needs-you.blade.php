@@ -1,4 +1,4 @@
-<x-lifna::card title="Needs you" subtitle="Questions from the agent, plans and comments to approve, failed steps and pull requests ready to merge. Yours come first." padding="p-0" data-needs-you>
+<x-lifna::card :level="2" title="Needs you" subtitle="Questions from the agent, plans and comments to approve, failed steps and pull requests ready to merge. Yours come first." padding="p-0" data-needs-you>
     @if ($dashboard['waitingCount'])
         <x-slot:actions>
             <x-lifna::badge tone="warning" data-needs-you-total>{{ $dashboard['waitingCount'] }}</x-lifna::badge>

@@ -35,7 +35,7 @@
     @endif
 
     @forelse ($groups as $name => $repositories)
-        <x-lifna::card padding="p-0" class="mb-6" data-repository-owner="{{ $name }}">
+        <x-lifna::card :level="2" padding="p-0" class="mb-6" data-repository-owner="{{ $name }}">
             <x-slot:title><span class="font-mono text-sm">{{ $name }}</span></x-slot:title>
             @foreach ($repositories as $repository)
                 @php($open = (int) ($openTasks[$repository->id] ?? 0))
@@ -92,7 +92,7 @@
     @endforelse
 
     @if ($projects->count() > 1 || $emptyProjects->isNotEmpty())
-        <x-lifna::card title="Groups" subtitle="Repositories that share tickets, hosting and log settings sit in a group." padding="p-0" data-repository-groups>
+        <x-lifna::card :level="2" title="Groups" subtitle="Repositories that share tickets, hosting and log settings sit in a group." padding="p-0" data-repository-groups>
             @if ($canManage)
                 <x-slot:actions>
                     <x-lifna::button size="sm" variant="secondary" icon="lucide:plus" :href="route('projects.create')">New group</x-lifna::button>
@@ -111,7 +111,7 @@
         </x-lifna::card>
     @endif
 
-    <x-lifna::card title="Who can see repositories and tasks" class="mt-6" data-repository-access
+    <x-lifna::card :level="2" title="Who can see repositories and tasks" class="mt-6" data-repository-access
         subtitle="A task is shown only to people who can see every repository it works on.">
         @if ($canManageAccess)
             <form method="POST" action="{{ route('repositories.access') }}" class="space-y-3">

@@ -24,7 +24,7 @@
     </div>
 
     <div class="grid gap-6 lg:grid-cols-2">
-        <x-lifna::card :title="$team['members']->count().' '.str('member')->plural($team['members']->count())">
+        <x-lifna::card :level="2" :title="$team['members']->count().' '.str('member')->plural($team['members']->count())">
             <ul class="-my-2 divide-y divide-line">
                 @foreach ($team['members'] as $member)
                     <li class="flex items-center gap-3 py-2.5">
@@ -44,7 +44,7 @@
                 @include('admin.partials.plan', ['organisation' => $organisation, 'subscription' => $subscription])
             @endif
 
-            <x-lifna::card title="Connections">
+            <x-lifna::card :level="2" title="Connections">
                 <ul class="-my-1 space-y-2 text-sm">
                     @foreach ($team['connections'] as $label => $connected)
                         <li class="flex items-center justify-between">
@@ -55,7 +55,7 @@
                 </ul>
             </x-lifna::card>
 
-            <x-lifna::card padding="p-0" :title="$team['projects']->count().' '.str('group')->plural($team['projects']->count())">
+            <x-lifna::card :level="2" padding="p-0" :title="$team['projects']->count().' '.str('group')->plural($team['projects']->count())">
                 @if ($team['projects']->isEmpty())
                     <p class="px-5 pb-5 text-sm text-fg-muted">No groups yet.</p>
                 @else

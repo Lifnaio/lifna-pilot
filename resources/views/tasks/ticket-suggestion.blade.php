@@ -2,7 +2,7 @@
     <x-lifna::page-header :title="'Update '.$task->external_id" :subtitle="$task->title"
         :breadcrumbs="[['label' => 'Tasks', 'url' => route('tasks.index')], ['label' => $task->title, 'url' => route('projects.tasks.show', [$project, $task])], ['label' => 'Ticket update']]" />
 
-    <x-lifna::card title="Change the suggestion" :subtitle="'Pilot suggested: '.lcfirst($suggestion->summary()).'.'">
+    <x-lifna::card :level="2" title="Change the suggestion" :subtitle="'Pilot suggested: '.lcfirst($suggestion->summary()).'.'">
         <form method="POST" action="{{ route('projects.tasks.ticket-suggestions.accept', [$project, $task, $suggestion]) }}" class="space-y-4">
             @csrf
             <fieldset>

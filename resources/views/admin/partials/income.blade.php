@@ -1,11 +1,11 @@
 @if ($income === null)
-    <x-lifna::card class="mb-6" title="Income" subtitle="Team plan payments from teams.">
+    <x-lifna::card :level="2" class="mb-6" title="Income" subtitle="Team plan payments from teams.">
         <x-lifna::empty-state icon="lucide:receipt" title="Billing is off on this installation" description="Income appears here once billing is turned on and teams pay for the Team plan." />
     </x-lifna::card>
 @else
     @php($money = fn (float $v) => \Laravel\Cashier\Cashier::formatAmount((int) round($v * 100), $income['currency']))
     <x-lifna::chart-panel class="mb-6" title="Income" subtitle="Team plan payments, after VAT" icon="lucide:receipt">
-        <x-lifna::chart type="bar" title="Received this month" :value="$money($income['received'])"
+        <x-lifna::chart :level="2" type="bar" title="Received this month" :value="$money($income['received'])"
             :stats="[['label' => 'Expected by '.$income['month_end']->format('j F'), 'value' => $money($income['expected'])]]"
             :labels="array_column($income['monthly'], 'label')"
             :series="[['label' => 'Received', 'values' => array_column($income['monthly'], 'amount'), 'tone' => 'ink']]"

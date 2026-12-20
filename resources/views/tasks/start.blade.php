@@ -95,7 +95,7 @@
         </x-lifna::card>
 
         @if ($ticketGroups->isNotEmpty())
-            <x-lifna::card class="mt-6" title="Or pick up a ticket" subtitle="Start from a Jira ticket or a GitHub or GitLab issue instead of writing the task yourself.">
+            <x-lifna::card :level="2" class="mt-6" title="Or pick up a ticket" subtitle="Start from a Jira ticket or a GitHub or GitLab issue instead of writing the task yourself.">
                 <ul class="-my-1 divide-y divide-line">
                     @foreach ($ticketGroups as $group)
                         <li>

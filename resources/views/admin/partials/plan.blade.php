@@ -3,7 +3,7 @@
     $paying = $subscription !== null && ! $subscription->onGracePeriod();
 @endphp
 
-<x-lifna::card title="Plan" subtitle="Give this {{ $organisation->personal ? 'workspace' : 'team' }} the Team plan for free, or a discount on what it pays." data-plan-card>
+<x-lifna::card :level="2" title="Plan" subtitle="Give this {{ $organisation->personal ? 'workspace' : 'team' }} the Team plan for free, or a discount on what it pays." data-plan-card>
     <dl class="-my-1 space-y-2 text-sm">
         <div class="flex items-center justify-between gap-3">
             <dt class="text-fg-muted">Plan</dt>

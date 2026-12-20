@@ -8,7 +8,7 @@
     </div>
 
     @foreach ($logProviders as $key => $provider)
-        <x-lifna::card :title="'Error logs on '.$provider->name()" padding="p-0" data-log-settings="{{ $key }}">
+        <x-lifna::card :level="2" :title="'Error logs on '.$provider->name()" padding="p-0" data-log-settings="{{ $key }}">
             @if (! $logConnections->has($key))
                 <p class="px-5 pb-5 text-sm text-fg-muted">
                     {{ $provider->name() }} isn't connected for this team yet.

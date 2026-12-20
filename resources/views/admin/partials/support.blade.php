@@ -1,4 +1,4 @@
-<x-lifna::card padding="p-0" title="Support requests" subtitle="Sent from the Contact support form. Counts only; the messages go to the support email.">
+<x-lifna::card :level="2" padding="p-0" title="Support requests" subtitle="Sent from the Contact support form. Counts only; the messages go to the support email.">
     <div class="flex items-baseline gap-6 border-t border-line px-5 py-4">
         <div>
             <p class="text-xs text-fg-muted">This month</p>

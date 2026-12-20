@@ -2,7 +2,7 @@
     <x-lifna::page-header title="AI providers" :subtitle="$organisation->name" icon="lucide:bot" />
 
     <div class="max-w-2xl space-y-6">
-        <x-lifna::card title="Claude (Anthropic)" subtitle="Pilot uses this key for planning and implementing tasks in this organisation.">
+        <x-lifna::card :level="2" title="Claude (Anthropic)" subtitle="Pilot uses this key for planning and implementing tasks in this organisation.">
             @if ($anthropic)
                 <div class="flex items-center gap-3 rounded-control border border-success-line bg-success-soft px-4 py-3">
                     <x-lifna::status-dot tone="success" />
@@ -32,7 +32,7 @@
         </x-lifna::card>
 
         @if ($anthropic)
-            <x-lifna::card title="Chat model" subtitle="Used when the agent replies in a task chat. Short jobs, such as naming tasks, always use Claude Haiku 5.5.">
+            <x-lifna::card :level="2" title="Chat model" subtitle="Used when the agent replies in a task chat. Short jobs, such as naming tasks, always use Claude Haiku 5.5.">
                 <form method="POST" action="{{ route('settings.ai.model') }}" class="space-y-4">
                     @csrf
                     @method('PUT')
@@ -52,7 +52,7 @@
             </x-lifna::card>
         @endif
 
-        <x-lifna::card title="Plan detail" subtitle="How much the agent puts into the plans it asks your team to approve. Applies to new plans in every group in this organisation.">
+        <x-lifna::card :level="2" title="Plan detail" subtitle="How much the agent puts into the plans it asks your team to approve. Applies to new plans in every group in this organisation.">
             <form method="POST" action="{{ route('settings.ai.plan-detail') }}" class="space-y-4">
                 @csrf
                 @method('PUT')
@@ -74,7 +74,7 @@
             </form>
         </x-lifna::card>
         @php($defaultLimit = (int) config('pilot.ai.task_token_limit'))
-        <x-lifna::card title="Task token limit" subtitle="The most tokens one task can use, across all its replies, plans and helpers, before the agent stops. Applies to every task in this organisation, including ones already running.">
+        <x-lifna::card :level="2" title="Task token limit" subtitle="The most tokens one task can use, across all its replies, plans and helpers, before the agent stops. Applies to every task in this organisation, including ones already running.">
             <form method="POST" action="{{ route('settings.ai.task-token-limit') }}" class="space-y-4">
                 @csrf
                 @method('PUT')

@@ -23,7 +23,7 @@
             </x-lifna::alert>
         @endunless
 
-        <x-lifna::card :title="'Linked Jira projects on '.$organisation->jira_site_name" subtitle="Pick-up rules, saved filters, status updates, comments and planning ahead for each Jira project." data-project-jira>
+        <x-lifna::card :level="2" :title="'Linked Jira projects on '.$organisation->jira_site_name" subtitle="Pick-up rules, saved filters, status updates, comments and planning ahead for each Jira project." data-project-jira>
             <form method="POST" action="{{ route('projects.jira', $project) }}" class="space-y-4">
                 @csrf
                 @method('PUT')

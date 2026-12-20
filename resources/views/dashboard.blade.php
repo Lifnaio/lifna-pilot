@@ -45,7 +45,7 @@
 
         <div class="space-y-6">
             @if ($dashboard['setup'] !== [])
-                <x-lifna::card title="Finish setting up Pilot" subtitle="A few steps before the agent can plan and open pull requests.">
+                <x-lifna::card :level="2" title="Finish setting up Pilot" subtitle="A few steps before the agent can plan and open pull requests.">
                     <ul class="grid gap-2 sm:grid-cols-2">
                         @foreach ($dashboard['setup'] as $step)
                             <li>
@@ -64,7 +64,7 @@
 
             @php($layout = $dashboard['layout'])
             <div data-dashboard>
-                <x-lifna::card title="Arrange your Overview" subtitle="Drag cards by their handle or use the arrows. Only you see this layout." class="mb-6 hidden" data-dashboard-editor>
+                <x-lifna::card :level="2" title="Arrange your Overview" subtitle="Drag cards by their handle or use the arrows. Only you see this layout." class="mb-6 hidden" data-dashboard-editor>
                     <x-slot:actions>
                         <form method="POST" action="{{ route('dashboard.layout.reset') }}">
                             @csrf

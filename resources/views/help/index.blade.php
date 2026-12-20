@@ -24,7 +24,7 @@
             default => 'Ask whoever runs this Pilot installation for help.',
         };
     @endphp
-    <x-lifna::card class="mt-6" title="Still stuck?" :subtitle="$stuckSubtitle">
+    <x-lifna::card :level="2" class="mt-6" title="Still stuck?" :subtitle="$stuckSubtitle">
         @if ($supportAvailable)
             <x-lifna::button :href="route('support.create')" icon="lucide:mail">{{ $supportOperator ? "Contact {$supportOperator} support" : 'Contact support' }}</x-lifna::button>
         @elseif ($supportOperator)

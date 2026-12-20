@@ -4,7 +4,7 @@
         <x-slot:actions>
             <form method="POST" action="{{ route('projects.tasks.ticket-files', [$project, $task]) }}">
                 @csrf
-                <button type="submit" class="inline-flex items-center rounded-control p-1 text-fg-subtle hover:bg-subtle hover:text-fg-muted" title="Check Jira for new files">
+                <button type="submit" class="inline-flex h-8 w-8 items-center justify-center rounded-control text-fg-muted hover:bg-subtle hover:text-fg [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10" title="Check Jira for new files">
                     <iconify-icon icon="lucide:refresh-cw"></iconify-icon><span class="sr-only">Check Jira for new files</span>
                 </button>
             </form>

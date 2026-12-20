@@ -4,7 +4,7 @@
 
     <div class="grid gap-6 lg:grid-cols-3">
         <div class="lg:col-span-2">
-            <x-lifna::card title="What Pilot knows about this repository"
+            <x-lifna::card :level="2" title="What Pilot knows about this repository"
                 subtitle="The agent reads these notes at the start of every task. Pilot updates them after each merged pull request, and everyone on the team can see them.">
                 @if ($canEdit && ! $editing)
                     <x-slot:actions>
@@ -65,7 +65,7 @@
             </x-lifna::card>
         </div>
 
-        <x-lifna::card class="self-start" title="History" subtitle="Every change is kept. Restoring a version adds it as a new one." padding="p-0">
+        <x-lifna::card :level="2" class="self-start" title="History" subtitle="Every change is kept. Restoring a version adds it as a new one." padding="p-0">
             @forelse ($history as $version)
                 <div class="flex items-start gap-3 border-b border-line px-5 py-3 last:border-0">
                     <iconify-icon icon="{{ match ($version->reason) {

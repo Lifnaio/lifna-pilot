@@ -12,7 +12,7 @@
 
     <div class="space-y-6">
         @unless ($archived)
-            <x-lifna::card title="Your tasks" subtitle="Tasks you started, picked up or were added to that aren't finished yet." padding="p-0" data-your-tasks>
+            <x-lifna::card :level="2" title="Your tasks" subtitle="Tasks you started, picked up or were added to that aren't finished yet." padding="p-0" data-your-tasks>
                 @forelse ($yourTasks as $item)
                     @php($task = $item['task'])
                     <a href="{{ route('projects.tasks.show', [$project, $task]) }}" class="flex items-center gap-3 border-t border-line px-6 py-3 first:border-t-0 hover:bg-subtle" data-your-task="{{ $task->id }}">
@@ -38,7 +38,7 @@
             </x-lifna::card>
 
             @if ($canCreateTask)
-                <x-lifna::card title="Pick up next" subtitle="Tickets assigned to you in Jira, GitHub and GitLab that nobody has picked up yet." padding="p-0" data-pick-up-next>
+                <x-lifna::card :level="2" title="Pick up next" subtitle="Tickets assigned to you in Jira, GitHub and GitLab that nobody has picked up yet." padding="p-0" data-pick-up-next>
                     <x-slot:actions>
                         <x-lifna::button size="sm" variant="ghost" icon-right="lucide:arrow-right" :href="route('projects.tickets', $project)">All tickets</x-lifna::button>
                     </x-slot:actions>
@@ -57,7 +57,7 @@
             @endif
         @endunless
 
-        <x-lifna::card :title="$archived ? 'Archived tasks' : 'Everything else in this group'" padding="p-0" data-task-list="{{ $archived ? 'archived' : 'open' }}">
+        <x-lifna::card :level="2" :title="$archived ? 'Archived tasks' : 'Everything else in this group'" padding="p-0" data-task-list="{{ $archived ? 'archived' : 'open' }}">
             @if ($archived || $archivedCount > 0)
                 <x-slot:actions>
                     @if ($archived)

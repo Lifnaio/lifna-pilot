@@ -99,7 +99,7 @@
                 <x-lifna::button variant="secondary" icon="lucide:search">Filter</x-lifna::button>
             </form>
 
-            <x-lifna::card :title="($filters['scope'] === 'all' ? 'Tickets' : 'Your tickets').' · '.$organisation->jira_site_name" subtitle="Picking up a ticket starts a task with the ticket as its first message. The agent then asks questions and proposes a plan for approval." padding="p-0">
+            <x-lifna::card :level="2" :title="($filters['scope'] === 'all' ? 'Tickets' : 'Your tickets').' · '.$organisation->jira_site_name" subtitle="Picking up a ticket starts a task with the ticket as its first message. The agent then asks questions and proposes a plan for approval." padding="p-0">
                 @if ($error)
                     <div class="px-6 py-4"><x-lifna::alert tone="danger">{{ $error }}</x-lifna::alert></div>
                 @endif

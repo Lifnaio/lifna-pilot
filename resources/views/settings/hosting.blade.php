@@ -4,7 +4,7 @@
     <div class="max-w-2xl space-y-6">
         @foreach ($providers as $key => $provider)
             @php($connection = $connections->get($key))
-            <x-lifna::card :title="$provider->name()" subtitle="Pilot reads environments from here, so each task shows its preview site. It never deploys or changes anything.">
+            <x-lifna::card :level="2" :title="$provider->name()" subtitle="Pilot reads environments from here, so each task shows its preview site. It never deploys or changes anything.">
                 @if ($key === 'lifna')
                     @include('settings.partials.lifna-connection', ['connection' => $connection])
                 @else

@@ -21,7 +21,7 @@
                 </form>
             @endif
 
-            <x-lifna::card :title="'Open issues · '.$repository->full_name" subtitle="Picking up an issue starts a task with the issue as its first message. The agent then asks questions and proposes a plan for approval." padding="p-0">
+            <x-lifna::card :level="2" :title="'Open issues · '.$repository->full_name" subtitle="Picking up an issue starts a task with the issue as its first message. The agent then asks questions and proposes a plan for approval." padding="p-0">
                 @if ($error)
                     <div class="px-6 py-4"><x-lifna::alert tone="danger">{{ $error }}</x-lifna::alert></div>
                 @endif

@@ -24,14 +24,14 @@
     @php($activity = $summary['activity'])
     <x-lifna::chart-panel class="mb-6" title="Last 30 days" icon="lucide:activity" :columns="3">
         @foreach ([['Tasks started', 'tasks', 'ink'], ['People joined', 'users', 'ink'], ['Support requests', 'support', 'ink']] as [$label, $key, $tone])
-            <x-lifna::chart type="bar" :title="$label" :value="number_format(array_sum($activity[$key]))" :labels="$activity['labels']"
+            <x-lifna::chart :level="2" type="bar" :title="$label" :value="number_format(array_sum($activity[$key]))" :labels="$activity['labels']"
                 :series="[['label' => $label, 'values' => $activity[$key], 'tone' => $tone]]" :format="fn ($v) => number_format($v)"
                 :description="$label.' per day over the last 30 days'" data-activity="{{ $key }}" />
         @endforeach
     </x-lifna::chart-panel>
 
     <div class="grid gap-6 lg:grid-cols-2">
-        <x-lifna::card padding="p-0" title="Highest AI spend this month" subtitle="Estimated from token counts and the prices in Pilot's configuration.">
+        <x-lifna::card :level="2" padding="p-0" title="Highest AI spend this month" subtitle="Estimated from token counts and the prices in Pilot's configuration.">
             @if ($summary['top_spenders']->isEmpty())
                 <div class="px-5 pb-5">
                     <x-lifna::empty-state icon="lucide:chart-column" title="No AI usage this month" description="Teams appear here once the agent replies to their tasks." />

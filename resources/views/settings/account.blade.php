@@ -2,7 +2,7 @@
     <x-lifna::page-header title="Your account" subtitle="These settings are yours and apply in every team you belong to." icon="lucide:circle-user-round" />
 
     <div class="max-w-2xl space-y-6">
-        <x-lifna::card title="Profile" subtitle="Your name is shown to your teammates on tasks, approvals and invitations.">
+        <x-lifna::card :level="2" title="Profile" subtitle="Your name is shown to your teammates on tasks, approvals and invitations.">
             @php($profileErrors = $errors->getBag('updateProfileInformation'))
             <form method="POST" action="{{ route('user-profile-information.update') }}" class="space-y-4" data-profile-form>
                 @csrf
@@ -28,7 +28,7 @@
             </form>
         </x-lifna::card>
 
-        <x-lifna::card title="Emails" subtitle="Pilot can tell you when a task you picked up or were added to is waiting on you." data-email-settings>
+        <x-lifna::card :level="2" title="Emails" subtitle="Pilot can tell you when a task you picked up or were added to is waiting on you." data-email-settings>
             <form method="POST" action="{{ route('settings.account.emails') }}" class="space-y-4">
                 @csrf
                 @method('PUT')
@@ -43,7 +43,7 @@
             </form>
         </x-lifna::card>
 
-        <x-lifna::card title="Password" subtitle="Changing your password signs you out of Pilot in every other browser.">
+        <x-lifna::card :level="2" title="Password" subtitle="Changing your password signs you out of Pilot in every other browser.">
             @php($passwordErrors = $errors->getBag('updatePassword'))
             <form method="POST" action="{{ route('user-password.update') }}" class="space-y-4" data-password-form>
                 @csrf
@@ -66,7 +66,7 @@
             </form>
         </x-lifna::card>
 
-        <x-lifna::card title="Two-factor authentication" subtitle="A code from your phone is needed as well as your password, or GitHub, when you sign in." id="two-factor" class="scroll-mt-6" data-two-factor>
+        <x-lifna::card :level="2" title="Two-factor authentication" subtitle="A code from your phone is needed as well as your password, or GitHub, when you sign in." id="two-factor" class="scroll-mt-6" data-two-factor>
             @if ($user->hasEnabledTwoFactorAuthentication())
                 @php($twoFactorErrors = $errors->getBag('twoFactor'))
                 @php($recoveryCodesLeft = count($user->recoveryCodes()))
@@ -116,7 +116,7 @@
             @endif
         </x-lifna::card>
 
-        <x-lifna::card title="GitHub account" subtitle="Link your own GitHub account so Pilot knows which issues and pull requests are yours." data-github-account>
+        <x-lifna::card :level="2" title="GitHub account" subtitle="Link your own GitHub account so Pilot knows which issues and pull requests are yours." data-github-account>
             @if ($user->hasLinkedGitHub())
                 <div class="flex items-center gap-3 rounded-control border border-success-line bg-success-soft px-4 py-3">
                     <x-avatar :user="$user" class="h-9 w-9 rounded-full bg-success-soft text-sm font-semibold text-success-fg" />

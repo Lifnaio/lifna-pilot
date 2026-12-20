@@ -3,7 +3,7 @@
         icon="lucide:life-buoy" />
 
     <div class="max-w-2xl space-y-4">
-        <x-lifna::card title="Recovery codes" subtitle="Store them in your password manager or somewhere safe offline.">
+        <x-lifna::card :level="2" title="Recovery codes" subtitle="Store them in your password manager or somewhere safe offline.">
             <ul class="grid grid-cols-2 gap-2 rounded-card bg-subtle p-4 font-mono text-sm text-fg" data-recovery-codes>
                 @foreach ($codes as $code)
                     <li>{{ $code }}</li>

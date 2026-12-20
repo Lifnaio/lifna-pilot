@@ -18,7 +18,7 @@
         @endif
 
         @if ($freePlan)
-            <x-lifna::card title="Team plan" subtitle="Unlimited repositories and tasks, Jira and GitHub pickup, and pull request follow-ups.">
+            <x-lifna::card :level="2" title="Team plan" subtitle="Unlimited repositories and tasks, Jira and GitHub pickup, and pull request follow-ups.">
                 <div class="flex flex-wrap items-center gap-3">
                     <x-lifna::badge tone="success" icon="lucide:gift">Free</x-lifna::badge>
                     <p class="text-sm text-fg-muted" data-plan-summary>
@@ -30,7 +30,7 @@
                 @endif
             </x-lifna::card>
         @elseif ($onTeamPlan)
-            <x-lifna::card title="Team plan" subtitle="Unlimited repositories and tasks, Jira and GitHub pickup, and pull request follow-ups.">
+            <x-lifna::card :level="2" title="Team plan" subtitle="Unlimited repositories and tasks, Jira and GitHub pickup, and pull request follow-ups.">
                 <div class="flex flex-wrap items-center gap-3">
                     <x-lifna::badge tone="success" icon="lucide:check">Active</x-lifna::badge>
                     <p class="text-sm text-fg-muted" data-plan-summary>
@@ -54,7 +54,7 @@
                 <p class="mt-2 text-xs text-fg-muted">Opens Stripe, where you can change your card, download invoices, add a VAT number, switch between monthly and yearly, or cancel.</p>
             </x-lifna::card>
         @else
-            <x-lifna::card title="Starter" subtitle="The free plan. Choose a Team plan below to remove these limits. Nothing is lost either way.">
+            <x-lifna::card :level="2" title="Starter" subtitle="The free plan. Choose a Team plan below to remove these limits. Nothing is lost either way.">
                 @if ($overLimits)
                     <x-lifna::alert tone="info" class="mb-5" title="Everything you already have keeps working">
                         This team has {{ implode(' and ', $overLimits) }}, from before paid plans started. Nothing is switched off or removed, but you can't add more of these until you're within Starter or on the Team plan.
@@ -99,7 +99,7 @@
             </div>
         @endif
 
-        <x-lifna::card title="How billing works">
+        <x-lifna::card :level="2" title="How billing works">
             <ul class="space-y-3 text-sm text-fg-muted">
                 <li class="flex gap-3"><iconify-icon icon="lucide:users" class="mt-0.5 text-base text-fg-subtle"></iconify-icon><span><strong class="font-semibold text-fg">You pay for the people who do the work.</strong> Owners, admins and developers are seats. Reviewers and viewers are free, so clients can approve plans and sign off UAT at no cost.</span></li>
                 <li class="flex gap-3"><iconify-icon icon="lucide:refresh-cw" class="mt-0.5 text-base text-fg-subtle"></iconify-icon><span><strong class="font-semibold text-fg">Seats follow your members.</strong> Adding or removing someone changes the seat count straight away, and Stripe adjusts your next invoice for the part of the month used.</span></li>

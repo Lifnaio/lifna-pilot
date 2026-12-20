@@ -107,7 +107,7 @@
                 </x-lifna::card>
             @endif
 
-            <x-lifna::card :title="$filters['scope'] === 'all' ? 'Tickets to pick up' : 'Your tickets to pick up'"
+            <x-lifna::card :level="2" :title="$filters['scope'] === 'all' ? 'Tickets to pick up' : 'Your tickets to pick up'"
                 :subtitle="'Picking up a ticket starts a task with the ticket as its first message. The agent asks questions and proposes a plan for approval.'.(($github === 'status_unsupported' || $gitlab === 'status_unsupported') && $filters['source'] !== 'jira' ? ' GitHub and GitLab issues are only open or closed, so they show under Not done.' : '')"
                 padding="p-0">
                 @foreach ($errors as $source => $message)

@@ -4,7 +4,7 @@
 
     @include('projects.partials.tabs', ['current' => 'repositories'])
 
-    <x-lifna::card title="Repositories" padding="p-0">
+    <x-lifna::card :level="2" title="Repositories" padding="p-0">
         @if ($canUpdate && $repositories->isNotEmpty())
             <x-slot:actions>
                 <x-lifna::button variant="secondary" size="sm" icon="lucide:plus" :href="route('projects.repositories.create', $project)">Add</x-lifna::button>
@@ -54,7 +54,7 @@
     </x-lifna::card>
 
     @foreach ($repositories->where('watch_site', true) as $repository)
-        <x-lifna::card class="mt-6" :title="'Live site · '.($repository->hosting_site_name ?: $repository->full_name)" data-site-findings
+        <x-lifna::card :level="2" class="mt-6" :title="'Live site · '.($repository->hosting_site_name ?: $repository->full_name)" data-site-findings
             :subtitle="$repository->watch_checked_at ? 'Checked '.$repository->watch_checked_at->diffForHumans().' · every 15 minutes' : 'Waiting for the first check.'">
             @if ($canCreateTask)
                 <x-slot:actions>
@@ -106,7 +106,7 @@
 
     @foreach ($repositories->reject->isGitLab() as $repository)
         @php($open = $repository->vulnerabilities->sortBy(fn ($each) => array_search($each->severity, \App\Models\RepositoryVulnerability::SEVERITIES, true))->values())
-        <x-lifna::card class="mt-6" :title="'Security updates · '.$repository->full_name" padding="p-0" data-security-updates="{{ $repository->id }}"
+        <x-lifna::card :level="2" class="mt-6" :title="'Security updates · '.$repository->full_name" padding="p-0" data-security-updates="{{ $repository->id }}"
             :subtitle="$repository->security_scanned_at
                 ? ($open->isEmpty() ? 'No open vulnerabilities' : $open->count().' open '.Str::plural('vulnerability', $open->count())).' · scanned '.$repository->security_scanned_at->diffForHumans()
                 : 'Reads GitHub\'s Dependabot alerts and starts a task to update each vulnerable package.'">
@@ -171,7 +171,7 @@
     @foreach ($repositories as $repository)
         @php($checks = collect($repository->health_report['checks'] ?? []))
         @php($gaps = $checks->where('status', '!=', \App\Services\Repositories\RepositoryHealthScanner::STATUS_PASS))
-        <x-lifna::card class="mt-6" :title="'Repository health · '.$repository->full_name"
+        <x-lifna::card :level="2" class="mt-6" :title="'Repository health · '.$repository->full_name"
             :subtitle="$repository->scanned_at
                 ? $checks->where('status', 'pass')->count().' of '.$checks->count().' checks pass · scanned '.$repository->scanned_at->diffForHumans()
                 : 'Not scanned yet. Pilot checks the file list for good practice, at no Claude cost.'">

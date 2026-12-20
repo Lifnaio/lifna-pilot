@@ -36,7 +36,7 @@
             @include('projects.partials.settings.jira')
 
             @if ($repositories->isEmpty())
-                <x-lifna::card title="No repositories yet" id="tickets">
+                <x-lifna::card :level="2" title="No repositories yet" id="tickets">
                     <p class="text-sm text-fg-muted">Add a repository to choose which issues to pick up, link preview sites and let the agent search error logs.</p>
                     <x-lifna::button icon="lucide:plus" class="mt-4" :href="route('projects.repositories.create', $project)">Add repository</x-lifna::button>
                 </x-lifna::card>
@@ -48,7 +48,7 @@
             @endif
 
             <section id="delete" class="scroll-mt-6">
-                <x-lifna::card title="Delete group" subtitle="Removes this group for everyone in the team.">
+                <x-lifna::card :level="2" title="Delete group" subtitle="Removes this group for everyone in the team.">
                     <div class="space-y-3 text-sm text-fg-muted">
                         <p>
                             Its {{ trans_choice('{0} tasks|{1} :count task|[2,*] :count tasks', $taskCount, ['count' => $taskCount]) }}

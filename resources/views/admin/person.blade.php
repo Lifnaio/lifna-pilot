@@ -13,7 +13,7 @@
     @endif
 
     <div class="grid gap-6 lg:grid-cols-2">
-        <x-lifna::card padding="p-0" :title="$teams->count().' '.str('team')->plural($teams->count())">
+        <x-lifna::card :level="2" padding="p-0" :title="$teams->count().' '.str('team')->plural($teams->count())">
             @if ($teams->isEmpty())
                 <p class="px-5 pb-5 text-sm text-fg-muted">Not in any team.</p>
             @else
@@ -33,7 +33,7 @@
 
         @unless ($person->isErased())
         <div class="space-y-6">
-            <x-lifna::card title="Sign-in" subtitle="You never see or set their password.">
+            <x-lifna::card :level="2" title="Sign-in" subtitle="You never see or set their password.">
                 <div class="space-y-4">
                     <div class="flex items-center justify-between gap-3">
                         <div class="min-w-0 text-sm">
@@ -76,7 +76,7 @@
                 </div>
             </x-lifna::card>
 
-            <x-lifna::card :title="$person->isBlocked() ? 'Unblock' : 'Block'" :subtitle="$person->isBlocked() ? 'Let them sign in again. Their teams and work are unchanged.' : 'Sign them out everywhere and stop them signing in. Their teams and work stay as they are.'">
+            <x-lifna::card :level="2" :title="$person->isBlocked() ? 'Unblock' : 'Block'" :subtitle="$person->isBlocked() ? 'Let them sign in again. Their teams and work are unchanged.' : 'Sign them out everywhere and stop them signing in. Their teams and work stay as they are.'">
                 @if ($person->isSuperAdmin())
                     <p class="text-sm text-fg-muted">Super admins can't be blocked. Revoke super admin on the server first.</p>
                 @elseif ($person->is(auth()->user()))
@@ -95,7 +95,7 @@
                 @endif
             </x-lifna::card>
 
-            <x-lifna::card title="Personal data" subtitle="For GDPR requests. You never see the export or what they wrote.">
+            <x-lifna::card :level="2" title="Personal data" subtitle="For GDPR requests. You never see the export or what they wrote.">
                 <div class="space-y-4">
                     <div class="flex items-center justify-between gap-3">
                         <div class="min-w-0 text-sm">

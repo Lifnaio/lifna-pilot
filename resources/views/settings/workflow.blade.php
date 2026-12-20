@@ -85,14 +85,14 @@
                 </ol>
 
                 <div class="grid gap-6 md:grid-cols-2">
-                    <x-lifna::card title="Used by" padding="p-0">
+                    <x-lifna::card :level="2" title="Used by" padding="p-0">
                         @forelse ($repositories as $repository)
                             <p class="border-t border-line px-5 py-2.5 font-mono text-sm text-fg">{{ $repository->full_name }}</p>
                         @empty
                             <p class="px-5 pb-5 text-sm text-fg-muted">No repositories follow it yet. Choose it in a repository's settings.</p>
                         @endforelse
                     </x-lifna::card>
-                    <x-lifna::card title="Published versions" padding="p-0" data-workflow-versions>
+                    <x-lifna::card :level="2" title="Published versions" padding="p-0" data-workflow-versions>
                         @foreach ($versions as $version)
                             <p class="flex items-center justify-between gap-3 border-t border-line px-5 py-2.5 text-sm">
                                 <span class="font-medium text-fg">Version {{ $version->version }}@if ($loop->first) <span class="font-normal text-fg-muted">in use</span>@endif</span>
@@ -106,7 +106,7 @@
             {{-- Settings for the step chosen on the left. Without JavaScript every step's settings show, one after another. --}}
             <aside class="min-w-0 xl:sticky xl:top-20 xl:self-start" aria-label="Step settings" data-step-panels>
                 <fieldset @disabled(! $canManage) class="space-y-4">
-                    <x-lifna::card id="step-scan" title="Security scan" subtitle="Looks for dependencies with known vulnerabilities and starts a task to update them." data-step-panel="scan">
+                    <x-lifna::card :level="2" id="step-scan" title="Security scan" subtitle="Looks for dependencies with known vulnerabilities and starts a task to update them." data-step-panel="scan">
                         <x-lifna::label for="security-scan">Scan the repositories that follow this workflow</x-lifna::label>
                         <x-lifna::select id="security-scan" name="security_scan" data-step-input>
                             @foreach (WorkflowSettings::SECURITY_SCANS as $value => $label)
@@ -147,7 +147,7 @@
                         </div>
                     </x-lifna::card>
 
-                    <x-lifna::card id="step-plan" title="Plan" subtitle="Pilot reads the code, asks what it needs to and writes a plan with test steps." data-step-panel="plan">
+                    <x-lifna::card :level="2" id="step-plan" title="Plan" subtitle="Pilot reads the code, asks what it needs to and writes a plan with test steps." data-step-panel="plan">
                         <label class="flex items-start gap-2 text-sm text-fg">
                             <input type="hidden" name="live_site" value="0">
                             <input type="checkbox" name="live_site" value="1" @checked($settings->liveSite) class="{{ $check }}" data-step-input>
@@ -155,7 +155,7 @@
                         </label>
                     </x-lifna::card>
 
-                    <x-lifna::card id="step-review" title="Plan review" subtitle="A person always approves the plan before any code is written. This step can't be removed." data-step-panel="review">
+                    <x-lifna::card :level="2" id="step-review" title="Plan review" subtitle="A person always approves the plan before any code is written. This step can't be removed." data-step-panel="review">
                         <x-lifna::label for="plan-approvals">Approvers needed</x-lifna::label>
                         <x-lifna::select id="plan-approvals" name="plan_approvals" class="max-w-[8rem]" data-step-input>
                             @foreach (range(1, WorkflowSettings::MAX_PLAN_APPROVALS) as $count)
@@ -165,7 +165,7 @@
                         <p class="mt-1.5 text-xs text-fg-muted">Each approval must come from a different person your team chose as an approver. A plan that changes materially after approval needs approving again.</p>
                     </x-lifna::card>
 
-                    <x-lifna::card id="step-build" title="Build" subtitle="Pilot writes the approved change on a branch and opens a pull request." data-step-panel="build">
+                    <x-lifna::card :level="2" id="step-build" title="Build" subtitle="Pilot writes the approved change on a branch and opens a pull request." data-step-panel="build">
                         <label class="flex items-start gap-2 text-sm text-fg">
                             <input type="hidden" name="build" value="0">
                             <input type="checkbox" name="build" value="1" @checked($settings->build) class="{{ $check }}" data-step-input>
@@ -174,7 +174,7 @@
                         <p class="mt-1.5 pl-6 text-xs text-fg-muted">Turned off, this is an investigation-only workflow: the approved plan is the outcome and no code is written.</p>
                     </x-lifna::card>
 
-                    <x-lifna::card id="step-followups" title="Pull request follow-ups" subtitle="What Pilot may do while its pull request is open." data-step-panel="followups">
+                    <x-lifna::card :level="2" id="step-followups" title="Pull request follow-ups" subtitle="What Pilot may do while its pull request is open." data-step-panel="followups">
                         <div class="space-y-3 text-sm text-fg">
                             <label class="flex items-start gap-2">
                                 <input type="hidden" name="answer_reviews" value="0">
@@ -201,11 +201,11 @@
                         <p class="mt-3 text-xs text-fg-muted">Turned off, Pilot still shows the activity in the task, and you can ask for a follow-up in the chat.</p>
                     </x-lifna::card>
 
-                    <x-lifna::card id="step-code-review" title="Code review" subtitle="People review the pull request on GitHub or GitLab. Pilot records approvals and requests for changes, and never approves its own work." data-step-panel="code-review">
+                    <x-lifna::card :level="2" id="step-code-review" title="Code review" subtitle="People review the pull request on GitHub or GitLab. Pilot records approvals and requests for changes, and never approves its own work." data-step-panel="code-review">
                         <p class="text-sm text-fg-muted">There is nothing to set here. Branch protection in your Git host decides who must review.</p>
                     </x-lifna::card>
 
-                    <x-lifna::card id="step-uat" title="UAT" subtitle="Someone tests the change and signs it off." data-step-panel="uat">
+                    <x-lifna::card :level="2" id="step-uat" title="UAT" subtitle="Someone tests the change and signs it off." data-step-panel="uat">
                         <label class="flex items-start gap-2 text-sm text-fg">
                             <input type="hidden" name="uat" value="0">
                             <input type="checkbox" name="uat" value="1" @checked($settings->uat) class="{{ $check }}" data-step-input>
@@ -221,11 +221,11 @@
                         <p class="mt-2 pl-6 text-xs text-fg-muted">Most teams test a preview of the pull request first. Choose after if UAT happens on a shared test site once changes are merged.</p>
                     </x-lifna::card>
 
-                    <x-lifna::card id="step-merge" title="Merge" subtitle="People merge in GitHub or GitLab. Pilot never merges or deploys, and no setting changes that." data-step-panel="merge">
+                    <x-lifna::card :level="2" id="step-merge" title="Merge" subtitle="People merge in GitHub or GitLab. Pilot never merges or deploys, and no setting changes that." data-step-panel="merge">
                         <p class="text-sm text-fg-muted">This step can't be removed or automated.</p>
                     </x-lifna::card>
 
-                    <x-lifna::card id="step-tickets" title="Ticket updates" subtitle="What happens to the task's Jira ticket as the task moves on. Pilot's own states never depend on the ticket." data-step-panel="tickets">
+                    <x-lifna::card :level="2" id="step-tickets" title="Ticket updates" subtitle="What happens to the task's Jira ticket as the task moves on. Pilot's own states never depend on the ticket." data-step-panel="tickets">
                         <div class="space-y-2 text-sm text-fg">
                             <label class="flex items-start gap-2"><input type="radio" name="ticket_updates" value="suggest" @checked($settings->ticketUpdates === 'suggest') class="{{ $radio }} mt-0.5" data-step-input>
                                 <span>Suggest each update<span class="block text-xs text-fg-muted">A person accepts, changes or declines every status move and comment.</span></span></label>

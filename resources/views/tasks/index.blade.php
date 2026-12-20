@@ -7,7 +7,7 @@
         @endif
     </x-lifna::page-header>
 
-    <form method="GET" action="{{ route('tasks.index') }}" class="mb-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_14rem_14rem_auto]" role="search" data-task-filters>
+    <form method="GET" action="{{ route('tasks.index') }}" class="mb-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_14rem_14rem_auto]" role="search" aria-label="Filter tasks" data-task-filters>
         <x-lifna::search-input name="q" :value="$search" placeholder="Search by title or ticket" aria-label="Search tasks" />
         <div>
             <label for="filter-scope" class="sr-only">Show</label>

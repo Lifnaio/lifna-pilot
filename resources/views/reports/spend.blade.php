@@ -48,14 +48,14 @@
     @endif
 
     @if ($total['replies'] === 0)
-        <x-lifna::card padding="p-0" class="mb-6" title="Spend per day">
+        <x-lifna::card :level="2" padding="p-0" class="mb-6" title="Spend per day">
             <div class="px-5 pb-5">
                 <x-lifna::empty-state icon="lucide:chart-column" title="No AI usage in this period" description="Spend appears here once the agent writes plans or replies to tasks." />
             </div>
         </x-lifna::card>
     @else
         <x-lifna::chart-panel :columns="1" class="mb-6">
-            <x-lifna::chart type="bar" title="Spend per day" height="h-40"
+            <x-lifna::chart :level="2" type="bar" title="Spend per day" height="h-40"
                 :series="[['label' => 'Spend', 'values' => array_column($report['daily'], 'cost'), 'tone' => 'ink']]"
                 :labels="array_map(fn ($day) => \Illuminate\Support\Carbon::parse($day['date'])->format('D j M'), $report['daily'])"
                 :stats="[['label' => 'Highest day', 'value' => $money($maxDay)], ['label' => 'Total', 'value' => $money($total['cost'])]]"
@@ -76,7 +76,7 @@
                 ['By model', 'Model', $report['models']],
                 ['Most expensive tasks', 'Task', $report['tasks']],
             ] as [$title, $column, $rows])
-                <x-lifna::card padding="p-0" :title="$title">
+                <x-lifna::card :level="2" padding="p-0" :title="$title">
                     <table class="w-full text-sm">
                         <thead class="border-y border-line bg-subtle text-left text-xs uppercase tracking-wide text-fg-muted">
                             <tr>
@@ -108,7 +108,7 @@
         </div>
     @endif
 
-    <x-lifna::card padding="p-0" class="max-w-3xl" title="Monthly budget" subtitle="Set a limit for this team's AI spend each calendar month.">
+    <x-lifna::card :level="2" padding="p-0" class="max-w-3xl" title="Monthly budget" subtitle="Set a limit for this team's AI spend each calendar month.">
         <div class="space-y-5 px-5 pb-5">
             @if ($budget)
                 <x-lifna::usage-meter label="This month so far" :used="$monthToDate" :quota="$budget" :unit="\App\Services\Reports\AiCurrency::code()" :decimals="2" />

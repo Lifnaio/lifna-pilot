@@ -13,7 +13,7 @@
         @endif
 
         @if ($canManage)
-            <x-lifna::card title="Invite people" subtitle="They'll get an email with a link that works for 7 days, whether or not they have an account yet.">
+            <x-lifna::card :level="2" title="Invite people" subtitle="They'll get an email with a link that works for 7 days, whether or not they have an account yet.">
                 <form method="POST" action="{{ route('member-invitations.store') }}" class="flex flex-wrap items-start gap-2">
                     @csrf
                     <div class="min-w-56 flex-1">
@@ -60,7 +60,7 @@
             </x-lifna::card>
         @endif
 
-        <x-lifna::card :title="$members->count().' '.str('member')->plural($members->count())">
+        <x-lifna::card :level="2" :title="$members->count().' '.str('member')->plural($members->count())">
             <ul class="-my-2 divide-y divide-line">
                 @foreach ($members as $member)
                     @php($role = $member->membership->role)
@@ -120,7 +120,7 @@
         </x-lifna::card>
 
         @if ($canManage)
-            <x-lifna::card title="Approvers" subtitle="Who can approve a task's plan before code is written, and sign off UAT before a pull request is ready. Owners and admins always can.">
+            <x-lifna::card :level="2" title="Approvers" subtitle="Who can approve a task's plan before code is written, and sign off UAT before a pull request is ready. Owners and admins always can.">
                 @php($candidates = $organisation->approverCandidates())
                 {{-- Listed so the card shows everyone who can approve; disabled, so they're never sent and the saved choice is untouched. --}}
                 @php($alwaysApprove = $members->filter(fn ($m) => $m->membership->role->canManageMembers())->sortBy(fn ($m) => [$m->membership->role !== \App\Enums\OrganisationRole::Owner, $m->name])->values())
@@ -168,7 +168,7 @@
         @endif
 
         @if ($myRole === \App\Enums\OrganisationRole::Owner && ! $organisation->personal)
-            <x-lifna::card title="Two-factor authentication" subtitle="Ask everyone in this team for a code from an authenticator app when they sign in, as well as their password or GitHub." data-two-factor-requirement>
+            <x-lifna::card :level="2" title="Two-factor authentication" subtitle="Ask everyone in this team for a code from an authenticator app when they sign in, as well as their password or GitHub." data-two-factor-requirement>
                 @if ($organisation->requiresTwoFactor())
                     <p class="text-sm text-fg-muted">Required since {{ $organisation->two_factor_required_at->toFormattedDayDateString() }}. Members who haven't set it up are asked to before they can carry on.</p>
                     <form method="POST" action="{{ route('settings.two-factor-requirement') }}" class="mt-4">
@@ -192,7 +192,7 @@
             </x-lifna::card>
         @endif
 
-        <x-lifna::card title="What each role can do">
+        <x-lifna::card :level="2" title="What each role can do">
             <dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[8rem_1fr]">
                 @foreach ($roles as $option)
                     <dt class="font-medium text-fg">{{ $option->label() }}</dt>
@@ -202,7 +202,7 @@
         </x-lifna::card>
 
         @unless ($organisation->personal)
-            <x-lifna::card title="Leave team" subtitle="You'll lose access to its groups and tasks. Your past work stays.">
+            <x-lifna::card :level="2" title="Leave team" subtitle="You'll lose access to its groups and tasks. Your past work stays.">
                 <form method="POST" action="{{ route('members.destroy', auth()->user()) }}" data-confirm="Leave this team?">
                     @csrf
                     @method('DELETE')

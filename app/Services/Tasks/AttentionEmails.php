@@ -5,6 +5,7 @@ namespace App\Services\Tasks;
 use App\Models\Task;
 use App\Models\User;
 use App\Notifications\TaskNeedsYouNotification;
+use App\Services\Repositories\RepositoryAccess;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -21,7 +22,7 @@ class AttentionEmails
     /** Approved pull requests are flagged in Pilot only; GitHub already emails about reviews. */
     private const NOT_EMAILED = ['merge'];
 
-    public function __construct(private readonly TaskAttention $attention) {}
+    public function __construct(private readonly TaskAttention $attention, private readonly RepositoryAccess $access) {}
 
     public function run(): int
     {
@@ -66,7 +67,9 @@ class AttentionEmails
         // Everyone on the task, except people who have left the team (involves() checks), turned these
         // emails off, or can't act on this reason.
         $people = collect([$task->creator, ...$task->collaborators])->filter()->unique('id')
-            ->filter(fn (User $person) => $person->email_when_needed && $task->involves($person) && $this->attention->canAct($person, $task, $state['reason']));
+            ->filter(fn (User $person) => $person->email_when_needed && $task->involves($person) && $this->attention->canAct($person, $task, $state['reason'])
+                // The email names the task, so it only goes to people who can still see all its repositories.
+                && $this->access->canSeeTask($person, $task));
 
         $sent = false;
         foreach ($people as $person) {

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\RepositoryAccessScope;
 use Database\Factories\TaskFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -21,6 +22,8 @@ class Task extends Model
 
     protected static function booted(): void
     {
+        static::addGlobalScope(new RepositoryAccessScope);
+
         // A deleted task is closed for good, so its screenshots go with it.
         static::deleted(fn (Task $task) => $task->images()->get()->each->delete());
 

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\RepositoryAccessScope;
 use Database\Factories\ProjectRepositoryFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -15,6 +16,11 @@ class ProjectRepository extends Model
 {
     /** @use HasFactory<ProjectRepositoryFactory> */
     use HasFactory;
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new RepositoryAccessScope);
+    }
 
     public const PROVIDER_GITHUB = 'github';
 

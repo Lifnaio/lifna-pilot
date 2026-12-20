@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\Workflow;
 use App\Models\WorkflowVersion;
 use App\Services\AuditLogger;
+use App\Services\Repositories\RepositoryAccess;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -227,14 +228,15 @@ class WorkflowService
             throw new InvalidArgumentException('Choose another default workflow before removing this one.');
         }
 
-        if ($workflow->repositories()->exists()) {
+        // Counted for the whole team: a repository or task the person can't see still follows the workflow.
+        if (RepositoryAccess::unrestricted(fn () => $workflow->repositories()->exists())) {
             throw new InvalidArgumentException('Move its repositories to another workflow first.');
         }
 
-        $underWay = Task::query()
+        $underWay = RepositoryAccess::unrestricted(fn () => Task::query()
             ->whereIn('workflow_version_id', $workflow->versions()->select('id'))
             ->whereNotIn('status', Task::FINISHED)
-            ->exists();
+            ->exists());
 
         if ($underWay) {
             throw new InvalidArgumentException('Tasks under way still follow this workflow. Remove it once they are finished.');

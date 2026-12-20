@@ -16,6 +16,13 @@
         @endif
     </x-lifna::page-header>
 
+    @if ($followsProvider && ! $gitHubLinked)
+        <x-lifna::alert tone="warning" class="mb-4" title="Link your GitHub account to see repositories" data-link-github>
+            This team follows GitHub's permissions, so Pilot shows you only the repositories your own GitHub account can read.
+            <a href="{{ route('settings.account') }}#github" class="font-medium underline">Link your account</a> to see them and their tasks.
+        </x-lifna::alert>
+    @endif
+
     @if ($owners->count() > 1)
         <nav aria-label="Filter by organisation" class="mb-4 flex flex-wrap gap-1.5" data-owner-filter>
             <a href="{{ route('repositories.index') }}" @if (! $owner) aria-current="true" @endif
@@ -103,4 +110,38 @@
             @endforeach
         </x-lifna::card>
     @endif
+
+    <x-lifna::card title="Who can see repositories and tasks" class="mt-6" data-repository-access
+        subtitle="A task is shown only to people who can see every repository it works on.">
+        @if ($canManageAccess)
+            <form method="POST" action="{{ route('repositories.access') }}" class="space-y-3">
+                @csrf
+                @method('PUT')
+                <fieldset class="space-y-2">
+                    <legend class="sr-only">Who can see repositories and tasks</legend>
+                    <label class="flex cursor-pointer items-start gap-3 rounded-control border border-line p-3 has-[:checked]:border-line-strong has-[:checked]:bg-subtle">
+                        <input type="radio" name="repository_access" value="team" @checked(! $followsProvider) class="mt-0.5 border-line-control text-accent focus:ring-accent">
+                        <span class="min-w-0 text-sm">
+                            <span class="block font-medium text-fg">Everyone in the team</span>
+                            <span class="block text-fg-muted">Every member sees every repository added to Pilot and the tasks on them.</span>
+                        </span>
+                    </label>
+                    <label class="flex cursor-pointer items-start gap-3 rounded-control border border-line p-3 has-[:checked]:border-line-strong has-[:checked]:bg-subtle">
+                        <input type="radio" name="repository_access" value="provider" @checked($followsProvider) class="mt-0.5 border-line-control text-accent focus:ring-accent">
+                        <span class="min-w-0 text-sm">
+                            <span class="block font-medium text-fg">Follow GitHub</span>
+                            <span class="block text-fg-muted">Each person sees a repository only while their linked GitHub account can read it, and a task only when that is true of every repository it works on. Nobody in Pilot can override this, owners and admins included. GitLab repositories stay shared with the team.</span>
+                        </span>
+                    </label>
+                </fieldset>
+                <x-lifna::button size="sm" variant="secondary">Save</x-lifna::button>
+            </form>
+        @else
+            <p class="text-sm text-fg-muted">
+                {{ $followsProvider
+                    ? 'This team follows GitHub: you see a repository only while your linked GitHub account can read it. Pilot can\'t grant access; ask a repository administrator on GitHub.'
+                    : 'Everyone in the team sees every repository added to Pilot. An owner or admin can change this to follow GitHub\'s permissions.' }}
+            </p>
+        @endif
+    </x-lifna::card>
 </x-layouts.app>

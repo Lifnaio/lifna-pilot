@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Services\CurrentOrganisation;
+use App\Services\Repositories\RepositoryAccess;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -46,6 +47,9 @@ class RepositoryIndexController extends Controller
             'openTasks' => $openTasks,
             'emptyProjects' => $projects->reject(fn ($project) => $repositories->contains('project_id', $project->id))->values(),
             'canManage' => $request->user()->can('createProject', $organisation),
+            'canManageAccess' => $request->user()->can('manageWorkflows', $organisation),
+            'followsProvider' => $organisation->repository_access === RepositoryAccess::MODE_PROVIDER,
+            'gitHubLinked' => $request->user()->github_user_id !== null,
             'canCreateTask' => (bool) $organisation->roleOf($request->user())?->canCreateTasks(),
         ]);
     }

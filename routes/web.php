@@ -34,6 +34,7 @@ use App\Http\Controllers\ProjectGitLabController;
 use App\Http\Controllers\ProjectJiraController;
 use App\Http\Controllers\ProjectRepositoryController;
 use App\Http\Controllers\PullRequestConflictController;
+use App\Http\Controllers\RepositoryAccessController;
 use App\Http\Controllers\RepositoryHealthController;
 use App\Http\Controllers\RepositoryHostingController;
 use App\Http\Controllers\RepositoryIndexController;
@@ -142,6 +143,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/tasks/create', [TaskStartController::class, 'create'])->name('tasks.create');
     Route::post('/tasks', [TaskStartController::class, 'store'])->name('tasks.store');
     Route::get('/repositories', RepositoryIndexController::class)->name('repositories.index');
+    Route::put('/repositories/access', [RepositoryAccessController::class, 'update'])->name('repositories.access');
+    // "restricted", not "task": the task is hidden from the person asking, so it can't be route-bound.
+    Route::post('/tasks/{restricted}/request-access', [RepositoryAccessController::class, 'request'])->whereNumber('restricted')->middleware('throttle:10,1')->name('tasks.request-access');
     Route::get('/repositories/add', [TaskStartController::class, 'addRepository'])->name('repositories.add');
 
     Route::resource('projects', ProjectController::class)->only(['index', 'create', 'store', 'show', 'destroy']);

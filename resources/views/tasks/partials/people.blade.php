@@ -40,11 +40,14 @@
             <x-lifna::select id="collaborator" name="user_id" required>
                 <option value="">Add someone…</option>
                 @foreach ($shareCandidates as $candidate)
-                    <option value="{{ $candidate->id }}">{{ $candidate->name }}</option>
+                    <option value="{{ $candidate->id }}">{{ $candidate->name }}{{ ($restrictedCandidates ?? collect())->contains($candidate->id) ? ' (no access to every repository)' : '' }}</option>
                 @endforeach
             </x-lifna::select>
             <x-lifna::button size="sm" variant="secondary" icon="lucide:user-plus" class="w-full">Add to task</x-lifna::button>
         </form>
+        @if (($restrictedCandidates ?? collect())->isNotEmpty())
+            <p class="mt-2 text-xs text-fg-muted" data-restricted-candidates>GitHub says some people can't read every repository this task works on. You can invite them, but they see only that you invited them until they have access.</p>
+        @endif
         <p class="mt-2 text-xs text-fg-muted">People you add can chat with the agent and answer its questions, reviewers included. Approving the plan stays with {{ lcfirst($project->organisation->approversLabel()) }}.</p>
     @endif
 </x-lifna::card>

@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 
 #[Fillable(['name', 'email', 'password', 'github_username', 'email_when_needed'])]
@@ -18,6 +19,17 @@ class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, TwoFactorAuthenticatable;
+
+    protected static function booted(): void
+    {
+        // Repository grants belong to the GitHub account they were checked for (A49), so they go
+        // the moment that account is unlinked or swapped, however that happens.
+        static::updated(function (User $user) {
+            if ($user->wasChanged('github_user_id')) {
+                DB::table('repository_access')->where('user_id', $user->id)->delete();
+            }
+        });
+    }
 
     /** @var array<string, mixed> */
     protected $attributes = ['email_when_needed' => true];

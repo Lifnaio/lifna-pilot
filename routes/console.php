@@ -31,3 +31,6 @@ Schedule::command('pilot:watch-sites')->everyFifteenMinutes()->withoutOverlappin
 
 // Tasks whose ticket was finished outside Pilot are tidied away, and Jira tickets' status and assignee are refreshed for the sidebar. Polled, like Jira comments, so no new webhook events or Atlassian scopes are needed.
 Schedule::command('pilot:archive-finished-tickets')->everyTenMinutes()->withoutOverlapping();
+
+// Teams that follow GitHub's permissions: who can read each repository is asked again, so access removed on GitHub disappears from Pilot's lists. Opening a task asks GitHub directly.
+Schedule::command('pilot:refresh-repository-access')->everyFifteenMinutes()->withoutOverlapping();

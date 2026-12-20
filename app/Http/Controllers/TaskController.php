@@ -95,7 +95,8 @@ class TaskController extends Controller
             'canMoveToUat' => $this->jira->canMoveToUat($task),
             'collaborators' => $this->collaborators->current($task),
             'canArchive' => $request->user()->can('archive', $task),
-            'shareCandidates' => $canShare ? $this->collaborators->candidates($task) : collect(),
+            'shareCandidates' => $candidates = $canShare ? $this->collaborators->candidates($task) : collect(),
+            'restrictedCandidates' => $candidates->reject(fn ($person) => $this->collaborators->canOpen($task, $person))->pluck('id'),
             'mentionPeople' => $this->mentionPeople($request, $task, $canShare),
             // Changing the model changes what the task costs, so it stays with people who can start tasks.
             'canChooseModel' => $data['canStartTasks'] && count(config('pilot.ai.chat_models')) > 1,

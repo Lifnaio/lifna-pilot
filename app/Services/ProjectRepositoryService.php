@@ -10,6 +10,7 @@ use App\Models\ProjectRepository;
 use App\Models\User;
 use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
+use App\Services\Repositories\RepositoryAccess;
 use Illuminate\Validation\ValidationException;
 
 class ProjectRepositoryService
@@ -23,7 +24,8 @@ class ProjectRepositoryService
     /** @return list<array{installation: GitHubInstallation, repositories: list<array{id: int, full_name: string, default_branch: string, private: bool}>}> */
     public function available(Project $project): array
     {
-        $linked = $project->repositories()->whereNotNull('github_repository_id')->pluck('github_repository_id')->all();
+        // Every linked repository, including any the person can't see, so none is offered twice.
+        $linked = RepositoryAccess::unrestricted(fn () => $project->repositories()->whereNotNull('github_repository_id')->pluck('github_repository_id')->all());
 
         return $project->organisation->githubInstallations()->orderBy('account_login')->get()
             ->map(fn (GitHubInstallation $installation) => [
@@ -48,7 +50,7 @@ class ProjectRepositoryService
             throw ValidationException::withMessages(['repository_id' => 'That repository is not available to this GitHub installation.']);
         }
 
-        if ($project->repositories()->where('github_repository_id', $repositoryId)->exists()) {
+        if (RepositoryAccess::unrestricted(fn () => $project->repositories()->where('github_repository_id', $repositoryId)->exists())) {
             throw ValidationException::withMessages(['repository_id' => 'That repository is already in this project.']);
         }
 
@@ -61,6 +63,7 @@ class ProjectRepositoryService
         ]);
 
         $this->audit->record($project->organisation, $actor, 'project.repository.added', $repository, ['full_name' => $repo['full_name']]);
+        app(RepositoryAccess::class)->added($repository);
         ScanRepository::dispatchAfterResponse($repository);
 
         return $repository;

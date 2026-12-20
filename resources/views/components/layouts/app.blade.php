@@ -72,7 +72,7 @@
         </x-slot:header>
 
         <x-slot:sidebar>
-            <x-lifna::app-sidebar id="sidebar" label="Menu" width="lg" collapsible persist="pilot-sidebar">
+            <x-lifna::app-sidebar id="sidebar" label="Tasks" width="lg" collapsible persist="pilot-sidebar">
                 <x-slot:header>
                     {{-- Landmarks, so screen reader users can jump to the task tools, the workspace links and the account controls. --}}
                     <section aria-label="Task list tools" class="contents">

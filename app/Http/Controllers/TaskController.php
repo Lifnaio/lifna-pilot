@@ -214,7 +214,9 @@ class TaskController extends Controller
             'planApprovalsNeeded' => app(WorkflowService::class)->settingsFor($task)->planApprovals,
             'lifecycle' => $this->lifecycle->stages($task),
             'lifecycleState' => $this->lifecycle->stateOf($task),
-            'workflowName' => $task->workflowVersion?->workflow?->name,
+            // A task from before workflows were pinned follows its repository's current workflow, so name that one.
+            'workflowName' => $task->workflowVersion?->workflow?->name
+                ?? ($task->repository ? app(WorkflowService::class)->currentVersionFor($task->repository)->workflow?->name : null),
             'repositories' => $task->repositories,
             'repositoryRows' => $this->repositoryRows($task),
             'canAddRepository' => $canAdd = $request->user()->can('createTask', $project) && ! $task->isWaitingForPickup()

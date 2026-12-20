@@ -7,6 +7,7 @@ use Anthropic\Core\Exceptions\AuthenticationException;
 use App\Models\AiCredential;
 use App\Models\Task;
 use App\Models\TaskMessage;
+use App\Models\TaskPlan;
 use App\Services\AI\AnthropicChat;
 use App\Services\AI\AnthropicFailure;
 use App\Services\Hosting\SiteWatch\SiteHealth;
@@ -123,6 +124,12 @@ class AgentReplier
     private const OTHER_REPOSITORIES_INSTRUCTIONS = 'This task also involves other repositories of the same team: %2$s. You can read and change only %1$s. '
         .'In your plan, add a section headed with each other repository\'s name that says what has to change there and why, so a person can carry it out or start a task in that repository. '
         .'Never say you have read or changed those repositories.';
+
+    // What counts as material is the team's rule (A47); the agent only has to make such a change plain to the approver.
+    private const CHANGED_PLAN_INSTRUCTIONS = 'A plan has already been approved on this task. If a new plan departs from it materially '
+        .'(another repository, a significantly different approach, wider scope, a new dependency with real risk, changes to the database schema, security controls or permissions that the approved plan did not include, or a destructive or high-risk operation), '
+        .'begin the plan with a short section headed "What changed and why" that lists each departure and the reason for it. '
+        .'Another relevant file, added tests or a minor adjustment within the approved scope does not need that section.';
 
     public function __construct(
         private readonly AnthropicChat $chat,
@@ -540,6 +547,10 @@ class AgentReplier
 
         if ($others->isNotEmpty()) {
             $project .= "\n\n".sprintf(self::OTHER_REPOSITORIES_INSTRUCTIONS, $task->repository->full_name, $others->pluck('full_name')->join(', '));
+        }
+
+        if ($task->plans()->where('status', TaskPlan::STATUS_APPROVED)->exists()) {
+            $project .= "\n\n".self::CHANGED_PLAN_INSTRUCTIONS;
         }
 
         $instructions = $task->isTriage()

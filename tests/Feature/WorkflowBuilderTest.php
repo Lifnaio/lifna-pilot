@@ -2,6 +2,7 @@
 
 use App\Enums\OrganisationRole;
 use App\Jobs\ImplementApprovedPlan;
+use App\Models\AiCredential;
 use App\Models\AuditEvent;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -239,3 +240,62 @@ test('a task can\'t be started on another team\'s workflow', function () {
     expect(Task::count())->toBe(0)
         ->and(fn () => app(WorkflowService::class)->versionForTask($shop, [], $foreign))->toThrow(InvalidArgumentException::class, 'another team');
 });
+
+test('adding a repository to a task sets the waiting plan aside, with its approvals, and asks for a new one', function () {
+    Bus::fake();
+    [$user, $organisation, $project, $shop] = builderTeam();
+    $organisation->aiCredentials()->create(['provider' => AiCredential::ANTHROPIC, 'api_key' => 'sk-ant-test-key', 'key_hint' => '-key']);
+    $api = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/api']);
+    $strict = app(WorkflowService::class)->createFromTemplate($organisation, $user, 'Payments', 'standard');
+    app(WorkflowService::class)->update($strict, $user, 'Payments', new WorkflowSettings(planApprovals: 2));
+    $api->update(['workflow_id' => $strict->id]);
+
+    $task = builderTask($project, $shop, $user);
+    $plan = $task->plans()->sole();
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-add-repository', false)->assertSee('acme/api');
+    $this->post(route('projects.tasks.repositories.store', [$project, $task]), ['repository_id' => $api->id])
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]));
+
+    $task->refresh();
+    expect($task->repositories->pluck('full_name')->all())->toBe(['acme/shop', 'acme/api'])
+        ->and($plan->fresh()->status)->toBe(TaskPlan::STATUS_CHANGES_REQUESTED)
+        ->and($plan->fresh()->decision_note)->toContain('acme/api was added')
+        ->and($task->status)->toBe(Task::STATUS_PLANNING)
+        // The added repository asks for two approvals, so the task now does too.
+        ->and(app(WorkflowService::class)->settingsFor($task)->planApprovals)->toBe(2)
+        ->and(AuditEvent::where('action', 'task.plan_approval_invalidated')->sole()->metadata)->toMatchArray(['reason' => 'repository_added'])
+        ->and($task->messages()->where('role', TaskMessage::ROLE_USER)->latest('id')->first()->body)->toContain('I added acme/api');
+
+    // The old plan can no longer be approved.
+    $this->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertSessionHas('error');
+    expect($plan->fresh()->status)->toBe(TaskPlan::STATUS_CHANGES_REQUESTED);
+});
+
+test('a repository can\'t be added while Pilot is writing the change, to a finished task, or from another team', function () {
+    Bus::fake();
+    [$user, , $project, $shop] = builderTeam();
+    $api = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/api']);
+    [, , , $foreign] = builderTeam();
+    $task = builderTask($project, $shop, $user);
+
+    $this->actingAs($user)->post(route('projects.tasks.repositories.store', [$project, $task]), ['repository_id' => $foreign->id])->assertNotFound();
+
+    $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+    $this->post(route('projects.tasks.repositories.store', [$project, $task]), ['repository_id' => $api->id])->assertSessionHas('error');
+
+    $task->update(['status' => Task::STATUS_MERGED]);
+    $this->post(route('projects.tasks.repositories.store', [$project, $task]), ['repository_id' => $api->id])->assertSessionHas('error');
+
+    expect($task->fresh()->repositories->pluck('full_name')->all())->toBe(['acme/shop']);
+});
+
+test('viewers and reviewers can\'t add a repository to a task', function (OrganisationRole $role) {
+    [$user, , $project, $shop] = builderTeam($role);
+    $api = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/api']);
+    $task = builderTask($project, $shop, $user);
+
+    $this->actingAs($user)->post(route('projects.tasks.repositories.store', [$project, $task]), ['repository_id' => $api->id])->assertForbidden();
+
+    expect($task->fresh()->repositories->count())->toBe(1);
+})->with([OrganisationRole::Reviewer, OrganisationRole::Viewer]);

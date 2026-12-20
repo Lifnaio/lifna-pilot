@@ -4,6 +4,7 @@ namespace App\Services\Tasks;
 
 use App\Jobs\ImplementApprovedPlan;
 use App\Models\JiraProjectLink;
+use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
@@ -23,6 +24,7 @@ class PlanService
         private readonly TaskService $tasks,
         private readonly JiraFollowThrough $followThrough,
         private readonly WorkflowService $workflows,
+        private readonly TaskRepositories $repositories,
     ) {}
 
     /** Turns a <plan>…</plan> block in an agent reply into a new plan version awaiting review. */
@@ -197,6 +199,57 @@ class PlanService
         });
 
         $this->tasks->sendMessage($plan->task, $actor, "Changes requested on plan v{$plan->version}: {$note}");
+    }
+
+    /**
+     * Adds a repository to a task that is already under way. A plan covers only the repositories
+     * it was written for, so this is a material change (A47): a plan still waiting for approval is
+     * set aside, any approvals on it with it, and Pilot is asked for a new one. The task also moves
+     * to the stricter workflow when the new repository asks for more plan approvals.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function addRepository(Task $task, ProjectRepository $repository, User $actor): void
+    {
+        if ($task->status === Task::STATUS_IMPLEMENTING) {
+            throw new InvalidArgumentException('Pilot is writing the approved change. Add the repository once it has finished, and it will plan the extra work for approval.');
+        }
+
+        if (in_array($task->status, [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE], true)) {
+            throw new InvalidArgumentException('This task is finished. Start a new task for work on another repository.');
+        }
+
+        if ($task->messages()->whereIn('status', [TaskMessage::STATUS_PENDING, TaskMessage::STATUS_QUEUED])->exists()) {
+            throw new InvalidArgumentException('Wait for the agent to finish replying first.');
+        }
+
+        if ($task->repositories()->whereKey($repository->id)->exists()) {
+            throw new InvalidArgumentException("{$repository->full_name} is already on this task.");
+        }
+
+        DB::transaction(function () use ($task, $repository, $actor): void {
+            $this->repositories->add($task, $repository, $actor);
+            $organisation = $task->project->organisation;
+
+            $needed = $this->workflows->currentVersionFor($repository);
+            if ($needed->settings()->planApprovals > $this->workflows->settingsFor($task)->planApprovals) {
+                $task->update(['workflow_version_id' => $needed->id]);
+                $this->audit->record($organisation, $actor, 'task.workflow_changed', $task, ['reason' => 'repository_added', 'workflow_version_id' => $needed->id]);
+            }
+
+            $plan = $task->plans()->reorder('version', 'desc')->lockForUpdate()->first();
+            if ($plan && $plan->status === TaskPlan::STATUS_PROPOSED) {
+                $plan->approvers()->detach();
+                $plan->update([
+                    'status' => TaskPlan::STATUS_CHANGES_REQUESTED, 'decided_by' => $actor->id, 'decided_at' => now(),
+                    'decision_note' => "{$repository->full_name} was added to the task after this plan was written, so it needs a new plan and a fresh approval.",
+                ]);
+                $task->update(['status' => Task::STATUS_PLANNING]);
+                $this->audit->record($organisation, $actor, 'task.plan_approval_invalidated', $plan, ['task_id' => $task->id, 'version' => $plan->version, 'reason' => 'repository_added']);
+            }
+        });
+
+        $this->tasks->sendMessage($task->fresh(), $actor, "I added {$repository->full_name} to this task. Update the plan to say what has to change there, so it can be approved.");
     }
 
     private function lockedLatest(TaskPlan $plan): TaskPlan

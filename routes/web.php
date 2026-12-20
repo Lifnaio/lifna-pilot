@@ -53,6 +53,7 @@ use App\Http\Controllers\TaskJiraController;
 use App\Http\Controllers\TaskLiveSiteController;
 use App\Http\Controllers\TaskMessageController;
 use App\Http\Controllers\TaskPlanController;
+use App\Http\Controllers\TaskRepositoryController;
 use App\Http\Controllers\TaskStartController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TicketController;
@@ -163,6 +164,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/tasks/{task}/messages', [TaskMessageController::class, 'store'])->scopeBindings()->name('projects.tasks.messages.store');
     Route::get('/projects/{project}/tasks/{task}/images/{image}', [TaskMessageController::class, 'image'])->scopeBindings()->name('projects.tasks.images.show');
     Route::post('/projects/{project}/tasks/{task}/messages/{message}/answers', [TaskMessageController::class, 'answer'])->scopeBindings()->name('projects.tasks.messages.answer');
+    Route::post('/projects/{project}/tasks/{task}/repositories', [TaskRepositoryController::class, 'store'])->scopeBindings()->name('projects.tasks.repositories.store');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/approve', [TaskPlanController::class, 'approve'])->scopeBindings()->name('projects.tasks.plans.approve');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/changes', [TaskPlanController::class, 'requestChanges'])->scopeBindings()->name('projects.tasks.plans.changes');
     Route::post('/projects/{project}/tasks/{task}/jira-comments/{jiraComment}', [JiraCommentController::class, 'post'])->scopeBindings()->name('projects.tasks.jira-comments.post');

@@ -20,6 +20,7 @@ use App\Services\Tasks\TaskCollaborators;
 use App\Services\Tasks\TaskLifecycle;
 use App\Services\Tasks\TaskLiveSite;
 use App\Services\Tasks\TaskProgress;
+use App\Services\Tasks\TaskRepositories;
 use App\Services\Tasks\TaskService;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\RedirectResponse;
@@ -187,6 +188,10 @@ class TaskController extends Controller
             'workflowName' => $task->workflowVersion?->workflow?->name,
             'repositories' => $task->repositories,
             'repositoryRows' => $this->repositoryRows($task),
+            'canAddRepository' => $canAdd = $request->user()->can('createTask', $project) && ! $task->isWaitingForPickup()
+                && ! in_array($task->status, [Task::STATUS_IMPLEMENTING, ...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE], true)
+                && $task->repositories->count() < TaskRepositories::LIMIT && $task->project_repository_id !== null,
+            'repositoryCandidates' => $canAdd ? app(TaskRepositories::class)->candidates($task) : collect(),
             'canShare' => $this->collaborators->canShare($task, $request->user()),
             'messages' => $messages,
             'notes' => $notes,

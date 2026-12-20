@@ -7,6 +7,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
+use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AI\AnthropicChat;
 use App\Services\Tasks\PlanSections;
@@ -286,4 +287,18 @@ test('a reviewer added to a task can message it but cannot change its model', fu
 
     expect($task->refresh()->chat_model)->toBeNull()
         ->and(AuditEvent::query()->where('action', 'task.model_changed')->exists())->toBeFalse();
+});
+
+test('once a plan is approved, the agent is told to open a materially different plan with what changed and why', function () {
+    [$sam, , $project, $shop] = workspaceTeam();
+    $task = workspaceTask($project, $shop, $sam, 'Docs', Task::STATUS_PLANNING);
+    $sent = workspaceClaude('On it.', 'Again.');
+
+    $this->actingAs($sam)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Start'])->assertRedirect();
+    expect((string) $sent[0]['request']->getBody())->not->toContain('What changed and why');
+
+    $task->plans()->create(['version' => 1, 'body' => 'Add the docs.', 'status' => TaskPlan::STATUS_APPROVED, 'decided_by' => $sam->id, 'decided_at' => now()]);
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Also drop the old table'])->assertRedirect();
+
+    expect((string) $sent[1]['request']->getBody())->toContain('What changed and why')->toContain('destructive or high-risk operation');
 });

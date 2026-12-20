@@ -69,4 +69,24 @@
     @empty
         <p class="px-4 pb-4 pt-2 text-sm text-fg-muted">No repository is connected to this task.</p>
     @endforelse
+    @if (($canAddRepository ?? false) && ($repositoryCandidates ?? collect())->isNotEmpty())
+        <details class="group border-t border-line px-4 py-3" data-add-repository>
+            <summary class="flex min-h-8 cursor-pointer list-none items-center gap-2 text-sm font-medium text-fg-muted hover:text-fg [&::-webkit-details-marker]:hidden">
+                <iconify-icon icon="lucide:plus" class="text-base" aria-hidden="true"></iconify-icon>
+                Add a repository
+            </summary>
+            <form method="POST" action="{{ route('projects.tasks.repositories.store', [$project, $task]) }}" class="mt-2 space-y-2">
+                @csrf
+                <label for="add-repository-id" class="sr-only">Repository to add</label>
+                <x-lifna::select id="add-repository-id" name="repository_id" required>
+                    <option value="">Choose a repository…</option>
+                    @foreach ($repositoryCandidates as $candidate)
+                        <option value="{{ $candidate->id }}">{{ $candidate->full_name }}</option>
+                    @endforeach
+                </x-lifna::select>
+                <x-lifna::button size="sm" variant="secondary" class="w-full">Add to task</x-lifna::button>
+                <p class="text-xs text-fg-muted">Adding a repository changes the scope, so Pilot writes a new plan and it needs approving again. Everyone on the task must be able to see the repository.</p>
+            </form>
+        </details>
+    @endif
 </x-lifna::card>

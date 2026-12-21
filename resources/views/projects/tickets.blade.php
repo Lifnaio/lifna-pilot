@@ -12,7 +12,7 @@
         <div class="space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3" data-write-task>
                 <p class="text-sm text-fg-muted">Pick up a ticket to start a task, or write one yourself if it isn't in Jira, GitHub or GitLab.</p>
-                <x-lifna::button variant="secondary" size="sm" icon="lucide:pencil" :href="route('projects.tasks.create', [$project, 'write' => 1])">Write a task instead</x-lifna::button>
+                <x-lifna::button variant="secondary" size="sm" icon="lucide:pencil" :href="route('tasks.create')">Write a task instead</x-lifna::button>
             </div>
             <form method="GET" action="{{ route('projects.tickets', $project) }}" class="flex flex-wrap items-end gap-3" data-ticket-filters>
                 <div>

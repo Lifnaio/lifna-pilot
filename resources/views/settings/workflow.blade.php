@@ -230,7 +230,7 @@
                             <label class="flex items-start gap-2"><input type="radio" name="ticket_updates" value="suggest" @checked($settings->ticketUpdates === 'suggest') class="{{ $radio }} mt-0.5" data-step-input>
                                 <span>Suggest each update<span class="block text-xs text-fg-muted">A person accepts, changes or declines every status move and comment.</span></span></label>
                             <label class="flex items-start gap-2"><input type="radio" name="ticket_updates" value="automatic" @checked($settings->ticketUpdates === 'automatic') class="{{ $radio }} mt-0.5" data-step-input>
-                                <span>Send updates automatically<span class="block text-xs text-fg-muted">Uses the moves and comments chosen for each Jira project in its group's settings.</span></span></label>
+                                <span>Send updates automatically<span class="block text-xs text-fg-muted">Uses the moves and comments chosen for each Jira project in the repository defaults.</span></span></label>
                         </div>
                     </x-lifna::card>
                 </fieldset>

@@ -54,7 +54,7 @@ test('members can view the team\'s tasks', function () {
     [$user, $organisation] = memberOf(OrganisationRole::Viewer);
     $project = Project::factory()->for($organisation)->create(['name' => 'Visible']);
 
-    $this->actingAs($user)->get(route('projects.show', $project))->assertOk()->assertSee('Tasks');
+    $this->actingAs($user)->get(route('dashboard'))->assertOk()->assertSee('Tasks');
 });
 
 test('another organisation\'s project is a 404, not a 403', function () {
@@ -111,7 +111,7 @@ test('the sidebar never offers projects', function () {
     [$user, $organisation] = memberOf(OrganisationRole::Developer);
     $project = Project::factory()->for($organisation)->create(['name' => 'Sidebar project']);
 
-    $this->actingAs($user)->get(route('projects.show', $project))
+    $this->actingAs($user)->get(route('dashboard'))
         ->assertOk()
         ->assertDontSee('Sidebar project')
         ->assertDontSee('New project')

@@ -232,7 +232,7 @@ test('people outside the team cannot see or message a task', function () {
 
     // A task can't be reached through a project it doesn't belong to either.
     $this->get("/projects/{$theirProject->id}/tasks/{$task->id}")->assertNotFound();
-    $this->get(route('projects.show', $theirProject))->assertDontSee('Secret plan');
+    $this->get(route('tasks.index', ['scope' => 'all']))->assertDontSee('Secret plan');
 });
 
 test('a task cannot use a repository from another project', function () {
@@ -250,7 +250,7 @@ test('without a Claude key the task is created and says how to fix it', function
     [$user, $project, $repository] = taskTeam(withKey: false);
     $sent = fakeClaude();
 
-    $this->actingAs($user)->get(route('projects.tasks.create', [$project, 'write' => 1]))->assertSee("The agent can't reply yet");
+    $this->actingAs($user)->get(route('tasks.create'))->assertSee("Pilot can't reply yet");
     $this->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
 
     expect(TaskMessage::sole()->status)->toBe(TaskMessage::STATUS_FAILED)
@@ -519,13 +519,13 @@ test('one team\'s plan detail does not change another team\'s plans', function (
         ->and($otherProject->organisation->fresh()->planDetail())->toBe(PlanDetail::Standard);
 });
 
-test('the project page and sidebar list tasks and offer a new one', function () {
+test('the sidebar lists tasks and offers a new one', function () {
     [$user, $project] = taskTeam();
     $task = Task::factory()->for($project)->create(['title' => 'Fix the basket']);
 
-    $this->actingAs($user)->get(route('projects.show', $project))
+    $this->actingAs($user)->get(route('dashboard'))
         ->assertSee('Fix the basket')
-        ->assertSee(route('projects.tasks.create', $project))
+        ->assertSee(route('tasks.create'))
         ->assertSee(route('projects.tasks.show', [$project, $task]));
 });
 

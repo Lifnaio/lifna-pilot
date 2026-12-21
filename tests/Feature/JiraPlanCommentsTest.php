@@ -343,7 +343,7 @@ test('the task page says when Pilot won\'t change the ticket, and points owners 
 
     $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('data-jira-update="unlinked"', false)
-        ->assertSee('the SHOP Jira project isn\'t linked to this project', false);
+        ->assertSee('the SHOP Jira project isn\'t linked in your team\'s repository defaults', false);
 });
 
 test('the task page shows the last Jira update, or why it failed', function () {
@@ -389,7 +389,7 @@ test('a stage reached inside an after-response job, such as a plan approved by F
     // Stands in for the agent's reply or the build, which run after the response, when deferred callbacks have already run.
     app()->terminating(fn () => app(JiraFollowThrough::class)->reached($task, 'plan_approved'));
 
-    $this->actingAs($picker)->get(route('projects.show', $project));
+    $this->actingAs($picker)->get(route('dashboard'));
 
     expect(jiraCommentsSent())->toHaveCount(1)
         ->and(AuditEvent::where('action', 'jira.plan_commented')->count())->toBe(1);

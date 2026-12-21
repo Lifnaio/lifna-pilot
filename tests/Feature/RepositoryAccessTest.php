@@ -153,7 +153,7 @@ test('a person sees only repositories GitHub lets them read, everywhere they are
     }
 
     $this->get(route('tasks.index', ['scope' => 'all']))->assertSee('Fix the basket total')->assertDontSee('Rotate the card keys');
-    $this->get(route('projects.show', $project))->assertOk()->assertDontSee('acme/payments')->assertDontSee('Rotate the card keys');
+    $this->get(route('dashboard'))->assertOk()->assertDontSee('acme/payments')->assertDontSee('Rotate the card keys');
     $this->get(route('tasks.index', ['scope' => 'all', 'q' => 'Rotate']))->assertDontSee('Rotate the card keys');
 
     // Nobody to ask GitHub about: no linked account means no repositories, and a prompt to link one.

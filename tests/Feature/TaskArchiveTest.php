@@ -50,15 +50,14 @@ test('a developer archives a task: it leaves the task list and is kept, with an 
         ->and($task->fresh()->trashed())->toBeFalse()
         ->and(AuditEvent::where('action', 'task.archived')->where('subject_id', $task->id)->where('actor_id', $user->id)->exists())->toBeTrue();
 
-    $this->actingAs($user)->get(route('projects.show', $project))
-        ->assertSee('>Still going<', false)
-        ->assertDontSee('>Old idea<', false)
-        ->assertSee('Archived (1)');
+    $this->actingAs($user)->get(route('tasks.index', ['scope' => 'all']))
+        ->assertSee('Still going')
+        ->assertDontSee('hover:underline">Old idea</a>', false);
 
-    $this->actingAs($user)->get(route('projects.show', [$project, 'archived' => 1]))
+    $this->actingAs($user)->get(route('tasks.index', ['scope' => 'archived']))
         ->assertSee('Archived tasks')
-        ->assertSee('text-fg">Old idea</p>', false)
-        ->assertDontSee('text-fg">Still going</p>', false);
+        ->assertSee('hover:underline">Old idea</a>', false)
+        ->assertDontSee('hover:underline">Still going</a>', false);
 });
 
 test('an archived task can still be opened and restored from its page', function () {
@@ -77,7 +76,7 @@ test('an archived task can still be opened and restored from its page', function
     expect($task->fresh()->archived_at)->toBeNull()
         ->and(AuditEvent::where('action', 'task.restored')->where('subject_id', $task->id)->exists())->toBeTrue();
 
-    $this->actingAs($user)->get(route('projects.show', $project))->assertSee('Old idea')->assertDontSee('data-archived-link', false);
+    $this->actingAs($user)->get(route('dashboard'))->assertSee('Old idea')->assertDontSee('data-archived-link', false);
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-archived', false)->assertSee('Archive task');
 });
 
@@ -117,7 +116,7 @@ test('another team can\'t archive, restore or see my archived tasks', function (
     $this->actingAs($other)->delete(route('projects.tasks.restore', [$project, $archived]))->assertNotFound();
     // A task from my project can't be reached through theirs either.
     $this->actingAs($other)->post(route('projects.tasks.archive', [$otherProject, $task]))->assertNotFound();
-    $this->actingAs($other)->get(route('projects.show', [$otherProject, 'archived' => 1]))->assertDontSee('My archived');
+    $this->actingAs($other)->get(route('tasks.index', ['scope' => 'archived']))->assertDontSee('My archived');
 
     expect($task->fresh()->archived_at)->toBeNull()->and($archived->fresh()->archived_at)->not->toBeNull();
 });
@@ -173,7 +172,8 @@ test('a task archives itself once its pull request is merged, and says so in the
         ->and($task->messages()->latest('id')->first()->body)->toBe('Pull request #7 was merged by @chris. This task is done, so Pilot has archived it. You can restore it from this page.')
         ->and(AuditEvent::where('action', 'task.archived')->where('subject_id', $task->id)->whereNull('actor_id')->exists())->toBeTrue();
 
-    $this->actingAs($user)->get(route('projects.show', $project))->assertDontSee('text-fg">Gift wrap</p>', false)->assertSee('Archived (1)');
+    $this->actingAs($user)->get(route('tasks.index', ['scope' => 'all']))->assertDontSee('Gift wrap');
+    $this->get(route('tasks.index', ['scope' => 'completed']))->assertSee('Gift wrap');
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-archived', false)->assertSee('Restore');
 });
 

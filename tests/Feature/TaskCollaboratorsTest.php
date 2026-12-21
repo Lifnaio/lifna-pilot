@@ -224,7 +224,7 @@ test('shared tasks are marked in the sidebar, on the project page and on the ove
     expect(Task::withSharedCount()->find($task->id)->shared_with_count)->toBe(2)
         ->and(Task::withSharedCount()->find($solo->id)->shared_with_count)->toBe(0);
 
-    $this->actingAs($people['sam'])->get(route('projects.show', $project))
+    $this->actingAs($people['sam'])->get(route('dashboard'))
         ->assertSee('shared with 2 others')
         ->assertSee('data-shared-task="true"', false);
     $this->actingAs($people['sam'])->get(route('dashboard'))->assertSee('shared with 2 others');
@@ -232,7 +232,7 @@ test('shared tasks are marked in the sidebar, on the project page and on the ove
     // Someone who left the team no longer makes the task look shared.
     $project->organisation->members()->detach([$people['priya']->id, $people['rae']->id]);
     expect(Task::withSharedCount()->find($task->id)->shared_with_count)->toBe(0);
-    $this->actingAs($people['sam'])->get(route('projects.show', $project))
+    $this->actingAs($people['sam'])->get(route('dashboard'))
         ->assertDontSee('shared with')
         ->assertDontSee('data-shared-task="true"', false);
 });

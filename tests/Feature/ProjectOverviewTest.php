@@ -4,7 +4,6 @@ use App\Enums\OrganisationRole;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
-use App\Models\Task;
 use App\Models\User;
 
 function overviewTeam(OrganisationRole $role = OrganisationRole::Developer): array
@@ -18,27 +17,13 @@ function overviewTeam(OrganisationRole $role = OrganisationRole::Developer): arr
     return [$user, $project, $repository];
 }
 
-test('your unfinished tasks lead the overview, and everyone else\'s follow', function () {
+test('an old project link lands on the team\'s tasks, and another team\'s project is still not found', function () {
     [$user, $project] = overviewTeam();
-    $teammate = User::factory()->create(['name' => 'Alex']);
-    $project->organisation->members()->attach($teammate->id, ['role' => OrganisationRole::Developer]);
+    $foreign = Project::factory()->create();
 
-    $mine = Task::factory()->for($project)->create(['title' => 'Fix VAT rounding', 'created_by' => $user->id, 'status' => Task::STATUS_PLAN_READY]);
-    $shared = Task::factory()->for($project)->create(['title' => 'Speed up search', 'created_by' => $teammate->id]);
-    $shared->collaborators()->attach($user->id, ['added_by' => $teammate->id]);
-    Task::factory()->for($project)->create(['title' => 'Gift wrap option', 'created_by' => $teammate->id]);
-    Task::factory()->for($project)->create(['title' => 'Old typo', 'created_by' => $user->id, 'status' => Task::STATUS_PR_CLOSED]);
-
-    $html = $this->actingAs($user)->get(route('projects.show', $project))
-        ->assertOk()
-        ->assertSeeInOrder(['Your tasks', 'Fix VAT rounding', 'Pick up next', 'Everything else in this team', 'Gift wrap option'])
-        ->getContent();
-
-    preg_match('/data-your-tasks.*?(?=data-pick-up-next)/s', $html, $yours);
-    expect($yours[0])->toContain('Fix VAT rounding')->toContain('Speed up search')->toContain('Plan to review')
-        ->not->toContain('Gift wrap option')->not->toContain('Old typo')
-        ->and(substr_count($html, 'Fix VAT rounding</p>'))->toBe(1)
-        ->and(substr_count($html, route('projects.tasks.show', [$project, $mine]).'"'))->toBeGreaterThanOrEqual(1);
+    $this->actingAs($user)->get(route('projects.show', $project))->assertRedirect(route('tasks.index', ['scope' => 'all']));
+    $this->get(route('projects.show', [$project, 'archived' => 1]))->assertRedirect(route('tasks.index', ['scope' => 'archived']));
+    $this->get(route('projects.show', $foreign))->assertNotFound();
 });
 
 test('repository health and the live site have their own page, reached from Repositories', function () {

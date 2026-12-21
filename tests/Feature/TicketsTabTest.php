@@ -167,7 +167,7 @@ test('people who cannot start tasks, or are outside the team, cannot open the ta
     $outsider = User::factory()->create();
 
     $this->actingAs($viewer)->get(route('projects.tickets', $project))->assertForbidden();
-    $this->actingAs($viewer)->get(route('projects.show', $project))->assertOk()->assertDontSee(route('projects.tickets', $project), false);
+    $this->actingAs($viewer)->get(route('dashboard'))->assertOk()->assertDontSee(route('projects.tickets', $project), false);
     $this->actingAs($outsider)->get(route('projects.tickets', $project))->assertNotFound();
 });
 
@@ -289,31 +289,14 @@ test('a linked GitHub account\'s username cannot be overwritten from the Tickets
     expect($user->fresh()->github_username)->toBe('sam-dev');
 });
 
-test('New task opens the tickets tab when the project has a repository, with writing a task as the other option', function () {
+test('the old per-project New task link lands on New task, and the tickets tab offers writing a task', function () {
     [$user, $project] = ticketsTeam(jira: false);
 
-    $this->actingAs($user)->get(route('projects.tasks.create', $project))
-        ->assertRedirect(route('projects.tickets', $project));
-
+    $this->actingAs($user)->get(route('projects.tasks.create', $project))->assertRedirect(route('tasks.create'));
     $this->get(route('projects.tickets', $project))
         ->assertOk()
         ->assertSee('Write a task instead')
-        ->assertSee(route('projects.tasks.create', [$project, 'write' => 1]), false);
-
-    $this->get(route('projects.tasks.create', [$project, 'write' => 1]))
-        ->assertOk()
-        ->assertSee('What do you want to achieve?')
-        ->assertSee('Pick up a ticket instead');
-});
-
-test('New task keeps the form for a project with no repository, since there is nothing to pick up', function () {
-    [$user, $project, $repository] = ticketsTeam(jira: false);
-    $repository->delete();
-
-    $this->actingAs($user)->get(route('projects.tasks.create', $project))
-        ->assertOk()
-        ->assertSee('What do you want to achieve?')
-        ->assertDontSee('Pick up a ticket instead');
+        ->assertSee('href="'.route('tasks.create').'"', false);
 });
 
 test('New task from another team still reaches nothing', function () {
@@ -334,35 +317,4 @@ test('the tickets tab narrows each Jira project by its own saved filters only', 
 
     Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
         && str_contains($r['jql'], 'project in ("SHOP", "HELP") AND (project != "SHOP" OR (labels = "AUC" AND status not in (10010)))'));
-});
-
-test('the overview loads a few of your tickets to pick up next, leaving out ones already picked up', function () {
-    [$user, $project, $repository] = ticketsTeam();
-    Task::factory()->for($project)->create(['source' => Task::SOURCE_JIRA, 'external_id' => 'SHOP-12', 'project_repository_id' => $repository->id, 'created_by' => $user->id]);
-
-    $this->actingAs($user)->get(route('projects.show', $project))
-        ->assertOk()
-        ->assertSee('Pick up next')
-        ->assertSee('data-lazy-fragment="'.route('projects.tickets.next', $project).'"', false)
-        ->assertSee('data-jira-preview-dialog', false);
-
-    $this->get(route('projects.tickets.next', $project))
-        ->assertOk()
-        ->assertDontSee('<html', false)
-        ->assertSeeInOrder(['Gift wrap option', 'Customer cannot log in'])
-        ->assertDontSee('Fix VAT rounding')
-        ->assertSee('Pick up');
-
-    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql') && str_starts_with($r['jql'], 'assignee = currentUser()'));
-});
-
-test('only people who can start tasks, in the team, get tickets to pick up next', function () {
-    [, $project] = ticketsTeam();
-    $viewer = User::factory()->create();
-    $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
-    $outsider = User::factory()->create();
-
-    $this->actingAs($viewer)->get(route('projects.show', $project))->assertOk()->assertDontSee('Pick up next');
-    $this->actingAs($viewer)->get(route('projects.tickets.next', $project))->assertForbidden();
-    $this->actingAs($outsider)->get(route('projects.tickets.next', $project))->assertNotFound();
 });

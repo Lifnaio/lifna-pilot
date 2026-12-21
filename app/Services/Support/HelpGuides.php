@@ -8,7 +8,7 @@ class HelpGuides
     private const GUIDES = [
         'getting-started' => [
             'title' => 'Get started',
-            'summary' => 'Teams, roles, projects and your first task.',
+            'summary' => 'Teams, roles, repositories and your first task.',
             'icon' => 'lucide:rocket',
         ],
         'pick-up-tickets' => [

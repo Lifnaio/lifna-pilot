@@ -63,7 +63,7 @@
                 <dd class="mt-1 text-fg">
                     @switch ($jiraUpdate['state'])
                         @case ('unlinked')
-                            <p>Pilot won't change this ticket: the {{ $jiraUpdate['key'] }} Jira project isn't linked to this project.</p>
+                            <p>Pilot won't change this ticket: the {{ $jiraUpdate['key'] }} Jira project isn't linked in your team's repository defaults.</p>
                             @break
                         @case ('off')
                             <p>Pilot won't change this ticket: no status moves or comments are chosen for {{ $jiraUpdate['key'] }}.</p>

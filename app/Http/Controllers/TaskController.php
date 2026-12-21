@@ -56,24 +56,13 @@ class TaskController extends Controller
         private readonly TicketCreator $ticketCreator,
     ) {}
 
-    public function create(Request $request, Project $project): View|RedirectResponse
+    /** The old per-project form; New task now starts from repositories (tasks.create). */
+    public function create(Request $request, Project $project): RedirectResponse
     {
         $this->authorize('view', $project);
         $this->authorize('createTask', $project);
 
-        $repositories = $project->repositories()->orderBy('full_name')->get();
-
-        // Most work arrives as a ticket, so New task starts there once a repository brings GitHub issues (and Jira, if linked).
-        if ($repositories->isNotEmpty() && ! $request->boolean('write')) {
-            return redirect()->route('projects.tickets', $project);
-        }
-
-        return view('tasks.create', [
-            'project' => $project,
-            'repositories' => $repositories,
-            'hasKey' => $project->organisation->aiCredentials()->exists(),
-            'planLimit' => $this->billing->taskBlockReason($project->organisation),
-        ]);
+        return redirect()->route('tasks.create');
     }
 
     public function store(StoreTaskRequest $request, Project $project): RedirectResponse

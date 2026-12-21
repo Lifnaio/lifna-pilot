@@ -26,6 +26,8 @@
             <x-slot:after>{{ $after }}</x-slot:after>
         @endisset
         <x-slot:footer>
+            <a href="{{ route('terms') }}" class="hover:text-fg hover:underline">Terms</a>
+            <span aria-hidden="true"> · </span>
             <a href="{{ route('privacy') }}" class="hover:text-fg hover:underline">Privacy</a>
             <span aria-hidden="true"> · </span>
             <span>Open-source AI development with humans in control</span>

@@ -20,7 +20,7 @@ return new class extends Migration
             $table->unsignedSmallInteger('merge_order')->nullable()->after('primary');
             // The last plan carried out here, so a retry after a failure elsewhere doesn't repeat it.
             $table->unsignedBigInteger('implemented_plan_id')->nullable()->after('merged_at');
-            $table->index(['pull_request_number', 'project_repository_id']);
+            $table->index(['pull_request_number', 'project_repository_id'], 'task_repositories_pr_repository_index');
         });
 
         Schema::table('tasks', function (Blueprint $table) {
@@ -34,7 +34,7 @@ return new class extends Migration
         Schema::table('tasks', fn (Blueprint $table) => $table->dropColumn('open_pull_requests'));
 
         Schema::table('task_repositories', function (Blueprint $table) {
-            $table->dropIndex(['pull_request_number', 'project_repository_id']);
+            $table->dropIndex('task_repositories_pr_repository_index');
             $table->dropColumn(['status', 'pull_request_draft', 'pull_request_reviews', 'checks_sha', 'checks_failing', 'merge_order', 'implemented_plan_id']);
         });
     }

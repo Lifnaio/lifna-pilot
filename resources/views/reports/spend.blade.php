@@ -22,6 +22,13 @@
         <noscript><x-lifna::button size="sm" variant="secondary">Apply</x-lifna::button></noscript>
     </form>
 
+    @if (\App\Services\Demo\DemoMode::active())
+        {{-- Demonstration figures look real, so they must never be mistaken for a bill. --}}
+        <x-lifna::alert tone="neutral" icon="lucide:flask-conical" :live="false" class="mb-6" title="Simulated usage" data-spend-simulated>
+            This demonstration simulates Claude. The tokens and costs below are made up from each simulated reply so the report has something to show. No AI provider was called and nothing was charged.
+        </x-lifna::alert>
+    @endif
+
     {{-- One panel split by hairlines rather than four separate cards. --}}
     <div class="mb-6 grid grid-cols-2 overflow-hidden rounded-card border border-line bg-surface shadow-surface lg:grid-cols-4 [&>*]:border-line max-lg:[&>*:nth-child(even)]:border-l max-lg:[&>*:nth-child(n+3)]:border-t lg:[&>*+*]:border-l">
         @foreach ([

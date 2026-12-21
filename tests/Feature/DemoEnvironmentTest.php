@@ -4,6 +4,7 @@ use App\Models\Organisation;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
+use App\Models\TaskTestRun;
 use App\Models\User;
 use App\Providers\DemoServiceProvider;
 use App\Services\AI\AnthropicChat;
@@ -27,6 +28,7 @@ use App\Services\Tasks\AgentReplier;
 use App\Services\Tasks\PlanImplementer;
 use App\Services\Tasks\PlanService;
 use App\Services\Tasks\TaskService;
+use App\Services\Tasks\TaskTesting;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Http;
 use Laravel\Fortify\Features;
@@ -199,7 +201,7 @@ it('seeds every scenario on the first deployment and keeps the data on the next'
     seedDemo();
 
     $scenarios = collect(app(DemoStore::class)->get('scenarios'));
-    expect($scenarios)->toHaveCount(13)
+    expect($scenarios)->toHaveCount(19)
         ->and(User::query()->count())->toBe(count(DemoWorld::people()))
         ->and(User::query()->get()->every(fn (User $user) => DemoMode::isDemoEmail($user->email)))->toBeTrue();
 
@@ -209,7 +211,23 @@ it('seeds every scenario on the first deployment and keeps the data on the next'
         ->and(demoTask('ci')->checks_state)->toBe(Task::CHECKS_FAILING)
         ->and(demoTask('testing')->tester_id)->toBe(demoUser('priya')->id)
         ->and(demoTask('review_request')->plan_reviewer_id)->toBe(demoUser('chris')->id)
-        ->and(demoTask('side_panel')->status)->toBe(Task::STATUS_PR_OPEN);
+        ->and(demoTask('side_panel')->status)->toBe(Task::STATUS_PR_OPEN)
+        // Every workflow template and the remaining states and failures.
+        ->and(demoTask('investigation')->status)->toBe(Task::STATUS_PLAN_READY)
+        ->and(demoTask('archived')->status)->toBe(Task::STATUS_INVESTIGATED)
+        ->and(demoTask('archived')->archived_at)->not->toBeNull()
+        ->and(demoTask('closed')->status)->toBe(Task::STATUS_PR_CLOSED)
+        ->and(demoTask('build_failed')->status)->toBe(Task::STATUS_APPROVED)
+        ->and(demoTask('dependencies')->status)->toBe(Task::STATUS_MERGED)
+        ->and(demoTask('dependencies')->awaitsTestingAfterMerge())->toBeTrue()
+        ->and(demoTask('uat_failed')->testRuns()->first()->status)->toBe(TaskTestRun::STATUS_FAILED)
+        ->and(demoTask('retest')->testing_passed_at)->not->toBeNull()
+        ->and(app(TaskTesting::class)->readiness(demoTask('retest')))->toBe('before_merge');
+
+    // Simulated replies report tokens, so usage and spend have something to show, and the page says they are simulated.
+    expect((int) TaskMessage::query()->sum('input_tokens'))->toBeGreaterThan(100_000)
+        ->and(TaskMessage::query()->where('stage', TaskMessage::STAGE_BUILD)->where('output_tokens', '>', 0)->exists())->toBeTrue();
+    $this->actingAs(demoUser('chris'))->get(route('reports.spend', ['period' => '30d']))->assertOk()->assertSee('Simulated usage')->assertDontSee('data-spend-empty', false);
 
     $tasks = RepositoryAccess::unrestricted(fn () => Task::query()->count());
     $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful()->expectsOutputToContain('already here');

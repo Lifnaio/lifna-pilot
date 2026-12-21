@@ -18,14 +18,14 @@
 
     // Demo data for the walkthroughs. Each step is something Pilot does today.
     $walkthroughs = [
-        'code' => ['product' => 'Pilot', 'context' => 'issue #231 · GitHub', 'title' => 'Rate-limit the CSV export endpoint', 'steps' => [
+        'code' => ['product' => 'Pilot', 'brand' => 'github', 'context' => 'issue #231 · GitHub', 'title' => 'Rate-limit the CSV export endpoint', 'steps' => [
             ['tab' => 'Pick up the issue', 'badge' => 'Picked up', 'tone' => 'progress', 'lead' => 'Pilot picks up the GitHub issue and reads the parts of the TypeScript service it touches.', 'rows' => [['ok', 'source', 'acme/orders-api · issue #231'], ['ok', 'stack', 'TypeScript · Fastify · Vitest'], ['ok', 'notes', 'routes in src/routes; tests beside code']]],
             ['tab' => 'Write a plan', 'badge' => 'Waiting for approval', 'tone' => 'progress', 'lead' => 'A plan in plain English, before any code is written.', 'rows' => [['progress', 'change', 'Limit /export to 5 requests a minute per key'], ['progress', 'change', 'Return 429 with a Retry-After header'], ['progress', 'test', 'Sixth request in a minute gets 429']]],
             ['tab' => 'A person approves', 'badge' => 'Plan approved', 'tone' => 'ok', 'lead' => 'Priya approves the plan. A material change later would need approval again.', 'rows' => [['ok', 'Priya N', 'Approved for revision 2'], ['waiting', 'policy', 'merging stays with your team']]],
             ['tab' => 'Draft pull request', 'badge' => 'Draft PR #418', 'tone' => 'progress', 'lead' => 'Pilot opens a draft pull request. Your CI runs and one check fails.', 'rows' => [['ok', 'branch', 'pilot/231-rate-limit-export'], ['ok', 'diff', '4 files, +121 −6'], ['bad', 'vitest', '1 test failed', 'Failed']]],
             ['tab' => 'Fix the failing check', 'badge' => 'Checks passing', 'tone' => 'ok', 'lead' => 'The failure comes back into the task and Pilot pushes a fix. Your team reviews and merges.', 'rows' => [['ok', 'vitest', 'passed', 'Passed'], ['ok', 'eslint', 'passed', 'Passed'], ['waiting', 'review', 'waiting for your team', 'Waiting']]],
         ]],
-        'drupal' => ['product' => 'Pilot', 'context' => 'ACME-142 · Jira', 'title' => 'Let editors hide the cookie banner per page', 'steps' => [
+        'drupal' => ['product' => 'Pilot', 'brand' => 'jira', 'context' => 'ACME-142 · Jira', 'title' => 'Let editors hide the cookie banner per page', 'steps' => [
             ['tab' => 'Pick up the ticket', 'badge' => 'Picked up', 'tone' => 'progress', 'lead' => 'Pilot picks up the Jira ticket with its attachment and reads the code it touches.', 'rows' => [['ok', 'source', 'ACME-142 · banner-spec.pdf'], ['ok', 'repo', 'acme/website · main'], ['ok', 'notes', 'config in config/sync; tests per module']]],
             ['tab' => 'Write a plan', 'badge' => 'Waiting for approval', 'tone' => 'progress', 'lead' => 'A plan in plain English, before any code is written.', 'rows' => [['progress', 'change', 'Add a "Hide cookie banner" field'], ['progress', 'change', 'Skip the banner when it is ticked'], ['progress', 'test', 'Banner gone on /about, still on /']]],
             ['tab' => 'A person approves', 'badge' => 'Plan approved', 'tone' => 'ok', 'lead' => 'Sam approves with a note. Pilot updates the plan and carries on.', 'rows' => [['ok', 'Sam K', 'Approved. Keep it off the home page too.'], ['ok', 'Pilot', 'Front page always shows the banner.']]],
@@ -44,8 +44,8 @@
 
     $features = [
         ['title' => 'Plans approved by a person', 'text' => 'Nothing is written until someone approves the plan.', 'status' => 'available'],
-        ['title' => 'GitHub and GitLab', 'text' => 'Draft pull requests on GitHub, draft merge requests on GitLab.', 'status' => 'available'],
-        ['title' => 'Issues and tickets as tasks', 'text' => 'Import GitHub or GitLab issues and Jira tickets, with attachments, or turn a task written in Pilot into one. Pilot can plan tickets overnight.', 'status' => 'available'],
+        ['title' => 'GitHub and GitLab', 'brands' => ['github', 'gitlab'], 'text' => 'Draft pull requests on GitHub, draft merge requests on GitLab.', 'status' => 'available'],
+        ['title' => 'Issues and tickets as tasks', 'brands' => ['github', 'gitlab', 'jira'], 'text' => 'Import GitHub or GitLab issues and Jira tickets, with attachments, or turn a task written in Pilot into one. Pilot can plan tickets overnight.', 'status' => 'available'],
         ['title' => 'Follows through on the pull request', 'text' => 'Fixes failing checks from their output, answers review comments and, when you ask, resolves merge conflicts on GitHub.', 'status' => 'available'],
         ['title' => 'Team roles and audit trail', 'text' => 'Organisations, roles and an append-only log of every decision.', 'status' => 'available'],
         ['title' => 'AI spend you can see', 'text' => 'Every task shows what it cost. Your team uses its own Anthropic key, with no mark-up from Pilot.', 'status' => 'available'],
@@ -63,8 +63,8 @@
     $teams = [
         ['title' => 'Product teams', 'text' => 'Turn the backlog into reviewed pull requests in any language your repositories use.'],
         ['title' => 'Agencies', 'text' => 'Client tickets from Jira, with approvals and a record of who decided what. Reviewers and viewers are free.'],
-        ['title' => 'Drupal developers', 'text' => 'Knows config sync, modules and Drush conventions. Pairs with Lifna Cloud.', 'link' => ['Lifna Cloud', 'https://cloud.lifna.io']],
-        ['title' => 'Open-source maintainers', 'text' => 'Read every line of Pilot, run it yourself, and contribute back.', 'link' => ['Pilot on GitHub', 'https://github.com/Lifnaio/lifna-pilot']],
+        ['title' => 'Drupal developers', 'brands' => ['drupal'], 'text' => 'Knows config sync, modules and Drush conventions. Pairs with Lifna Cloud.', 'link' => ['Lifna Cloud', 'https://cloud.lifna.io', 'cloud']],
+        ['title' => 'Open-source maintainers', 'text' => 'Read every line of Pilot, run it yourself, and contribute back.', 'link' => ['Pilot on GitHub', 'https://github.com/Lifnaio/lifna-pilot', 'github']],
     ];
 
     $hosting = [
@@ -110,8 +110,8 @@
         </x-slot:actions>
         <div class="mt-14" data-walkthrough-tabs>
             <div role="tablist" aria-label="Choose a walkthrough" class="mb-3 flex flex-wrap gap-2">
-                @foreach (['code' => 'TypeScript API · GitHub issue', 'drupal' => 'Drupal site · Jira ticket'] as $key => $label)
-                    <button type="button" role="tab" id="tab-{{ $key }}" aria-controls="panel-{{ $key }}" aria-selected="{{ $loop->first ? 'true' : 'false' }}" tabindex="{{ $loop->first ? 0 : -1 }}" class="rounded-control border border-line-control px-3 py-1.5 text-[13px] font-medium aria-selected:border-fg aria-selected:bg-fg aria-selected:text-fg-inverse">{{ $label }}</button>
+                @foreach (['code' => ['TypeScript API · GitHub issue', 'github'], 'drupal' => ['Drupal site · Jira ticket', 'jira']] as $key => [$label, $brand])
+                    <button type="button" role="tab" id="tab-{{ $key }}" aria-controls="panel-{{ $key }}" aria-selected="{{ $loop->first ? 'true' : 'false' }}" tabindex="{{ $loop->first ? 0 : -1 }}" class="rounded-control border border-line-control px-3 py-1.5 text-[13px] font-medium inline-flex items-center gap-1.5 aria-selected:border-fg aria-selected:bg-fg aria-selected:text-fg-inverse"><x-lifna::brand-logo :brand="$brand" size="xs" :mono="true" />{{ $label }}</button>
                 @endforeach
             </div>
             @foreach ($walkthroughs as $key => $w)

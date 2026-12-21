@@ -105,6 +105,15 @@ test('the landing page describes multi-repository work, ticket suggestions and t
         ->assertSee('when you ask, resolves merge conflicts on GitHub');
 });
 
+// Chris, 21 Dec 2026: official marks from lifna-ui's brand-logo component, never local copies.
+test('the landing page shows the official marks of the services it names', function () {
+    $html = $this->get('/')->assertOk()->getContent();
+
+    foreach (['github', 'gitlab', 'jira', 'drupal'] as $brand) {
+        expect($html)->toContain('data-brand-logo="'.$brand.'"');
+    }
+});
+
 test('signed-in people go straight to their dashboard', function () {
     $this->actingAs(User::factory()->create())->get('/')->assertRedirect(route('dashboard'));
 });

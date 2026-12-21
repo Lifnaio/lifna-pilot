@@ -21,7 +21,7 @@
                 'hidden whitespace-nowrap font-mono text-xs text-fg-subtle',
                 'md:inline' => !$flat,
                 '2xl:inline' => $flat,
-            ])>{{ $w['context'] }}</span>
+            ])>@isset($w['brand'])<x-lifna::brand-logo :brand="$w['brand']" size="xs" class="mr-1.5 inline-block align-[-2px]" />@endisset{{ $w['context'] }}</span>
             <figcaption class="min-w-0 flex-1 truncate text-sm font-medium">{{ $w['title'] }}</figcaption>
             @foreach ($w['steps'] as $i => $s)
                 <span

@@ -41,7 +41,7 @@
                     @if (\App\Services\Demo\DemoMode::active())
                         {{-- On every page of a demonstration environment, so nobody mistakes simulated work for real work. --}}
                         <a href="{{ route('demo.guide') }}" class="rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" title="Demonstration environment: Git hosts, Jira, Claude, previews and email are simulated. Open the guide." data-demo-label>
-                            <x-lifna::badge tone="warning" icon="lucide:flask-conical"><span>Demo<span class="max-sm:sr-only">: simulated services</span></span></x-lifna::badge>
+                            <x-lifna::badge tone="warning" icon="lucide:flask-conical"><span class="max-[22em]:sr-only">Demo<span class="max-sm:sr-only">: simulated services</span></span></x-lifna::badge>
                         </a>
                     @endif
                 </x-slot:start>

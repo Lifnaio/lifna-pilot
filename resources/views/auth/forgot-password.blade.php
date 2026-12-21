@@ -8,7 +8,7 @@
         <x-slot:after><x-lifna::link :href="route('login')">Back to sign in</x-lifna::link></x-slot:after>
     </x-layouts.auth>
 @else
-    <x-layouts.auth title="Reset your password" heading="Forgotten your password?" subtitle="Enter your email address and we'll send you a link to choose a new one">
+    <x-layouts.auth title="Reset your password" heading="Reset your password" subtitle="We'll email you a link to choose a new one">
         <x-auth.errors />
         <form method="POST" action="{{ route('password.email') }}" class="space-y-4" data-busy-on-submit>
             @csrf
@@ -16,7 +16,7 @@
                 <x-lifna::label for="email">Email address</x-lifna::label>
                 <x-lifna::input id="email" name="email" type="email" :value="old('email')" required autofocus autocomplete="username" :invalid="$errors->has('email')" />
             </div>
-            <x-lifna::button class="w-full !h-10">Send reset link</x-lifna::button>
+            <x-lifna::button class="w-full !h-10">Email me a reset link</x-lifna::button>
         </form>
         <x-slot:after><x-lifna::link :href="route('login')">Back to sign in</x-lifna::link></x-slot:after>
     </x-layouts.auth>

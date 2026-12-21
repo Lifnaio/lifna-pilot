@@ -18,7 +18,12 @@ test('settings is one list, You then Team, and the phone index links every page'
 
     $this->actingAs($owner)->get(route('settings.index'))->assertOk()
         ->assertSeeInOrder(['You', 'Account', 'Sign-in and security', 'Notifications', 'Team · Acme', 'Members', 'Workflows', 'AI providers', 'Integrations', 'Usage and spend'])
-        ->assertSee(route('settings.security'), false)->assertSee(route('settings.integrations'), false);
+        ->assertSee(route('settings.security'), false)->assertSee(route('settings.integrations'), false)
+        // From lg up the same address is Account, chosen in the persistent list; phones get the list on its own.
+        ->assertSee('data-settings-index', false)
+        ->assertSee('data-settings-page="account"', false)
+        ->assertSee('settings/account"  aria-current="page"', false)
+        ->assertSee('Profile');
 
     // Each page marks where it is and offers a way back to the index on small screens.
     $this->get(route('settings.notifications'))->assertOk()

@@ -13,9 +13,12 @@ use Illuminate\Http\Request;
 /** The Settings index (the phone's way in) and the Integrations overview. */
 class SettingsController extends Controller
 {
-    public function index(): View
+    /** Phones get the You/Team list; from lg up the same address shows Account with the list beside it. */
+    public function index(Request $request, AccountController $account): View
     {
-        return view('settings.index');
+        view()->share('settingsIndex', true);
+
+        return $account->show($request, app(GitHubApp::class), app(GitLabClient::class), app(CurrentOrganisation::class));
     }
 
     /**

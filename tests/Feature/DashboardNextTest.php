@@ -90,7 +90,7 @@ test('Needs you leads the Overview, with my own tasks first and tasks with someo
     ]);
 
     $html = $this->actingAs($sam)->get(route('dashboard'))->assertOk()
-        ->assertSeeInOrder(['Needs your attention', 'Sam questions', 'Questions to answer', 'Alex plan', 'started by Alex', 'Waiting on someone else', 'Sam in UAT', 'In UAT with Tess Tester', 'Tickets to pick up', 'Recent activity and usage', 'Tasks in progress'])
+        ->assertSeeInOrder(['Needs your attention', 'Sam questions', 'Questions to answer', 'Alex plan', 'started by Alex', 'Waiting on someone else', 'Sam in UAT', 'In UAT with Tess Tester', 'Tickets to pick up', 'Recent activity and usage', 'Team tasks in progress'])
         ->getContent();
 
     expect($html)->toMatch('/data-needs-you-total[^>]*>\s*2\s*</');
@@ -146,4 +146,25 @@ test('Pick up next on the Overview never searches another team\'s projects', fun
         ->assertDontSee('Secret');
 
     Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'cloud-2') || str_contains($r->url(), 'rival/secret') || str_contains((string) ($r['jql'] ?? ''), 'SECRET'));
+});
+
+test('Overview counts every task in a section, not just the eight shown, and links to the rest', function () {
+    [$sam, $organisation] = nextTeam(OrganisationRole::Owner);
+    $project = nextProject($organisation, 'Shop', 'acme/shop', 'SHOP');
+    $alex = User::factory()->create(['name' => 'Alex']);
+    $organisation->members()->attach($alex->id, ['role' => OrganisationRole::Developer]);
+    foreach (range(1, 10) as $n) {
+        nextTask($project, $sam, "Plan to review {$n}", Task::STATUS_PLAN_READY);
+        nextTask($project, $alex, "Alex building {$n}", Task::STATUS_IMPLEMENTING);
+    }
+
+    $html = $this->actingAs($sam)->get(route('dashboard'))->assertOk()
+        ->assertSee('See all 10')
+        ->assertSee('across the team')
+        ->assertSee('Team tasks in progress')
+        ->getContent();
+
+    expect($html)->toMatch('/data-needs-you-total[^>]*>\s*10\s*</')
+        ->toMatch('/data-working-total[^>]*>\s*10\s*</')
+        ->and(substr_count($html, 'Alex building'))->toBe(8);
 });

@@ -134,6 +134,12 @@ test('starting the update makes one task for the vulnerability, and a second pre
 
     expect(Task::count())->toBe(1);
     $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee('Update drupal/core');
+
+    // Pilot's own dedupe key ("{repository}:{advisory}:{package}") never reaches a page; people see "Security alert".
+    expect($task->ticketRef())->toBe('Security alert');
+    foreach ([route('dashboard'), route('tasks.index', ['scope' => 'all']), route('projects.tasks.show', [$project, $task])] as $url) {
+        $this->get($url)->assertOk()->assertDontSee($repository->id.':GHSA-aaaa');
+    }
 });
 
 test('the scheduled scan starts tasks only where the workflow asks, worst first and a few at a time', function () {

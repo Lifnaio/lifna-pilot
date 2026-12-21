@@ -262,7 +262,8 @@ test('importing a ticket starts a task with its key, link and description, once'
         ->toContain('Totals are off by a penny.')->toContain('- Basket with 3 items')
         ->and($task->sourceLabel())->toBe('Jira SHOP-12');
 
-    $this->actingAs($user)->post(route('projects.jira.store', $project), ['repository_id' => $repository->id, 'key' => 'SHOP-12'])->assertRedirect(route('projects.tasks.show', [$project, $task]));
+    $this->actingAs($user)->post(route('projects.jira.store', $project), ['repository_id' => $repository->id, 'key' => 'SHOP-12'])->assertRedirect(route('projects.tasks.show', [$project, $task]))
+        ->assertSessionHas('status', 'This ticket is already a task in Pilot, so here it is.');
     expect(Task::count())->toBe(1);
 
     $this->actingAs($user)->get(route('projects.jira.index', $project))->assertSee('Open task');

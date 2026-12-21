@@ -224,11 +224,15 @@ class Task extends Model
         return $this->ticket_assignee !== null && $this->ticket_assignee_user_id !== $user->id ? $this->ticket_assignee : null;
     }
 
-    /** The ticket's short reference for tight spaces: the Jira key, or "#12" for an issue. */
+    /**
+     * The ticket's short reference for tight spaces: the Jira key, "#12" for an issue, or "Security alert" for a
+     * Dependabot task, whose stored id ("6:GHSA-...:drupal/core") is Pilot's own dedupe key and means nothing to people.
+     */
     public function ticketRef(): ?string
     {
         return match ($this->source) {
             self::SOURCE_JIRA => $this->external_id,
+            self::SOURCE_SECURITY => 'Security alert',
             self::SOURCE_GITHUB_ISSUE, self::SOURCE_GITLAB_ISSUE => str_contains((string) $this->external_id, '#') ? '#'.substr(strrchr($this->external_id, '#'), 1) : null,
             default => null,
         };

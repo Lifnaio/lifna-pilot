@@ -73,8 +73,9 @@
             @endif
             <section aria-labelledby="ov-needs" data-needs-you>
                 <div class="mb-2 flex items-baseline justify-between gap-3">
-                    <h2 id="ov-needs" class="text-sm font-semibold text-fg">Needs your attention <span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-needs-you-total>{{ $dashboard['waitingCount'] }}</span></h2>
-                    <a href="{{ route('tasks.index', ['scope' => 'feedback']) }}" class="whitespace-nowrap text-sm font-medium text-accent-fg hover:text-fg"><span class="max-sm:hidden">Everything awaiting my feedback</span><span class="sm:hidden">See all</span></a>
+                    <h2 id="ov-needs" class="text-sm font-semibold text-fg">Needs your attention <span class="sr-only">(yours)</span><span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-needs-you-total>{{ $dashboard['waitingCount'] }}</span></h2>
+                    {{-- The same list as All tasks' "Awaiting my feedback" tab and the bell, so the three numbers always agree. --}}
+                    <a href="{{ route('tasks.index', ['scope' => 'feedback']) }}" class="whitespace-nowrap text-sm font-medium text-accent-fg hover:text-fg" data-needs-you-all>{{ $dashboard['waitingCount'] > $dashboard['waiting']->count() ? 'See all '.$dashboard['waitingCount'] : 'Open as a list' }}</a>
                 </div>
                 @if ($dashboard['waiting']->isEmpty())
                     <p class="flex items-center gap-2 rounded-card border border-line bg-surface px-4 py-3 text-sm text-fg-muted shadow-surface">
@@ -89,7 +90,7 @@
                                 <x-lifna::status-dot :tone="$failed ? 'danger' : 'warning'" :label="$failed ? 'Failed' : 'Needs you'" />
                                 <div class="min-w-0 flex-[1_1_16rem]">
                                     <a href="{{ route('projects.tasks.show', [$task->project_id, $task]) }}" class="text-sm font-medium text-fg hover:underline">{{ $task->title }}</a>
-                                    <p class="mt-0.5 text-xs text-fg-muted"><span @class(['text-danger-fg' => $failed, 'text-fg' => ! $failed])>{{ $item['state']['label'] }}</span>@if ($task->external_id) · <span class="font-mono">{{ $task->external_id }}</span>@endif · {{ $task->repository?->shortName() }}@unless ($item['yours']) · started by {{ $task->creator?->name ?? 'someone else' }}@endunless @if ($task->shared_with_count) · shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}@endif · {{ $task->updated_at->diffForHumans(short: true) }}</p>
+                                    <p class="mt-0.5 text-xs text-fg-muted"><span @class(['text-danger-fg' => $failed, 'text-fg' => ! $failed])>{{ $item['state']['label'] }}</span>@if ($task->ticketRef()) · <span @class(['font-mono' => $task->source !== \App\Models\Task::SOURCE_SECURITY])>{{ $task->ticketRef() }}</span>@endif · {{ $task->repository?->shortName() }}@unless ($item['yours']) · started by {{ $task->creator?->name ?? 'someone else' }}@endunless @if ($task->shared_with_count) · shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}@endif · {{ $task->updated_at->diffForHumans(short: true) }}</p>
                                 </div>
                                 <x-lifna::button :href="route('projects.tasks.show', [$task->project_id, $task])" size="sm" variant="secondary">{{ $actions[$item['state']['reason']] ?? 'Open' }}</x-lifna::button>
                             </li>
@@ -99,7 +100,12 @@
             </section>
 
             <section aria-labelledby="ov-working" data-working>
-                <h2 id="ov-working" class="mb-2 text-sm font-semibold text-fg">Pilot is working <span class="ml-1 font-mono text-xs font-normal text-fg-muted">{{ $dashboard['working']->count() }}</span></h2>
+                <div class="mb-2 flex items-baseline justify-between gap-3">
+                    <h2 id="ov-working" class="text-sm font-semibold text-fg">Pilot is working <span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-working-total>{{ $dashboard['workingCount'] }}</span> <span class="ml-1 text-xs font-normal text-fg-muted">across the team</span></h2>
+                    @if ($dashboard['workingCount'] > $dashboard['working']->count())
+                        <a href="{{ route('tasks.index', ['scope' => 'all', 'state' => \App\Services\Tasks\TaskAttention::WORKING]) }}" class="whitespace-nowrap text-sm font-medium text-accent-fg hover:text-fg">See all {{ $dashboard['workingCount'] }}</a>
+                    @endif
+                </div>
                 @if ($dashboard['working']->isEmpty())
                     <p class="rounded-card border border-line bg-surface px-4 py-3 text-sm text-fg-muted shadow-surface">Pilot isn't working on anything right now.</p>
                 @else
@@ -110,7 +116,7 @@
                                 <x-lifna::status-dot tone="running" label="Working" />
                                 <div class="min-w-0 flex-1">
                                     <a href="{{ route('projects.tasks.show', [$task->project_id, $task]) }}" class="text-sm font-medium text-fg hover:underline">{{ $task->title }}</a>
-                                    <p class="mt-0.5 text-xs text-fg-muted">{{ $item['state']['label'] }}@if ($task->external_id) · <span class="font-mono">{{ $task->external_id }}</span>@endif · {{ $task->repository?->shortName() }}@if ($task->shared_with_count) · shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}@endif</p>
+                                    <p class="mt-0.5 text-xs text-fg-muted">{{ $item['state']['label'] }}@if ($task->ticketRef()) · <span @class(['font-mono' => $task->source !== \App\Models\Task::SOURCE_SECURITY])>{{ $task->ticketRef() }}</span>@endif · {{ $task->repository?->shortName() }}@if ($task->shared_with_count) · shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}@endif</p>
                                 </div>
                                 <span class="font-mono text-xs tabular-nums text-fg-muted">{{ $task->updated_at->diffForHumans(short: true, syntax: \Carbon\CarbonInterface::DIFF_ABSOLUTE) }}</span>
                             </li>
@@ -120,7 +126,12 @@
             </section>
 
             <section aria-labelledby="ov-others" data-with-others>
-                <h2 id="ov-others" class="mb-2 text-sm font-semibold text-fg">Waiting on someone else <span class="ml-1 font-mono text-xs font-normal text-fg-muted">{{ $dashboard['withOthers']->count() }}</span></h2>
+                <div class="mb-2 flex items-baseline justify-between gap-3">
+                    <h2 id="ov-others" class="text-sm font-semibold text-fg">Waiting on someone else <span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-with-others-total>{{ $dashboard['withOthersCount'] }}</span> <span class="ml-1 text-xs font-normal text-fg-muted">across the team</span></h2>
+                    @if ($dashboard['withOthersCount'] > $dashboard['withOthers']->count())
+                        <a href="{{ route('tasks.index', ['scope' => 'all']) }}" class="whitespace-nowrap text-sm font-medium text-accent-fg hover:text-fg">See all {{ $dashboard['withOthersCount'] }}</a>
+                    @endif
+                </div>
                 @if ($dashboard['withOthers']->isEmpty())
                     <p class="rounded-card border border-line bg-surface px-4 py-3 text-sm text-fg-muted shadow-surface">Nothing is waiting on a teammate or a review.</p>
                 @else
@@ -131,7 +142,7 @@
                                 <x-lifna::status-dot tone="info" label="With someone else" />
                                 <div class="min-w-0 flex-1">
                                     <a href="{{ route('projects.tasks.show', [$task->project_id, $task]) }}" class="text-sm font-medium text-fg hover:underline">{{ $task->title }}</a>
-                                    <p class="mt-0.5 text-xs text-fg-muted">{{ $item['state']['label'] }}@if ($task->external_id) · <span class="font-mono">{{ $task->external_id }}</span>@endif · {{ $task->repository?->shortName() }}@if ($task->shared_with_count) · shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}@endif</p>
+                                    <p class="mt-0.5 text-xs text-fg-muted">{{ $item['state']['label'] }}@if ($task->ticketRef()) · <span @class(['font-mono' => $task->source !== \App\Models\Task::SOURCE_SECURITY])>{{ $task->ticketRef() }}</span>@endif · {{ $task->repository?->shortName() }}@if ($task->shared_with_count) · shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}@endif</p>
                                 </div>
                                 <span class="font-mono text-xs tabular-nums text-fg-muted">{{ $task->updated_at->diffForHumans(short: true, syntax: \Carbon\CarbonInterface::DIFF_ABSOLUTE) }}</span>
                             </li>

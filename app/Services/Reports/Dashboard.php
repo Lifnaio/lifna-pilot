@@ -54,7 +54,10 @@ class Dashboard
             'waitingCount' => $waiting->count(),
             // Everything the person isn't holding: what Pilot is doing, and what sits with a teammate or on GitHub.
             'working' => $others->where('state.group', TaskAttention::WORKING)->take(8)->values(),
+            'workingCount' => $others->where('state.group', TaskAttention::WORKING)->count(),
             'withOthers' => $others->whereIn('state.group', [TaskAttention::NEEDS_YOU, TaskAttention::IN_REVIEW])->take(8)->values(),
+            // Counted before the lists are cut to eight, so a heading's number is never just the rows shown.
+            'withOthersCount' => $others->whereIn('state.group', [TaskAttention::NEEDS_YOU, TaskAttention::IN_REVIEW])->count(),
             'recent' => $this->recent($tasks),
             'pullRequests' => $tasks()->notArchived()->where('status', Task::STATUS_PR_OPEN)->latest('updated_at')->limit(5)->get(),
             'stats' => [

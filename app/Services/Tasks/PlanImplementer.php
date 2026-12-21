@@ -198,6 +198,8 @@ class PlanImplementer
 
             $this->lockNote = '';
 
+            $leg->buildingAcross = true;
+
             try {
                 $parts[] = "**{$name}**\n\n".$this->implement($leg, $plan, $progress, $usage).$this->lockNote;
                 $changed++;
@@ -219,7 +221,12 @@ class PlanImplementer
             throw new PlanImplementationFailed('The agent made no file changes in any of the task\'s repositories. Reply in the chat to adjust the plan, or try again.');
         }
 
-        $task->fresh()->settle();
+        // The task moves to review only once every repository has been written (see buildingAcross).
+        $fresh = $task->fresh();
+        if ($fresh->status === Task::STATUS_IMPLEMENTING && $legs->contains(fn (Task $leg) => $leg->leg->fresh()->isOpen())) {
+            $fresh->status = Task::STATUS_PR_OPEN;
+        }
+        $fresh->settle();
 
         return implode("\n\n", $parts);
     }

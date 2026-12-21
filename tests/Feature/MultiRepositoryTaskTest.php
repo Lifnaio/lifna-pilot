@@ -218,6 +218,31 @@ test('an approved plan is carried out in each repository in merge order, with a 
         ->assertSee('Merge first')->assertSee('Merge after acme/api')->assertSee('No change needed');
 });
 
+test('the task stays in Writing the change until every repository is written, even after the first pull request opens', function () {
+    [$user, $project, $task] = legsTeam(['shop', 'api']);
+    [$chooseShop, $writeShop] = legsWrite('src/shop.php');
+    $seen = new ArrayObject;
+    $stack = HandlerStack::create(new MockHandler([
+        ...legsWrite('src/api.php'),
+        // acme/api's pull request is open by the time the agent starts on acme/shop.
+        function () use ($task, $seen, $chooseShop) {
+            $seen['status'] = $task->fresh()->status;
+            $seen['open'] = TaskRepository::where('task_id', $task->id)->whereNotNull('pull_request_number')->count();
+
+            return $chooseShop;
+        },
+        $writeShop,
+    ]));
+    app()->instance(AnthropicChat::class, new AnthropicChat(new Client(['handler' => $stack])));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]))->assertRedirect();
+
+    expect($seen['open'])->toBe(1)
+        ->and($seen['status'])->toBe(Task::STATUS_IMPLEMENTING)
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->fresh()->open_pull_requests)->toBe(2);
+});
+
 test('a failure in one repository keeps the others\' work, and trying again carries on from there', function () {
     [$user, $project, $task] = legsTeam(['shop', 'api']);
     config()->set('testing.refuse_pull_requests', ['shop']);

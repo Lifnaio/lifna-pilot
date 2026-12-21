@@ -43,6 +43,7 @@ class DemoPlanImplementer extends PlanImplementer
                     continue;
                 }
 
+                $leg->buildingAcross = $legs->count() > 1;
                 $files = $this->filesFor($plan, $leg);
                 $summary = $this->implementLeg($leg, $plan, $progress, $files);
                 $parts[] = $legs->count() > 1 ? "**{$leg->repository->full_name}**\n\n{$summary}" : $summary;
@@ -53,7 +54,12 @@ class DemoPlanImplementer extends PlanImplementer
             }
 
             if ($legs->count() > 1) {
-                $task->fresh()->settle();
+                // As PlanImplementer: the task moves to review once every repository is written.
+                $fresh = $task->fresh();
+                if ($fresh->status === Task::STATUS_IMPLEMENTING && $legs->contains(fn (Task $leg) => $leg->leg->fresh()->isOpen())) {
+                    $fresh->status = Task::STATUS_PR_OPEN;
+                }
+                $fresh->settle();
             }
 
             $progress->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => implode("\n\n", $parts)."\n\n".DemoScripts::FOOTNOTE, ...$usage])->save();

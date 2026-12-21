@@ -24,7 +24,7 @@ final class WorkflowTemplates
                 'name' => 'Security updates',
                 'description' => 'Find vulnerable dependencies, plan the remediation, update, test and hand over for human review.',
                 'icon' => 'lucide:shield-check',
-                'settings' => new WorkflowSettings(answerReviews: true, checkFixLimit: 3, securityTickets: 'suggest', securityScan: 'weekly'),
+                'settings' => new WorkflowSettings(answerReviews: true, checkFixLimit: 3, securityTickets: 'suggest', securityScan: 'off'),
             ],
             'dependencies' => [
                 'name' => 'Dependency maintenance',

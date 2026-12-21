@@ -43,15 +43,13 @@ test('the dashboard shows what is waiting on me, work in progress, merges and sp
 
     $this->actingAs($owner)->get(route('dashboard'))
         ->assertOk()
-        ->assertSeeInOrder(['Needs you', 'Add gift wrapping', 'Plan to review'])
+        ->assertSeeInOrder(['Needs your attention', 'Add gift wrapping', 'Plan to review', 'Waiting on someone else', 'Show stock levels', 'Recent activity and usage', 'Merged #55', 'Fix VAT rounding'])
         ->assertSee('data-stat="active">2<', false)
         ->assertSee('data-stat="pull-requests">1<', false)
         ->assertSee('data-stat="merged">1<', false)
         ->assertSee('data-stat="spend">$4.00<', false)
         ->assertSee('of $50.00 budget')
-        ->assertSee('data-chart="bar"', false)
-        ->assertSeeInOrder(['AI spend', now()->format('F').' so far', '$4.00', 'Monthly budget'])
-        ->assertSeeInOrder(['Recently merged', 'Fix VAT rounding'])
+        ->assertDontSee('Arrange')
         ->assertDontSee('Old merge');
 });
 

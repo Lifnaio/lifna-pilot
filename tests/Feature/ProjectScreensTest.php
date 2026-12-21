@@ -111,7 +111,8 @@ test('the dashboard and sidebar render for a new user', function () {
 
     $this->actingAs($user)->get('/dashboard')
         ->assertOk()
-        ->assertSee('Add your first repository')
+        ->assertSee('Finish setting up Pilot')
+        ->assertSeeInOrder(['Connect GitHub or GitLab', 'Add a repository', 'Add an AI provider key', 'Connect Jira', 'Invite your team'])
         ->assertSee(route('repositories.index'));
 });
 

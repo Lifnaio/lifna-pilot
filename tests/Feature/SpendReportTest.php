@@ -52,6 +52,7 @@ test('the sidebar links to the dashboard only for people who can see it', functi
     $developer = User::factory()->create();
     $organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer]);
 
+    Task::factory()->for($organisation->projects()->first())->create(['created_by' => $owner->id]);
     $this->actingAs($owner)->get(route('dashboard'))->assertSee('Usage and spend');
     $this->actingAs($developer)->get(route('dashboard'))->assertDontSee('Usage and spend');
 });

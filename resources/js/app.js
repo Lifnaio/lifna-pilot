@@ -14,7 +14,6 @@ import { initLazyFragments } from './lazy-fragment';
 import { initCodeInputs } from './code-input';
 import { initConfirm } from './confirm';
 import { initCopy } from './copy';
-import { initDashboardLayout } from './dashboard-layout';
 import { initWorkflowBuilder } from './workflow-builder';
 import { initStartTask } from './start-task';
 
@@ -37,6 +36,5 @@ initAddPerson();
 initMentions();
 initFormErrors();
 initLazyFragments();
-initDashboardLayout();
 initWorkflowBuilder();
 initStartTask();

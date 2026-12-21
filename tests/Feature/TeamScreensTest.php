@@ -225,7 +225,7 @@ test('a personal workspace with projects stays in the switcher and is still wher
         ->assertOk()
         ->assertSee('Sam Personal')
         ->assertSee('Vintage Saga')
-        ->assertSee('Side project');
+        ->assertSee('Sam Personal · what needs your attention');
 });
 
 test('without a personal workspace, a team the person is in comes first', function () {

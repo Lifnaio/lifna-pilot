@@ -8,6 +8,8 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\User;
 use App\Services\Tasks\TaskAttention;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
@@ -18,7 +20,6 @@ class Dashboard
     public function __construct(
         private readonly SpendReport $spend,
         private readonly TaskAttention $attention,
-        private readonly DashboardLayout $layout,
     ) {}
 
     /** @return array<string, mixed> */
@@ -46,18 +47,15 @@ class Dashboard
         $spend = $canSeeSpend ? $this->spend->for($organisation, now()->startOfMonth(), now()) : null;
 
         $pickUp = $projects->isNotEmpty() && $user->can('createTask', $projects->first());
-        $available = array_keys(array_filter([
-            ...array_fill_keys(array_keys(DashboardLayout::CARDS), true),
-            'pick-up-next' => $pickUp,
-            'spend-chart' => $spend !== null,
-            'spend-by-project' => $spend !== null,
-        ]));
+        $others = $items->where('mine', false);
 
         return [
             'waiting' => $waiting->take(8),
             'waitingCount' => $waiting->count(),
-            'active' => $items->where('mine', false)->take(8)->groupBy(fn ($item) => $item['state']['group']),
-            'merged' => $tasks()->where('status', Task::STATUS_MERGED)->where('merged_at', '>=', now()->subDays(14))->latest('merged_at')->limit(5)->get(),
+            // Everything the person isn't holding: what Pilot is doing, and what sits with a teammate or on GitHub.
+            'working' => $others->where('state.group', TaskAttention::WORKING)->take(8)->values(),
+            'withOthers' => $others->whereIn('state.group', [TaskAttention::NEEDS_YOU, TaskAttention::IN_REVIEW])->take(8)->values(),
+            'recent' => $this->recent($tasks),
             'pullRequests' => $tasks()->notArchived()->where('status', Task::STATUS_PR_OPEN)->latest('updated_at')->limit(5)->get(),
             'stats' => [
                 'active' => $tasks()->notArchived()->whereNotIn('status', [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE])->count(),
@@ -72,27 +70,54 @@ class Dashboard
                 'projects' => $spend['projects']->take(5)->values(),
             ] : null,
             'setup' => $user->can('manageIntegrations', $organisation) ? $this->setup($organisation, $projects) : [],
-            'projects' => $projects->sortByDesc('updated_at')->take(5)->values(),
+            'hasRepositories' => $projects->isNotEmpty() && Project::whereIn('id', $projectIds)->whereHas('repositories')->exists(),
             'pickUp' => $pickUp,
-            'layout' => $this->layout->for($user, $available),
+            // A brand-new team sees only the setup list; a team already using Pilot keeps its tasks in view.
+            'firstRun' => ! Task::query()->whereIn('project_id', $projectIds)->exists(),
         ];
     }
 
-    /** @return list<array{label: string, done: bool, url: string}> */
-    private function setup(Organisation $organisation, Collection $projects): array
+    /**
+     * Merges and new pull requests from the last two weeks, newest first. Only tasks this person may see are in the
+     * query, so a task on a repository they can't read never shows up here.
+     *
+     * @param  callable(): Builder<Task>  $tasks
+     * @return Collection<int, array{icon: string, text: string, title: string, url: string, repository: string, at: CarbonInterface}>
+     */
+    private function recent(callable $tasks): Collection
     {
-        $first = $projects->first();
-        $steps = [
-            ['label' => 'Add an AI provider key', 'done' => $organisation->aiCredentials()->exists(), 'url' => route('settings.ai')],
-            [
-                'label' => 'Connect GitHub and add a repository',
-                'done' => $organisation->githubInstallations()->exists() && Project::whereIn('id', $projects->pluck('id'))->whereHas('repositories')->exists(),
-                'url' => route('repositories.add'),
-            ],
-            ['label' => 'Connect Jira (optional)', 'done' => $organisation->hasJiraSite(), 'url' => route('settings.jira')],
+        $since = now()->subDays(14);
+        $event = fn (Task $task, string $icon, string $text, $at) => [
+            'icon' => $icon, 'text' => $text, 'title' => $task->title, 'at' => $at,
+            'url' => route('projects.tasks.show', [$task->project_id, $task]),
+            'repository' => $task->repository?->shortName() ?? '',
         ];
 
-        // Once everything that matters is done, the checklist gets out of the way.
-        return collect($steps)->take(2)->every('done') ? [] : $steps;
+        $merged = $tasks()->with('repository')->where('status', Task::STATUS_MERGED)->where('merged_at', '>=', $since)->latest('merged_at')->limit(6)->get()
+            ->map(fn (Task $task) => $event($task, 'lucide:git-merge', 'Merged'.($task->pull_request_number ? " #{$task->pull_request_number}" : ''), $task->merged_at));
+        $opened = $tasks()->with('repository')->notArchived()->where('status', Task::STATUS_PR_OPEN)->where('updated_at', '>=', $since)->latest('updated_at')->limit(6)->get()
+            ->map(fn (Task $task) => $event($task, 'lucide:git-pull-request', 'Pull request'.($task->pull_request_number ? " #{$task->pull_request_number}" : '').' open for', $task->updated_at));
+
+        return $merged->concat($opened)->sortByDesc('at')->take(6)->values();
+    }
+
+    /**
+     * First-run steps, in order. Each opens the page that already does it, so there is no separate wizard.
+     *
+     * @return list<array{label: string, description: string, done: bool, url: string, action: string, optional: bool}>
+     */
+    private function setup(Organisation $organisation, Collection $projects): array
+    {
+        $repositories = $projects->isNotEmpty() && Project::whereIn('id', $projects->pluck('id'))->whereHas('repositories')->exists();
+        $steps = [
+            ['label' => 'Connect GitHub or GitLab', 'description' => 'Pilot works on the repositories your Git provider lets it reach.', 'done' => $organisation->githubInstallations()->exists() || $organisation->gitlabConnections()->exists(), 'url' => route('repositories.add'), 'action' => 'Connect', 'optional' => false],
+            ['label' => 'Add a repository', 'description' => 'Choose the first repository Pilot should work on.', 'done' => $repositories, 'url' => route('repositories.add'), 'action' => 'Add a repository', 'optional' => false],
+            ['label' => 'Add an AI provider key', 'description' => 'Pilot uses your own key to plan and write changes. It is stored encrypted and never shown again.', 'done' => $organisation->aiCredentials()->exists(), 'url' => route('settings.ai'), 'action' => 'Add a key', 'optional' => false],
+            ['label' => 'Connect Jira', 'description' => 'Optional. Lets Pilot pick up tickets and suggest updates to them.', 'done' => $organisation->hasJiraSite(), 'url' => route('settings.jira'), 'action' => 'Connect Jira', 'optional' => true],
+            ['label' => 'Invite your team', 'description' => 'Optional. People see tasks only on repositories they can access.', 'done' => $organisation->members()->count() > 1 || $organisation->invitations()->pending()->exists(), 'url' => route('members.index'), 'action' => 'Invite people', 'optional' => true],
+        ];
+
+        // Once the required steps are done, the list gets out of the way.
+        return collect($steps)->reject->optional->every('done') ? [] : $steps;
     }
 }

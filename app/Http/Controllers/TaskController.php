@@ -20,6 +20,7 @@ use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PlanReviewers;
 use App\Services\Tasks\PlanService;
 use App\Services\Tasks\PullRequestSync;
+use App\Services\Tasks\TaskActivity;
 use App\Services\Tasks\TaskAttention;
 use App\Services\Tasks\TaskCollaborators;
 use App\Services\Tasks\TaskLifecycle;
@@ -231,6 +232,7 @@ class TaskController extends Controller
             'canShare' => $this->collaborators->canShare($task, $request->user()),
             'messages' => $messages,
             'notes' => $notes,
+            'activity' => app(TaskActivity::class)->for($task, $request->user()),
             'noteNames' => User::whereIn('id', $notes->pluck('mentioned_user_ids')->flatten()->unique())->pluck('name', 'id')->all(),
             'pending' => $messages->contains(fn ($m) => $m->isPending()),
             'openQuestions' => $messages->last()?->hasOpenQuestions($messages) ? $messages->last() : null,

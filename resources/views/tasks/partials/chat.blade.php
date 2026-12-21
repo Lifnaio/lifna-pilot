@@ -34,9 +34,13 @@
     </x-task.message>
 
     @php($pendingNotes = $notes ?? collect())
+    @php($pendingActivity = collect($activity ?? []))
     @foreach ($messages as $message)
         @while ($pendingNotes->isNotEmpty() && $pendingNotes->first()->created_at->lte($message->created_at))
             @include('tasks.partials.note', ['note' => $pendingNotes->shift()])
+        @endwhile
+        @while ($pendingActivity->isNotEmpty() && $pendingActivity->first()['at']->lte($message->created_at))
+            @include('tasks.partials.activity-line', ['line' => $pendingActivity->shift()])
         @endwhile
         @if ($message->isFromGitHub())
             {{-- Pull request activity from GitHub folds to a line; the newest one, and a conflict that needs someone, stay open. --}}
@@ -152,6 +156,9 @@
     @endforeach
     @foreach ($pendingNotes as $note)
         @include('tasks.partials.note')
+    @endforeach
+    @foreach ($pendingActivity as $line)
+        @include('tasks.partials.activity-line')
     @endforeach
     @if (isset($repositoryRows) && ! $pending && $task->status === \App\Models\Task::STATUS_PR_OPEN && $task->hasFailingChecks())
         @include('tasks.partials.check-failing')

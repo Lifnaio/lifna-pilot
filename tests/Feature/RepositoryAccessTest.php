@@ -599,6 +599,8 @@ test('a plan can be sent for review only to an approver who can read every repos
     $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $shopOnly]))
         ->assertSee('With Sam Dev')->assertSee('reviewing the plan')->assertSee('Sam Dev can approve this version or ask for changes.');
 
+    $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $shopOnly]))->assertSee('Alex Owner asked you to review plan v1.');
+
     // Deciding the plan ends the request.
     $this->actingAs($sam)->post(route('projects.tasks.plans.approve', [$project, $shopOnly, $plan]));
     expect($shopOnly->fresh()->plan_reviewer_id)->toBeNull();
@@ -687,6 +689,17 @@ test('a fail needs a note, goes back to Pilot as the tester\'s message, and a pa
         ->and(app(TaskTesting::class)->readiness($task->fresh()))->toBeNull()
         ->and(AuditEvent::where('action', 'task.testing_passed')->exists())->toBeTrue();
     $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Passed by Sam Dev on bbbbbbb');
+});
+
+test('the conversation says who was asked to test and what they recorded, in each person\'s own words', function () {
+    [$alex, $sam, , $project, $task] = testingTeam();
+    $run = app(TaskTesting::class)->request($task, $alex, $sam);
+    $this->actingAs($sam)->post(route('projects.tasks.testing.record', [$project, $task, $run]), ['result' => 'passed']);
+
+    $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSeeInOrder(['You asked Sam Dev to test.', 'Sam Dev recorded a pass on aaaaaaa.']);
+    $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSeeInOrder(['Alex Owner asked you to test.', 'You recorded a pass on aaaaaaa.']);
 });
 
 test('a result for an older commit is refused, and only the person asked can record one', function () {

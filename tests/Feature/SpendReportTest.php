@@ -232,3 +232,29 @@ test('helpers the agent sent are priced as their own model, without counting as 
         ->and($task->tokensUsed())->toBe(3_000_000)
         ->and(round($task->estimatedCost(), 2))->toBe(4.6);
 });
+
+test('replies with no recorded cost get an explanation instead of an empty chart, and every figure is to the cent', function () {
+    [$user, , $project] = spendTeam();
+    $task = Task::factory()->for($project)->create(['created_by' => $user->id, 'title' => 'A task with a very long title that used to be cut short in the table']);
+    spendReply($task, 'claude-sonnet-5-5', 0, 0);
+
+    $html = $this->actingAs($user)->get(route('reports.spend'))->assertOk()
+        ->assertSee('data-spend-empty', false)
+        ->assertSee('No spend recorded in this period')
+        ->assertDontSee('data-chart="bar"', false)
+        ->assertDontSee('Highest day')
+        ->assertSee('A task with a very long title that used to be cut short in the table')
+        ->getContent();
+    expect($html)->not->toContain('max-w-0 truncate');
+
+    // A tiny cost reads "< $0.01", never four decimals beside two-decimal totals.
+    spendReply($task, 'claude-sonnet-5-5', 100, 0);
+    $this->get(route('reports.spend'))->assertSee('&lt; $0.01', false)->assertDontSee('$0.0003');
+});
+
+test('with no replies at all the chart says there was no usage', function () {
+    [$user] = spendTeam();
+
+    $this->actingAs($user)->get(route('reports.spend'))->assertOk()
+        ->assertSee('No AI usage in this period')->assertDontSee('Highest day');
+});

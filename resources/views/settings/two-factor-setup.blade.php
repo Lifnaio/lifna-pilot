@@ -1,4 +1,4 @@
-<x-layouts.app title="Set up two-factor authentication">
+<x-layouts.app title="Set up two-factor authentication" settings="security">
     <x-lifna::page-header title="Set up two-factor authentication"
         :subtitle="$requiredBy ? $requiredBy->name.' needs a code from your phone as well as your password. Finish this step to carry on.' : 'Add a code from your phone to your password, or GitHub, when you sign in.'"
         icon="lucide:shield-check" />

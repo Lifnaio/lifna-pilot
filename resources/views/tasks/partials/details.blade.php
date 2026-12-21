@@ -33,7 +33,7 @@
                     @endforeach
                     @php($helpers = $task->helperRuns()->get())
                     @if ($helpers->isNotEmpty())
-                        <p class="text-xs text-fg-muted" data-helper-spend>{{ trans_choice('{1} :count helper|[2,*] :count helpers', $helpers->count()) }} on {{ $helpers->first()->model }} ~{{ \App\Services\Reports\AiCurrency::format($helpers->sum(fn ($run) => $run->estimatedCost()), 4) }}</p>
+                        <p class="text-xs text-fg-muted" data-helper-spend>{{ trans_choice('{1} :count helper|[2,*] :count helpers', $helpers->count()) }} on {{ $helpers->first()->model }} ~{{ \App\Services\Reports\AiCurrency::estimate($helpers->sum(fn ($run) => $run->estimatedCost())) }}</p>
                     @endif
                     @if ($spend['stages'] !== [])
                         <p class="text-xs text-fg-muted">{{ number_format($spend['cache_rate'] * 100) }}% of the prompt was served from cache, which costs a fraction of the normal price.</p>

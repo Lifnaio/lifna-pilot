@@ -1,4 +1,4 @@
-<x-layouts.app title="Recovery codes">
+<x-layouts.app title="Recovery codes" settings="security">
     <x-lifna::page-header title="Save your recovery codes" subtitle="If you lose your phone, each code lets you sign in once. This is the only time they are shown."
         icon="lucide:life-buoy" />
 

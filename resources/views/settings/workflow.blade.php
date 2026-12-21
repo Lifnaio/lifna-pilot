@@ -6,7 +6,7 @@
     $check = 'mt-0.5 h-4 w-4 rounded-[4px] border-line-control bg-surface text-accent-fg focus:ring-accent';
     $radio = 'h-4 w-4 border-line-control bg-surface text-accent-fg focus:ring-accent';
 @endphp
-<x-layouts.app :title="$workflow->name.' workflow'" width="max-w-6xl">
+<x-layouts.app :title="$workflow->name.' workflow'" width="max-w-6xl" settings="workflows">
     <x-lifna::page-header :title="$workflow->name" icon="lucide:workflow"
         :breadcrumbs="[['label' => 'Workflows', 'url' => route('settings.workflows')], ['label' => $workflow->name]]">
         <x-slot:subtitle>

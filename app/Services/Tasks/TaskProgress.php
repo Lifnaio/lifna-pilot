@@ -65,6 +65,15 @@ class TaskProgress
             default => $this->step('review', 'Plan review', self::UPCOMING, null, null),
         };
 
+        // Investigation only: the approved findings are the outcome, so there is no build, pull request or merge to show.
+        if (! $this->workflows->settingsFor($task)->build && ! $task->hasOpenPullRequest()) {
+            $steps[] = $task->status === Task::STATUS_INVESTIGATED
+                ? $this->step('done', 'Findings delivered', self::DONE, 'Investigation only: no code was changed', $approved?->decided_at)
+                : $this->step('done', 'Findings delivered', self::UPCOMING, 'Investigation only: approving the findings finishes the task', null);
+
+            return $steps;
+        }
+
         $steps[] = $this->buildStep($task, $approved);
 
         $gitlab = $task->repository?->isGitLab() ?? false;

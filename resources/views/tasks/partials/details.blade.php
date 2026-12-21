@@ -1,9 +1,20 @@
 {{-- Everything about the task that isn't the conversation, as a short stack of cards: what state it is in first, then where the work lives. --}}
 <div class="space-y-3" data-task-details>
     @include('tasks.partials.progress')
-    @unless ($task->isTriage())
+    @php($investigation = ! $task->isTriage() && ! app(\App\Services\Workflows\WorkflowService::class)->settingsFor($task)->build && ! $task->hasOpenPullRequest())
+    @if ($investigation)
+        {{-- Investigation only: no branch, pull request or checks will ever appear, so none are shown as "not started". --}}
+        <x-task.details-card :title="$repositoryRows->count() > 1 ? 'Repositories' : 'Repository'" data-task-repositories data-investigation collapsible :open="false" summary="Investigation only">
+            <ul class="space-y-1.5 px-3.5 py-3 text-sm">
+                @foreach ($repositoryRows as $row)
+                    <li class="font-mono text-xs font-medium text-fg [overflow-wrap:anywhere]">{{ $row['repository']->full_name }}</li>
+                @endforeach
+                <li class="text-xs text-fg-muted">Pilot reads the code to report its findings. It never creates a branch or pull request in this workflow.</li>
+            </ul>
+        </x-task.details-card>
+    @elseif (! $task->isTriage())
         @include('tasks.partials.repositories')
-    @endunless
+    @endif
     @include('tasks.partials.preview')
     @include('tasks.partials.ticket')
     @include('tasks.partials.people')

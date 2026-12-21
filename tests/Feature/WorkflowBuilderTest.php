@@ -205,7 +205,16 @@ test('an investigation-only workflow ends at the approved plan: nothing is built
         ->and($task->messages()->count())->toBe(1);
     Bus::assertNotDispatched(ImplementApprovedPlan::class);
 
-    $this->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+    // Finished, with no branch, pull request or merge stage, and filed with completed work.
+    $fresh = $task->fresh();
+    expect($fresh->branch)->toBeNull()->and($fresh->pull_request_number)->toBeNull()
+        ->and(Task::query()->finishedWork()->pluck('id')->all())->toContain($task->id)
+        ->and(Task::query()->openWork()->pluck('id')->all())->not->toContain($task->id);
+    $page = $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee('Findings delivered')->assertSee('Investigation only');
+    $details = substr($page->getContent(), strpos($page->getContent(), 'data-task-details'));
+    expect($details)->not->toContain('Merged')->not->toContain('Merging stays')->not->toContain('No branch yet')->not->toContain('Building')->not->toContain('Hand to a tester');
+    $this->get(route('tasks.index', ['scope' => 'completed']))->assertSee($task->title);
+    $this->get(route('tasks.index', ['scope' => 'mine']))->assertDontSee('data-task-row>'.$task->title, false);
 });
 
 test('an investigation-only task never writes code, pushes or resolves conflicts, whatever asks for it', function () {

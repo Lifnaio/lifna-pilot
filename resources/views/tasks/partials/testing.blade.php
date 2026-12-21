@@ -1,0 +1,68 @@
+@php
+    $previewUrl = data_get($preview ?? null, 'environment.url');
+    $testSteps ??= null;
+    $testCandidates ??= collect();
+    $testingReady ??= null;
+    $afterMerge = $testingReady === 'after_merge';
+@endphp
+{{-- Testing inside Pilot, as designed: when the workflow's testing step is due, hand it to a tester or test it yourself;
+     the tester records a pass or a fail against the commit they tested. --}}
+@if ($openTest)
+    <x-task.decision kicker="Testing requested" :title="$afterMerge || $task->status === \App\Models\Task::STATUS_MERGED ? 'Test it on the live site' : 'Test it on the preview'"
+        :lead="($openTest->requester && ! $openTest->requester->is(auth()->user()) ? $openTest->requester->name.' asked you to test this. ' : '').'Record a pass, or a fail with a note saying what went wrong. A fail goes back to Pilot to fix.'"
+        id="testing" data-open-test="{{ $openTest->id }}">
+        @if ($previewUrl && ! ($task->status === \App\Models\Task::STATUS_MERGED))
+            <div><p class="text-xs text-fg-muted">Preview</p><a href="{{ $previewUrl }}" target="_blank" rel="noopener noreferrer" class="break-all font-mono text-sm text-accent-fg hover:underline">{{ preg_replace('#^https?://#', '', $previewUrl) }}</a></div>
+        @endif
+        @if ($testSteps)
+            <div><p class="text-xs text-fg-muted">Test steps</p><div class="whitespace-pre-line break-words text-fg">{{ $testSteps }}</div></div>
+        @endif
+        <p class="text-xs text-fg-muted">The result is recorded against {{ $openTest->commitLabel() }}.</p>
+        <form method="POST" action="{{ route('projects.tasks.testing.record', [$project, $task, $openTest]) }}" id="record-test" class="space-y-1.5">
+            @csrf
+            <label for="test-note" class="block text-xs font-medium text-fg">Note <span class="font-normal text-fg-muted">(needed for a fail)</span></label>
+            <textarea id="test-note" name="note" rows="2" maxlength="5000" class="block w-full rounded-control border-line-control bg-surface text-base text-fg shadow-surface focus:border-accent focus:ring-accent sm:text-sm">{{ old('note') }}</textarea>
+        </form>
+        <x-slot:actions>
+            <x-lifna::button type="submit" form="record-test" name="result" value="passed" icon="lucide:check" class="max-sm:h-10" data-test-pass>Record a pass</x-lifna::button>
+            <x-lifna::button type="submit" form="record-test" name="result" value="failed" variant="secondary" icon="lucide:x" class="max-sm:h-10" data-test-fail>Record a fail</x-lifna::button>
+        </x-slot:actions>
+    </x-task.decision>
+@elseif ($testingReady)
+    @php($allowed = $testCandidates->where('allowed', true))
+    <x-task.decision kicker="Ready for testing" :title="$afterMerge ? 'Test it on the live site' : 'Test it on the preview'"
+        :lead="($afterMerge ? 'Merged. This workflow tests after merging, so the task is done once testing passes.' : 'Every check passes. This workflow tests before merging.').' Test it yourself, or hand it to a tester.'"
+        id="testing" data-testing-ready="{{ $testingReady }}">
+        @if ($previewUrl && ! $afterMerge)
+            <div><p class="text-xs text-fg-muted">Preview</p><a href="{{ $previewUrl }}" target="_blank" rel="noopener noreferrer" class="break-all font-mono text-sm text-accent-fg hover:underline">{{ preg_replace('#^https?://#', '', $previewUrl) }}</a></div>
+        @endif
+        @if ($testSteps)
+            <div><p class="text-xs text-fg-muted">Test steps</p><div class="whitespace-pre-line break-words text-fg">{{ $testSteps }}</div></div>
+        @endif
+        {{-- Shown at once without scripts; with them it opens from Delegate testing, as designed. --}}
+        <form method="POST" action="{{ route('projects.tasks.testing.store', [$project, $task]) }}" class="space-y-2" id="testing-picker" data-testing-picker>
+            @csrf
+            <fieldset class="space-y-1.5">
+                <legend class="mb-1 text-xs font-medium text-fg">Who should test this?</legend>
+                @foreach ($testCandidates->reject(fn ($c) => $c['user']->is(auth()->user())) as $candidate)
+                    <label class="flex items-start gap-2.5 rounded-control border border-line px-3 py-2 {{ $candidate['allowed'] ? 'cursor-pointer hover:bg-subtle' : 'opacity-60' }}">
+                        <input type="radio" name="tester_id" value="{{ $candidate['user']->id }}" class="mt-0.5 border-line-control text-accent focus:ring-accent" @disabled(! $candidate['allowed']) required>
+                        <span class="min-w-0"><span class="block text-sm text-fg">{{ $candidate['user']->name }}</span><span class="block text-xs text-fg-muted">{{ $candidate['note'] }}</span></span>
+                    </label>
+                @endforeach
+            </fieldset>
+            <p class="text-xs text-fg-muted">They're emailed and see the task under Needs you.</p>
+            <div class="flex flex-wrap gap-2"><x-lifna::button size="sm" icon="lucide:send" class="max-sm:h-10">Ask to test</x-lifna::button><x-lifna::button type="button" size="sm" variant="ghost" class="max-sm:h-10" data-testing-cancel>Cancel</x-lifna::button></div>
+        </form>
+        <x-slot:actions>
+            <x-lifna::button type="button" icon="lucide:user-check" class="max-sm:h-10" aria-controls="testing-picker" aria-expanded="false" data-testing-delegate>Delegate testing</x-lifna::button>
+            @if ($allowed->contains(fn ($c) => $c['user']->is(auth()->user())))
+                <form method="POST" action="{{ route('projects.tasks.testing.store', [$project, $task]) }}">
+                    @csrf
+                    <input type="hidden" name="tester_id" value="{{ auth()->id() }}">
+                    <x-lifna::button variant="secondary" icon="lucide:flask-conical" class="max-sm:h-10" data-test-myself>I'll test it myself</x-lifna::button>
+                </form>
+            @endif
+        </x-slot:actions>
+    </x-task.decision>
+@endif

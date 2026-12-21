@@ -115,7 +115,7 @@ test('the agent\'s test steps are kept apart from the plan and shown with it for
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
-        ->assertSee('How to test it')
+        ->assertSee('Test steps for a tester')
         ->assertSee('Check the VAT line shows 20%.');
 });
 

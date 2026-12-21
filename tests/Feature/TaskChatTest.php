@@ -18,6 +18,7 @@ use App\Services\Logs\LogRedactor;
 use App\Services\Tasks\AgentReplier;
 use App\Services\Tasks\RepositoryContext;
 use App\Services\Tasks\RepositoryTools;
+use App\Services\Tasks\TaskStopper;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -307,7 +308,7 @@ test('the chat box sends on Enter through its Send button, and an empty message 
         // lifna-ui's composer, which Pilot's script sends on Enter through its Send button.
         ->assertSee('data-chat-composer', false)
         ->assertSee('data-lifna-composer-send', false)
-        ->assertSee('Enter to send, Shift+Enter for a new line');
+        ->assertSee('lucide:send', false);
 
     $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => '   '])
         ->assertSessionHasErrors('body');
@@ -569,9 +570,9 @@ test('a tagged plan in a reply becomes plan v1 waiting for approval', function (
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('Plan v1')
-        ->assertSee('Waiting for approval')
+        ->assertSee('Awaiting approval')
         ->assertSee('Approve plan')
-        ->assertSee('Plan ready for review');
+        ->assertSee('plan to review');
 });
 
 test('approving a plan records who approved which version', function () {
@@ -1134,7 +1135,8 @@ test('the progress panel follows a task from planning to an open pull request', 
     $task = Task::sole();
 
     $this->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSeeInOrder(['id="task-progress"', 'Waiting on you', 'data-lifecycle', 'Plan', 'Implement', 'Feedback', 'Done', 'The agent has questions. Reply to carry on.', 'data-workflow-steps', 'Plan review', 'Building', 'Pull request', 'UAT sign-off', 'Merged'], false);
+        ->assertSeeInOrder(['id="task-progress"', 'data-lifecycle', 'Plan', 'Implement', 'Awaiting feedback', 'Done', 'data-workflow-steps', 'Plan review', 'Building', 'Pull request', 'Testing', 'Merged', 'data-outstanding', 'The agent has questions. Reply to carry on.'], false)
+        ->assertSee('Waiting on you');
 });
 
 test('the progress panel shows a plan waiting for review, then the revision', function () {
@@ -1175,7 +1177,7 @@ test('a change that stopped part way shows as failed with Try again, instead of 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('Building failed')
         ->assertSee('Pilot stopped before the change was finished. Try again.')
-        ->assertSee('Needs a retry');
+        ->assertSee('build failed, try again');
 
     expect($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
 
@@ -2709,4 +2711,54 @@ test('the agent is told to look up Composer-installed code rather than give up',
         ->and($first['system'][0]['text'])->toContain('Don\'t give up or guess because such code is missing from the repository')
         ->and(toolResults($sent, 1)[0]['content'])->toContain('modules/order/commerce_order.permissions.yml:3: reassign commerce_order:')
         ->and(Task::sole()->messages()->sole()->body)->toContain('Searched the code once.');
+});
+
+test('stopping Pilot while it writes pushes nothing, says who stopped it, and Try again starts afresh', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    [$choose, $write] = implementationReplies();
+
+    // The stop arrives while the agent is still writing, as it would from another request.
+    $stack = HandlerStack::create(new MockHandler([$choose, function () use ($user, $task, $write) {
+        app(TaskStopper::class)->stop($task->fresh(), $user);
+
+        return $write;
+    }]));
+    app()->instance(AnthropicChat::class, new AnthropicChat(new Client(['handler' => $stack])));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]))->assertRedirect();
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($task->fresh()->status)->toBe(Task::STATUS_APPROVED)
+        ->and($task->fresh()->pull_request_number)->toBeNull()
+        ->and($last->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($last->error)->toContain('Stopped by '.$user->name)
+        // What the agent used before the stop is still counted.
+        ->and($last->input_tokens)->toBeGreaterThan(0)
+        ->and(AuditEvent::where('action', 'task.stopped')->where('subject_id', $task->id)->exists())->toBeTrue();
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/git/refs') || str_ends_with($r->url(), '/pulls'));
+
+    fakeClaude(...implementationReplies());
+    $this->post(route('projects.tasks.retry', [$project, $task]))->assertRedirect();
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
+});
+
+test('Stop shows in the composer only while Pilot writes, and only people on the task can press it', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-composer-stop', false);
+
+    $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-composer-stop', false)->assertSee(route('projects.tasks.stop', [$project, $task]), false);
+
+    $stranger = User::factory()->create();
+    $other = Organisation::factory()->create();
+    $other->members()->attach($stranger->id, ['role' => OrganisationRole::Owner]);
+    $this->actingAs($stranger)->post(route('projects.tasks.stop', [$project, $task]))->assertNotFound();
+    expect($task->fresh()->status)->toBe(Task::STATUS_IMPLEMENTING);
+
+    $this->actingAs($user)->post(route('projects.tasks.stop', [$project, $task]))->assertSessionHas('status');
+    expect($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
+    // A second press finds nothing running.
+    $this->post(route('projects.tasks.stop', [$project, $task]))->assertSessionHas('error');
 });

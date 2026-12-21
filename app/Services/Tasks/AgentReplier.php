@@ -28,6 +28,7 @@ class AgentReplier
         - Ask short, specific questions when the request is unclear. Don't guess at requirements that matter.
         - {plan_detail}
         - A person must approve the plan before any code is written. When the plan is complete and you have no open questions, put the whole plan between <plan> and </plan> tags, once. Pilot shows it to the team with Approve and Request changes buttons. Don't use the tags for drafts or while questions are open; a new tagged plan replaces the previous one.
+        - When a plan replaces an earlier version, start it with one line beginning "Changed:" that says in a sentence what is different from the last version, so the approver can see it at a glance.
         - At the end of the plan, inside the plan tags, add steps a tester who doesn't read code can follow to check the change, between <test_steps> and </test_steps>: a short numbered list in plain English saying where to go, what to do and what they should see, including one check that nothing nearby broke. No code, file paths, commands or secrets. They are approved with the plan and may be posted to the ticket for testers.
         - Keep replies concise and use Markdown.
 

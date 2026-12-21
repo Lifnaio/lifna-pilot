@@ -40,6 +40,9 @@ class TaskAttention
         $followUp = $task->hasOpenPullRequest();
 
         return match (true) {
+            // Someone asked to test holds the task until they record a result; forUser() tells everyone else who it is with.
+            $task->tester_id !== null && in_array($task->status, [Task::STATUS_PR_OPEN, Task::STATUS_MERGED], true) => $this->state(self::NEEDS_YOU, 'testing', 'Test it on the preview', 'lucide:flask-conical'),
+            $task->awaitsTestingAfterMerge() => $this->state(self::NEEDS_YOU, 'test_ready', 'Merged, ready for testing', 'lucide:flask-conical'),
             $task->status === Task::STATUS_MERGED => $this->state(self::DONE, 'merged', 'Merged', 'lucide:git-merge'),
             $task->status === Task::STATUS_PR_CLOSED => $this->state(self::DONE, 'closed', 'Closed without merging', 'lucide:git-pull-request-closed'),
             $task->status === Task::STATUS_COMMENT_POSTED => $this->state(self::DONE, 'posted', 'Comment posted', 'lucide:circle-check'),
@@ -93,6 +96,15 @@ class TaskAttention
 
             if (in_array($state['reason'], self::SOMEONE_ELSES, true) && ($holder = $task->ticketHolder($user)) !== null) {
                 $state = $this->state(self::IN_REVIEW, 'someone_else', $task->ticket_in_uat ? "In UAT with {$holder}" : "With {$holder}", 'lucide:user-round');
+            }
+
+            // A plan someone was asked to review is theirs; for everyone else it is with them, though approvers may still approve.
+            if ($state['reason'] === 'plan' && $task->plan_reviewer_id !== null && $task->plan_reviewer_id !== $user->id) {
+                $state = $this->state(self::IN_REVIEW, 'someone_else', 'With '.($task->planReviewer?->name ?? 'a reviewer').' · reviewing the plan', 'lucide:user-round');
+            }
+
+            if ($state['reason'] === 'testing' && $task->tester_id !== $user->id) {
+                $state = $this->state(self::IN_REVIEW, 'someone_else', 'With '.($task->tester?->name ?? 'a tester').' · testing', 'lucide:user-round');
             }
 
             $mine = $state['group'] === self::NEEDS_YOU && $this->canAct($user, $task, $state['reason'], $abilities);

@@ -7,13 +7,16 @@ export function initTaskWorkspace() {
     if (!thread) return;
 
     initDetails();
+    initPlanCard();
+    initTesting();
     initMentionButton();
     initKeyboard();
 
     // Open on what needs a decision; otherwise on the newest message, as a chat does.
     if (!location.hash) {
         const decision = thread.querySelector('#questions[data-question-card], [data-plan-status="proposed"] [data-plan-actions], [data-jira-comment="proposed"]');
-        if (decision) (decision.closest('[data-plan]') ?? decision).scrollIntoView({ block: 'start' });
+        // Scrolls the conversation only: scrollIntoView would also scroll the page and hide the task header.
+        if (decision) thread.scrollTop += (decision.closest('[data-plan]') ?? decision).getBoundingClientRect().top - thread.getBoundingClientRect().top - 16;
         else thread.scrollTop = thread.scrollHeight;
     }
 }
@@ -27,6 +30,13 @@ function initDetails() {
         toggle.setAttribute('aria-expanded', String(!closed));
     };
     apply(document.documentElement.hasAttribute('data-details-closed'));
+
+    // The panel's own close button, beside its title, does the same as the toggle in the task header.
+    document.querySelector('[data-details-close]')?.addEventListener('click', () => {
+        apply(true);
+        try { localStorage.setItem(DETAILS_KEY, 'closed'); } catch { /* private mode */ }
+        toggle.focus();
+    });
 
     toggle.addEventListener('click', () => {
         const closed = !document.documentElement.hasAttribute('data-details-closed');
@@ -79,4 +89,50 @@ function initKeyboard() {
 
     viewport.addEventListener('resize', update);
     update();
+}
+
+// The plan card: a version switcher that shows one version at a time, and Request changes or Ask someone to review
+// opening their small form in place of the buttons, as designed. Without JavaScript every version stays readable in
+// the thread and the forms are plain forms.
+// Delegate testing opens the tester picker in the card; Cancel closes it and gives focus back.
+function initTesting() {
+    document.addEventListener('click', (event) => {
+        const open = event.target.closest('[data-testing-delegate]');
+        const cancel = event.target.closest('[data-testing-cancel]');
+        if (!open && !cancel) return;
+        const card = (open ?? cancel).closest('[data-testing-ready]');
+        const picker = card?.querySelector('[data-testing-picker]');
+        if (!picker) return;
+        const opening = Boolean(open) && !picker.hasAttribute('data-open');
+        picker.toggleAttribute('data-open', opening);
+        card.querySelector('[data-testing-delegate]')?.setAttribute('aria-expanded', String(opening));
+        if (opening) picker.querySelector('input:not([disabled])')?.focus();
+        else card.querySelector('[data-testing-delegate]')?.focus();
+    });
+}
+
+function initPlanCard() {
+    // Delegated, because the chat (and the plan card in it) is replaced each time it refreshes.
+    document.addEventListener('click', (event) => {
+        const card = event.target.closest('[data-plan-card]');
+        if (!card) return;
+        const show = event.target.closest('[data-plan-show]');
+        if (show) {
+            card.querySelectorAll('[data-plan-version]').forEach((panel) => { panel.hidden = panel.dataset.planVersion !== show.dataset.planShow; });
+            const latest = card.querySelector('[data-plan-version]:last-of-type')?.dataset.planVersion;
+            card.querySelector('[data-plan-actions]')?.toggleAttribute('hidden', show.dataset.planShow !== latest);
+            card.querySelector(`[data-plan-version="${show.dataset.planShow}"] [data-plan-show="${show.dataset.planShow}"]`)?.focus();
+            return;
+        }
+
+        const mode = event.target.closest('[data-plan-mode]');
+        if (!mode) return;
+        const want = mode.dataset.planMode;
+        card.querySelectorAll('[data-plan-panel]').forEach((panel) => { panel.hidden = panel.dataset.planPanel !== want; });
+        const buttons = card.querySelector('[data-plan-buttons]');
+        if (buttons) buttons.hidden = want !== '';
+        card.querySelectorAll('[data-plan-buttons] [data-plan-mode]').forEach((b) => b.setAttribute('aria-expanded', String(b.dataset.planMode === want)));
+        const panel = card.querySelector(`[data-plan-panel="${want}"]`);
+        (panel?.querySelector('textarea, input:not([disabled])') ?? (want === '' ? card.querySelector(`[data-plan-buttons] [data-plan-mode]`) : null))?.focus();
+    });
 }

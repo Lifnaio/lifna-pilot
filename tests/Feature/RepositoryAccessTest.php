@@ -7,17 +7,22 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
+use App\Models\TaskTestRun;
 use App\Models\User;
+use App\Notifications\PlanReviewRequestedNotification;
 use App\Notifications\TaskAccessRequestedNotification;
 use App\Notifications\TaskNeedsYouNotification;
 use App\Notifications\TaskReviewRestrictedNotification;
 use App\Notifications\TaskSharedNotification;
+use App\Notifications\TestingRequestedNotification;
 use App\Services\OrganisationService;
 use App\Services\Reports\SpendReport;
 use App\Services\Repositories\RepositoryAccess;
 use App\Services\Tasks\AttentionEmails;
 use App\Services\Tasks\TaskAttention;
 use App\Services\Tasks\TaskCollaborators;
+use App\Services\Tasks\TaskLifecycle;
+use App\Services\Tasks\TaskTesting;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -192,7 +197,7 @@ test('someone invited to a task they can\'t open sees only who invited them, and
     $task->update(['external_key' => 'PIL-431']);
 
     // The person adding them is told before they try, and the invitation email names nothing.
-    $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Sam Dev (no access to every repository)');
+    $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))->assertSeeInOrder(['data-add-person', 'Sam Dev', 'No access to every repository'], false);
     $this->post(route('projects.tasks.collaborators.store', [$project, $task]), ['user_id' => $sam->id])
         ->assertSessionHas('status', fn (string $status) => str_contains($status, 'GitHub says they can\'t read every repository'));
 
@@ -562,4 +567,188 @@ test('background work sees every task, and the viewer never carries over from a 
         ->and(ProjectRepository::pluck('full_name')->all())->toBe(['acme/shop'])
         ->and(RepositoryAccess::unrestricted(fn () => Task::count()))->toBe(1);
     RepositoryAccess::actAs(null);
+});
+
+test('a plan can be sent for review only to an approver who can read every repository, who is then asked and emailed', function () {
+    [$alex, $sam, , $organisation, $project, $shop, $payments] = accessTeam();
+    $organisation->members()->updateExistingPivot($sam->id, ['approves_plans' => true]);
+    Notification::fake();
+    $both = accessTask($project, $shop, $alex, 'Split the invoice', [$payments]);
+    $plan = $both->plans()->create(['version' => 1, 'body' => "Summary.\n\n## Steps\n1. One", 'status' => 'proposed', 'task_message_id' => $both->messages()->create(['role' => 'assistant', 'status' => 'complete', 'body' => 'Here is a plan.'])->id]);
+
+    // Sam can't read payments: offered, but greyed with the reason, and refused on the server.
+    $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $both]))
+        ->assertSee('Who should review plan v1?')->assertSee('No access to acme/payments');
+    $this->post(route('projects.tasks.plans.reviewer', [$project, $both, $plan]), ['reviewer_id' => $sam->id])->assertSessionHas('error');
+    expect($both->fresh()->plan_reviewer_id)->toBeNull();
+
+    $shopOnly = accessTask($project, $shop, $alex, 'Fix the basket');
+    $plan = $shopOnly->plans()->create(['version' => 1, 'body' => 'Summary.', 'status' => 'proposed', 'task_message_id' => $shopOnly->messages()->create(['role' => 'assistant', 'status' => 'complete', 'body' => 'Here is a plan.'])->id]);
+    $this->post(route('projects.tasks.plans.reviewer', [$project, $shopOnly, $plan]), ['reviewer_id' => $sam->id])->assertSessionHas('status');
+
+    expect($shopOnly->fresh()->plan_reviewer_id)->toBe($sam->id)
+        ->and($shopOnly->collaborators()->whereKey($sam->id)->exists())->toBeTrue()
+        ->and(AuditEvent::where('action', 'task.plan_review_requested')->sole()->metadata)->toMatchArray(['reviewer_id' => $sam->id, 'version' => 1]);
+    Notification::assertSentTo($sam, PlanReviewRequestedNotification::class);
+
+    // It needs Sam now; for Alex it is with Sam, though Alex may still approve it.
+    $samView = app(TaskAttention::class)->forUser($sam, collect([$shopOnly->fresh()->load('planReviewer')]))->first();
+    $alexView = app(TaskAttention::class)->forUser($alex, collect([$shopOnly->fresh()->load('planReviewer')]))->first();
+    expect($samView['mine'])->toBeTrue()->and($samView['state']['label'])->toBe('Plan to review')
+        ->and($alexView['mine'])->toBeFalse()->and($alexView['state']['label'])->toBe('With Sam Dev · reviewing the plan');
+    $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $shopOnly]))
+        ->assertSee('With Sam Dev')->assertSee('reviewing the plan')->assertSee('Sam Dev can approve this version or ask for changes.');
+
+    // Deciding the plan ends the request.
+    $this->actingAs($sam)->post(route('projects.tasks.plans.approve', [$project, $shopOnly, $plan]));
+    expect($shopOnly->fresh()->plan_reviewer_id)->toBeNull();
+});
+
+test('a plan reviewer from another team is refused like a stranger', function () {
+    [$alex, , , , $project, $shop] = accessTeam();
+    [$otherAlex] = accessTeam();
+    $task = accessTask($project, $shop, $alex, 'Fix the basket');
+    $plan = $task->plans()->create(['version' => 1, 'body' => 'Summary.', 'status' => 'proposed']);
+
+    $this->actingAs($alex)->post(route('projects.tasks.plans.reviewer', [$project, $task, $plan]), ['reviewer_id' => $otherAlex->id])
+        ->assertSessionHas('error', 'That person can\'t approve plans on this team.');
+    expect($task->fresh()->plan_reviewer_id)->toBeNull();
+});
+
+// Testing inside Pilot (UAT): testers are checked against every repository before they are asked.
+
+/** A team with an open, green pull request: Alex owns it, Sam is an approver who can read acme/shop. */
+function testingTeam(): array
+{
+    [$alex, $sam, $riley, $organisation, $project, $shop, $payments] = accessTeam();
+    DB::table('organisation_user')->where('organisation_id', $organisation->id)->where('user_id', $sam->id)->update(['approves_plans' => true]);
+    $task = accessTask($project, $shop, $alex, 'Show VAT at checkout');
+    $task->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7, 'branch' => 'pilot/vat', 'checks_state' => Task::CHECKS_PASSING, 'checks_sha' => str_repeat('a', 40)]);
+
+    return [$alex, $sam, $riley, $project, $task->fresh(), $shop, $payments];
+}
+
+function attentionFor(User $user, Task $task): array
+{
+    return app(TaskAttention::class)->forUser($user, collect([$task->fresh()]))->first();
+}
+
+test('a green pull request is offered for testing, and handing it to an approver emails them, audits it and makes it theirs', function () {
+    Notification::fake();
+    [$alex, $sam, $riley, $project, $task] = testingTeam();
+
+    $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()
+        ->assertSee('data-testing-ready="before_merge"', false)
+        ->assertSee('Test it on the preview')
+        ->assertSeeInOrder(['Riley Unlinked', 'Not an approver on this team', 'Sam Dev'], false);
+
+    $this->post(route('projects.tasks.testing.store', [$project, $task]), ['tester_id' => $sam->id])
+        ->assertSessionHas('status', 'Sam Dev has been asked to test it. They\'ve been emailed.');
+
+    $run = TaskTestRun::sole();
+    expect($task->fresh()->tester_id)->toBe($sam->id)
+        ->and($run->commits)->toBe(['acme/shop' => str_repeat('a', 40)])
+        ->and(AuditEvent::where('action', 'task.testing_requested')->where('subject_id', $task->id)->exists())->toBeTrue()
+        ->and($task->fresh()->collaborators()->whereKey($sam->id)->exists())->toBeTrue()
+        ->and(attentionFor($sam, $task)['state']['label'])->toBe('Test it on the preview')
+        ->and(attentionFor($sam, $task)['mine'])->toBeTrue()
+        ->and(attentionFor($alex, $task)['state']['label'])->toBe('With Sam Dev · testing');
+    Notification::assertSentTo($sam, TestingRequestedNotification::class);
+
+    $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('data-open-test="'.$run->id.'"', false)
+        ->assertSee('The result is recorded against aaaaaaa.');
+    // Nobody else is offered the same test twice.
+    $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-testing-ready', false);
+});
+
+test('a fail needs a note, goes back to Pilot as the tester\'s message, and a pass is recorded against the commit', function () {
+    [$alex, $sam, , $project, $task] = testingTeam();
+    $run = app(TaskTesting::class)->request($task, $alex, $sam);
+
+    $this->actingAs($sam)->post(route('projects.tasks.testing.record', [$project, $task, $run]), ['result' => 'failed', 'note' => ' '])
+        ->assertSessionHas('error', 'Say what went wrong, so Pilot knows what to fix.');
+    expect($run->fresh()->status)->toBe(TaskTestRun::STATUS_REQUESTED);
+
+    $this->post(route('projects.tasks.testing.record', [$project, $task, $run]), ['result' => 'failed', 'note' => 'VAT shows twice on the receipt.'])
+        ->assertSessionHas('status');
+    expect($run->fresh()->status)->toBe(TaskTestRun::STATUS_FAILED)
+        ->and($task->fresh()->tester_id)->toBeNull()
+        ->and($task->messages()->where('user_id', $sam->id)->value('body'))->toBe("Testing failed on aaaaaaa.\n\nVAT shows twice on the receipt.")
+        ->and(AuditEvent::where('action', 'task.testing_failed')->exists())->toBeTrue();
+
+    // The fixed commit is tested again and passes.
+    $task->update(['checks_sha' => str_repeat('b', 40)]);
+    $again = app(TaskTesting::class)->request($task->fresh(), $alex, $sam);
+    $this->post(route('projects.tasks.testing.record', [$project, $task, $again]), ['result' => 'passed'])->assertSessionHas('status');
+
+    expect($task->fresh()->testing_passed_at)->not->toBeNull()
+        ->and(app(TaskTesting::class)->readiness($task->fresh()))->toBeNull()
+        ->and(AuditEvent::where('action', 'task.testing_passed')->exists())->toBeTrue();
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Passed by Sam Dev on bbbbbbb');
+});
+
+test('a result for an older commit is refused, and only the person asked can record one', function () {
+    [$alex, $sam, , $project, $task] = testingTeam();
+    $run = app(TaskTesting::class)->request($task, $alex, $sam);
+
+    $this->actingAs($alex)->post(route('projects.tasks.testing.record', [$project, $task, $run]), ['result' => 'passed'])
+        ->assertSessionHas('error', 'Only the person asked to test can record the result.');
+
+    $task->update(['checks_sha' => str_repeat('c', 40)]);
+    $this->actingAs($sam)->post(route('projects.tasks.testing.record', [$project, $task, $run]), ['result' => 'passed'])
+        ->assertSessionHas('error', fn (string $error) => str_contains($error, 'newer commit'));
+    expect($run->fresh()->status)->toBe(TaskTestRun::STATUS_OUTDATED)
+        ->and($task->fresh()->tester_id)->toBeNull()
+        ->and($task->fresh()->testing_passed_at)->toBeNull();
+});
+
+test('someone who can\'t read every repository on the task, or isn\'t on the team, can\'t be asked to test it', function () {
+    [$alex, $sam, , $project, $task, , $payments] = testingTeam();
+    DB::table('task_repositories')->insert(['task_id' => $task->id, 'project_repository_id' => $payments->id, 'primary' => false, 'created_at' => now(), 'updated_at' => now()]);
+
+    $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))->assertSee('No access to acme/payments');
+    $this->post(route('projects.tasks.testing.store', [$project, $task]), ['tester_id' => $sam->id])
+        ->assertSessionHas('error', fn (string $error) => str_contains($error, 'No access to acme/payments'));
+
+    $stranger = User::factory()->create();
+    Organisation::factory()->create()->members()->attach($stranger->id, ['role' => OrganisationRole::Owner]);
+    $this->post(route('projects.tasks.testing.store', [$project, $task]), ['tester_id' => $stranger->id])
+        ->assertSessionHas('error', 'That person can\'t sign off testing on this team.');
+    // Nor can someone from another team hand it out.
+    $this->actingAs($stranger)->post(route('projects.tasks.testing.store', [$project, $task]), ['tester_id' => $stranger->id])->assertNotFound();
+
+    expect(TaskTestRun::count())->toBe(0);
+});
+
+test('a workflow that tests after merging keeps the merged task open until testing passes', function () {
+    [$alex, $sam, , $project, $task] = testingTeam();
+    $workflow = app(WorkflowService::class)->createFromTemplate($project->organisation, $alex, 'Test after merge', 'uat-after');
+    $task->update(['workflow_version_id' => $workflow->latestVersion()->first()->id, 'status' => Task::STATUS_MERGED, 'merged_at' => now()]);
+    $task = $task->fresh();
+
+    expect(app(TaskLifecycle::class)->stateOf($task))->toBe(TaskLifecycle::FEEDBACK)
+        ->and(attentionFor($alex, $task)['state']['label'])->toBe('Merged, ready for testing');
+    $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('data-testing-ready="after_merge"', false)
+        ->assertSee('Test it on the live site');
+
+    $this->post(route('projects.tasks.testing.store', [$project, $task]), ['tester_id' => $alex->id])->assertSessionHas('status');
+    $this->post(route('projects.tasks.testing.record', [$project, $task, TaskTestRun::sole()]), ['result' => 'passed']);
+
+    expect(app(TaskLifecycle::class)->stateOf($task->fresh()))->toBe(TaskLifecycle::DONE)
+        ->and(attentionFor($alex, $task)['state']['label'])->toBe('Merged');
+});
+
+test('a failing check shows in the conversation as a decision, with Fix with Pilot and the logs', function () {
+    [$alex, , , $project, $task] = testingTeam();
+    $task->update(['checks_state' => Task::CHECKS_FAILING, 'checks_failing' => 'tests', 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
+
+    $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('data-check-failing', false)
+        ->assertSee('tests is failing')
+        ->assertSee('https://github.com/acme/shop/pull/7/checks', false)
+        // Nothing to test while a check fails.
+        ->assertDontSee('data-testing-ready', false);
 });

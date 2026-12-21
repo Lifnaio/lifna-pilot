@@ -16,7 +16,7 @@
         <form method="POST" action="{{ route('projects.tasks.store', $project) }}" class="space-y-5">
             @csrf
             <div>
-                <x-lifna::label for="description">What needs doing?</x-lifna::label>
+                <x-lifna::label for="description">What do you want to achieve?</x-lifna::label>
                 <textarea id="description" name="description" rows="7" required maxlength="20000" autofocus
                     placeholder="Describe the change, the bug or the question. The agent will ask about anything that's unclear before it plans."
                     @class([
@@ -52,7 +52,7 @@
                 </span>
             </label>
             <div class="flex items-center gap-2">
-                <x-lifna::button icon="lucide:sparkles">Start task</x-lifna::button>
+                <x-lifna::button icon="lucide:sparkles">Start planning</x-lifna::button>
                 <x-lifna::button variant="ghost" :href="route('projects.show', $project)">Cancel</x-lifna::button>
                 @if ($repositories->isNotEmpty())
                     <a href="{{ route('projects.tickets', $project) }}" class="ml-auto inline-flex items-center gap-1.5 text-sm font-medium text-accent-fg hover:underline">

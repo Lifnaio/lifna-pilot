@@ -28,6 +28,11 @@ class TaskLifecycle
 
     public function stateOf(Task $task): string
     {
+        // Merged, but its workflow tests after merging: the task waits on the tester before it is done.
+        if ($task->awaitsTestingAfterMerge()) {
+            return self::FEEDBACK;
+        }
+
         return match ($task->status) {
             Task::STATUS_MERGED, Task::STATUS_PR_CLOSED, Task::STATUS_COMMENT_POSTED, Task::STATUS_INVESTIGATED => self::DONE,
             Task::STATUS_PR_OPEN, Task::STATUS_COMMENT_READY => self::FEEDBACK,
@@ -46,7 +51,7 @@ class TaskLifecycle
     {
         $keys = array_keys(self::LABELS);
         $at = array_search($this->stateOf($task), $keys, true);
-        $finished = in_array($task->status, [Task::STATUS_MERGED, ...Task::DONE_WITHOUT_CHANGE], true);
+        $finished = in_array($task->status, [Task::STATUS_MERGED, ...Task::DONE_WITHOUT_CHANGE], true) && ! $task->awaitsTestingAfterMerge();
 
         return array_map(fn (string $key, int $i) => [
             'key' => $key,

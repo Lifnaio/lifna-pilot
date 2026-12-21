@@ -40,7 +40,7 @@ test('the owner adds a teammate, who is emailed and shown on the task', function
 
     $this->actingAs($people['priya'])->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
-        ->assertSee('Working on it too')
+        ->assertSee('On the task')
         ->assertSee('Take yourself off this task');
 });
 
@@ -213,7 +213,7 @@ test('someone who leaves the team drops off the task', function () {
     $project->organisation->members()->detach($people['priya']->id);
 
     expect($task->involves($people['priya']))->toBeFalse();
-    $this->actingAs($people['sam'])->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('Working on it too');
+    $this->actingAs($people['sam'])->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('On the task');
 });
 
 test('shared tasks are marked in the sidebar, on the project page and on the overview', function () {
@@ -257,13 +257,13 @@ test('people can be added from beside Send in the chat box, landing back at the 
     expect($task->involves($people['priya']))->toBeTrue();
 });
 
-test('the composer keeps to one calm row: icon buttons, a short hint and Send, with people in Task details', function () {
+test('the composer keeps to one calm row: icon buttons, the model and Send, with people in Task details', function () {
     [$project, $task, $people] = sharedTaskTeam();
     $task->collaborators()->attach($people['rae']->id);
 
     $page = $this->actingAs($people['sam'])->get(route('projects.tasks.show', [$project, $task]))->assertOk();
 
-    $page->assertSeeInOrder(['data-lifna-composer-bar', '<span class="sr-only">Attach screenshots</span>', '<span class="sr-only">Add person</span>', 'Enter to send, Shift+Enter for a new line', 'Send', 'id="task-people"', 'Sam', 'Rae'], false)
+    $page->assertSeeInOrder(['data-lifna-composer-bar', '<span class="sr-only">Add a screenshot</span>', '<span class="sr-only">Add person</span>', 'Send', 'id="task-people"', 'Sam', 'Rae'], false)
         ->assertDontSee('Paste or drop screenshots here.')
         ->assertDontSee('data-composer-people', false);
 });

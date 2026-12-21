@@ -27,7 +27,7 @@
             <form method="POST" action="{{ route('tasks.store') }}" class="space-y-5" data-start-task>
                 @csrf
                 <div>
-                    <x-lifna::label for="description">What needs doing?</x-lifna::label>
+                    <x-lifna::label for="description">What do you want to achieve?</x-lifna::label>
                     <x-lifna::textarea id="description" name="description" rows="7" required maxlength="20000" autofocus
                         placeholder="Describe the change, the bug or the question."
                         :error="$errors->get('description')">{{ old('description') }}</x-lifna::textarea>
@@ -88,7 +88,7 @@
                     </span>
                 </label>
                 <div class="flex flex-wrap items-center gap-2">
-                    <x-lifna::button icon="lucide:arrow-right">Start task</x-lifna::button>
+                    <x-lifna::button icon="lucide:arrow-right">Start planning</x-lifna::button>
                     <x-lifna::button variant="ghost" :href="url()->previous() !== url()->current() ? url()->previous() : route('dashboard')">Cancel</x-lifna::button>
                 </div>
             </form>

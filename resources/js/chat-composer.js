@@ -30,6 +30,7 @@ export function initChatComposer(root = document) {
         const maxImages = Number(form.dataset.maxImages);
         const maxBytes = Number(form.dataset.maxBytes);
         let files = [];
+        let syncSend = () => {};
 
         const say = (message) => {
             if (!error && !message) return;
@@ -73,6 +74,7 @@ export function initChatComposer(root = document) {
             // Kept out of the area while there is nothing to show, so it hides itself.
             if (files.length) slot.append(previews);
             else previews.remove();
+            syncSend();
         };
 
         const add = (incoming) => {
@@ -142,8 +144,24 @@ export function initChatComposer(root = document) {
             showSending(form, body.value, files);
         });
 
+        // As designed, Send can't be pressed with nothing to send, and while Pilot writes a change an empty box offers
+        // Stop in Send's place. Without scripts both stay, and the server checks.
+        const send = form.querySelector('[data-lifna-composer-send]');
+        const stop = form.querySelector('[data-composer-stop]');
+        syncSend = () => {
+            const empty = !body.value.trim() && !files.length;
+            if (send && !('sending' in form.dataset)) send.disabled = empty;
+            if (stop && send) {
+                // A class, not the hidden attribute: the buttons' own display class would win over it.
+                stop.classList.toggle('hidden', !empty);
+                send.classList.toggle('hidden', empty);
+            }
+        };
+        syncSend();
+
         body.addEventListener('input', () => {
             if (body.value.trim() && error?.textContent === EMPTY) say('');
+            syncSend();
         });
 
         // Coming back with the browser's Back button restores the page as it was, mid-send. The shared

@@ -195,7 +195,7 @@ test('a review on Pilot\'s pull request comes into the chat and the agent drafts
         ->and(AuditEvent::where('action', 'task.pull_request_feedback')->value('metadata'))->toMatchArray(['pull_request' => 7, 'kind' => 'review']);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSee('Follow-up plan ready')
+        ->assertSee('follow-up plan to review')
         ->assertSee('a follow-up plan is waiting for approval')
         ->assertSee('Approve and add to #7')
         ->assertSee('data-github-activity', false);
@@ -334,7 +334,7 @@ test('failed checks on the latest commit are fixed on the same pull request with
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], 'approved by Pilot, to fix failing checks'));
     Http::assertNotSent(fn ($r) => str_contains($r->url(), '/merge'));
 
-    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Approved by Pilot, to fix failing checks');
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('by Pilot, to fix failing checks');
 });
 
 test('when the workflow leaves reviews to people, Pilot shows them but doesn\'t answer', function () {
@@ -1028,7 +1028,7 @@ test('Fix and push from an approver plans the change and pushes it to the pull r
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], 'approved by Sam with Fix and push'));
     Http::assertNotSent(fn ($r) => str_contains($r->url(), '/merge'));
 
-    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-fix-and-push-message', false)->assertSee('Approved by Sam with Fix and push');
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-fix-and-push-message', false)->assertSee('by Sam with Fix and push');
 });
 
 test('a message that says push but is sent normally still needs the plan approved', function () {

@@ -144,6 +144,9 @@ class PlanImplementer
                 ? $this->implement($task, $plan, $progress, $usage).$this->lockNote
                 : $this->implementEach($task, $legs, $plan, $progress, $usage);
             $progress->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => $summary, ...$usage])->save();
+        } catch (ImplementationStopped) {
+            // The stop has already written the message and moved the task; only the spend so far is added.
+            $progress->refresh()->fill($usage)->save();
         } catch (PlanImplementationFailed $e) {
             $progress->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => $e->getMessage(), 'body' => $e->explanation, ...$usage])->save();
             $task->update(['status' => Task::STATUS_APPROVED]);
@@ -154,6 +157,13 @@ class PlanImplementer
         }
 
         $task->touch();
+    }
+
+    private function stopIfAsked(TaskMessage $progress): void
+    {
+        if (TaskStopper::wasStopped($progress)) {
+            throw new ImplementationStopped('Stopped.');
+        }
     }
 
     /**
@@ -195,6 +205,8 @@ class PlanImplementer
             } catch (NothingToChange $e) {
                 $leg->leg->update(['implemented_plan_id' => $plan->id, 'status' => $leg->leg->status ?? TaskRepository::STATUS_UNCHANGED]);
                 $parts[] = "**{$name}**\n\nNothing to change here for this plan.";
+            } catch (ImplementationStopped $e) {
+                throw $e;
             } catch (PlanImplementationFailed $e) {
                 throw new PlanImplementationFailed("In {$name}: ".$e->getMessage().($changed > 0 ? ' The repositories before it are done, and trying again carries on from this one.' : ''), $e->explanation);
             }
@@ -415,6 +427,9 @@ class PlanImplementer
         if ($files === []) {
             throw new NothingToChange('The agent made no file changes. Reply in the chat to adjust the plan, or try again.', $this->explanation((string) ($result['note'] ?? '')));
         }
+
+        // The last moment a stop can be kept: after this, commits and pull requests are pushed.
+        $this->stopIfAsked($progress);
 
         // GitLab has to be told which files are new, including any the plan named that weren't read above.
         $missing = array_values(array_filter(array_keys($files), fn ($path) => $original($path) === null));

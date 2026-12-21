@@ -26,6 +26,13 @@ html[data-keyboard] .pilot-workspace-main .sticky {
 }
 
 @media (min-width: 64em) {
+    /* The details column scrolls inside itself beside the conversation, so the page never scrolls under the header. */
+    .pilot-workspace .pilot-details {
+        position: sticky;
+        top: 3.5rem;
+        height: calc(var(--pilot-vh, 100dvh) - 3.5rem);
+    }
+
     /* The details column can be closed on wide screens; the choice is remembered in this browser. */
     html[data-details-closed] .pilot-details {
         display: none;
@@ -91,3 +98,12 @@ html[data-keyboard] .pilot-workspace-main .sticky {
 @layer components {
     [data-lifecycle] > li { min-width: max-content; }
 }
+
+/* The tester picker opens from Delegate testing when scripts run; without them it shows, and the button that opens it doesn't. */
+html[data-js] [data-testing-picker]:not([data-open]) { display: none; }
+html:not([data-js]) [data-testing-delegate] { display: none; }
+/* With the picker closed and nothing else in the card body, the body's divider and padding go too. */
+html[data-js] [data-decision] > div:has(> [data-testing-picker]:only-child:not([data-open])) { display: none; }
+/* Fix and push is a third action on phones: the model menu keeps a readable width and the actions take their own row. */
+form[data-chat-composer] [data-chat-model] { min-width: 4.75rem; }
+form[data-chat-composer]:has([data-fix-and-push]) [data-lifna-composer-bar] { flex-wrap: wrap; }

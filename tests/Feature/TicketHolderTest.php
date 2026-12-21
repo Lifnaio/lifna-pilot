@@ -132,7 +132,7 @@ test('the sidebar flags a ticket in UAT with someone else and keeps it out of Ne
         ->and(substr_count($page->getContent(), 'data-with-someone-else'))->toBe(2);
 });
 
-test('tasks held elsewhere fold into a closed no-action group that doesn\'t use up the visible slots', function () {
+test('tasks waiting on other people share the open With someone else group, as designed', function () {
     [$chris, , $project] = holderTeam();
     foreach (range(1, 8) as $n) {
         holderTask($project, $chris, ['title' => "Needs a look {$n}", 'external_id' => "SHOP-{$n}"]);
@@ -149,11 +149,11 @@ test('tasks held elsewhere fold into a closed no-action group that doesn\'t use 
     $sidebar = substr($html, strpos($html, 'data-sidebar-tasks'), strpos($html, 'data-sidebar-secondary') - strpos($html, 'data-sidebar-tasks'));
     [$list, $folder] = explode('data-task-group="others"', $sidebar, 2);
 
-    // All eight active tasks stay in the list, the three in UAT sit inside the folder, and it starts closed.
-    expect(substr_count($list, '>Needs a look '))->toBe(8)
+    // Pull requests in review and tickets in UAT are both with someone else; every one is listed and the group is open.
+    expect(substr_count($folder, '>Needs a look '))->toBe(8)
         ->and(substr_count($list, '>Testing '))->toBe(0)
         ->and(substr_count($folder, '>Testing '))->toBe(3)
-        ->and(preg_match('/data-task-group="others"\s+open/', $html))->toBe(0);
+        ->and(preg_match('/data-task-group="others"\s+open/', $html))->toBe(1);
 });
 
 test('the folder opens when you are on one of its tasks, and says who has each ticket', function () {
@@ -195,7 +195,7 @@ test('the task page reads the ticket and shows the UAT step and who has it', fun
         ->assertSee('In UAT with Alex McClune')
         // Only the sidebar says who has it: a badge on the progress card crowded long names.
         ->assertDontSee('data-ticket-holder', false)
-        ->assertDontSee('Coming soon to Pilot');
+        ->assertDontSee('Ready for testing on the preview');
 
     $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
@@ -213,7 +213,7 @@ test('a slow or broken Jira never stops the task page loading', function () {
 
     $this->actingAs($chris)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
-        ->assertSee('Coming soon to Pilot')
+        ->assertDontSee('Jira status:')
         ->assertDontSee('In UAT with Alex McClune');
 });
 

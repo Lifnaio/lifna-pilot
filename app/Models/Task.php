@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'title', 'description', 'source', 'mode', 'chat_model', 'live_site', 'external_id', 'external_url', 'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'open_pull_requests', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since'])]
+#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'plan_reviewer_id', 'tester_id', 'title', 'description', 'source', 'mode', 'chat_model', 'live_site', 'external_id', 'external_url', 'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'open_pull_requests', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'testing_passed_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -244,7 +244,7 @@ class Task extends Model
     protected function casts(): array
     {
         return [
-            'merged_at' => 'datetime', 'archived_at' => 'datetime', 'planned_ahead_at' => 'datetime', 'picked_up_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime',
+            'merged_at' => 'datetime', 'testing_passed_at' => 'datetime', 'archived_at' => 'datetime', 'planned_ahead_at' => 'datetime', 'picked_up_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime',
             'pull_request_reviews' => 'array', 'attention_since' => 'datetime', 'jira_comments_since' => 'datetime',
             'ticket_in_uat' => 'boolean', 'ticket_checked_at' => 'datetime',
             'live_site' => 'boolean', 'pull_request_draft' => 'boolean',
@@ -341,6 +341,43 @@ class Task extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** @return BelongsTo<User, $this> The teammate asked to review the plan waiting for approval, if anyone. */
+    public function planReviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'plan_reviewer_id');
+    }
+
+    /** Whoever is asked to test the task now, until they record a result. */
+    public function tester(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'tester_id');
+    }
+
+    public function testRuns(): HasMany
+    {
+        return $this->hasMany(TaskTestRun::class)->latest('id');
+    }
+
+    /**
+     * A workflow that tests after merging keeps the task open until testing passes. Tasks without a pinned
+     * workflow version started before workflows and test before merge, as the default does.
+     */
+    public function testsAfterMerge(): bool
+    {
+        if ($this->workflow_version_id === null || ! ($version = $this->workflowVersion)) {
+            return false;
+        }
+        $settings = $version->settings();
+
+        return $settings->uat && ! $settings->uatBeforeMerge;
+    }
+
+    /** Merged, but its workflow still wants testing to pass before the task is done. */
+    public function awaitsTestingAfterMerge(): bool
+    {
+        return $this->status === self::STATUS_MERGED && $this->testing_passed_at === null && $this->testsAfterMerge();
     }
 
     /**

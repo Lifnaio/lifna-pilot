@@ -5,9 +5,18 @@
 
     <div class="space-y-6">
         <p class="max-w-3xl text-sm text-fg-muted">
-            A workflow is the path a task takes from the request to a merged pull request. Repositories follow the team default unless their settings pick another.
-            New tasks follow the workflow as it is when they're picked up, so changing it never moves the goalposts on work already under way.
+            A workflow sets the steps, decisions and approval gates inside Pilot's four states. Every task is pinned to the workflow version it started on, so changing a workflow never moves the goalposts on work already under way.
         </p>
+
+        {{-- As designed in the workflow library: the order in which a task gets its workflow. --}}
+        <section class="rounded-card border border-line bg-surface px-4 py-3.5 shadow-surface sm:px-5" aria-labelledby="which-heading" data-workflow-precedence>
+            <h2 id="which-heading" class="text-sm font-semibold text-fg">Which workflow a task uses</h2>
+            <ol class="mt-2 list-decimal space-y-1 pl-5 text-sm text-fg-muted">
+                <li><span class="font-medium text-fg">Team default.</span> {{ $workflows->firstWhere('is_default', true)?->name ?? 'Standard' }}, unless something below says otherwise.</li>
+                <li><span class="font-medium text-fg">Repository default.</span> A repository can name its own workflow in its settings, and the plan approvals it asks for become the least any task there may use.</li>
+                <li><span class="font-medium text-fg">Task choice, when it starts.</span> Pilot suggests the main repository's workflow. Another can be picked, but never one with fewer plan approvals than a repository on the task requires.</li>
+            </ol>
+        </section>
 
         <section aria-labelledby="library-heading" class="space-y-3" data-workflow-library>
             <h2 id="library-heading" class="text-sm font-semibold text-fg">Your workflows</h2>
@@ -81,6 +90,32 @@
                 </x-lifna::card>
             @endforeach
         </section>
+
+        {{-- Each repository's workflow and the plan approvals it requires of any task there (A47). --}}
+        @php($allRepositories = $workflows->flatMap(fn ($w) => ($w->is_default ? $defaultRepositories->merge($w->repositories) : $w->repositories)->map(fn ($r) => ['repository' => $r, 'workflow' => $w]))->sortBy(fn ($row) => $row['repository']->full_name)->values())
+        @if ($allRepositories->isNotEmpty())
+            <section class="space-y-2" data-repository-policies>
+                <h2 id="policies-heading" class="text-sm font-semibold text-fg">Repository defaults and required approvals</h2>
+                <div class="overflow-x-auto rounded-card border border-line bg-surface shadow-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40" tabindex="0" role="region" aria-labelledby="policies-heading">
+                    <table class="w-full min-w-[32rem] text-left text-sm">
+                        <thead class="border-b border-line text-xs text-fg-muted">
+                            <tr><th scope="col" class="px-4 py-2 font-medium">Repository</th><th scope="col" class="px-4 py-2 font-medium">Default workflow</th><th scope="col" class="px-4 py-2 font-medium">Plan approvals required</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-line">
+                            @foreach ($allRepositories as $row)
+                                @php($required = ($row['workflow']->latestVersion?->settings() ?? new \App\Services\Workflows\WorkflowSettings)->planApprovals)
+                                <tr>
+                                    <td class="px-4 py-2 font-mono text-xs text-fg">{{ $row['repository']->full_name }}</td>
+                                    <td class="px-4 py-2 text-fg">{{ $row['workflow']->is_default && $row['repository']->workflow_id === null ? 'Team default ('.$row['workflow']->name.')' : $row['workflow']->name }}</td>
+                                    <td class="px-4 py-2 text-fg">{{ $required === 1 ? 'One' : ($required === 2 ? 'Two, from different people' : 'Three, from different people') }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+                <p class="text-xs text-fg-muted">A task that works on several repositories meets the strictest of them. Pilot checks this again on the server when the task starts.</p>
+            </section>
+        @endif
 
         @if ($canManage)
             <x-lifna::card :level="2" title="Add a workflow" subtitle="Start from a template and change any step afterwards. Templates only set options: plan approval and merging always stay with people." data-workflow-templates>

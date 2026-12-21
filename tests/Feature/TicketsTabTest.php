@@ -303,7 +303,7 @@ test('New task opens the tickets tab when the project has a repository, with wri
 
     $this->get(route('projects.tasks.create', [$project, 'write' => 1]))
         ->assertOk()
-        ->assertSee('What needs doing?')
+        ->assertSee('What do you want to achieve?')
         ->assertSee('Pick up a ticket instead');
 });
 
@@ -313,7 +313,7 @@ test('New task keeps the form for a project with no repository, since there is n
 
     $this->actingAs($user)->get(route('projects.tasks.create', $project))
         ->assertOk()
-        ->assertSee('What needs doing?')
+        ->assertSee('What do you want to achieve?')
         ->assertDontSee('Pick up a ticket instead');
 });
 

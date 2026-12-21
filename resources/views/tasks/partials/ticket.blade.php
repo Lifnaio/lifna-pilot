@@ -1,12 +1,9 @@
 {{-- The ticket and its own status, kept apart from Pilot's state: the two can differ, and neither overwrites the other. --}}
-<x-lifna::card padding="p-4" data-task-ticket>
-    <div class="flex items-center justify-between gap-2">
-        <h3 class="text-sm font-semibold text-fg">{{ $task->external_url ? 'Ticket' : 'Source' }}</h3>
-        @if ($task->ticket_status)
-            <x-lifna::badge tone="neutral" data-ticket-status>{{ $task->ticket_status }}</x-lifna::badge>
-        @endif
-    </div>
-    <dl class="mt-2 space-y-3 text-sm">
+<x-task.details-card :title="$task->external_url ? 'Ticket' : 'Source'" data-task-ticket>
+    @if ($task->ticket_status)
+        <x-slot:verdict><x-lifna::badge tone="neutral" data-ticket-status>{{ $task->ticket_status }}</x-lifna::badge></x-slot:verdict>
+    @endif
+    <dl class="space-y-3 px-3.5 py-2.5 text-sm">
         <div>
             <dt class="sr-only">Source</dt>
             <dd class="text-fg">
@@ -18,6 +15,9 @@
             </dd>
             @if ($task->ticket_assignee)
                 <dd class="mt-0.5 text-xs text-fg-muted">Assigned to {{ $task->ticket_assignee }}{{ $task->ticket_in_uat ? ', in UAT' : '' }}</dd>
+            @endif
+            @if ($task->external_url)
+                <dd class="mt-1 text-xs text-fg-muted">The ticket keeps its own state. Pilot only suggests updates.</dd>
             @endif
         </div>
         @if ($ticketSuggestions->isNotEmpty())
@@ -74,4 +74,4 @@
             </div>
         @endif
     </dl>
-</x-lifna::card>
+</x-task.details-card>

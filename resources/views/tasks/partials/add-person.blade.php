@@ -19,7 +19,7 @@
                         <x-avatar :user="$candidate" class="h-7 w-7 rounded-full bg-subtle text-xs font-semibold text-fg-muted" aria-hidden="true" />
                         <span class="min-w-0 flex-1">
                             <span class="block truncate text-fg">{{ $candidate->name }}</span>
-                            <span class="block text-xs text-fg-muted">{{ $candidate->membership->role->label() }}</span>
+                            <span class="block text-xs text-fg-muted">{{ $candidate->membership->role->label() }}{{ ($restrictedCandidates ?? collect())->contains($candidate->id) ? ' · No access to every repository' : '' }}</span>
                         </span>
                         <iconify-icon icon="lucide:plus" class="text-fg-subtle"></iconify-icon>
                     </button>
@@ -27,6 +27,6 @@
             @endforeach
         </ul>
         <p class="hidden px-2 py-2 text-sm text-fg-muted" data-add-person-none>Nobody by that name.</p>
-        <p class="border-t border-line px-2 pt-2 text-xs text-fg-muted">They get an email and can chat and answer questions here.</p>
+        <p class="border-t border-line px-2 pt-2 text-xs text-fg-muted">They get an email and can chat and answer questions here.{{ ($restrictedCandidates ?? collect())->isNotEmpty() ? ' Anyone without access to every repository sees only that you invited them until GitHub gives them access.' : '' }}</p>
     </div>
 </details>

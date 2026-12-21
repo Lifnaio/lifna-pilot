@@ -5,7 +5,9 @@
     $pullRequestName = ($task->repository?->isGitLab() ? 'merge request !' : 'pull request #').$task->pull_request_number;
 @endphp
 @if ($preview['state'] !== PreviewFinder::NOT_LINKED && ! $task->isTriage())
-    <x-lifna::card title="Preview site" :subtitle="$preview['site'] && $preview['site'] !== $preview['provider'] ? 'On '.$preview['provider'].' · '.$preview['site'] : 'On '.$preview['provider']" data-preview-state="{{ $preview['state'] }}">
+    <x-task.details-card title="Preview" data-preview-state="{{ $preview['state'] }}">
+        <div class="px-3.5 py-2.5 text-sm">
+        <p class="mb-2 text-xs text-fg-muted">{{ $preview['site'] && $preview['site'] !== $preview['provider'] ? 'On '.$preview['provider'].' · '.$preview['site'] : 'On '.$preview['provider'] }}</p>
         @if ($preview['state'] === PreviewFinder::FOUND)
             @php
                 [$tone, $label] = $preview['waiting_for'] ? ['neutral', 'Not built yet'] : match ($environment->status) {
@@ -65,13 +67,14 @@
         @elseif ($preview['waiting_for'])
             @include('tasks.partials.preview-waiting')
         @elseif ($preview['state'] === PreviewFinder::WAITING)
-            <p class="text-sm text-fg-muted">The preview appears here once Pilot opens a pull request and {{ $preview['provider'] }} builds it.</p>
+            <p class="text-xs text-fg-muted">The preview appears here once Pilot opens a pull request and {{ $preview['provider'] }} builds it.</p>
         @elseif ($preview['state'] === PreviewFinder::NOT_FOUND)
-            <p class="text-sm text-fg-muted">{{ $preview['site'] ?? $preview['provider'] }} has no environment for this pull request or branch yet. {{ $preview['provider'] }} builds one when the pull request opens, if the group is set up to build pull requests.</p>
+            <p class="text-xs text-fg-muted">{{ $preview['site'] ?? $preview['provider'] }} has no environment for this pull request or branch yet. {{ $preview['provider'] }} builds one when the pull request opens, if the group is set up to build pull requests.</p>
         @elseif ($preview['state'] === PreviewFinder::NOT_CONNECTED)
-            <p class="text-sm text-fg-muted">{{ $preview['provider'] }} isn't connected for this team any more, so Pilot can't look up the preview.</p>
+            <p class="text-xs text-fg-muted">{{ $preview['provider'] }} isn't connected for this team any more, so Pilot can't look up the preview.</p>
         @else
-            <p class="text-sm text-fg-muted">Pilot couldn't reach {{ $preview['provider'] }} just now. Reload the page to try again.</p>
+            <p class="text-xs text-fg-muted">Pilot couldn't reach {{ $preview['provider'] }} just now. Reload the page to try again.</p>
         @endif
-    </x-lifna::card>
+        </div>
+    </x-task.details-card>
 @endif

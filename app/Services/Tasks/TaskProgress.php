@@ -6,6 +6,7 @@ use App\Models\JiraComment;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
+use App\Models\TaskTestRun;
 use App\Models\User;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Support\Carbon;
@@ -113,9 +114,7 @@ class TaskProgress
         };
 
         $workflow = $this->workflows->settingsFor($task);
-        $uat = $task->ticket_in_uat && $task->status !== Task::STATUS_PR_CLOSED
-            ? $this->step('uat', 'In UAT', self::CURRENT, $this->uatDetail($task), null)
-            : $this->step('uat', 'UAT sign-off', self::UPCOMING, 'Coming soon to Pilot', null);
+        $uat = $this->testingStep($task, $workflow->uatBeforeMerge);
         $merge = $task->status === Task::STATUS_MERGED
             ? $this->step('done', 'Merged', self::DONE, 'Done', $task->merged_at)
             : $this->step('done', 'Merged', self::UPCOMING, 'Merging stays with people in GitHub', null);
@@ -205,6 +204,24 @@ class TaskProgress
         }
 
         return $this->step('build', 'Building', self::UPCOMING, null, null);
+    }
+
+    /** Testing inside Pilot when someone has been asked, else the Jira UAT status the team follows, else what comes next. */
+    private function testingStep(Task $task, bool $beforeMerge): array
+    {
+        $run = $task->relationLoaded('testRuns') ? $task->testRuns->first() : $task->testRuns()->with('tester:id,name')->first();
+        $label = 'Testing';
+
+        return match (true) {
+            $task->tester_id !== null && $run?->status === TaskTestRun::STATUS_REQUESTED => $this->step('uat', $label, self::CURRENT, 'With '.($run->tester?->name ?? 'a tester').' on '.$run->commitLabel(), $run->created_at),
+            $task->testing_passed_at !== null && $run?->status === TaskTestRun::STATUS_PASSED => $this->step('uat', $label, self::DONE, 'Passed by '.($run->tester?->name ?? 'a tester').' on '.$run->commitLabel(), $run->recorded_at),
+            $run?->status === TaskTestRun::STATUS_FAILED && $task->status !== Task::STATUS_MERGED || $run?->status === TaskTestRun::STATUS_FAILED && $task->awaitsTestingAfterMerge() => $this->step('uat', $label, self::CURRENT, 'Failed for '.($run->tester?->name ?? 'a tester').'. Back with Pilot to fix', $run->recorded_at),
+            $task->ticket_in_uat && $task->status !== Task::STATUS_PR_CLOSED => $this->step('uat', 'In UAT', self::CURRENT, $this->uatDetail($task), null),
+            $task->awaitsTestingAfterMerge() => $this->step('uat', $label, self::WAITING, 'Merged. Ready for testing on the live site', null),
+            $beforeMerge && $task->status === Task::STATUS_PR_OPEN && ! $task->hasFailingChecks() => $this->step('uat', $label, self::CURRENT, 'Ready for testing on the preview', null),
+            $beforeMerge && $task->status === Task::STATUS_MERGED => $this->step('uat', $label, self::DONE, 'Merged without a test recorded in Pilot', null),
+            default => $this->step('uat', $label, self::UPCOMING, $beforeMerge ? 'Before merging, on the preview' : 'After merging', null),
+        };
     }
 
     private function uatDetail(Task $task): string

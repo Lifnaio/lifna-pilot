@@ -42,6 +42,7 @@ use App\Http\Controllers\RepositoryLogsController;
 use App\Http\Controllers\RepositoryNotesController;
 use App\Http\Controllers\RepositorySecurityController;
 use App\Http\Controllers\RepositorySettingsController;
+use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SiteWatchController;
 use App\Http\Controllers\SpendReportController;
 use App\Http\Controllers\SupportRequestController;
@@ -114,7 +115,11 @@ Route::middleware('auth')->group(function () {
     Route::post('/teams', [TeamController::class, 'store'])->name('teams.store');
 
     // Name, email and password are saved by Fortify's own routes; see FortifyServiceProvider.
+    Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
     Route::get('/settings/account', [AccountController::class, 'show'])->name('settings.account');
+    Route::get('/settings/security', [AccountController::class, 'security'])->name('settings.security');
+    Route::get('/settings/notifications', [AccountController::class, 'notifications'])->name('settings.notifications');
+    Route::get('/settings/integrations', [SettingsController::class, 'integrations'])->name('settings.integrations');
     Route::put('/settings/account/emails', [AccountController::class, 'updateEmails'])->name('settings.account.emails');
     Route::post('/settings/account/github', [AccountGitHubController::class, 'start'])->middleware('verified')->name('settings.account.github');
     Route::get('/settings/account/github/callback', [AccountGitHubController::class, 'callback'])->middleware('verified')->name('settings.account.github.callback');

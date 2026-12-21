@@ -289,7 +289,7 @@ test('work that was already waiting a day when Pilot first looks isn\'t emailed'
 test('people choose each kind of email from their settings', function () {
     [$user] = attentionTeam();
 
-    $this->actingAs($user)->get(route('settings.account'))->assertOk()
+    $this->actingAs($user)->get(route('settings.notifications'))->assertOk()
         ->assertSee('Tasks that need me')->assertSee('Review requests')->assertSee('Testing requests')->assertSee('Failures on my tasks')
         ->assertSee('never the same news twice');
 

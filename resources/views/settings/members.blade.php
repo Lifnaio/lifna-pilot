@@ -1,8 +1,7 @@
 @php($canManage = $myRole?->canManageMembers() && ! $organisation->personal)
-<x-layouts.app title="Members">
-    <x-lifna::page-header title="Members" :subtitle="$organisation->name" icon="lucide:users" />
+<x-settings-page current="members" title="Members" :subtitle="$organisation->name">
 
-    <div class="max-w-3xl space-y-6">
+    <div class="space-y-6">
         @if ($organisation->personal)
             <x-lifna::alert tone="info" title="This is your personal workspace">
                 Only you can see it. To work with other people, create a team.
@@ -211,4 +210,4 @@
             </x-lifna::card>
         @endunless
     </div>
-</x-layouts.app>
+</x-settings-page>

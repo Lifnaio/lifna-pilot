@@ -1,7 +1,6 @@
-<x-layouts.app title="Logs">
-    <x-lifna::page-header title="Logs" :subtitle="$organisation->name" icon="lucide:scroll-text" />
+<x-settings-page current="integrations" title="Logs" :subtitle="$organisation->name">
 
-    <div class="max-w-2xl space-y-6">
+    <div class="space-y-6">
         @foreach ($providers as $key => $provider)
             @php($connection = $connections->get($key))
             <x-lifna::card :level="2" :title="$provider->name()" subtitle="The agent can search a live site's errors while it plans a ticket, so it can find the cause of a bug. Pilot only searches; it never changes anything in your account.">
@@ -71,4 +70,4 @@
             </x-lifna::card>
         @endforeach
     </div>
-</x-layouts.app>
+</x-settings-page>

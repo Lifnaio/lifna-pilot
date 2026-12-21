@@ -136,7 +136,7 @@ test('a person can change their password, stays signed in, and the password is n
 
     $this->actingAs($user)->get(route('settings.account'))->assertOk();
     $this->put(route('user-password.update'), ['current_password' => 'password', 'password' => 'a-new-long-password', 'password_confirmation' => 'a-new-long-password'])
-        ->assertRedirect(route('settings.account'))
+        ->assertRedirect(route('settings.security'))
         ->assertSessionHas('status');
 
     expect(Hash::check('a-new-long-password', $user->fresh()->password))->toBeTrue();

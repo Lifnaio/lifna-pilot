@@ -1,7 +1,6 @@
-<x-layouts.app title="Jira">
-    <x-lifna::page-header title="Jira" :subtitle="$organisation->name" icon="lucide:ticket" />
+<x-settings-page current="integrations" title="Jira" :subtitle="$organisation->name">
 
-    <div class="max-w-2xl space-y-6">
+    <div class="space-y-6">
         @if ($error)
             <x-lifna::alert tone="danger">{{ $error }}</x-lifna::alert>
         @endif
@@ -135,4 +134,4 @@
             @endif
         @endunless
     </div>
-</x-layouts.app>
+</x-settings-page>

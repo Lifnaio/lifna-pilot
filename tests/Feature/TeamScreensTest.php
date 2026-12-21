@@ -50,7 +50,7 @@ test('the sidebar offers a new team and the members page', function () {
 
     $this->actingAs($viewer)->get('/projects')
         ->assertSee(route('teams.create'))
-        ->assertSee(route('members.index'));
+        ->assertSee(route('settings.index'));
 });
 
 test('every member can see the member list, but only managers get controls', function () {

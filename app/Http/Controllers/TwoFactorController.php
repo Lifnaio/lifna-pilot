@@ -26,7 +26,7 @@ class TwoFactorController extends Controller
         $user = $request->user();
 
         if ($user->hasEnabledTwoFactorAuthentication()) {
-            return redirect()->route('settings.account');
+            return redirect()->route('settings.security');
         }
 
         // Only makes a secret when there isn't one waiting, so reloading the page keeps the same QR code.
@@ -45,7 +45,7 @@ class TwoFactorController extends Controller
         $validated = $request->validate(['code' => ['required', 'string', 'max:20']]);
 
         if ($user->hasEnabledTwoFactorAuthentication()) {
-            return redirect()->route('settings.account');
+            return redirect()->route('settings.security');
         }
 
         try {
@@ -64,7 +64,7 @@ class TwoFactorController extends Controller
         $user = $request->user();
 
         if (! $request->session()->get(self::SHOW_CODES) || ! $user->hasEnabledTwoFactorAuthentication()) {
-            return redirect()->route('settings.account');
+            return redirect()->route('settings.security');
         }
 
         return view('settings.two-factor-recovery-codes', ['codes' => $user->recoveryCodes()]);
@@ -101,6 +101,6 @@ class TwoFactorController extends Controller
                 ->with('status', 'Your old authenticator was removed. Scan the new code to finish.');
         }
 
-        return redirect()->route('settings.account')->with('status', 'Two-factor authentication is off.');
+        return redirect()->route('settings.security')->with('status', 'Two-factor authentication is off.');
     }
 }

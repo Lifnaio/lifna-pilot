@@ -1,0 +1,62 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Services\CurrentOrganisation;
+use App\Services\GitHub\GitHubApp;
+use App\Services\GitLab\GitLabClient;
+use App\Services\Hosting\HostingProviders;
+use App\Services\Logs\LogProviders;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\Request;
+
+/** The Settings index (the phone's way in) and the Integrations overview. */
+class SettingsController extends Controller
+{
+    public function index(): View
+    {
+        return view('settings.index');
+    }
+
+    /**
+     * Every service Pilot can connect to for this team, with whether it is set up. Read-only: each
+     * row links to the page that manages it, and only for people allowed to.
+     */
+    public function integrations(Request $request, CurrentOrganisation $current, GitHubApp $github, GitLabClient $gitlab, HostingProviders $hosting, LogProviders $logs): View
+    {
+        $organisation = $current->for($request->user());
+        abort_unless($organisation, 404);
+        $admin = $request->user()->can('manageIntegrations', $organisation);
+
+        $installations = $organisation->githubInstallations()->pluck('account_login');
+        $code = [];
+        if ($github->isConfigured()) {
+            $code[] = ['lucide:github', 'GitHub', $installations->isEmpty() ? 'Install the Lifna Pilot app on your GitHub organisation' : 'Lifna Pilot app installed on '.$installations->join(', ', ' and '),
+                $installations->isEmpty() ? 'neutral' : 'success', $installations->isEmpty() ? 'Not set up' : 'Connected', route('repositories.add')];
+        }
+        if ($gitlab->hosts() !== []) {
+            $mine = $organisation->gitlabConnections()->where('user_id', $request->user()->id)->count();
+            $code[] = ['lucide:gitlab', 'GitLab', 'Each person connects their own GitLab account', $mine ? 'success' : 'neutral', $mine ? 'Connected' : 'Not connected', route('settings.account').'#gitlab', false];
+        }
+
+        $tickets = [['lucide:ticket', 'Jira', $organisation->hasJiraSite() ? $organisation->jira_site_name : 'Pick up and update Jira tickets from Pilot',
+            $organisation->hasJiraSite() ? 'success' : 'neutral', $organisation->hasJiraSite() ? 'Connected' : 'Not set up', route('settings.jira'), false]];
+
+        $connected = $organisation->hostingConnections()->get()->keyBy('provider');
+        $logged = $organisation->logConnections()->get()->keyBy('provider');
+        $previews = [];
+        foreach ($hosting->all() as $key => $provider) {
+            $previews[] = ['lucide:server', $provider->name(), 'Preview sites for each task. Pilot never deploys.', $connected->has($key) ? 'success' : 'neutral', $connected->has($key) ? 'Connected' : 'Not set up', route('settings.hosting')];
+        }
+        foreach ($logs->all() as $key => $provider) {
+            $previews[] = ['lucide:file-search', $provider->name(), 'Read-only search of live errors while planning', $logged->has($key) ? 'success' : 'neutral', $logged->has($key) ? 'Connected' : 'Not set up', route('settings.logs')];
+        }
+
+        // The last field says whether managing needs the integrations permission (hosting, logs and the GitHub app do).
+        $groups = collect(['Code' => $code, 'Tickets' => $tickets, 'Previews and logs' => $previews])
+            ->map(fn (array $rows) => array_map(fn (array $row) => [...$row, 'can' => ($row[6] ?? true) === false || $admin], $rows))
+            ->filter();
+
+        return view('settings.integrations', ['organisation' => $organisation, 'groups' => $groups]);
+    }
+}

@@ -683,6 +683,7 @@ test('a green pull request is offered for testing, and handing it to an approver
 test('a fail needs a note, goes back to Pilot as the tester\'s message, and a pass is recorded against the commit', function () {
     [$alex, $sam, , $project, $task] = testingTeam();
     $run = app(TaskTesting::class)->request($task, $alex, $sam);
+    Notification::fake();
 
     $this->actingAs($sam)->post(route('projects.tasks.testing.record', [$project, $task, $run]), ['result' => 'failed', 'note' => ' '])
         ->assertSessionHas('error', 'Say what went wrong, so Pilot knows what to fix.');
@@ -694,6 +695,8 @@ test('a fail needs a note, goes back to Pilot as the tester\'s message, and a pa
         ->and($task->fresh()->tester_id)->toBeNull()
         ->and($task->messages()->where('user_id', $sam->id)->value('body'))->toBe("Testing failed on aaaaaaa.\n\nVAT shows twice on the receipt.")
         ->and(AuditEvent::where('action', 'task.testing_failed')->exists())->toBeTrue();
+    // Alex owns the task, so the fail is emailed to them as a failure.
+    Notification::assertSentTo($alex, TaskNeedsYouNotification::class, fn ($n) => $n->reason === 'Testing failed');
 
     // The fixed commit is tested again and passes.
     $task->update(['checks_sha' => str_repeat('b', 40)]);

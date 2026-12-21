@@ -64,7 +64,7 @@
                         @endforelse
                         <x-slot:footer>
                             <x-lifna::dropdown-item :href="route('tasks.index', ['scope' => 'feedback'])" icon="lucide:list-checks">Everything awaiting my feedback</x-lifna::dropdown-item>
-                            <x-lifna::dropdown-item :href="route('settings.account').'#emails'" icon="lucide:mail">Email notifications</x-lifna::dropdown-item>
+                            <x-lifna::dropdown-item :href="route('settings.notifications')" icon="lucide:mail">Email notifications</x-lifna::dropdown-item>
                         </x-slot:footer>
                     </x-lifna::dropdown>
                 </x-slot:end>
@@ -127,7 +127,7 @@
                         <x-lifna::nav-item :href="route('tasks.index', ['scope' => 'all'])" icon="lucide:list-checks" :active="request()->routeIs('tasks.index')">All tasks</x-lifna::nav-item>
                         <x-lifna::nav-item :href="route('settings.workflows')" icon="lucide:workflow" :active="request()->routeIs('settings.workflows*')">Workflows</x-lifna::nav-item>
                         <x-lifna::nav-item :href="route('repositories.index')" icon="lucide:folder-git-2" :active="request()->routeIs('repositories.*', 'projects.*') && ! $currentTask && ! request()->routeIs('projects.tasks.*')">Repositories</x-lifna::nav-item>
-                        <x-lifna::nav-item :href="route('members.index')" icon="lucide:settings" :active="request()->routeIs('members.*', 'settings.*', 'reports.*') && ! request()->routeIs('settings.workflows*', 'settings.account*')">Settings</x-lifna::nav-item>
+                        <x-lifna::nav-item :href="route('settings.index')" icon="lucide:settings" :active="request()->routeIs('members.*', 'settings.*', 'reports.*') && ! request()->routeIs('settings.workflows*')">Settings</x-lifna::nav-item>
                         @if ($me->isSuperAdmin())
                             <x-lifna::nav-item :href="route('admin.overview')" icon="lucide:shield-check" :active="request()->routeIs('admin.*')">Super admin</x-lifna::nav-item>
                         @endif
@@ -187,9 +187,6 @@
             <div class="px-4 pb-10 pt-6 sm:px-6 lg:px-8">
                 <div @class(['mx-auto', $width])>
                     @include('components.layouts.partials.notices', ['class' => 'mb-6'])
-                    @if ($currentOrganisation && request()->routeIs('members.*', 'reports.spend*', 'settings.jira*', 'settings.ai*', 'settings.hosting*', 'settings.logs*', 'settings.billing*'))
-                        @include('components.layouts.partials.settings-nav')
-                    @endif
                     {{ $slot }}
                 </div>
             </div>

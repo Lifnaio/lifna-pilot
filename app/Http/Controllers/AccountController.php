@@ -27,6 +27,16 @@ class AccountController extends Controller
         ]);
     }
 
+    public function security(Request $request): View
+    {
+        return view('settings.security', ['user' => $request->user(), 'requiredBy' => $request->user()->teamRequiringTwoFactor()]);
+    }
+
+    public function notifications(Request $request): View
+    {
+        return view('settings.notifications', ['user' => $request->user()]);
+    }
+
     public function updateEmails(Request $request): RedirectResponse
     {
         $choices = collect(User::EMAIL_PREFERENCES)->mapWithKeys(fn (string $field) => [$field => $request->boolean($field)]);

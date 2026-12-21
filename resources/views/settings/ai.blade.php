@@ -1,7 +1,6 @@
-<x-layouts.app title="AI providers">
-    <x-lifna::page-header title="AI providers" :subtitle="$organisation->name" icon="lucide:bot" />
+<x-settings-page current="ai" title="AI providers" :subtitle="$organisation->name">
 
-    <div class="max-w-2xl space-y-6">
+    <div class="space-y-6">
         <x-lifna::card :level="2" title="Claude (Anthropic)" subtitle="Pilot uses this key for planning and implementing tasks in this organisation.">
             @if ($anthropic)
                 <div class="flex items-center gap-3 rounded-control border border-success-line bg-success-soft px-4 py-3">
@@ -88,4 +87,4 @@
             </form>
         </x-lifna::card>
     </div>
-</x-layouts.app>
+</x-settings-page>

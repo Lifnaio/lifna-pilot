@@ -115,7 +115,7 @@ test('setting it up asks for the password, then a scanned code, then shows recov
     $user = User::factory()->create(['password' => TFA_PASSWORD]);
     Organisation::factory()->create()->members()->attach($user->id, ['role' => OrganisationRole::Developer]);
 
-    $this->actingAs($user)->get(route('settings.account'))->assertOk()->assertSee('Off')->assertSee('Set up two-factor')
+    $this->actingAs($user)->get(route('settings.security'))->assertOk()->assertSee('Off')->assertSee('Set up two-factor')
         ->assertSee(route('settings.two-factor.setup'), false);
     $this->get(route('settings.two-factor.setup'))->assertRedirect(route('password.confirm'));
 
@@ -148,9 +148,9 @@ test('setting it up asks for the password, then a scanned code, then shows recov
         ->and(AuditEvent::where('action', 'account.two_factor_enabled')->count())->toBe(1);
 
     // Shown once: coming back later goes to the account page, which only counts them.
-    $this->get(route('settings.two-factor.recovery-codes'))->assertRedirect(route('settings.account'));
-    $this->get(route('settings.account'))->assertDontSee($codes[0])->assertSee('8 recovery codes left')->assertSee('On');
-    $this->get(route('settings.two-factor.setup'))->assertRedirect(route('settings.account'));
+    $this->get(route('settings.two-factor.recovery-codes'))->assertRedirect(route('settings.security'));
+    $this->get(route('settings.security'))->assertDontSee($codes[0])->assertSee('8 recovery codes left')->assertSee('On');
+    $this->get(route('settings.two-factor.setup'))->assertRedirect(route('settings.security'));
     $this->get(route('settings.two-factor.continue'))->assertRedirect(route('dashboard'));
 });
 
@@ -182,13 +182,13 @@ test('turning it off needs the current password and is audited', function () {
     [$user] = twoFactorUser();
     Organisation::factory()->create()->members()->attach($user->id, ['role' => OrganisationRole::Developer]);
 
-    $this->actingAs($user)->get(route('settings.account'))->assertSee('Turn off')->assertDontSee('Move to a new phone');
+    $this->actingAs($user)->get(route('settings.security'))->assertSee('Turn off')->assertDontSee('Move to a new phone');
 
     $this->delete(route('settings.two-factor.destroy'), ['current_password' => 'wrong'])->assertSessionHasErrors('current_password', null, 'twoFactor');
     expect($user->fresh()->hasEnabledTwoFactorAuthentication())->toBeTrue();
 
     $this->delete(route('settings.two-factor.destroy'), ['current_password' => TFA_PASSWORD])
-        ->assertRedirect(route('settings.account'))
+        ->assertRedirect(route('settings.security'))
         ->assertSessionHas('status', 'Two-factor authentication is off.');
 
     expect($user->fresh()->hasEnabledTwoFactorAuthentication())->toBeFalse()
@@ -207,7 +207,7 @@ test('Fortify\'s own routes land on the same pages', function () {
     $this->post(route('two-factor.confirm'), ['code' => currentCode($secret)])->assertRedirect(route('settings.two-factor.recovery-codes'));
     $this->get(route('settings.two-factor.recovery-codes'))->assertOk()->assertSee($user->fresh()->recoveryCodes()[0]);
 
-    $this->delete(route('two-factor.disable'))->assertRedirect(route('settings.account'));
+    $this->delete(route('two-factor.disable'))->assertRedirect(route('settings.security'));
     expect($user->fresh()->hasEnabledTwoFactorAuthentication())->toBeFalse();
 });
 
@@ -257,7 +257,7 @@ test('members without it are kept to Your account until they turn it on, in ever
         ->assertRedirect(route('settings.two-factor.setup'))
         ->assertSessionHas('error', 'Acme asks everyone to use two-factor authentication. Set it up to carry on.');
     $this->get(route('projects.show', $project))->assertRedirect(route('settings.two-factor.setup'));
-    $this->get(route('settings.account'))->assertOk()->assertSee('Acme requires two-factor authentication');
+    $this->get(route('settings.security'))->assertOk()->assertSee('Acme requires two-factor authentication');
 
     // Once it is on, they go back to the page they first asked for.
     $this->withSession(['auth.password_confirmed_at' => time()]);
@@ -274,7 +274,7 @@ test('where a team requires it, people can move it to a new phone but not turn i
     [$owner, $team] = teamOwner();
     $team->forceFill(['two_factor_required_at' => now()])->save();
 
-    $this->actingAs($owner)->get(route('settings.account'))->assertSee('Move to a new phone')->assertDontSee('Turn off');
+    $this->actingAs($owner)->get(route('settings.security'))->assertSee('Move to a new phone')->assertDontSee('Turn off');
 
     $this->delete(route('settings.two-factor.destroy'), ['current_password' => TFA_PASSWORD])
         ->assertRedirect(route('settings.two-factor.setup'))

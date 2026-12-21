@@ -51,6 +51,17 @@ export function initNavigation() {
         if (event.defaultPrevented) return;
         const form = event.target;
         if (form.target && form.target !== '_self') return;
+        // Sign-in and other one-shot forms: a second press while the first is on its way does nothing.
+        if (form.hasAttribute('data-busy-on-submit')) {
+            if (form.getAttribute('aria-busy') === 'true') {
+                event.preventDefault();
+                return;
+            }
+            form.setAttribute('aria-busy', 'true');
+            if (event.submitter && !event.submitter.querySelector('iconify-icon')) {
+                event.submitter.insertAdjacentHTML('afterbegin', '<iconify-icon icon="lucide:loader-circle" class="-ml-0.5 animate-spin text-base" aria-hidden="true"></iconify-icon>');
+            }
+        }
         start();
         // The button pressed turns into a spinner. It isn't disabled: a disabled button's own value,
         // such as Fix and push, would be left out of what the form sends.
@@ -63,7 +74,10 @@ export function initNavigation() {
     });
 
     // Back and Forward can restore the page from the browser's cache with the bar still running.
-    window.addEventListener('pageshow', stop);
+    window.addEventListener('pageshow', () => {
+        stop();
+        document.querySelectorAll('form[data-busy-on-submit][aria-busy]').forEach((form) => form.removeAttribute('aria-busy'));
+    });
 }
 
 // Filters that are a single choice apply as soon as it's made; the form's own button covers browsers without scripts.

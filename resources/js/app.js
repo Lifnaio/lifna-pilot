@@ -11,7 +11,6 @@ import { initAttachmentPreview } from './attachment-preview';
 import { initFormErrors } from './form-errors';
 import { initNavigation, initSubmitOnChange } from './navigation';
 import { initLazyFragments } from './lazy-fragment';
-import { initCodeInputs } from './code-input';
 import { initConfirm } from './confirm';
 import { initCopy } from './copy';
 import { initWorkflowBuilder } from './workflow-builder';
@@ -25,7 +24,6 @@ initConfirm();
 initCopy();
 initNavigation();
 initSubmitOnChange();
-initCodeInputs();
 initTaskChat();
 initTaskWorkspace();
 initChatComposer();
@@ -53,3 +51,16 @@ const openTarget = () => {
 };
 openTarget();
 window.addEventListener('hashchange', openTarget);
+
+// Stand-in for lifna-ui's password-input behaviour (Lifnaio/lifna-ui#13). Delete once a lifna-ui release has it,
+// or the button would toggle twice.
+document.addEventListener('click', (event) => {
+    const reveal = event.target.closest?.('[data-lifna-password-toggle]');
+    const field = reveal && document.getElementById(reveal.getAttribute('aria-controls'));
+    if (!field) return;
+    const shown = field.type === 'password';
+    field.type = shown ? 'text' : 'password';
+    reveal.setAttribute('aria-pressed', String(shown));
+    const word = reveal.querySelector('[data-lifna-password-word]');
+    if (word) word.textContent = shown ? 'Hide' : 'Show';
+});

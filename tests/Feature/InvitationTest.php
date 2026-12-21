@@ -130,7 +130,7 @@ test('an invitation cannot be accepted by someone signed in with another email',
     app(InvitationService::class)->invite($team, $owner, 'sam@example.com', OrganisationRole::Admin);
     $link = inviteLink('sam@example.com');
 
-    $this->actingAs($other)->get($link)->assertOk()->assertSee('this invitation is for sam@example.com');
+    $this->actingAs($other)->get($link)->assertOk()->assertSee('This invitation is for someone else')->assertSee('It was sent to sam@example.com');
     $this->post($link.'/accept')->assertForbidden();
 
     expect($team->roleOf($other))->toBeNull();

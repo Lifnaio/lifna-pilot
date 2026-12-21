@@ -1,45 +1,36 @@
-<x-layouts.guest title="Sign in">
-    <x-lifna::card>
-        <h1 class="text-xl font-semibold text-fg">Sign in</h1>
-        <p class="mt-1 text-sm text-fg-muted">Welcome back to Lifna Pilot.</p>
+<x-layouts.auth title="Sign in" heading="Sign in to Pilot" subtitle="Welcome back">
+    @if (session('status'))
+        <x-lifna::alert tone="success" class="mb-5" :live="false">{{ session('status') }}</x-lifna::alert>
+    @endif
+    <x-auth.errors>Check them and try again, or reset your password.</x-auth.errors>
 
-        @if (session('status'))
-            <x-lifna::alert tone="success" class="mt-4">{{ session('status') }}</x-lifna::alert>
-        @endif
-
-        <form method="POST" action="{{ route('login') }}" class="mt-6 space-y-4">
+    @if (\App\Http\Controllers\GitHubSignInController::enabled())
+        <form method="POST" action="{{ route('login.github') }}" data-github-sign-in>
             @csrf
-            <div>
-                <x-lifna::label for="email">Email</x-lifna::label>
-                <x-lifna::input id="email" name="email" type="email" :value="old('email')" required autofocus autocomplete="username" :invalid="$errors->has('email')" />
-                <x-lifna::field-error :messages="$errors->get('email')" />
-            </div>
-            <div>
-                <div class="flex items-center justify-between">
-                    <x-lifna::label for="password">Password</x-lifna::label>
-                    <a href="{{ route('password.request') }}" class="mb-1 text-sm font-medium text-accent-fg hover:text-fg">Forgot password?</a>
-                </div>
-                <x-lifna::input id="password" name="password" type="password" required autocomplete="current-password" :invalid="$errors->has('password')" />
-                <x-lifna::field-error :messages="$errors->get('password')" />
-            </div>
-            <x-lifna::checkbox name="remember" label="Keep me signed in" />
-            <x-lifna::button class="w-full">Sign in</x-lifna::button>
+            <x-ui.provider-button />
         </form>
+        <p class="mt-2 text-center text-xs text-fg-muted">Works once you've linked GitHub under Your account.</p>
+        <x-ui.divider label="or with email" class="my-5" />
+    @endif
 
-        @if (\App\Http\Controllers\GitHubSignInController::enabled())
-            <div class="my-5 flex items-center gap-3 text-xs text-fg-subtle"><span class="h-px flex-1 bg-line"></span>or<span class="h-px flex-1 bg-line"></span></div>
-            <form method="POST" action="{{ route('login.github') }}" data-github-sign-in>
-                @csrf
-                <x-lifna::button variant="secondary" class="w-full" icon="lucide:log-in">Sign in with GitHub</x-lifna::button>
-            </form>
-            <x-lifna::field-error :messages="$errors->get('github')" />
-            <p class="mt-2 text-xs text-fg-muted">Works once you've linked GitHub under Your account.</p>
-        @endif
-    </x-lifna::card>
+    <form method="POST" action="{{ route('login') }}" class="space-y-4" data-busy-on-submit>
+        @csrf
+        <div>
+            <x-lifna::label for="email">Email address</x-lifna::label>
+            <x-lifna::input id="email" name="email" type="email" :value="old('email')" required autofocus autocomplete="username" :invalid="$errors->has('email')" />
+        </div>
+        <div>
+            <div class="flex items-baseline justify-between gap-3">
+                <x-lifna::label for="password">Password</x-lifna::label>
+                <x-lifna::link :href="route('password.request')" class="text-sm">Forgot password?</x-lifna::link>
+            </div>
+            <x-ui.password-input id="password" required :error="$errors->get('password')" />
+        </div>
+        <x-lifna::checkbox id="remember" name="remember" label="Keep me signed in" />
+        <x-lifna::button class="w-full !h-10">Sign in</x-lifna::button>
+    </form>
 
     @if (Route::has('register'))
-        <p class="mt-6 text-center text-sm text-fg-muted">
-            New to Pilot? <a href="{{ route('register') }}" class="font-medium text-accent-fg hover:text-fg">Create an account</a>
-        </p>
+        <x-slot:after>New to Pilot? <x-lifna::link :href="route('register')">Create an account</x-lifna::link></x-slot:after>
     @endif
-</x-layouts.guest>
+</x-layouts.auth>

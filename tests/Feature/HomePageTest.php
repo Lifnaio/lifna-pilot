@@ -63,15 +63,16 @@ test('a self-hosted install without billing shows no prices', function () {
 });
 
 test('the sign-up form offers a personal account or a team, and the pricing link picks the team', function () {
-    $this->get('/register')
+    $personal = $this->get('/register')
         ->assertOk()
         ->assertSee('Just me')
         ->assertSee('A team')
         ->assertSee('Team name')
-        ->assertSee('id="account_personal" value="personal" checked', false);
+        ->getContent();
+    expect($personal)->toMatch('/id="account_personal"\s+name="account_type" value="personal" checked/');
 
-    $this->get('/register?account=team')
-        ->assertSee('id="account_team" value="team" checked', false);
+    expect($this->get('/register?account=team')->getContent())
+        ->toMatch('/id="account_team"\s+name="account_type" value="team" checked/');
 });
 
 test('signing up as a team creates the team with the new person as owner and no personal workspace', function () {

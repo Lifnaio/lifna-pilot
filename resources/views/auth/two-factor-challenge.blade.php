@@ -1,36 +1,29 @@
-<x-layouts.guest title="Two-factor authentication">
-    <x-lifna::card>
-        <h1 class="text-xl font-semibold text-fg">Two-factor authentication</h1>
-        <p class="mt-1 text-sm text-fg-muted">Enter the 6-digit code from your authenticator app.</p>
-
-        <form method="POST" action="{{ route('two-factor.login.store') }}" class="mt-6 space-y-4" data-two-factor-code>
+@php($recovery = request()->boolean('recovery') || $errors->has('recovery_code'))
+@if ($recovery)
+    <x-layouts.auth title="Use a recovery code" heading="Use a recovery code" subtitle="One of the codes you saved when you turned on two-factor">
+        <form method="POST" action="{{ route('two-factor.login.store') }}" class="space-y-4" data-busy-on-submit>
             @csrf
             <div>
-                <x-lifna::label for="code">Authentication code</x-lifna::label>
-                <x-two-factor-code-input autofocus :invalid="$errors->has('code')" />
-                <x-lifna::field-error :messages="$errors->get('code')" />
+                <x-lifna::label for="recovery_code">Recovery code</x-lifna::label>
+                <x-lifna::input id="recovery_code" name="recovery_code" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="xxxxx-xxxxx" class="font-mono" required autofocus :error="$errors->get('recovery_code')" />
             </div>
-
-            <x-lifna::button class="w-full" iconRight="lucide:arrow-right">Verify</x-lifna::button>
+            <x-lifna::button class="w-full !h-10">Sign in</x-lifna::button>
+            <p class="text-xs text-fg-muted">Each code works once. Set up two-factor again once you're in, to get new codes.</p>
         </form>
-
-        <details class="group mt-6" @if ($errors->has('recovery_code')) open @endif>
-            <summary class="cursor-pointer list-none text-center text-sm font-semibold text-accent-fg hover:text-fg">
-                Lost your phone? Use a recovery code
-            </summary>
-            <form method="POST" action="{{ route('two-factor.login.store') }}" class="mt-4 space-y-4">
-                @csrf
-                <div>
-                    <x-lifna::label for="recovery_code">Recovery code</x-lifna::label>
-                    <x-lifna::input id="recovery_code" name="recovery_code" autocomplete="off" spellcheck="false" placeholder="xxxxx-xxxxx" class="font-mono" :invalid="$errors->has('recovery_code')" />
-                    <x-lifna::field-error :messages="$errors->get('recovery_code')" />
-                </div>
-                <x-lifna::button variant="secondary" class="w-full" icon="lucide:life-buoy">Use recovery code</x-lifna::button>
-            </form>
-        </details>
-    </x-lifna::card>
-
-    <p class="mt-6 text-center text-sm text-fg-muted">
-        <a href="{{ route('login') }}" class="font-semibold text-accent-fg hover:text-fg">Back to sign in</a>
-    </p>
-</x-layouts.guest>
+        <x-slot:after><x-lifna::link :href="route('two-factor.login')">Use your authenticator app instead</x-lifna::link></x-slot:after>
+    </x-layouts.auth>
+@else
+    <x-layouts.auth title="Two-factor authentication" heading="Enter your code" subtitle="From the authenticator app on your phone">
+        <form method="POST" action="{{ route('two-factor.login.store') }}" class="space-y-4" data-two-factor-code data-busy-on-submit>
+            @csrf
+            <div>
+                <x-lifna::label for="code">6-digit code</x-lifna::label>
+                <x-ui.code-input id="code" required autofocus :error="$errors->get('code')" />
+            </div>
+            <x-lifna::button class="w-full !h-10">Verify</x-lifna::button>
+        </form>
+        <x-ui.divider class="my-5" />
+        <p class="text-center text-sm"><x-lifna::link :href="route('two-factor.login', ['recovery' => 1])" :subtle="true">Lost your phone? Use a recovery code</x-lifna::link></p>
+        <x-slot:after><x-lifna::link :href="route('login')">Back to sign in</x-lifna::link></x-slot:after>
+    </x-layouts.auth>
+@endif

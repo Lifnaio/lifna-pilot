@@ -47,9 +47,9 @@ test('signing in with a password asks for the code when two-factor authenticatio
     $this->assertGuest();
 
     // One plain `code` field that the bundled script splits into boxes, so it still posts without JavaScript.
-    $this->get(route('two-factor.login'))->assertOk()->assertSee('Two-factor authentication')->assertSee('Authentication code')
-        ->assertSee('Verify')->assertSee('Lost your phone? Use a recovery code')->assertSee('Use recovery code')->assertSee('Back to sign in')
-        ->assertSee('data-code-input', false)->assertSee('name="code"', false)->assertSee('data-code-value', false)
+    $this->get(route('two-factor.login'))->assertOk()->assertSee('Enter your code')->assertSee('6-digit code')
+        ->assertSee('Verify')->assertSee('Lost your phone? Use a recovery code')->assertSee('Back to sign in')
+        ->assertSee('data-lifna-code-input', false)->assertSee('name="code"', false)->assertSee('autocomplete="one-time-code"', false)
         ->assertSee('autocomplete="one-time-code"', false);
 
     $this->post(route('two-factor.login.store'), ['code' => '000000'])->assertSessionHasErrors('code');
@@ -122,7 +122,7 @@ test('setting it up asks for the password, then a scanned code, then shows recov
     $this->withSession(['auth.password_confirmed_at' => time()]);
     $this->get(route('settings.two-factor.setup'))->assertOk()
         ->assertSee('Set up two-factor authentication')->assertSee('Scan the QR code')->assertSee("Can't scan it?", false)
-        ->assertSee('data-two-factor-qr', false)->assertSee('<svg', false)->assertSee('data-code-input', false)->assertSee('Turn on two-factor');
+        ->assertSee('data-two-factor-qr', false)->assertSee('<svg', false)->assertSee('data-lifna-code-input', false)->assertSee('Turn on two-factor');
 
     $user->refresh();
     $secret = Fortify::currentEncrypter()->decrypt($user->two_factor_secret);

@@ -43,7 +43,7 @@
         ['title' => 'Follows through on the pull request', 'text' => 'Fixes failing checks from their output, answers review comments and resolves conflicts.', 'status' => 'available'],
         ['title' => 'Team roles and audit trail', 'text' => 'Organisations, roles and an append-only log of every decision.', 'status' => 'available'],
         ['title' => 'AI spend you can see', 'text' => 'Every task shows what it cost. Your team uses its own Anthropic key, with no mark-up from Pilot.', 'status' => 'available'],
-        ['title' => 'Active repositories', 'text' => 'Connect your Git organisations and choose which repositories are active. No projects to set up.', 'status' => 'development'],
+        ['title' => 'Active repositories', 'text' => 'Connect your Git organisations and choose which repositories are active. No projects to set up.', 'status' => 'available'],
         ['title' => 'Tasks across several repositories', 'text' => 'One task covers up to five repositories, with one plan and one approval. Changes in every repository come later.', 'status' => 'development'],
         ['title' => 'Workflow library and builder', 'text' => 'Start from a template, set approvals, UAT timing and CI retry limits, and publish versions.', 'status' => 'available'],
         ['title' => 'Ticket updates as suggestions', 'text' => 'Pilot suggests Jira status changes; you accept, change or decline them.', 'status' => 'development'],

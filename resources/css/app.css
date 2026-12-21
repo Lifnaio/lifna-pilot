@@ -183,3 +183,6 @@ form[data-chat-composer]:has([data-fix-and-push]) [data-lifna-composer-bar] { fl
 [data-settings-page] form :is(input:not([type='checkbox'], [type='radio'], [type='hidden']), select, textarea):not(table *) {
     max-width: 36rem;
 }
+
+/* Workflow builder below 80em: the chosen step's settings open under it, inside its lane. */
+[data-step-panels][data-inline] { margin-top: 0.5rem; }

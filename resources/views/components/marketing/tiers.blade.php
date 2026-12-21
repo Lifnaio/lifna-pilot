@@ -14,7 +14,7 @@
                     <li>{{ $line }}</li>
                 @endforeach
             </ul>
-            <x-lifna::button variant="secondary" :href="$tier['cta'][1]" class="mt-6 self-start">{{ $tier['cta'][0] }}</x-lifna::button>
+            <x-lifna::button :variant="($tier['featured'] ?? false) ? 'primary' : 'secondary'" :href="$tier['cta'][1]" class="mt-6 self-start">{{ $tier['cta'][0] }}</x-lifna::button>
         </li>
     @endforeach
 </ul>

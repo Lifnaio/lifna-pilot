@@ -1,12 +1,11 @@
 @php
-    $money = fn (int|float $pounds) => '£'.number_format($pounds, floor($pounds) == $pounds ? 0 : 2);
     $startUrl = $canRegister ? route('register') : route('login');
     $startLabel = $canRegister ? ($billing ? 'Start free' : 'Create an account') : 'Sign in';
     $nav = array_values(array_filter([
         ['How it works', '#how-it-works', false],
         ['Teams', '#teams', false],
         ['Security', 'https://lifna.io/security-updates/', false],
-        ['Self-host', 'https://lifna.io/managed-or-self-hosted/', false],
+        ['Self-host', '#self-host', false],
         $billing ? ['Pricing', route('pricing'), false] : null,
     ]));
     $footer = [['Privacy', route('privacy')], ['Source code', 'https://github.com/Lifnaio/lifna-pilot'], ['Cloud', 'https://cloud.lifna.io']];
@@ -40,7 +39,7 @@
     $features = [
         ['title' => 'Plans approved by a person', 'text' => 'Nothing is written until someone approves the plan.', 'status' => 'available'],
         ['title' => 'GitHub and GitLab', 'text' => 'Draft pull requests on GitHub, draft merge requests on GitLab.', 'status' => 'available'],
-        ['title' => 'Issues and tickets as tasks', 'text' => 'Import GitHub or GitLab issues and Jira tickets, with attachments. Pilot can plan tickets overnight.', 'status' => 'available'],
+        ['title' => 'Issues and tickets as tasks', 'text' => 'Import GitHub or GitLab issues and Jira tickets, with attachments, or turn a task written in Pilot into one. Pilot can plan tickets overnight.', 'status' => 'available'],
         ['title' => 'Follows through on the pull request', 'text' => 'Fixes failing checks from their output, answers review comments and resolves conflicts.', 'status' => 'available'],
         ['title' => 'Team roles and audit trail', 'text' => 'Organisations, roles and an append-only log of every decision.', 'status' => 'available'],
         ['title' => 'AI spend you can see', 'text' => 'Every task shows what it cost. Your team uses its own Anthropic key, with no mark-up from Pilot.', 'status' => 'available'],
@@ -79,14 +78,19 @@
 <x-marketing.layout
     :assets="['resources/css/app.css', 'resources/js/app.js']"
     product="Pilot"
-    title="Lifna Pilot: from ticket to reviewed pull request, with people deciding"
-    description="Open-source, AI-assisted development for any language. Pilot reads a ticket and the code, writes a plan for a person to approve, opens a draft pull request and works through your CI. It never merges on its own."
+    title="Lifna Pilot: from ticket to reviewed pull request"
+    description="Open-source AI development for any language. Pilot plans from a ticket, a person approves, and it opens a draft pull request. It never merges on its own."
     :nav="$nav"
     :sign-in="route('login')"
     :cta="$canRegister ? [$startLabel, route('register')] : null"
     :footer-links="$footer"
-    :schema="['@type' => 'SoftwareApplication', 'name' => 'Lifna Pilot', 'applicationCategory' => 'DeveloperApplication', 'operatingSystem' => 'Web', 'license' => 'https://www.apache.org/licenses/LICENSE-2.0', 'codeRepository' => 'https://github.com/Lifnaio/lifna-pilot', 'url' => route('home')]"
+    :schema="['@type' => 'SoftwareApplication', 'name' => 'Lifna Pilot', 'applicationCategory' => 'DeveloperApplication', 'operatingSystem' => 'Web', 'license' => 'https://www.apache.org/licenses/LICENSE-2.0', 'codeRepository' => 'https://github.com/Lifnaio/lifna-pilot', 'url' => route('home'), 'description' => 'Open-source AI-assisted development: from a ticket to a reviewed draft pull request, with people approving each step.', 'offers' => ['@type' => 'Offer', 'price' => 0, 'priceCurrency' => 'GBP']]"
 >
+    <x-slot:head>
+        <meta property="og:locale" content="en_GB">
+        <meta name="twitter:card" content="summary">
+    </x-slot:head>
+
     <x-marketing.hero
         eyebrow="Open source · Apache-2.0 · Any language"
         title="From ticket to reviewed pull request, with your team deciding each step."

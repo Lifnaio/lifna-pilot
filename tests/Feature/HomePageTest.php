@@ -41,6 +41,39 @@ test('the landing page never sells self-hosting as ready', function () {
         ->assertSee('In development');
 });
 
+// Search engines cut titles at about 60 characters and descriptions at about 160.
+test('the marketing pages keep titles and descriptions within search result limits', function () {
+    config(['pilot.billing.enabled' => true]);
+
+    foreach (['/', '/pricing'] as $path) {
+        $html = $this->get($path)->assertOk()->getContent();
+
+        preg_match('/<title>(.*?)<\/title>/s', $html, $title);
+        preg_match('/<meta name="description" content="([^"]*)"/', $html, $description);
+
+        expect(mb_strlen(html_entity_decode($title[1])))->toBeLessThanOrEqual(60, $path)
+            ->and(mb_strlen(html_entity_decode($description[1])))->toBeLessThanOrEqual(160, $path)
+            ->and($html)->toContain('<meta name="twitter:card" content="summary">')
+            ->and($html)->toContain('<link rel="canonical"');
+    }
+});
+
+test('the landing page describes Pilot as free software to search engines', function () {
+    $this->get('/')
+        ->assertOk()
+        ->assertSee('"@type":"SoftwareApplication"', false)
+        ->assertSee('"offers":{"@type":"Offer","price":0,"priceCurrency":"GBP"}', false);
+});
+
+test('the pricing page names no hard-coded host and links Self-host to the landing page', function () {
+    config(['pilot.billing.enabled' => true]);
+
+    $this->get('/pricing')
+        ->assertOk()
+        ->assertDontSee('pilot.lifna.io/pricing')
+        ->assertSee('href="'.route('home').'#self-host"', false);
+});
+
 test('signed-in people go straight to their dashboard', function () {
     $this->actingAs(User::factory()->create())->get('/')->assertRedirect(route('dashboard'));
 });

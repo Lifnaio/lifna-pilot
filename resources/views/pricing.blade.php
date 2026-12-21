@@ -6,7 +6,7 @@
         ['How it works', route('home').'#how-it-works', false],
         ['Teams', route('home').'#teams', false],
         ['Security', 'https://lifna.io/security-updates/', false],
-        ['Self-host', 'https://lifna.io/managed-or-self-hosted/', false],
+        ['Self-host', route('home').'#self-host', false],
         ['Pricing', route('pricing'), true],
     ];
     // Plans and limits come from config/pilot.php, the same values the app enforces.
@@ -21,7 +21,7 @@
             'Unlimited repositories and tasks',
             'Owners, admins and developers are seats',
             'Reviewers and viewers are free, so clients can approve plans at no cost',
-            'Team workflows and audit trail',
+            'Team roles and an audit trail of every decision',
         ], 'cta' => [$canRegister ? 'Start a team' : 'Sign in', $team]],
         ['name' => 'Self-hosted', 'price' => 'Free', 'per' => 'Apache-2.0, run by you', 'list' => [
             'No plans and no artificial limits',
@@ -39,15 +39,20 @@
 <x-marketing.layout
     :assets="['resources/css/app.css', 'resources/js/app.js']"
     product="Pilot"
-    title="Lifna Pilot pricing: managed from free, self-hosted with no limits"
-    description="Managed Pilot starts free and you bring your own AI provider key. Team is {{ $money($seatPrice['monthly']) }} a seat a month, and reviewers and viewers are free. Self-hosted Pilot has no limits."
+    title="Lifna Pilot pricing: free to start, unlimited self-hosted"
+    description="Managed Pilot starts free with your own AI key. Team is {{ $money($seatPrice['monthly']) }} a seat a month; reviewers and viewers are free. Self-hosted Pilot has no limits."
     :nav="$nav"
     :sign-in="route('login')"
     :cta="$canRegister ? ['Start free', route('register')] : null"
     :footer-links="[['Privacy', route('privacy')], ['Source code', 'https://github.com/Lifnaio/lifna-pilot'], ['Cloud', 'https://cloud.lifna.io']]"
 >
+    <x-slot:head>
+        <meta property="og:locale" content="en_GB">
+        <meta name="twitter:card" content="summary">
+    </x-slot:head>
+
     <x-marketing.hero
-        eyebrow="pilot.lifna.io/pricing"
+        eyebrow="Pricing · Pilot managed by Lifna"
         title="Managed Pilot from free. Self-hosted Pilot with no limits."
         lead="Prices below are for Pilot run by Lifna. Every plan uses your own AI provider key, with no mark-up on AI. Self-hosted Pilot is the same open-source software with no artificial limits."
     >

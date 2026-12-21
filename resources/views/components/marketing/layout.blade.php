@@ -7,6 +7,7 @@
     'cta' => null,
     'footerLinks' => [],
     'schema' => null,
+    'legal' => null,
     'assets' => ['resources/css/app.css'],
 ])
 @php
@@ -112,6 +113,9 @@
             </ul>
             <x-lifna::theme-toggle />
         </div>
+        @if ($legal)
+            <p class="mx-auto max-w-6xl px-6 pb-8 text-xs text-fg-subtle">{{ $legal }}</p>
+        @endif
     </footer>
 
     <script @if (\Illuminate\Support\Facades\Vite::cspNonce()) nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}" @endif>

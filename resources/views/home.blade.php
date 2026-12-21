@@ -6,9 +6,15 @@
         ['Teams', '#teams', false],
         ['Security', 'https://lifna.io/security-updates/', false],
         ['Self-host', '#self-host', false],
-        $billing ? ['Pricing', route('pricing'), false] : null,
+        $billing ? ['Pricing', '#plans', false] : null,
     ]));
-    $footer = [['Privacy', route('privacy')], ['Source code', 'https://github.com/Lifnaio/lifna-pilot'], ['Cloud', 'https://cloud.lifna.io']];
+    $footer = array_values(array_filter([
+        $billing ? ['Pricing', route('pricing')] : null,
+        ['Terms', route('terms')],
+        ['Privacy', route('privacy')],
+        ['Source code', 'https://github.com/Lifnaio/lifna-pilot'],
+        ['Cloud', 'https://cloud.lifna.io'],
+    ]));
 
     // Demo data for the walkthroughs. Each step is something Pilot does today.
     $walkthroughs = [
@@ -82,6 +88,7 @@
     description="Open-source AI development for any language. Pilot plans from a ticket, a person approves, and it opens a draft pull request. It never merges on its own."
     :nav="$nav"
     :sign-in="route('login')"
+    :legal="\App\Services\Legal\CompanyDetails::line()"
     :cta="$canRegister ? [$startLabel, route('register')] : null"
     :footer-links="$footer"
     :schema="['@type' => 'SoftwareApplication', 'name' => 'Lifna Pilot', 'applicationCategory' => 'DeveloperApplication', 'operatingSystem' => 'Web', 'license' => 'https://www.apache.org/licenses/LICENSE-2.0', 'codeRepository' => 'https://github.com/Lifnaio/lifna-pilot', 'url' => route('home'), 'description' => 'Open-source AI-assisted development: from a ticket to a reviewed draft pull request, with people approving each step.', 'offers' => ['@type' => 'Offer', 'price' => 0, 'priceCurrency' => 'GBP']]"
@@ -139,5 +146,12 @@
         <p class="mt-6 text-sm"><a href="https://lifna.io/managed-or-self-hosted/" class="underline decoration-line-strong underline-offset-4 hover:decoration-fg">Compare managed and self-hosted Lifna</a></p>
     </x-marketing.section>
 
-    <x-marketing.faq :items="$faq" />
+    @if ($billing)
+        <x-marketing.section :n="5" id="plans" title="Plans and prices" intro="Managed by Lifna, with your own AI provider key and no mark-up on AI. Prices are in pounds, plus VAT where it applies.">
+            @include('partials.plans')
+            <p class="mt-8 text-sm"><a href="{{ route('pricing') }}" class="underline decoration-line-strong underline-offset-4 hover:decoration-fg">Pricing questions answered</a></p>
+        </x-marketing.section>
+    @endif
+
+    <x-marketing.faq :items="$faq" :alt="$billing" />
 </x-marketing.layout>

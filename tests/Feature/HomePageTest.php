@@ -82,6 +82,18 @@ test('the marketing pages say self-hosting is for evaluation until the install g
     $this->get('/pricing')->assertOk()->assertSee('we do not yet recommend self-hosting for production');
 });
 
+// Chris, 21 Dec 2026: the site needs prices, so the landing page shows the plans, not only the pricing page.
+test('with billing on, the landing page shows the plans and prices', function () {
+    config(['pilot.billing.enabled' => true]);
+
+    $this->get('/')
+        ->assertOk()
+        ->assertSee('Plans and prices')
+        ->assertSee('£15')
+        ->assertSee('3 active repositories')
+        ->assertSee('href="#plans"', false);
+});
+
 test('signed-in people go straight to their dashboard', function () {
     $this->actingAs(User::factory()->create())->get('/')->assertRedirect(route('dashboard'));
 });

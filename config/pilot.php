@@ -164,11 +164,17 @@ return [
         'email' => env('PILOT_SUPPORT_EMAIL'),
     ],
 
-    // Shown on the public privacy page. Self-hosters should set their own: the operator is whoever runs this installation.
+    // Shown on the public privacy and terms pages. Self-hosters should set their own: the operator is whoever runs this installation.
     'privacy' => [
         'operator' => env('PILOT_OPERATOR_NAME'),
         'contact' => env('PILOT_PRIVACY_EMAIL'),
         'hosting' => env('PILOT_HOSTING_DESCRIPTION'),
+        // A UK company must show its registered name, number and office on its website.
+        'legal_name' => env('PILOT_OPERATOR_LEGAL_NAME'),
+        'company_number' => env('PILOT_OPERATOR_COMPANY_NUMBER'),
+        'registered_office' => env('PILOT_OPERATOR_REGISTERED_OFFICE'),
+        'terms_email' => env('PILOT_TERMS_EMAIL'),
+        'governing_law' => env('PILOT_GOVERNING_LAW'),
     ],
 
     // Demonstration data and simulated integrations for preview environments (docs/demo-environments.md, decision A56).

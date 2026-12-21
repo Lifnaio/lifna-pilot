@@ -25,7 +25,7 @@ On GitHub, go to **Settings → Developer settings → GitHub Apps → New GitHu
 | Metadata | Read-only | Mandatory; lists repositories |
 | Contents | Read and write | Read files for planning; commit an approved plan's files to a new `pilot/…` branch |
 | Pull requests | Read and write | Open draft pull requests for approved plans (never merges) |
-| Issues | Read-only | Import GitHub issues as tasks |
+| Issues | Read and write | Import GitHub issues as tasks; create an issue for a task written in Pilot when someone asks (never edits or closes issues) |
 | Checks | Read-only | Read why checks failed on Pilot's own pull requests, so the agent can propose a fix |
 | Actions | Read-only | Read the end of a failed GitHub Actions job's log for the same reason |
 | Dependabot alerts | Read-only | Optional. Lets the security update workflow read a repository's open alerts (A48). Without it, scans say so and nothing else changes |

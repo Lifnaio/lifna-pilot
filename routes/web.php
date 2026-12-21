@@ -58,6 +58,7 @@ use App\Http\Controllers\TaskPlanController;
 use App\Http\Controllers\TaskRepositoryController;
 use App\Http\Controllers\TaskStartController;
 use App\Http\Controllers\TaskTestingController;
+use App\Http\Controllers\TaskTicketController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TicketController;
 use App\Http\Controllers\TicketSuggestionController;
@@ -188,6 +189,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/projects/{project}/tasks/{task}/ticket-suggestions/{ticketSuggestion}', [TicketSuggestionController::class, 'edit'])->scopeBindings()->name('projects.tasks.ticket-suggestions.edit');
     Route::post('/projects/{project}/tasks/{task}/ticket-suggestions/{ticketSuggestion}/accept', [TicketSuggestionController::class, 'accept'])->scopeBindings()->name('projects.tasks.ticket-suggestions.accept');
     Route::post('/projects/{project}/tasks/{task}/ticket-suggestions/{ticketSuggestion}/decline', [TicketSuggestionController::class, 'decline'])->scopeBindings()->name('projects.tasks.ticket-suggestions.decline');
+    Route::post('/projects/{project}/tasks/{task}/ticket', [TaskTicketController::class, 'store'])->scopeBindings()->middleware('throttle:10,1')->name('projects.tasks.ticket');
     Route::post('/projects/{project}/tasks/{task}/archive', [TaskArchiveController::class, 'store'])->scopeBindings()->name('projects.tasks.archive');
     Route::delete('/projects/{project}/tasks/{task}/archive', [TaskArchiveController::class, 'destroy'])->scopeBindings()->name('projects.tasks.restore');
     Route::post('/projects/{project}/tasks/{task}/retry', [TaskMessageController::class, 'retry'])->scopeBindings()->name('projects.tasks.retry');

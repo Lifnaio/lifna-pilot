@@ -131,7 +131,7 @@
                 </div>
                 <label class="inline-flex items-start gap-2 text-sm text-fg-muted">
                     <input type="hidden" name="pause_at_budget" value="0">
-                    <input type="checkbox" name="pause_at_budget" value="1" @checked(old('pause_at_budget', $organisation->pause_at_budget)) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
+                    <input type="checkbox" name="pause_at_budget" value="1" @checked(old('pause_at_budget', $organisation->pause_at_budget)) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0">
                     <span>Pause the agent when the budget is reached. New replies and builds wait until next month or until the budget is raised. Work already running finishes.</span>
                 </label>
                 <div><x-lifna::button>Save budget</x-lifna::button></div>

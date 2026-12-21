@@ -163,3 +163,15 @@ form[data-chat-composer]:has([data-fix-and-push]) [data-lifna-composer-bar] { fl
         box-shadow: 0 0 0 2px rgb(var(--lifna-canvas));
     }
 }
+
+/* Stand-in until lifna-ui ships Lifnaio/lifna-ui#13: sidebars sit on the surface colour, like the header,
+   so they read as app chrome against the canvas behind the page. Remove once Pilot is on that release. */
+.lifna-sidebar {
+    background-color: rgb(var(--lifna-surface));
+}
+
+/* Settings forms: a field only needs to be as wide as what goes in it. Text boxes and menus stop at
+   36rem, however wide the page; tables and inline filter rows are left alone. */
+[data-settings-page] form :is(input:not([type='checkbox'], [type='radio'], [type='hidden']), select, textarea):not(table *) {
+    max-width: 36rem;
+}

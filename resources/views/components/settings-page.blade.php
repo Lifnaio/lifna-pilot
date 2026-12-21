@@ -1,9 +1,10 @@
 {{--
-    A settings page. Its navigation is the settings sidebar, which replaces the task sidebar (and is the
+    A settings page, 4xl wide for forms; pages built around a table or a report (Members, Workflows, Usage and
+    spend) pass width="max-w-6xl". Its navigation is the settings sidebar, which replaces the task sidebar (and is the
     menu drawer below 64em), so the page itself carries none. As the Settings index ($settingsIndex),
     phones get the plain list of settings and wide screens get this page with Account chosen.
 --}}
-@props(['current', 'title', 'subtitle' => null, 'pageTitle' => null, 'width' => 'max-w-5xl'])
+@props(['current', 'title', 'subtitle' => null, 'pageTitle' => null, 'width' => 'max-w-4xl'])
 @php($index = $settingsIndex ?? false)
 <x-layouts.app :title="$index ? 'Settings' : ($pageTitle ?? $title)" :width="$width" :settings="$current">
     @if ($index)

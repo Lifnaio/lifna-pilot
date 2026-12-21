@@ -3,7 +3,7 @@
     $lanes = \App\Services\Workflows\WorkflowSteps::lanes($settings);
     $problems = $settings->problems();
     $bag = $errors->getBag('workflow'.$workflow->id);
-    $check = 'mt-0.5 h-4 w-4 rounded-[4px] border-line-control bg-surface text-accent-fg focus:ring-accent';
+    $check = 'mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0';
     $radio = 'h-4 w-4 border-line-control bg-surface text-accent-fg focus:ring-accent';
 @endphp
 <x-layouts.app :title="$workflow->name.' workflow'" width="max-w-6xl" settings="workflows">
@@ -150,7 +150,7 @@
                     <x-lifna::card :level="2" id="step-plan" title="Plan" subtitle="Pilot reads the code, asks what it needs to and writes a plan with test steps." data-step-panel="plan">
                         <label class="flex items-start gap-2 text-sm text-fg">
                             <input type="hidden" name="live_site" value="0">
-                            <input type="checkbox" name="live_site" value="1" @checked($settings->liveSite) class="{{ $check }}" data-step-input>
+                            <input type="checkbox" name="live_site" value="1" @checked($settings->liveSite) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0" data-step-input>
                             <span>Read the live site's errors and logs while planning, where a repository is linked to its hosting</span>
                         </label>
                     </x-lifna::card>
@@ -168,7 +168,7 @@
                     <x-lifna::card :level="2" id="step-build" title="Build" subtitle="Pilot writes the approved change on a branch and opens a pull request." data-step-panel="build">
                         <label class="flex items-start gap-2 text-sm text-fg">
                             <input type="hidden" name="build" value="0">
-                            <input type="checkbox" name="build" value="1" @checked($settings->build) class="{{ $check }}" data-step-input>
+                            <input type="checkbox" name="build" value="1" @checked($settings->build) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0" data-step-input>
                             <span>Write the change and open a pull request</span>
                         </label>
                         <p class="mt-1.5 pl-6 text-xs text-fg-muted">Turned off, this is an investigation-only workflow: the approved plan is the outcome and no code is written.</p>
@@ -178,12 +178,12 @@
                         <div class="space-y-3 text-sm text-fg">
                             <label class="flex items-start gap-2">
                                 <input type="hidden" name="answer_reviews" value="0">
-                                <input type="checkbox" name="answer_reviews" value="1" @checked($settings->answerReviews) class="{{ $check }}" data-step-input>
+                                <input type="checkbox" name="answer_reviews" value="1" @checked($settings->answerReviews) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0" data-step-input>
                                 <span>Answer reviews and comments from people with write access. Any change it suggests is a new plan that needs approval.</span>
                             </label>
                             <label class="flex items-start gap-2">
                                 <input type="hidden" name="fix_failed_checks" value="0">
-                                <input type="checkbox" name="fix_failed_checks" value="1" @checked($settings->fixFailedChecks) class="{{ $check }}" data-step-input>
+                                <input type="checkbox" name="fix_failed_checks" value="1" @checked($settings->fixFailedChecks) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0" data-step-input>
                                 <span>Fix failed checks on its own, without waiting for approval.</span>
                             </label>
                             <div class="flex flex-wrap items-center gap-2 pl-6 text-fg-muted">
@@ -194,7 +194,7 @@
                             </div>
                             <label class="flex items-start gap-2">
                                 <input type="hidden" name="resolve_conflicts" value="0">
-                                <input type="checkbox" name="resolve_conflicts" value="1" @checked($settings->resolveConflicts) class="{{ $check }}" data-step-input>
+                                <input type="checkbox" name="resolve_conflicts" value="1" @checked($settings->resolveConflicts) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0" data-step-input>
                                 <span>Resolve merge conflicts on its own, once per commit. Turned off, people can still ask it to from the task.</span>
                             </label>
                         </div>
@@ -208,7 +208,7 @@
                     <x-lifna::card :level="2" id="step-uat" title="UAT" subtitle="Someone tests the change and signs it off." data-step-panel="uat">
                         <label class="flex items-start gap-2 text-sm text-fg">
                             <input type="hidden" name="uat" value="0">
-                            <input type="checkbox" name="uat" value="1" @checked($settings->uat) class="{{ $check }}" data-step-input>
+                            <input type="checkbox" name="uat" value="1" @checked($settings->uat) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0" data-step-input>
                             <span>Someone tests the change before it's done</span>
                         </label>
                         <fieldset class="mt-3 pl-6">

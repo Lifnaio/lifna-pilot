@@ -1,4 +1,4 @@
-<x-settings-page current="workflows" title="Workflows" :subtitle="$organisation->name">
+<x-settings-page current="workflows" width="max-w-6xl" title="Workflows" :subtitle="$organisation->name">
 
     @php($canManage = auth()->user()->can('manageWorkflows', $organisation))
 

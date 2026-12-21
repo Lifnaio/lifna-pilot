@@ -82,9 +82,7 @@
                     <x-lifna::label for="label">Label</x-lifna::label>
                     <x-lifna::input id="label" name="label" type="search" :value="$filters['label']" placeholder="For example AUC" maxlength="100" class="w-40" />
                 </div>
-                <label class="mb-2 inline-flex items-center gap-2 text-sm text-fg-muted">
-                    <input type="checkbox" name="sprint" value="1" @checked($filters['sprint']) class="rounded border-line-control text-accent-fg focus:ring-accent"> Current sprint
-                </label>
+                <x-lifna::checkbox name="sprint" value="1" :checked="$filters['sprint']" label="Current sprint" />
                 @include('jira.partials.saved-filters', ['statusNames' => collect($statuses)->pluck('name', 'id')->all(), 'on' => $filters['use_saved']])
                 @if ($repositories->count() > 1)
                     <div>

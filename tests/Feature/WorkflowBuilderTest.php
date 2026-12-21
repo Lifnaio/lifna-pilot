@@ -11,6 +11,9 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
+use App\Services\Tasks\ConflictResolver;
+use App\Services\Tasks\PlanImplementer;
+use App\Services\Tasks\TaskService;
 use App\Services\Workflows\WorkflowService;
 use App\Services\Workflows\WorkflowSettings;
 use App\Services\Workflows\WorkflowSteps;
@@ -203,6 +206,31 @@ test('an investigation-only workflow ends at the approved plan: nothing is built
     Bus::assertNotDispatched(ImplementApprovedPlan::class);
 
     $this->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+});
+
+test('an investigation-only task never writes code, pushes or resolves conflicts, whatever asks for it', function () {
+    [$user, , $project, $repository] = builderTeam();
+    changeWorkflow($repository, $user, [
+        'build' => ['enabled' => false], 'uat' => ['enabled' => false],
+        'code_review' => ['answer_reviews' => false, 'fix_failed_checks' => false, 'resolve_conflicts' => false],
+    ]);
+    $task = builderTask($project, $repository, $user);
+    $plan = $task->plans()->sole();
+    $plan->update(['status' => TaskPlan::STATUS_APPROVED]);
+    // Even pretending a build was asked for directly, the job refuses before anything reaches the repository.
+    $progress = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+    $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+
+    (new ImplementApprovedPlan($plan, $progress))->handle(app(PlanImplementer::class));
+
+    expect($progress->fresh()->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($progress->fresh()->error)->toContain('investigation-only')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_INVESTIGATED)
+        ->and($task->fresh()->branch)->toBeNull();
+
+    $task->forceFill(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 9, 'branch' => 'x'])->save();
+    expect(app(TaskService::class)->canFixAndPush($task->fresh(), $user))->toBeFalse()
+        ->and(fn () => app(ConflictResolver::class)->start($task->fresh(), $user))->toThrow(InvalidArgumentException::class, 'investigation-only');
 });
 
 test('a task-level workflow choice can never lower the approvals a repository requires', function () {

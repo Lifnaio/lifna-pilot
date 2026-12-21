@@ -16,6 +16,7 @@ use App\Services\Logs\LogSearch;
 use App\Services\Repositories\ComposerLocks;
 use App\Services\Repositories\PackageSources;
 use App\Services\Repositories\RepositoryNotes;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -134,6 +135,10 @@ class AgentReplier
         .'Failed checks are reported with the repository they failed in: fix them there.';
 
     // What counts as material is the team's rule (A47); the agent only has to make such a change plain to the approver.
+    private const INVESTIGATION_INSTRUCTIONS = 'This task follows an Investigation only workflow: Pilot will not change any files, create a branch or open a pull request for it. '
+        .'Your <plan> is the outcome: a findings report with the evidence and recommended next steps, which people approve to close the investigation. '
+        .'When someone asks for changes, reply with the whole revised report in a new <plan>. Never offer to write the change yourself.';
+
     private const CHANGED_PLAN_INSTRUCTIONS = 'A plan has already been approved on this task. If a new plan departs from it materially '
         .'(another repository, a significantly different approach, wider scope, a new dependency with real risk, changes to the database schema, security controls or permissions that the approved plan did not include, or a destructive or high-risk operation), '
         .'begin the plan with a short section headed "What changed and why" that lists each departure and the reason for it. '
@@ -570,6 +575,10 @@ class AgentReplier
 
         if ($task->plans()->where('status', TaskPlan::STATUS_APPROVED)->exists()) {
             $project .= "\n\n".self::CHANGED_PLAN_INSTRUCTIONS;
+        }
+
+        if (! $task->isTriage() && ! app(WorkflowService::class)->settingsFor($task)->build) {
+            $project .= "\n\n".self::INVESTIGATION_INSTRUCTIONS;
         }
 
         $instructions = $task->isTriage()

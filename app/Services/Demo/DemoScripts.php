@@ -229,9 +229,14 @@ final class DemoScripts
     }
 
     /** An investigation-only workflow's findings, written as the plan it approves. */
-    public static function investigationReply(Task $task): string
+    public static function investigationReply(Task $task, int $version = 1, ?string $changed = null): string
     {
-        return "I've traced the slow page. Here is what I found; approving this closes the investigation without changing any code.\n\n<plan>\nThe All tasks page loads every task's repositories and latest message one task at a time, so 3,000 tasks run about 6,000 queries.\n\n## Findings\n\n1. `TaskIndexController` eager loads `repositories` but not `latestMessage`, so each row queries again.\n2. The repository access check runs per task instead of once per repository.\n3. There is no index on `tasks.updated_at`, which the default sort uses.\n\n## Recommended next steps\n\n- Eager load the latest message with a subquery (expected under 20 queries).\n- Check repository access once per repository and reuse it for every task.\n- Add an index on `tasks (project_id, updated_at)`.\n\n## Risks and order\n\n- The index is safe to add online on MySQL 8.\n\n## Testing strategy\n\n- A query-count test for the All tasks page with 50 tasks.\n</plan>";
+        $intro = $version > 1
+            ? "Here is version {$version} of the findings, with your feedback folded in. Approving it closes the investigation without changing any code."
+            : "I've traced the slow page. Here is what I found; approving this closes the investigation without changing any code.";
+        $changes = $version > 1 && $changed ? "\n\nChanged: {$changed}" : '';
+
+        return "{$intro}\n\n<plan>\nThe All tasks page loads every task's repositories and latest message one task at a time, so 3,000 tasks run about 6,000 queries.{$changes}\n\n## Findings\n\n1. `TaskIndexController` eager loads `repositories` but not `latestMessage`, so each row queries again.\n2. The repository access check runs per task instead of once per repository.\n3. There is no index on `tasks.updated_at`, which the default sort uses.\n\n## Recommended next steps\n\n- Eager load the latest message with a subquery (expected under 20 queries).\n- Check repository access once per repository and reuse it for every task.\n- Add an index on `tasks (project_id, updated_at)`.\n\n## Risks and order\n\n- The index is safe to add online on MySQL 8.\n\n## Testing strategy\n\n- A query-count test for the All tasks page with 50 tasks.\n</plan>";
     }
 
     /** A conversational answer when no plan is due, such as a question about an open pull request. */

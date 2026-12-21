@@ -74,7 +74,13 @@ class DemoAgentReplier extends AgentReplier
         }
 
         if (! app(WorkflowService::class)->settingsFor($task)->build) {
-            return $plans === 0 ? [DemoScripts::investigationReply($task), null] : [DemoScripts::answer($task, (string) $last?->body), null];
+            $revise = $plans > 0 && $last && ($latest?->status === TaskPlan::STATUS_CHANGES_REQUESTED || (DemoScripts::asksForChange($last) && $latest?->status === TaskPlan::STATUS_PROPOSED));
+
+            return match (true) {
+                $plans === 0 => [DemoScripts::investigationReply($task), null],
+                $revise => [DemoScripts::investigationReply($task, $plans + 1, Str::ucfirst(Str::limit(Str::squish(Str::after((string) $last->body, ': ')), 160))), null],
+                default => [DemoScripts::answer($task, (string) $last?->body), null],
+            };
         }
 
         if ($plans === 0) {

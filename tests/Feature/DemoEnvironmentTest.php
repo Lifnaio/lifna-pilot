@@ -2,6 +2,8 @@
 
 use App\Models\Organisation;
 use App\Models\Task;
+use App\Models\TaskMessage;
+use App\Models\TaskPlan;
 use App\Models\User;
 use App\Providers\DemoServiceProvider;
 use App\Services\Demo\DemoMode;
@@ -12,6 +14,8 @@ use App\Services\Demo\Simulated\DemoOutboxTransport;
 use App\Services\Demo\Simulated\SimulatedIntegrationRefused;
 use App\Services\GitHub\GitHubApp;
 use App\Services\Repositories\RepositoryAccess;
+use App\Services\Tasks\AgentReplier;
+use App\Services\Tasks\PlanService;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Http;
 use Laravel\Fortify\Features;
@@ -77,6 +81,31 @@ it('never switches on for a forbidden host', function () {
 
     expect(DemoMode::active())->toBeFalse();
     $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertFailed();
+});
+
+it('revises a plan when changes are requested, investigation-only workflows included, and the latest version can be approved', function () {
+    seedDemo();
+    $chris = demoUser('chris');
+
+    foreach (['investigation', 'journey'] as $scenario) {
+        $task = demoTask($scenario);
+        $plan = $task->latestPlan();
+        $versions = $task->plans()->count();
+
+        app(PlanService::class)->requestChanges($plan, $chris, 'Please also cover the empty state.');
+        // The reply runs after the response in a real request; run it here if it hasn't run yet.
+        $task->messages()->where('status', TaskMessage::STATUS_PENDING)->get()->each(fn ($reply) => app(AgentReplier::class)->reply($reply));
+
+        $latest = $task->fresh()->latestPlan();
+        expect($task->plans()->count())->toBe($versions + 1, $scenario)
+            ->and($plan->fresh()->status)->toBe(TaskPlan::STATUS_CHANGES_REQUESTED)
+            ->and($latest->status)->toBe(TaskPlan::STATUS_PROPOSED)
+            ->and($latest->body)->toContain('Please also cover the empty state')
+            ->and($task->fresh()->status)->toBe(Task::STATUS_PLAN_READY);
+
+        $this->actingAs($chris)->get('/projects/'.$task->project_id.'/tasks/'.$task->id)->assertOk()
+            ->assertSee('plans/'.$latest->id.'/approve', false);
+    }
 });
 
 it('refuses, saying how to fix it, when the preview has no database attached', function () {

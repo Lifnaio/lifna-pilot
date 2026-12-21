@@ -295,7 +295,8 @@ class TaskService
 
     public function canFixAndPush(Task $task, User $actor): bool
     {
-        return ! $task->isTriage() && $task->hasOpenPullRequest() && $actor->can('approvePlan', $task->project);
+        return ! $task->isTriage() && $task->hasOpenPullRequest() && $actor->can('approvePlan', $task->project)
+            && app(WorkflowService::class)->settingsFor($task)->build;
     }
 
     public function retry(Task $task): void

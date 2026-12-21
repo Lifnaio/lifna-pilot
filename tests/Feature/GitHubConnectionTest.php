@@ -265,3 +265,27 @@ test('users only see installations from their own organisations', function () {
 
     expect($aliceOrg->githubInstallations()->pluck('account_login')->all())->toBe(['alice-co']);
 });
+
+test('a repository is connected once per team, and Starter stops a fourth active repository before it is added', function () {
+    config(['pilot.billing.enabled' => true, 'pilot.billing.prices' => ['monthly' => 'price_monthly', 'yearly' => 'price_yearly']]);
+    [$user, $organisation] = adminOf(role: OrganisationRole::Owner);
+    $project = Project::factory()->for($organisation)->create();
+    $other = Project::factory()->for($organisation)->create();
+    $installation = GitHubInstallation::factory()->for($organisation)->create(['installation_id' => 42]);
+    fakeGitHub(repositories: [ghRepo(7, 'acme/shop'), ghRepo(8, 'acme/blog'), ghRepo(9, 'acme/api'), ghRepo(10, 'acme/docs')]);
+
+    $this->actingAs($user)->post(route('projects.repositories.store', $project), ['source' => 'github:'.$installation->id.':7'])->assertRedirect();
+    // The same repository in another internal group is refused rather than counted twice.
+    $this->post(route('projects.repositories.store', $other), ['source' => 'github:'.$installation->id.':7'])
+        ->assertSessionHasErrors(['repository_id' => 'That repository is already connected to this team.']);
+    $this->get(route('projects.repositories.create', $other))->assertDontSee('acme/shop');
+
+    $this->post(route('projects.repositories.store', $project), ['source' => 'github:'.$installation->id.':8']);
+    $this->post(route('projects.repositories.store', $other), ['source' => 'github:'.$installation->id.':9']);
+    expect(ProjectRepository::count())->toBe(3);
+
+    $this->get(route('projects.repositories.create', $project))->assertSee('This needs the Team plan')->assertSee('Starter includes 3 active repositories.');
+    $this->from(route('projects.repositories.create', $project))->post(route('projects.repositories.store', $project), ['source' => 'github:'.$installation->id.':10'])
+        ->assertSessionHas('plan_limit', true);
+    expect(ProjectRepository::count())->toBe(3);
+});

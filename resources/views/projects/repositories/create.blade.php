@@ -6,6 +6,9 @@
     @php($choices = collect($available)->filter(fn ($group) => count($group['repositories']) > 0)->isNotEmpty() || collect($gitlabSites)->contains(fn ($site) => count($site['projects']) > 0))
 
     <div class="max-w-2xl space-y-6">
+        @if ($planLimit && ! session('plan_limit'))
+            <x-plan-limit :message="$planLimit" :organisation="$project->organisation" />
+        @endif
         @if ($loadError)
             <x-lifna::alert tone="danger">{{ $loadError }}</x-lifna::alert>
         @endif

@@ -21,8 +21,6 @@ class ProjectService
     /** @param array{name: string, description?: string|null} $data */
     public function create(Organisation $organisation, User $actor, array $data): Project
     {
-        $this->billing->assertCanAddProject($organisation);
-
         return DB::transaction(function () use ($organisation, $actor, $data): Project {
             $project = $organisation->projects()->create([
                 'name' => $data['name'],

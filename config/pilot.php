@@ -113,8 +113,10 @@ return [
         // Shown on the billing page; Stripe's prices are what is charged.
         'seat_price' => ['monthly' => 15, 'yearly' => 12],
         // What a team gets on Starter, the free plan. Reviewers and viewers never count as people here.
+        // An active repository is one connected to the team in Pilot (listed under Repositories). Removing it from
+        // Pilot frees its place; its finished tasks stay. Workflow building and security updates are on every plan.
         'starter' => [
-            'projects' => 1,
+            'active_repositories' => 3,
             'paid_seats' => 3,
             'tasks_per_month' => 25,
         ],

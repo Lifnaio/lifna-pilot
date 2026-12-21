@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Project;
 use App\Models\ProjectRepository;
+use App\Services\Billing\Billing;
 use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
 use App\Services\GitLab\GitLabConnectionService;
@@ -68,6 +69,7 @@ class ProjectRepositoryController extends Controller
             'available' => $available,
             'githubConfigured' => $github->isConfigured(),
             'loadError' => $error,
+            'planLimit' => app(Billing::class)->repositoryBlockReason($project->organisation),
         ]);
     }
 

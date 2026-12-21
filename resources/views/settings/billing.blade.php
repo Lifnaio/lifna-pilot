@@ -61,7 +61,7 @@
                     </x-lifna::alert>
                 @endif
                 <div class="space-y-4">
-                    <x-lifna::usage-meter label="Repository groups" :used="$usage['projects']['used']" :quota="$usage['projects']['limit']" unit="" :decimals="0" />
+                    <x-lifna::usage-meter label="Active repositories" :used="$usage['active_repositories']['used']" :quota="$usage['active_repositories']['limit']" unit="" :decimals="0" />
                     <x-lifna::usage-meter label="Owners, admins and developers (including invitations)" :used="$usage['paid_seats']['used']" :quota="$usage['paid_seats']['limit']" unit="" :decimals="0" />
                     <x-lifna::usage-meter label="Tasks this month" :used="$usage['tasks']['used']" :quota="$usage['tasks']['limit']" unit="" :decimals="0" />
                 </div>

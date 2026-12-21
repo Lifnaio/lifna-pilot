@@ -62,7 +62,7 @@
                     </div>
                     <p class="mt-4 text-sm text-fg-muted">
                         @if ($billing)
-                            Free for {{ $starter['projects'] }} project and up to {{ $starter['paid_seats'] }} people. No card needed.
+                            Free for {{ $starter['active_repositories'] }} active repositories and up to {{ $starter['paid_seats'] }} people. No card needed.
                         @else
                             Open source under the Apache-2.0 licence.
                         @endif
@@ -156,7 +156,7 @@
                                 <p class="mt-1 text-sm text-fg-muted">For trying Pilot on one group of repositories.</p>
                                 <p class="mt-5 text-4xl font-semibold text-fg">Free</p>
                                 <ul class="mt-6 space-y-3 text-sm text-fg-muted">
-                                    <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>{{ $starter['projects'] }} repository group</li>
+                                    <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>{{ $starter['active_repositories'] }} active repositories</li>
                                     <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>Up to {{ $starter['paid_seats'] }} owners, admins or developers</li>
                                     <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>{{ $starter['tasks_per_month'] }} new tasks a month</li>
                                     <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>Every feature, including Jira and GitHub</li>

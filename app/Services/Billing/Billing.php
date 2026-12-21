@@ -4,6 +4,7 @@ namespace App\Services\Billing;
 
 use App\Enums\OrganisationRole;
 use App\Models\Organisation;
+use App\Models\ProjectRepository;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
@@ -61,15 +62,40 @@ class Billing
         $limits = config('pilot.billing.starter');
 
         return [
-            'projects' => ['used' => $organisation->projects()->count(), 'limit' => (int) $limits['projects']],
+            'active_repositories' => ['used' => $this->activeRepositories($organisation), 'limit' => (int) $limits['active_repositories']],
             'paid_seats' => ['used' => $this->paidSeats($organisation) + $this->pendingPaidInvitations($organisation), 'limit' => (int) $limits['paid_seats']],
             'tasks' => ['used' => $this->tasksThisMonth($organisation), 'limit' => (int) $limits['tasks_per_month']],
         ];
     }
 
-    public function assertCanAddProject(Organisation $organisation): void
+    /** Repositories connected to the team in Pilot, whichever internal group holds them. */
+    public function activeRepositories(Organisation $organisation): int
     {
-        $this->assertWithin($organisation, 'projects', 'Starter includes '.trans_choice(':count project|:count projects', $this->limit('projects')).'.');
+        return ProjectRepository::query()->whereIn('project_id', $organisation->projects()->select('id'))->count();
+    }
+
+    public function assertCanAddRepository(Organisation $organisation): void
+    {
+        $this->assertWithin($organisation, 'active_repositories', 'Starter includes '.$this->limit('active_repositories').' active repositories. Remove one from Pilot, or move to the Team plan for unlimited repositories.');
+    }
+
+    /**
+     * Connects a repository only while the team is within its plan. The team row is locked for the check and the
+     * insert, so two people adding at once can't both take the last place.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $add
+     * @return T
+     */
+    public function addingRepository(Organisation $organisation, callable $add): mixed
+    {
+        return DB::transaction(function () use ($organisation, $add) {
+            Organisation::query()->whereKey($organisation->id)->lockForUpdate()->first();
+            $this->assertCanAddRepository($organisation);
+
+            return $add();
+        });
     }
 
     public function assertCanStartTask(Organisation $organisation): void
@@ -93,10 +119,10 @@ class Billing
         return $this->reason(fn () => $this->assertCanStartTask($organisation));
     }
 
-    /** Shown on the new project page, so nobody fills in the form only to be refused. */
-    public function projectBlockReason(Organisation $organisation): ?string
+    /** Shown where repositories are added, so nobody picks one only to be refused. */
+    public function repositoryBlockReason(Organisation $organisation): ?string
     {
-        return $this->reason(fn () => $this->assertCanAddProject($organisation));
+        return $this->reason(fn () => $this->assertCanAddRepository($organisation));
     }
 
     /**
@@ -111,7 +137,7 @@ class Billing
             return [];
         }
 
-        $labels = ['projects' => 'projects', 'paid_seats' => 'owners, admins and developers'];
+        $labels = ['active_repositories' => 'active repositories', 'paid_seats' => 'owners, admins and developers'];
 
         return collect($this->starterUsage($organisation))
             ->only(array_keys($labels))

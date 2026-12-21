@@ -24,18 +24,18 @@
                 @if ($canSeeAll)
                     <div>
                         <x-lifna::label for="scope">Show</x-lifna::label>
-                        <select id="scope" name="scope" class="rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+                        <x-lifna::select class="!w-auto" id="scope" name="scope">
                             @foreach (\App\Services\Tasks\JiraIssueImporter::SCOPES as $value => $label)
                                 <option value="{{ $value }}" @selected($filters['scope'] === $value)>{{ $label }}</option>
                             @endforeach
-                        </select>
+                        </x-lifna::select>
                     </div>
                 @endif
                 <div>
                     <x-lifna::label for="jira-project">Jira project</x-lifna::label>
                     @if ($jiraProjects !== [])
                         {{-- Submits straight away so the Status list below shows this project's own workflow. --}}
-                        <select id="jira-project" name="jira_project" data-auto-submit class="max-w-56 rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+                        <x-lifna::select id="jira-project" name="jira_project" data-auto-submit class="max-w-56 !w-auto">
                             <option value="" @selected($filters['jira_project'] === '')>All projects</option>
                             @php($linked = collect($jiraProjects)->filter(fn ($option) => in_array($option['key'], $linkedKeys, true)))
                             @if ($linked->isNotEmpty())
@@ -50,14 +50,14 @@
                                     <option value="{{ $option['key'] }}" @selected($filters['jira_project'] === $option['key'])>{{ $option['name'] }} ({{ $option['key'] }})</option>
                                 @endforeach
                             </optgroup>
-                        </select>
+                        </x-lifna::select>
                     @else
                         <x-lifna::input id="jira-project" name="jira_project" :value="$filters['jira_project']" placeholder="SHOP" maxlength="50" class="w-28 font-mono uppercase" />
                     @endif
                 </div>
                 <div>
                     <x-lifna::label for="status">Status</x-lifna::label>
-                    <select id="status" name="status" class="max-w-48 rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+                    <x-lifna::select id="status" name="status" class="max-w-48 !w-auto">
                         @if ($statuses !== [])
                             <optgroup label="General">
                         @endif
@@ -72,7 +72,7 @@
                                 @endforeach
                             </optgroup>
                         @endif
-                    </select>
+                    </x-lifna::select>
                 </div>
                 <div class="min-w-40 flex-1">
                     <x-lifna::label for="text">Search</x-lifna::label>
@@ -89,11 +89,11 @@
                 @if ($repositories->count() > 1)
                     <div>
                         <x-lifna::label for="repository">{{ $repositories->contains(fn ($option) => $option->jiraLabels() !== []) ? 'Repository when no label matches' : 'Repository for new tasks' }}</x-lifna::label>
-                        <select id="repository" name="repository" class="rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+                        <x-lifna::select class="!w-auto" id="repository" name="repository">
                             @foreach ($repositories as $option)
                                 <option value="{{ $option->id }}" @selected($option->id === $repository->id)>{{ $option->full_name }}</option>
                             @endforeach
-                        </select>
+                        </x-lifna::select>
                     </div>
                 @endif
                 <x-lifna::button variant="secondary" icon="lucide:search">Filter</x-lifna::button>

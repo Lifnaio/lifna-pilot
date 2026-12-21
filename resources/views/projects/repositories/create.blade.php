@@ -19,8 +19,7 @@
                     @csrf
                     <div class="min-w-0 flex-1">
                         <x-lifna::label for="source">Repository</x-lifna::label>
-                        <select id="source" name="source" required
-                            class="block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+                        <x-lifna::select id="source" name="source" required>
                             @foreach ($available as $group)
                                 @if (count($group['repositories']) > 0)
                                     <optgroup label="GitHub · {{ $group['installation']->account_login }}">
@@ -39,7 +38,7 @@
                                     </optgroup>
                                 @endif
                             @endforeach
-                        </select>
+                        </x-lifna::select>
                     </div>
                     <x-lifna::button icon="lucide:plus">Add</x-lifna::button>
                 </form>

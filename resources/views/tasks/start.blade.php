@@ -94,7 +94,7 @@
         @if ($ticketGroups->isNotEmpty())
             {{-- The same list as the Overview's "Pick up next", loaded after the page because it searches Jira, GitHub and GitLab. --}}
             <x-lifna::card :level="2" class="mt-6" title="Or start from a ticket assigned to you" padding="p-0" data-start-tickets>
-                <div data-lazy-fragment="{{ route('dashboard.tickets') }}" data-lazy-error="Your tickets could not be loaded. Try a repository's Tickets tab.">
+                <div data-lazy-fragment="{{ route('dashboard.tickets') }}" data-lazy-error="Your tickets could not be loaded. Try again in a moment.">
                     <p class="flex items-center gap-2 px-6 pb-5 text-sm text-fg-muted" data-lazy-loading>
                         <iconify-icon icon="lucide:loader-circle" class="animate-spin" aria-hidden="true"></iconify-icon> Looking for your tickets…
                     </p>

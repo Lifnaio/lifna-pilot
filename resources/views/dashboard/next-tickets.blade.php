@@ -20,14 +20,18 @@
     @empty
         @if ($errors === [])
             <p class="px-6 py-4 text-sm text-fg-muted">
-                {{ $projects === 0 ? 'Add a repository to a project to see tickets you can pick up.' : 'Nothing assigned to you is waiting to be picked up.' }}
+                {{ $projects === 0 ? 'Add a repository to see tickets you can pick up.' : 'Nothing assigned to you is waiting to be picked up.' }}
             </p>
         @endif
     @endforelse
 
     @if ($total > count($tickets))
         <p class="border-t border-line px-6 py-3 text-center text-sm text-fg-muted" data-more-tickets>
-            {{ trans_choice('{1} 1 more ticket|[2,*] :count more tickets', $total - count($tickets)) }} on your projects' Tickets tabs
+            @if ($more ?? null)
+                <x-lifna::link :href="$more">{{ trans_choice('{1} See 1 more ticket|[2,*] See :count more tickets', $total - count($tickets)) }}</x-lifna::link>
+            @else
+                {{ trans_choice('{1} 1 more ticket|[2,*] :count more tickets', $total - count($tickets)) }}
+            @endif
         </p>
     @endif
 </div>

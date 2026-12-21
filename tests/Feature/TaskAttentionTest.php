@@ -178,7 +178,7 @@ test('people who can\'t approve plans aren\'t told a plan needs them', function 
     $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
     attentionTask($project, $owner, 'Add VAT', Task::STATUS_PLAN_READY);
 
-    $this->actingAs($viewer)->get(route('projects.show', [$project, 'scope' => 'all']))
+    $this->actingAs($viewer)->get(route('tasks.index', ['scope' => 'all']))
         ->assertSee('Plan to review')
         ->assertDontSee('data-needs-you-count', false)
         ->assertDontSee('data-task-group="you"', false);
@@ -212,7 +212,7 @@ test('another team\'s tasks never show in my sidebar or Overview', function () {
     attentionTask($otherProject, $other, 'Their plan', Task::STATUS_PLAN_READY);
 
     $this->actingAs($user)->get(route('dashboard'))->assertSee('Mine')->assertDontSee('Their approved change')->assertDontSee('Their plan');
-    $this->actingAs($user)->get(route('projects.show', $project))->assertDontSee('Their plan')->assertDontSee('data-needs-you-count', false);
+    $this->actingAs($user)->get(route('dashboard'))->assertDontSee('Their plan')->assertDontSee('data-needs-you-count', false);
 });
 
 test('the person who picked a task up is emailed once it has been waiting on them for a while', function () {
@@ -363,7 +363,7 @@ test('tickets planned ahead but not yet picked up never need anyone or send emai
     [$user, $project] = attentionTeam(OrganisationRole::Owner);
     attentionTask($project, $user, 'Planned overnight', Task::STATUS_PLAN_READY, ['planned_ahead_at' => now()]);
 
-    $this->actingAs($user)->get(route('projects.show', $project))->assertDontSee('data-needs-you-count', false);
+    $this->actingAs($user)->get(route('dashboard'))->assertDontSee('data-needs-you-count', false);
     $this->actingAs($user)->get(route('dashboard'))->assertSee('Nothing needs you right now.');
 
     app(AttentionEmails::class)->run();
@@ -387,7 +387,7 @@ test('people added to a task see it under Needs you and are emailed too, but not
     $other = attentionTask($project, $owner, 'Not shared', Task::STATUS_PLANNING);
     attentionReply($other);
 
-    $this->actingAs($client)->get(route('projects.show', [$project, 'scope' => 'all']))
+    $this->actingAs($client)->get(route('tasks.index', ['scope' => 'all']))
         ->assertSee('aria-label="1 task needs you"', false)
         ->assertSeeInOrder(['data-task-group="you"', 'Fix the basket', 'Questions to answer', 'data-task-group="others"', 'Not shared'], false)
         ->assertSee('data-shared-task', false);
@@ -413,7 +413,7 @@ test('owners and admins nobody ticked as approvers are still told a plan needs t
     $task->collaborators()->attach($admin->id, ['added_by' => $owner->id]);
 
     foreach ([$owner, $admin, $otherOwner] as $person) {
-        $this->actingAs($person)->get(route('projects.show', $project))->assertSee('aria-label="1 task needs you"', false);
+        $this->actingAs($person)->get(route('dashboard'))->assertSee('aria-label="1 task needs you"', false);
     }
 
     $emails = app(AttentionEmails::class);

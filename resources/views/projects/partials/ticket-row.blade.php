@@ -30,6 +30,9 @@
         <a href="{{ route('projects.tasks.show', [$project, $ticket['task_id']]) }}" class="inline-flex items-center gap-1.5 rounded-control border border-accent-line bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent-fg hover:bg-subtle" title="Already a task">
             <iconify-icon icon="lucide:message-square-text"></iconify-icon> Task · {{ $ticket['task']->statusLabel() }}
         </a>
+    @elseif ($ticket['pickup_blocked'] ?? null)
+        <span class="text-xs text-fg-muted" title="{{ $ticket['pickup_blocked']['title'] }}" data-pickup-blocked>{{ $ticket['pickup_blocked']['label'] }}</span>
+        <span class="sr-only">{{ $ticket['pickup_blocked']['title'] }}</span>
     @else
         <form method="POST" action="{{ match ($ticket['source']) { 'jira' => route('projects.jira.store', $project), 'gitlab' => route('projects.gitlab-issues.store', $project), default => route('projects.issues.store', $project) } }}" class="flex items-center gap-1">
             @csrf

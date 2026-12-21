@@ -18,7 +18,7 @@ final class WorkflowSteps
         return [
             ['key' => 'plan', 'title' => 'Plan', 'steps' => [
                 ['key' => 'scan', 'title' => 'Security scan', 'icon' => 'lucide:shield-check', 'state' => $scan ? 'on' : 'off',
-                    'detail' => $scan ? WorkflowSettings::SECURITY_SCANS[$settings->securityScan].'. Tickets: '.lcfirst(WorkflowSettings::SECURITY_TICKETS[$settings->securityTickets]) : 'Not scheduled'],
+                    'detail' => $scan ? 'Every day. Tickets: '.lcfirst(WorkflowSettings::SECURITY_TICKETS[$settings->securityTickets]) : 'Off until you turn on the daily scan'],
                 ['key' => 'plan', 'title' => 'Plan', 'icon' => 'lucide:clipboard-list', 'state' => 'always',
                     'detail' => $settings->liveSite ? 'Reads the code and the live site' : 'Reads the code'],
                 ['key' => 'review', 'title' => 'Plan review', 'icon' => 'lucide:clipboard-check', 'state' => 'always', 'gate' => true,

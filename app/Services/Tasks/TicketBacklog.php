@@ -12,6 +12,7 @@ use App\Services\GitLab\GitLabProvider;
 use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraNeedsReconnect;
+use App\Services\Repositories\RepositoryAccess;
 use App\Services\Repositories\RepositoryUnavailable;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
@@ -100,7 +101,8 @@ class TicketBacklog
             $tickets = $tickets->merge($this->gitlabTickets($project, $user, $filters, $result));
         }
 
-        $tickets = $this->markImported($project, $tickets);
+        $tickets = $this->markImported($project, $tickets)
+            ->map(fn (array $ticket) => [...$ticket, 'pickup_blocked' => $this->pickupBlocked($ticket, $user, $filters['scope'])]);
 
         if ($filters['hide_imported']) {
             // A ticket planned ahead overnight hasn't been picked up yet, so it stays in the list.
@@ -185,6 +187,8 @@ class TicketBacklog
             'details' => array_values(array_filter([$issue['type'], $issue['assignee'] ?? 'Unassigned', $issue['priority']])),
             'updated' => $this->date($issue['updated']),
             'key' => $issue['key'],
+            'assignee' => $issue['assignee'] ?? null,
+            'status_category' => $issue['status_category'] ?? '',
         ]);
     }
 
@@ -346,6 +350,36 @@ class TicketBacklog
         return in_array($match[1], array_map('strtoupper', $linked), true) ? $match[0] : null;
     }
 
+    /**
+     * Why a ticket isn't offered for pick-up, or null when it is. A ticket that is already a task opens that task
+     * instead. Someone else's Jira ticket stays theirs until it is reassigned in Jira, and one already in review,
+     * testing or done has moved past the work Pilot would start. Only an assignee Pilot can match is treated as mine:
+     * the "mine" search proves it, otherwise the Jira name has to match the person's name in Pilot.
+     *
+     * @param  array<string, mixed>  $ticket
+     * @return array{label: string, title: string}|null
+     */
+    private function pickupBlocked(array $ticket, User $user, string $scope): ?array
+    {
+        if ($ticket['hidden_task'] ?? false) {
+            return ['label' => 'Already a task', 'title' => TaskService::HIDDEN_TICKET_TASK];
+        }
+
+        if ($ticket['task'] !== null || $ticket['source'] !== 'jira') {
+            return null;
+        }
+
+        $category = (string) ($ticket['status_category'] ?? '');
+        $assignee = $ticket['assignee'] ?? null;
+
+        return match (true) {
+            $category === 'done' => ['label' => 'Done in Jira', 'title' => 'This ticket is done in Jira. Reopen it there to pick it up.'],
+            $category === 'indeterminate' && (bool) preg_match('/review|uat|test|qa|verif|staging|release|deploy/i', (string) $ticket['status']) => ['label' => 'Already '.mb_strtolower((string) $ticket['status']), 'title' => 'This ticket has moved past development in Jira. Move it back to To Do or In Progress there to pick it up in Pilot.'],
+            $assignee !== null && $scope !== 'mine' && mb_strtolower(trim($assignee)) !== mb_strtolower(trim($user->name)) => ['label' => $assignee.'\'s ticket', 'title' => "Assigned to {$assignee} in Jira. Reassign it there to pick it up."],
+            default => null,
+        };
+    }
+
     private function markImported(Project $project, Collection $tickets): Collection
     {
         $sources = ['jira' => Task::SOURCE_JIRA, 'github' => Task::SOURCE_GITHUB_ISSUE, 'gitlab' => Task::SOURCE_GITLAB_ISSUE];
@@ -355,10 +389,19 @@ class TicketBacklog
             ->get(['id', 'source', 'external_id', 'status', 'planned_ahead_at', 'picked_up_at', 'needs_design'])
             ->keyBy(fn (Task $task) => $task->source.'|'.$task->external_id);
 
-        return $tickets->map(function (array $ticket) use ($tasks, $sources) {
-            $task = $tasks[$sources[$ticket['source']].'|'.$ticket['reference']] ?? null;
+        // A ticket that is already a task on a repository this person can't read must not look free to pick up.
+        $hidden = RepositoryAccess::unrestricted(fn () => $project->tasks()
+            ->whereIn('source', array_values($sources))
+            ->whereIn('external_id', $tickets->pluck('reference')->all())
+            ->whereNotIn('id', $tasks->pluck('id'))
+            ->get(['source', 'external_id'])
+            ->map(fn (Task $task) => $task->source.'|'.$task->external_id)->flip());
 
-            return [...$ticket, 'task_id' => $task?->id, 'task' => $task];
+        return $tickets->map(function (array $ticket) use ($tasks, $sources, $hidden) {
+            $key = $sources[$ticket['source']].'|'.$ticket['reference'];
+            $task = $tasks[$key] ?? null;
+
+            return [...$ticket, 'task_id' => $task?->id, 'task' => $task, 'hidden_task' => $task === null && isset($hidden[$key])];
         });
     }
 

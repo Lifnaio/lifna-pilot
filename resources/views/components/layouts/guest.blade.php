@@ -11,7 +11,7 @@
 </head>
 <body class="min-h-screen bg-canvas font-sans text-fg antialiased">
     <main class="flex min-h-screen flex-col items-center justify-center px-4 py-12">
-        <a href="{{ url('/') }}" class="mb-8"><x-logo /></a>
+        <a href="{{ url('/') }}" class="mb-8"><x-lifna-brand::logo product="pilot" /></a>
         <div @class(['w-full', 'max-w-3xl' => $wide, 'max-w-md' => ! $wide])>
             {{ $slot }}
         </div>

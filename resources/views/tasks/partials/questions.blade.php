@@ -7,7 +7,7 @@
         @csrf
         <div class="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
             <p class="flex flex-wrap items-center gap-2 text-sm font-semibold text-fg">
-                {{ $total === 1 ? 'The agent has a question for you' : "The agent has {$total} questions for you" }}
+                {{ $total === 1 ? 'Pilot has a question for you' : "Pilot has {$total} questions for you" }}
                 <x-lifna::badge tone="warning">Needs an answer</x-lifna::badge>
             </p>
             @if ($total > 1)

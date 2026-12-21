@@ -170,7 +170,6 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/gitlab-issues', [GitLabIssueController::class, 'store'])->name('projects.gitlab-issues.store');
     Route::put('/projects/{project}/repositories/{repository}/tickets', [RepositorySettingsController::class, 'updateTickets'])->scopeBindings()->name('projects.repositories.tickets');
     Route::get('/projects/{project}/tickets', [TicketController::class, 'index'])->name('projects.tickets');
-    Route::get('/projects/{project}/tickets/next', [TicketController::class, 'next'])->name('projects.tickets.next');
     Route::put('/projects/{project}/tickets/github-username', [TicketController::class, 'updateGitHubUsername'])->name('projects.tickets.github-username');
     Route::get('/projects/{project}/tasks/{task}/messages', [TaskController::class, 'messages'])->scopeBindings()->name('projects.tasks.messages');
     Route::post('/projects/{project}/tasks/{task}/messages', [TaskMessageController::class, 'store'])->scopeBindings()->name('projects.tasks.messages.store');

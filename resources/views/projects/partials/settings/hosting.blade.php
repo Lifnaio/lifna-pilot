@@ -94,20 +94,20 @@
                             <div>
                                 <x-lifna::label for="watch_log_level-{{ $repository->id }}">Log entries that count</x-lifna::label>
                                 @php($level = $mine ? old('watch_log_level') : $repository->watch_log_level)
-                                <select id="watch_log_level-{{ $repository->id }}" name="watch_log_level" class="block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+                                <x-lifna::select id="watch_log_level-{{ $repository->id }}" name="watch_log_level" class="block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                                     <option value="warning" @selected($level === 'warning')>Warnings and above</option>
                                     <option value="error" @selected($level === 'error')>Errors and above</option>
                                     <option value="critical" @selected($level === 'critical')>Critical only</option>
-                                </select>
+                                </x-lifna::select>
                             </div>
                             <div>
                                 <x-lifna::label for="watch_sensitivity-{{ $repository->id }}">Sensitivity</x-lifna::label>
                                 @php($sensitivity = $mine ? old('watch_sensitivity') : $repository->watch_sensitivity)
-                                <select id="watch_sensitivity-{{ $repository->id }}" name="watch_sensitivity" class="block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+                                <x-lifna::select id="watch_sensitivity-{{ $repository->id }}" name="watch_sensitivity" class="block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
                                     <option value="low" @selected($sensitivity === 'low')>Low: only clear problems</option>
                                     <option value="normal" @selected($sensitivity === 'normal')>Normal</option>
                                     <option value="high" @selected($sensitivity === 'high')>High: raise problems earlier</option>
-                                </select>
+                                </x-lifna::select>
                             </div>
                         </div>
                         <p class="text-xs text-fg-muted">Pilot only counts log entries; it doesn't read or keep what they say. Normal raises memory or CPU above 85 to 90% of the limit, disk 80% full or full within 14 days, 2% of requests failing, errors at three times the usual rate, and pages twice as slow as usual and over a second.</p>

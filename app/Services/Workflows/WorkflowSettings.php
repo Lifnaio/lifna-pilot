@@ -20,7 +20,8 @@ final readonly class WorkflowSettings
 
     public const SECURITY_TICKETS = ['create' => 'Create automatically', 'suggest' => 'Suggest creation', 'none' => 'Do not create'];
 
-    public const SECURITY_SCANS = ['off' => 'Only when someone starts one', 'daily' => 'Every day', 'weekly' => 'Every week'];
+    /** Scheduled scans are opt-in and at most daily, as agreed; anyone can still start one by hand. */
+    public const SECURITY_SCANS = ['off' => 'Off: only when someone starts one', 'daily' => 'Every day'];
 
     public function __construct(
         public bool $answerReviews = true,
@@ -69,7 +70,8 @@ final readonly class WorkflowSettings
             planApprovals: max(1, min(self::MAX_PLAN_APPROVALS, (int) data_get($settings, 'plan.approvals', 1))),
             build: $flag('build.enabled', true),
             securityTickets: $choice('security.tickets', array_keys(self::SECURITY_TICKETS), 'suggest'),
-            securityScan: $choice('security.scan', array_keys(self::SECURITY_SCANS), 'off'),
+            // Weekly scans were offered before daily opt-in was agreed; a team that chose one had opted in, so it scans daily.
+            securityScan: data_get($settings, 'security.scan') === 'weekly' ? 'daily' : $choice('security.scan', array_keys(self::SECURITY_SCANS), 'off'),
             securityTicketProject: $text('security.ticket_project', 20, ''),
             securityTicketType: $text('security.ticket_type', 60, 'Task') ?: 'Task',
             securityTicketLabels: $text('security.ticket_labels', 190, 'security'),

@@ -29,7 +29,7 @@ class AttentionEmails
         $sent = 0;
 
         Task::query()->pickedUp()->notArchived()
-            ->whereNotIn('status', [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE])
+            ->openWork()
             ->with('latestMessage:id,task_id,role,status', 'planReviewer:id,name', 'tester:id,name', 'project.organisation', 'creator', 'collaborators')
             ->chunkById(200, function ($tasks) use (&$sent) {
                 foreach ($tasks as $task) {

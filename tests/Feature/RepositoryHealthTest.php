@@ -134,7 +134,7 @@ test('viewers cannot rescan or create tasks from suggestions', function () {
 
     $this->actingAs($viewer)->post(route('projects.repositories.scan', [$project, $repository]))->assertForbidden();
     $this->post(route('projects.repositories.suggestions.task', [$project, $repository, 'readme']))->assertForbidden();
-    $this->get(route('projects.show', $project))->assertDontSee('Scan now');
+    $this->get(route('dashboard'))->assertDontSee('Scan now');
 });
 
 test('another team cannot scan or use a repository', function () {

@@ -217,32 +217,55 @@ final class DemoScripts
             ];
         }
 
+        $request = strtolower($task->title.' '.$task->description);
+
+        // The theme story asks about where a preference lives; any other short request gets questions that fit most features.
+        if (preg_match('/\b(dark mode|theme|preference|setting)\b/', $request)) {
+            return [
+                'text' => "I've looked through {$repository}. Before I write a plan I need two decisions from you.",
+                'questions' => [
+                    ['question' => 'Where should the setting be remembered?', 'context' => 'People switch between phones and laptops, so the browser alone may surprise them.',
+                        'options' => [['label' => 'On the account', 'description' => 'Follows the person to every device'], ['label' => 'In this browser only', 'description' => 'No database change']], 'recommended' => 0],
+                    ['question' => 'Should this apply to every team the person belongs to?',
+                        'options' => [['label' => 'Per team', 'description' => 'Each team remembers its own choice'], ['label' => 'One choice for all teams']], 'recommended' => 0],
+                ],
+            ];
+        }
+
         return [
-            'text' => "I've looked through {$repository}. Before I write a plan I need two decisions from you.",
+            'text' => "I've looked through {$repository}. The request is short, so before I write a plan I need two decisions from you.",
             'questions' => [
-                ['question' => 'Where should the setting be remembered?', 'context' => 'People switch between phones and laptops, so the browser alone may surprise them.',
-                    'options' => [['label' => 'On the account', 'description' => 'Follows the person to every device'], ['label' => 'In this browser only', 'description' => 'No database change']], 'recommended' => 0],
-                ['question' => 'Should this apply to every team the person belongs to?',
-                    'options' => [['label' => 'Per team', 'description' => 'Each team remembers its own choice'], ['label' => 'One choice for all teams']], 'recommended' => 0],
+                ['question' => 'Who should be able to use this?', 'context' => 'The existing pages in this area are open to every member, apart from billing.',
+                    'options' => [['label' => 'Every member of the team', 'description' => 'Follows the existing page permissions'], ['label' => 'Admins and owners only', 'description' => 'Adds a policy check']], 'recommended' => 0],
+                ['question' => 'Should it be switched on for everyone straight away?',
+                    'options' => [['label' => 'Yes, for everyone', 'description' => 'No new setting'], ['label' => 'Behind a team setting', 'description' => 'Off until an admin turns it on']], 'recommended' => 0],
             ],
         ];
     }
 
     /** An investigation-only workflow's findings, written as the plan it approves. */
-    public static function investigationReply(Task $task): string
+    public static function investigationReply(Task $task, int $version = 1, ?string $changed = null): string
     {
-        return "I've traced the slow page. Here is what I found; approving this closes the investigation without changing any code.\n\n<plan>\nThe All tasks page loads every task's repositories and latest message one task at a time, so 3,000 tasks run about 6,000 queries.\n\n## Findings\n\n1. `TaskIndexController` eager loads `repositories` but not `latestMessage`, so each row queries again.\n2. The repository access check runs per task instead of once per repository.\n3. There is no index on `tasks.updated_at`, which the default sort uses.\n\n## Recommended next steps\n\n- Eager load the latest message with a subquery (expected under 20 queries).\n- Check repository access once per repository and reuse it for every task.\n- Add an index on `tasks (project_id, updated_at)`.\n\n## Risks and order\n\n- The index is safe to add online on MySQL 8.\n\n## Testing strategy\n\n- A query-count test for the All tasks page with 50 tasks.\n</plan>";
+        $intro = $version > 1
+            ? "Here is version {$version} of the findings, with your feedback folded in. Approving it closes the investigation without changing any code."
+            : "I've traced the slow page. Here is what I found; approving this closes the investigation without changing any code.";
+        $changes = $version > 1 && $changed ? "\n\nChanged: {$changed}" : '';
+
+        return "{$intro}\n\n<plan>\nThe All tasks page loads every task's repositories and latest message one task at a time, so 3,000 tasks run about 6,000 queries.{$changes}\n\n## Findings\n\n1. `TaskIndexController` eager loads `repositories` but not `latestMessage`, so each row queries again.\n2. The repository access check runs per task instead of once per repository.\n3. There is no index on `tasks.updated_at`, which the default sort uses.\n\n## Recommended next steps\n\n- Eager load the latest message with a subquery (expected under 20 queries).\n- Check repository access once per repository and reuse it for every task.\n- Add an index on `tasks (project_id, updated_at)`.\n\n## Risks and order\n\n- The index is safe to add online on MySQL 8.\n\n## Testing strategy\n\n- A query-count test for the All tasks page with 50 tasks.\n</plan>";
     }
 
     /** A conversational answer when no plan is due, such as a question about an open pull request. */
     public static function answer(Task $task, string $question): string
     {
         $question = Str::lower($question);
+        $version = (int) $task->plans()->max('version');
 
         return match (true) {
             str_contains($question, 'test') => 'The plan\'s testing steps are in the Testing strategy section. Once the pull request is ready you can hand testing to a tester from Task details.',
             str_contains($question, 'merge') => 'Merging stays with people. When the checks pass and the review is approved, merge the pull request on the Git host; Pilot notices and moves the task to Done.',
             str_contains($question, 'why') => 'I chose that approach because it keeps the change inside the files the plan names and needs no new dependencies.',
+            str_ends_with(trim($question), '?') && $version > 0 => "Not as plan v{$version} stands: it only covers what its Implementation plan section lists. If you want that included, choose Request changes on the plan and say so, and I'll write plan v".($version + 1).' for you to approve.',
+            str_ends_with(trim($question), '?') => 'I\'ll cover that in the plan. Once it\'s written you can approve it or ask for changes.',
             default => 'Noted. If you want me to change the work, tell me what to change and I\'ll write a new plan version for you to approve.',
         };
     }

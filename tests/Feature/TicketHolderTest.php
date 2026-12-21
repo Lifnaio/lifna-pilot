@@ -120,7 +120,7 @@ test('the sidebar flags a ticket in UAT with someone else and keeps it out of Ne
     holderTask($project, $chris, ['title' => 'Being built elsewhere', 'external_id' => 'SHOP-14', 'ticket_status' => 'In Progress', 'ticket_assignee' => 'Sam Tester', 'ticket_checked_at' => now()]);
     Http::fake();
 
-    $page = $this->actingAs($chris)->get(route('projects.show', $project))
+    $page = $this->actingAs($chris)->get(route('dashboard'))
         ->assertOk()
         ->assertSee('In UAT with Alex McClune')
         ->assertSee('With Sam Tester')
@@ -142,7 +142,7 @@ test('tasks waiting on other people share the open With someone else group, as d
     }
     Http::fake();
 
-    $page = $this->actingAs($chris)->get(route('projects.show', $project))->assertOk()
+    $page = $this->actingAs($chris)->get(route('dashboard'))->assertOk()
         ->assertSeeInOrder(['data-task-group="others"', 'With someone else'], false)
         ->assertDontSee('more</a>', false);
     $html = $page->getContent();
@@ -177,7 +177,7 @@ test('a task assigned elsewhere still needs you when the agent has questions', f
     $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'Which report do you mean?']);
     Http::fake();
 
-    $this->actingAs($chris)->get(route('projects.show', $project))
+    $this->actingAs($chris)->get(route('dashboard'))
         ->assertSee('Questions to answer')
         ->assertSee('data-needs-you-count', false)
         ->assertDontSee('data-with-someone-else', false);
@@ -244,7 +244,7 @@ test('each sidebar task shows its ticket number, and tasks without a ticket show
     holderTask($project, $chris, ['title' => 'Typed in', 'source' => Task::SOURCE_MANUAL, 'external_id' => null]);
     Http::fake();
 
-    $html = $this->actingAs($chris)->get(route('projects.show', $project))->assertOk()->getContent();
+    $html = $this->actingAs($chris)->get(route('dashboard'))->assertOk()->getContent();
     $sidebar = substr($html, strpos($html, 'data-sidebar-tasks'), strpos($html, 'data-sidebar-secondary') - strpos($html, 'data-sidebar-tasks'));
 
     expect($sidebar)->toContain('data-ticket-ref="VS-5410"')

@@ -114,7 +114,7 @@ test('Pick up next on the Overview gathers my tickets from every project, newest
 
     $html = $this->get(route('dashboard.tickets'))->assertOk()
         ->assertDontSee('<html', false)
-        ->assertSeeInOrder(['Add an RSS feed', 'Blog', 'Fix VAT rounding', 'Shop', 'Gift wrap option'])
+        ->assertSeeInOrder(['Add an RSS feed', 'Fix VAT rounding', 'Gift wrap option'])
         ->assertDontSee('Already picked up')
         ->assertSee(route('projects.jira.store', $blog), false)
         ->getContent();

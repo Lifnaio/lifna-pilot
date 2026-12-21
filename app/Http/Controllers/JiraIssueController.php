@@ -132,6 +132,8 @@ class JiraIssueController extends Controller
             return redirect()->route('settings.jira')->with('error', $e->getMessage());
         } catch (RequestException|ConnectionException) {
             return back()->with('error', 'Jira could not be reached. Please try again.');
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
         }
 
         if (! $task) {

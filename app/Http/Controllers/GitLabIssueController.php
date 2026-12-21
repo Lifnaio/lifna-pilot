@@ -10,6 +10,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use InvalidArgumentException;
 
 class GitLabIssueController extends Controller
 {
@@ -34,6 +35,8 @@ class GitLabIssueController extends Controller
             return back()->with('error', $e->getMessage());
         } catch (RequestException|ConnectionException) {
             return back()->with('error', "{$repository->gitlab_host} could not be reached. Please try again.");
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
         }
 
         if (! $task) {

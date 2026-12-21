@@ -2,6 +2,8 @@
 
 use App\Models\Organisation;
 use App\Models\Task;
+use App\Models\TaskMessage;
+use App\Models\TaskPlan;
 use App\Models\User;
 use App\Providers\DemoServiceProvider;
 use App\Services\Demo\DemoMode;
@@ -12,6 +14,9 @@ use App\Services\Demo\Simulated\DemoOutboxTransport;
 use App\Services\Demo\Simulated\SimulatedIntegrationRefused;
 use App\Services\GitHub\GitHubApp;
 use App\Services\Repositories\RepositoryAccess;
+use App\Services\Tasks\AgentReplier;
+use App\Services\Tasks\PlanService;
+use App\Services\Tasks\TaskService;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Http;
 use Laravel\Fortify\Features;
@@ -77,6 +82,97 @@ it('never switches on for a forbidden host', function () {
 
     expect(DemoMode::active())->toBeFalse();
     $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertFailed();
+});
+
+it('revises a plan when changes are requested, investigation-only workflows included, and the latest version can be approved', function () {
+    seedDemo();
+    $chris = demoUser('chris');
+
+    foreach (['investigation', 'journey'] as $scenario) {
+        $task = demoTask($scenario);
+        $plan = $task->latestPlan();
+        $versions = $task->plans()->count();
+
+        app(PlanService::class)->requestChanges($plan, $chris, 'Please also cover the empty state.');
+        // The reply runs after the response in a real request; run it here if it hasn't run yet.
+        $task->messages()->where('status', TaskMessage::STATUS_PENDING)->get()->each(fn ($reply) => app(AgentReplier::class)->reply($reply));
+
+        $latest = $task->fresh()->latestPlan();
+        expect($task->plans()->count())->toBe($versions + 1, $scenario)
+            ->and($plan->fresh()->status)->toBe(TaskPlan::STATUS_CHANGES_REQUESTED)
+            ->and($latest->status)->toBe(TaskPlan::STATUS_PROPOSED)
+            ->and($latest->body)->toContain('Please also cover the empty state')
+            ->and($task->fresh()->status)->toBe(Task::STATUS_PLAN_READY);
+
+        $this->actingAs($chris)->get('/projects/'.$task->project_id.'/tasks/'.$task->id)->assertOk()
+            ->assertSee('plans/'.$latest->id.'/approve', false);
+    }
+});
+
+it('answers a follow-up question about a plan, and treats Fix and push as a small fix rather than a material change', function () {
+    seedDemo();
+    $chris = demoUser('chris');
+    $run = fn (Task $task) => $task->messages()->where('status', TaskMessage::STATUS_PENDING)->get()->each(fn ($reply) => app(AgentReplier::class)->reply($reply));
+
+    $journey = demoTask('journey');
+    $version = $journey->plans()->max('version');
+    app(TaskService::class)->sendMessage($journey, $chris, 'Will this cover the empty state as well?');
+    $run($journey);
+    expect($journey->messages()->reorder('id', 'desc')->first()->body)->toContain("Not as plan v{$version} stands")
+        ->and($journey->plans()->max('version'))->toBe($version);
+
+    $ci = demoTask('ci');
+    $before = $ci->plans()->max('version');
+    app(TaskService::class)->sendMessage($ci, $chris, '', fixAndPush: true);
+    $run($ci);
+    $plan = $ci->fresh()->latestPlan();
+    expect($plan->version)->toBe($before + 1)
+        ->and($ci->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->reorder('id', 'desc')->get()->pluck('body')->implode("\n"))
+        ->not->toContain('needs more than the approved plan covers');
+});
+
+it('offers only tickets that can really be picked up: mine or unassigned, not in review, not already a task, never twice', function () {
+    seedDemo();
+    $chris = demoUser('chris');
+
+    // Tickets to pick up: Chris's own, still in development, and not already tasks.
+    $this->actingAs($chris)->get('/dashboard/tickets')->assertOk()
+        ->assertSee('PIL-447')->assertSee('PIL-455')
+        ->assertDontSee('PIL-458')  // Sam's
+        ->assertDontSee('PIL-452')  // unassigned: on the Tickets page, not "assigned to you"
+        ->assertDontSee('FERN-88'); // already in review in Jira
+
+    // The full list explains instead of offering a pick-up that would be wrong.
+    $project = demoTask('journey')->project;
+    $page = $this->get('/projects/'.$project->id.'/tickets?scope=all')->assertOk();
+    $page->assertSee('Sam Okafor&#039;s ticket', false)->assertSee('Already in review');
+    expect(substr_count($page->getContent(), 'data-ticket="PIL-452"'))->toBe(1);
+
+    // Picking the same ticket up twice ends on the one task.
+    $first = $this->post('/projects/'.$project->id.'/jira', ['repository_id' => demoTask('journey')->project_repository_id, 'key' => 'PIL-447']);
+    $again = $this->post('/projects/'.$project->id.'/jira', ['repository_id' => demoTask('journey')->project_repository_id, 'key' => 'PIL-447']);
+    expect($first->headers->get('Location'))->toBe($again->headers->get('Location'))
+        ->and(Task::query()->where('external_id', 'PIL-447')->count())->toBe(1);
+});
+
+it('refuses, saying how to fix it, when the preview has no database attached', function () {
+    enableDemo();
+    config(['pilot.demo.database_configured' => false]);
+
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertFailed()->expectsOutputToContain('No database is configured');
+    $this->artisan('lifna:demo:reset', ['--force' => true])->assertFailed()->expectsOutputToContain('Attach a database');
+
+    // A SQLite file that isn't there is refused before migrating, so no throwaway file is created.
+    $missing = sys_get_temp_dir().'/pilot-demo-missing-'.uniqid().'.sqlite';
+    $default = config('database.default');
+    config(['pilot.demo.database_configured' => true, 'database.connections.missing' => ['driver' => 'sqlite', 'database' => $missing, 'prefix' => ''], 'database.default' => 'missing']);
+    try {
+        $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertFailed()->expectsOutputToContain('does not exist');
+        $this->artisan('lifna:demo:reset', ['--force' => true])->assertFailed()->expectsOutputToContain('does not exist');
+        expect(is_file($missing))->toBeFalse();
+    } finally {
+        config(['database.default' => $default]);
+    }
 });
 
 it('refuses to seed or reset a database with a real account in it', function () {

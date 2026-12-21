@@ -9,6 +9,7 @@ use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use InvalidArgumentException;
 
 class GitHubIssueController extends Controller
 {
@@ -67,6 +68,8 @@ class GitHubIssueController extends Controller
             return back()->with('error', in_array($e->response->status(), [403, 404], true) ? self::PERMISSION_ERROR : 'GitHub could not be reached. Please try again.');
         } catch (ConnectionException) {
             return back()->with('error', 'GitHub could not be reached. Please try again.');
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
         }
 
         if (! $task) {

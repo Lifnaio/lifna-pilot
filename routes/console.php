@@ -36,7 +36,7 @@ Schedule::command('pilot:archive-finished-tickets')->everyTenMinutes()->withoutO
 // Teams that follow GitHub's permissions: who can read each repository is asked again, so access removed on GitHub disappears from Pilot's lists. Opening a task asks GitHub directly.
 Schedule::command('pilot:refresh-repository-access')->everyFifteenMinutes()->withoutOverlapping();
 
-// Repositories whose workflow schedules a security scan (daily, or weekly on Mondays) have their Dependabot alerts read, and a few remediation tasks started.
+// Repositories whose workflow turned on the daily security scan (off unless a team opts in) have their Dependabot alerts read, and a few remediation tasks started.
 Schedule::command('pilot:scan-vulnerabilities')->dailyAt('03:30')->withoutOverlapping();
 
 // A demonstration environment runs nothing on a timer, so a preview scaled to zero stays asleep until someone opens it (decision A56). Its simulated work happens when a person acts.

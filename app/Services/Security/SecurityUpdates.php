@@ -121,7 +121,7 @@ class SecurityUpdates
                     $version = $this->workflows->currentVersionFor($repository);
                     $scan = $version->settings()->securityScan;
 
-                    if ($scan === 'off' || ($scan === 'weekly' && ! now()->isMonday())) {
+                    if ($scan !== 'daily') {
                         continue;
                     }
 

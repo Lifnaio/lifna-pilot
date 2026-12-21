@@ -11,6 +11,8 @@ use App\Models\User;
 use App\Notifications\TaskNeedsYouNotification;
 use App\Services\Tasks\AttentionEmails;
 use App\Services\Tasks\PullRequestSync;
+use App\Services\Tasks\TaskTesting;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Support\Facades\Notification;
 
 function archiveTeam(OrganisationRole $role = OrganisationRole::Developer): array
@@ -48,15 +50,14 @@ test('a developer archives a task: it leaves the task list and is kept, with an 
         ->and($task->fresh()->trashed())->toBeFalse()
         ->and(AuditEvent::where('action', 'task.archived')->where('subject_id', $task->id)->where('actor_id', $user->id)->exists())->toBeTrue();
 
-    $this->actingAs($user)->get(route('projects.show', $project))
-        ->assertSee('>Still going<', false)
-        ->assertDontSee('>Old idea<', false)
-        ->assertSee('Archived (1)');
+    $this->actingAs($user)->get(route('tasks.index', ['scope' => 'all']))
+        ->assertSee('Still going')
+        ->assertDontSee('hover:underline">Old idea</a>', false);
 
-    $this->actingAs($user)->get(route('projects.show', [$project, 'archived' => 1]))
+    $this->actingAs($user)->get(route('tasks.index', ['scope' => 'archived']))
         ->assertSee('Archived tasks')
-        ->assertSee('text-fg">Old idea</p>', false)
-        ->assertDontSee('text-fg">Still going</p>', false);
+        ->assertSee('hover:underline">Old idea</a>', false)
+        ->assertDontSee('hover:underline">Still going</a>', false);
 });
 
 test('an archived task can still be opened and restored from its page', function () {
@@ -75,7 +76,7 @@ test('an archived task can still be opened and restored from its page', function
     expect($task->fresh()->archived_at)->toBeNull()
         ->and(AuditEvent::where('action', 'task.restored')->where('subject_id', $task->id)->exists())->toBeTrue();
 
-    $this->actingAs($user)->get(route('projects.show', $project))->assertSee('Old idea')->assertDontSee('data-archived-link', false);
+    $this->actingAs($user)->get(route('dashboard'))->assertSee('Old idea')->assertDontSee('data-archived-link', false);
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-archived', false)->assertSee('Archive task');
 });
 
@@ -115,7 +116,7 @@ test('another team can\'t archive, restore or see my archived tasks', function (
     $this->actingAs($other)->delete(route('projects.tasks.restore', [$project, $archived]))->assertNotFound();
     // A task from my project can't be reached through theirs either.
     $this->actingAs($other)->post(route('projects.tasks.archive', [$otherProject, $task]))->assertNotFound();
-    $this->actingAs($other)->get(route('projects.show', [$otherProject, 'archived' => 1]))->assertDontSee('My archived');
+    $this->actingAs($other)->get(route('tasks.index', ['scope' => 'archived']))->assertDontSee('My archived');
 
     expect($task->fresh()->archived_at)->toBeNull()->and($archived->fresh()->archived_at)->not->toBeNull();
 });
@@ -171,8 +172,40 @@ test('a task archives itself once its pull request is merged, and says so in the
         ->and($task->messages()->latest('id')->first()->body)->toBe('Pull request #7 was merged by @chris. This task is done, so Pilot has archived it. You can restore it from this page.')
         ->and(AuditEvent::where('action', 'task.archived')->where('subject_id', $task->id)->whereNull('actor_id')->exists())->toBeTrue();
 
-    $this->actingAs($user)->get(route('projects.show', $project))->assertDontSee('text-fg">Gift wrap</p>', false)->assertSee('Archived (1)');
+    $this->actingAs($user)->get(route('tasks.index', ['scope' => 'all']))->assertDontSee('Gift wrap');
+    $this->get(route('tasks.index', ['scope' => 'completed']))->assertSee('Gift wrap');
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-archived', false)->assertSee('Restore');
+});
+
+test('a workflow that tests after merging keeps the merged task open, in the lists and unarchivable, until a pass', function () {
+    [$user, $project] = archiveTeam(OrganisationRole::Owner);
+    $workflow = app(WorkflowService::class)->createFromTemplate($project->organisation, $user, 'Test after merge', 'uat-after');
+    $task = archivePullRequest($project, $user);
+    $task->update(['workflow_version_id' => $workflow->latestVersion()->first()->id, 'checks_sha' => str_repeat('a', 40)]);
+
+    app(PullRequestSync::class)->closed(555, 7, true, now()->toIso8601String(), 'chris');
+
+    $task->refresh();
+    expect($task->status)->toBe(Task::STATUS_MERGED)
+        ->and($task->archived_at)->toBeNull()
+        ->and($task->messages()->latest('id')->first()->body)->toContain('tests after merging, so it stays open until someone records a pass')
+        ->and(Task::query()->openWork()->whereKey($task->id)->exists())->toBeTrue()
+        ->and(Task::query()->finishedWork()->whereKey($task->id)->exists())->toBeFalse();
+
+    // Archiving by hand is refused while the gate is open, and the page says why instead of offering it.
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-archive-blocked', false)->assertDontSee('data-archive-task', false);
+    $this->post(route('projects.tasks.archive', [$project, $task]))->assertSessionHasErrors('archive');
+    expect($task->fresh()->archived_at)->toBeNull();
+
+    // The pass is the last gate: the task is done and tidied away like any merged task.
+    $run = app(TaskTesting::class)->request($task->fresh(), $user, $user);
+    app(TaskTesting::class)->record($run->fresh(), $user, true, null);
+
+    $task->refresh();
+    expect($task->archived_at)->not->toBeNull()
+        ->and($task->messages()->reorder('id', 'desc')->first()->body)->toContain('recorded a pass after merging, so this task is done')
+        ->and(Task::query()->finishedWork()->whereKey($task->id)->exists())->toBeTrue();
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('You are testing it.');
 });
 
 test('a pull request closed without merging leaves its task in the list, as the work can carry on', function () {

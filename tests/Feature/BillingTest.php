@@ -377,7 +377,7 @@ test('people who cannot manage billing are told to ask an owner', function () {
     $project = Project::factory()->for($team)->create();
     Task::factory()->for($project)->create();
 
-    $this->actingAs($admin)->get(route('projects.tasks.create', [$project, 'write' => 1]))
+    $this->actingAs($admin)->get(route('tasks.create'))
         ->assertSee('used its 1 Starter tasks this month')
         ->assertSee('Ask an owner of '.$team->name)
         ->assertDontSee(route('settings.billing'));
@@ -407,7 +407,7 @@ test('a team already over a limit keeps what it has and is told so on the billin
     $this->actingAs($owner)->get('/settings/billing')
         ->assertSee('Everything you already have keeps working')
         ->assertSee('4 active repositories (Starter includes 3)');
-    $this->get(route('projects.show', $projects->first()))->assertOk();
+    $this->get(route('tasks.index'))->assertOk();
 
     billingSubscribe($team);
     expect(app(Billing::class)->overLimits($team->fresh()))->toBe([]);

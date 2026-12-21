@@ -256,7 +256,7 @@ test('members without it are kept to Your account until they turn it on, in ever
     $this->actingAs($member)->get(route('dashboard'))
         ->assertRedirect(route('settings.two-factor.setup'))
         ->assertSessionHas('error', 'Acme asks everyone to use two-factor authentication. Set it up to carry on.');
-    $this->get(route('projects.show', $project))->assertRedirect(route('settings.two-factor.setup'));
+    $this->get(route('dashboard'))->assertRedirect(route('settings.two-factor.setup'));
     $this->get(route('settings.security'))->assertOk()->assertSee('Acme requires two-factor authentication');
 
     // Once it is on, they go back to the page they first asked for.
@@ -264,8 +264,8 @@ test('members without it are kept to Your account until they turn it on, in ever
     $this->get(route('settings.two-factor.setup'))->assertOk()->assertSee('Acme needs a code from your phone')->assertSee('Sign out');
     $secret = Fortify::currentEncrypter()->decrypt($member->fresh()->two_factor_secret);
     $this->post(route('settings.two-factor.confirm'), ['code' => currentCode($secret)]);
-    $this->get(route('settings.two-factor.continue'))->assertRedirect(route('projects.show', $project));
-    $this->get(route('projects.show', $project))->assertOk();
+    $this->get(route('settings.two-factor.continue'))->assertRedirect(route('dashboard'));
+    $this->get(route('dashboard'))->assertOk();
 
     $this->post('/logout')->assertRedirect();
 });

@@ -131,6 +131,42 @@ class Task extends Model
         $query->where(fn (Builder $query) => $query->whereNull('planned_ahead_at')->orWhereNotNull('picked_up_at'));
     }
 
+    /**
+     * Work that isn't over: not finished, or merged under a workflow that tests after merging and not yet passed.
+     * The second half keeps those tasks in the open lists until their tester records a pass.
+     *
+     * @param  Builder<Task>  $query
+     */
+    public function scopeOpenWork(Builder $query): void
+    {
+        $versions = self::afterMergeTestingVersionIds();
+        $query->where(fn (Builder $open) => $open->whereNotIn('status', [...self::FINISHED, ...self::DONE_WITHOUT_CHANGE])
+            ->when($versions !== [], fn (Builder $q) => $q->orWhere(fn (Builder $waiting) => $waiting->where('status', self::STATUS_MERGED)
+                ->whereNull('testing_passed_at')->whereIn('workflow_version_id', $versions))));
+    }
+
+    /** @param  Builder<Task>  $query */
+    public function scopeFinishedWork(Builder $query): void
+    {
+        $versions = self::afterMergeTestingVersionIds();
+        $query->whereIn('status', [...self::FINISHED, ...self::DONE_WITHOUT_CHANGE])
+            ->when($versions !== [], fn (Builder $q) => $q->whereNot(fn (Builder $waiting) => $waiting->where('status', self::STATUS_MERGED)
+                ->whereNull('testing_passed_at')->whereIn('workflow_version_id', $versions)));
+    }
+
+    /**
+     * Workflow versions that test after merging. Settings live in JSON, so they are read and filtered here
+     * rather than queried, which keeps the scopes the same on SQLite and MySQL.
+     *
+     * @return list<int>
+     */
+    public static function afterMergeTestingVersionIds(): array
+    {
+        return WorkflowVersion::query()->get(['id', 'settings'])
+            ->filter(fn (WorkflowVersion $version) => ($settings = $version->settings())->uat && ! $settings->uatBeforeMerge && $settings->build)
+            ->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
+    }
+
     /** Archived tasks are tidied out of lists, the sidebar and reminder emails, and can be restored. */
     public function scopeNotArchived(Builder $query): void
     {
@@ -374,7 +410,7 @@ class Task extends Model
         }
         $settings = $version->settings();
 
-        return $settings->uat && ! $settings->uatBeforeMerge;
+        return $settings->uat && ! $settings->uatBeforeMerge && $settings->build;
     }
 
     /** Merged, but its workflow still wants testing to pass before the task is done. */

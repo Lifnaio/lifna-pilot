@@ -366,7 +366,7 @@ test('another team can\'t see or act on a team\'s findings', function () {
     $this->actingAs($outsider)->post(route('projects.findings.task', [$repository->project, $finding]))->assertNotFound();
     $this->post(route('projects.findings.task', [$ownProject, $finding]))->assertNotFound();
     $this->post(route('projects.findings.dismiss', [$ownProject, $finding]))->assertNotFound();
-    $this->get(route('projects.show', $ownProject))->assertDontSee('Secret team problem');
+    $this->get(route('tasks.index', ['scope' => 'all']))->assertDontSee('Secret team problem');
 
     expect($finding->fresh()->status)->toBe(SiteFinding::STATUS_OPEN)
         ->and(Task::count())->toBe(0);

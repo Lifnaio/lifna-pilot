@@ -161,16 +161,20 @@ test('the scheduled scan starts tasks only where the workflow asks, worst first 
     $this->artisan('pilot:scan-vulnerabilities')->assertSuccessful();
 });
 
-test('a weekly scan only runs on Mondays', function () {
+test('scheduled scans are opt-in and daily: the template starts with them off, and an old weekly choice scans daily', function () {
     Bus::fake();
     [$user, , , $repository] = securityTeam();
     securityFakes([securityAlert(1, 'GHSA-aaaa', 'drupal/core')]);
-    securityWorkflow($repository, $user, ['scan' => 'weekly']);
 
-    $this->travelTo(now()->next('Tuesday'));
+    expect(\App\Services\Workflows\WorkflowTemplates::all()['security']['settings']->securityScan)->toBe('off')
+        ->and(array_keys(\App\Services\Workflows\WorkflowSettings::SECURITY_SCANS))->toBe(['off', 'daily'])
+        ->and(\App\Services\Workflows\WorkflowSettings::fromArray(['security' => ['scan' => 'weekly']])->securityScan)->toBe('daily');
+
+    securityWorkflow($repository, $user, ['scan' => 'off']);
     expect(app(SecurityUpdates::class)->runScheduled())->toBe(0);
 
-    $this->travelTo(now()->next('Monday'));
+    securityWorkflow($repository, $user, ['scan' => 'daily']);
+    $this->travelTo(now()->next('Tuesday'));
     expect(app(SecurityUpdates::class)->runScheduled())->toBe(1);
 });
 

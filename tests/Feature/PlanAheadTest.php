@@ -305,7 +305,7 @@ test('waiting tasks stay out of the sidebar and the approval queue, and the Tick
 
     $this->actingAs($pat)->get(route('projects.tickets', [$project, 'source' => 'jira']))
         ->assertSee('Plan ready')->assertSee('data-planned-ahead', false)->assertSee('Pick up');
-    $this->get(route('projects.show', $project))->assertSee('Planned ahead')
+    $this->get(route('dashboard'))
         ->assertDontSee('title="'.e($task->title).' · ', false);
 });
 

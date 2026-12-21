@@ -22,6 +22,7 @@ use App\Services\Tasks\AttentionEmails;
 use App\Services\Tasks\TaskAttention;
 use App\Services\Tasks\TaskCollaborators;
 use App\Services\Tasks\TaskLifecycle;
+use App\Services\Tasks\TaskService;
 use App\Services\Tasks\TaskTesting;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Support\Facades\DB;
@@ -152,7 +153,7 @@ test('a person sees only repositories GitHub lets them read, everywhere they are
     }
 
     $this->get(route('tasks.index', ['scope' => 'all']))->assertSee('Fix the basket total')->assertDontSee('Rotate the card keys');
-    $this->get(route('projects.show', $project))->assertOk()->assertDontSee('acme/payments')->assertDontSee('Rotate the card keys');
+    $this->get(route('dashboard'))->assertOk()->assertDontSee('acme/payments')->assertDontSee('Rotate the card keys');
     $this->get(route('tasks.index', ['scope' => 'all', 'q' => 'Rotate']))->assertDontSee('Rotate the card keys');
 
     // Nobody to ask GitHub about: no linked account means no repositories, and a prompt to link one.
@@ -567,6 +568,25 @@ test('background work sees every task, and the viewer never carries over from a 
         ->and(ProjectRepository::pluck('full_name')->all())->toBe(['acme/shop'])
         ->and(RepositoryAccess::unrestricted(fn () => Task::count()))->toBe(1);
     RepositoryAccess::actAs(null);
+});
+
+test('a ticket that is already a task on a repository someone can\'t read is refused, not duplicated, and names nothing', function () {
+    [$alex, $sam, , , $project, $shop, $payments] = accessTeam();
+    $task = accessTask($project, $payments, $alex, 'Rotate the card keys');
+    $task->update(['source' => Task::SOURCE_JIRA, 'external_id' => 'PAY-7', 'external_url' => 'https://acme.atlassian.net/browse/PAY-7']);
+    // Sam's view is checked first, so access is known before the import.
+    $this->actingAs($sam)->get(route('tasks.index', ['scope' => 'all']))->assertDontSee('Rotate the card keys');
+
+    RepositoryAccess::actAs($sam);
+    try {
+        expect(fn () => app(TaskService::class)->import($project, $sam, $shop, Task::SOURCE_JIRA, 'PAY-7', 'https://acme.atlassian.net/browse/PAY-7', 'Card keys', 'From Jira'))
+            ->toThrow(InvalidArgumentException::class, TaskService::HIDDEN_TICKET_TASK);
+    } finally {
+        RepositoryAccess::actAs(null);
+    }
+
+    expect(Task::where('external_id', 'PAY-7')->count())->toBe(1)
+        ->and(TaskService::HIDDEN_TICKET_TASK)->not->toContain('Rotate')->not->toContain('payments');
 });
 
 test('a plan can be sent for review only to an approver who can read every repository, who is then asked and emailed', function () {

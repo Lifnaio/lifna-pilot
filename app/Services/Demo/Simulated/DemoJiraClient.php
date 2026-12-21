@@ -256,7 +256,7 @@ class DemoJiraClient extends JiraClient
             $clause = trim($clause, ' ()');
 
             $ok = match (true) {
-                (bool) preg_match('/^assignee\s*=\s*currentUser\(\)/i', $clause) => $ticket['assignee'] !== null && $ticket['assignee'] === $me,
+                (bool) preg_match('/^assignee\s*=\s*currentUser\b/i', $clause) => $ticket['assignee'] !== null && $ticket['assignee'] === $me,
                 (bool) preg_match('/^assignee\s+is\s+EMPTY/i', $clause) => $ticket['assignee'] === null,
                 (bool) preg_match('/^statusCategory\s*!=\s*Done/i', $clause) => $category !== 'done',
                 (bool) preg_match('/^statusCategory\s*=\s*"To Do"/i', $clause) => $category === 'new',

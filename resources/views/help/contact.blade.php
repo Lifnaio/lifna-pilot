@@ -23,11 +23,11 @@
                     <input type="hidden" name="page_url" value="{{ old('page_url', $from) }}">
                     <div>
                         <x-lifna::label for="topic">What's it about?</x-lifna::label>
-                        <select id="topic" name="topic" required class="block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+                        <x-lifna::select id="topic" name="topic" required>
                             @foreach ($topics as $value => $label)
                                 <option value="{{ $value }}" @selected(old('topic') === $value)>{{ $label }}</option>
                             @endforeach
-                        </select>
+                        </x-lifna::select>
                         <x-lifna::field-error :messages="$errors->get('topic')" />
                     </div>
                     <div>
@@ -37,14 +37,7 @@
                     </div>
                     <div>
                         <x-lifna::label for="body">Message</x-lifna::label>
-                        <textarea id="body" name="body" rows="7" required maxlength="5000"
-                            placeholder="What were you trying to do, and what happened? A link to the task or repository helps."
-                            @class([
-                                'block w-full rounded-control text-sm shadow-surface',
-                                'border-line-control focus:border-accent focus:ring-accent' => ! $errors->has('body'),
-                                'border-danger-line focus:border-danger focus:ring-danger' => $errors->has('body'),
-                            ])>{{ old('body') }}</textarea>
-                        <x-lifna::field-error :messages="$errors->get('body')" />
+                        <x-lifna::textarea id="body" name="body" rows="7" required maxlength="5000" placeholder="What were you trying to do, and what happened? A link to the task or repository helps." :error="$errors->get('body')">{{ old('body') }}</x-lifna::textarea>
                         <p class="mt-1 text-xs text-fg-muted">Please don't include passwords, API keys or other secrets. We'll reply to {{ auth()->user()->email }}.</p>
                     </div>
                     <x-lifna::button icon="lucide:send">Send message</x-lifna::button>

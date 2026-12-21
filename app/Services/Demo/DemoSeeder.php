@@ -21,6 +21,7 @@ use App\Models\Workflow;
 use App\Services\Demo\Simulated\DemoGitHubApp;
 use App\Services\Demo\Simulated\DemoJiraClient;
 use App\Services\InvitationService;
+use App\Services\Jira\JiraTicketStatus;
 use App\Services\OrganisationService;
 use App\Services\ProjectRepositoryService;
 use App\Services\ProjectService;
@@ -120,8 +121,25 @@ class DemoSeeder
 
         $this->store->put(DemoGuideController::SCENARIOS, $this->scenarios);
         $this->refreshAccess();
+        $this->readTickets();
 
         return $this->warnings;
+    }
+
+    /**
+     * The scheduler is off in a demo, so the sweep that reads each Jira ticket's status and assignee never runs.
+     * Reading them once here keeps the task lists, header and details telling the same story from the first visit.
+     */
+    private function readTickets(): void
+    {
+        Task::query()->where('source', Task::SOURCE_JIRA)->whereNotNull('external_id')->with('project.organisation', 'creator')->get()
+            ->each(function (Task $task) {
+                try {
+                    app(JiraTicketStatus::class)->refresh($task);
+                } catch (\Throwable $e) {
+                    $this->warnings[] = "Ticket {$task->external_id} could not be read: {$e->getMessage()}";
+                }
+            });
     }
 
     private function people(string $password): void

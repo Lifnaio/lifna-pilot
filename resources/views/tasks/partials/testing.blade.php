@@ -20,8 +20,8 @@
         <p class="text-xs text-fg-muted">The result is recorded against {{ $openTest->commitLabel() }}.</p>
         <form method="POST" action="{{ route('projects.tasks.testing.record', [$project, $task, $openTest]) }}" id="record-test" class="space-y-1.5">
             @csrf
-            <label for="test-note" class="block text-xs font-medium text-fg">Note <span class="font-normal text-fg-muted">(needed for a fail)</span></label>
-            <textarea id="test-note" name="note" rows="2" maxlength="5000" class="block w-full rounded-control border-line-control bg-surface text-base text-fg shadow-surface focus:border-accent focus:ring-accent sm:text-sm">{{ old('note') }}</textarea>
+            <x-lifna::label for="test-note">Note <span class="font-normal text-fg-muted">(needed for a fail)</span></x-lifna::label>
+            <x-lifna::textarea id="test-note" name="note" rows="2" maxlength="5000">{{ old('note') }}</x-lifna::textarea>
         </form>
         <x-slot:actions>
             <x-lifna::button type="submit" form="record-test" name="result" value="passed" icon="lucide:check" class="max-sm:h-10" data-test-pass>Record a pass</x-lifna::button>

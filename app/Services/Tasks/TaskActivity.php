@@ -22,8 +22,11 @@ class TaskActivity
         $name = fn (?User $user) => $user === null ? 'A former member' : ($user->is($viewer) ? 'You' : $user->name);
         $object = fn (?User $user) => $user === null ? 'a former member' : ($user->is($viewer) ? 'you' : $user->name);
 
-        $tests = $task->testRuns()->with('tester:id,name', 'requester:id,name')->get()->flatMap(function (TaskTestRun $run) use ($name, $object) {
-            $lines = [['at' => $run->created_at, 'text' => $name($run->requester).' asked '.$object($run->tester).' to test.']];
+        $tests = $task->testRuns()->with('tester:id,name', 'requester:id,name')->get()->flatMap(function (TaskTestRun $run) use ($name, $object, $viewer) {
+            $self = $run->requester !== null && $run->tester !== null && $run->requester->is($run->tester);
+            $lines = [['at' => $run->created_at, 'text' => $self
+                ? $name($run->tester).($run->tester->is($viewer) ? ' are' : ' is').' testing it.'
+                : $name($run->requester).' asked '.$object($run->tester).' to test.']];
 
             if ($run->recorded_at && in_array($run->status, [TaskTestRun::STATUS_PASSED, TaskTestRun::STATUS_FAILED], true)) {
                 $lines[] = ['at' => $run->recorded_at, 'text' => $name($run->tester).' recorded a '.($run->status === TaskTestRun::STATUS_PASSED ? 'pass' : 'fail').' on '.$run->commitLabel().'.'];

@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Models\User;
 use App\Services\Demo\DemoMode;
 use App\Services\Demo\DemoSeeder;
 use App\Services\Demo\DemoWorld;
@@ -12,9 +11,10 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Str;
 
 /**
- * Fills a demonstration environment with its test data (decision A56). Laravel Cloud runs it as an
- * initial deploy command with --if-enabled, so it seeds on the first deployment of a preview and
- * does nothing anywhere demo mode is off. Later deployments find the data already there and keep it.
+ * Fills a demonstration environment with its test data (decision A56), or brings data seeded by an
+ * earlier version up to date. Laravel Cloud runs it on every deployment with --if-enabled: it does
+ * nothing anywhere demo mode is off, seeds an empty preview, and on later deployments adds only the
+ * accounts, teams, repositories and scenarios that are missing, keeping everything testers changed.
  */
 #[Signature('lifna:demo:seed {--if-enabled : Do nothing, successfully, unless PILOT_DEMO is on}')]
 #[Description('Seed a demonstration environment with test accounts, simulated integrations and tasks')]
@@ -46,27 +46,33 @@ class DemoSeedCommand extends Command
             return self::FAILURE;
         }
 
-        if (User::query()->exists()) {
-            $this->info('Demonstration data is already here, so it was kept. Use lifna:demo:reset to start again.');
-
-            return self::SUCCESS;
-        }
-
         $password = (string) config('pilot.demo.password');
-        $generated = $password === '';
 
-        if ($generated) {
-            $password = Str::password(20, symbols: false);
-        } elseif (mb_strlen($password) < 12) {
-            $this->error('PILOT_DEMO_PASSWORD must be at least 12 characters.');
+        // A configured secret only: a generated password would have to be printed in the deployment log to be any use.
+        if (mb_strlen($password) < 12) {
+            $this->error('Set PILOT_DEMO_PASSWORD (at least 12 characters) in the environment\'s secrets. Every demonstration account signs in with it.');
 
             return self::FAILURE;
         }
 
         $started = microtime(true);
-        $warnings = $seeder->run($password, fn (string $step) => $this->line("  {$step}"));
+        $result = $seeder->run($password, fn (string $step) => $this->line("  {$step}"));
 
-        foreach ($warnings as $warning) {
+        $this->newLine();
+        $this->line($result['from'] === null
+            ? 'Seeded demonstration dataset version '.$result['to'].'.'
+            : 'Demonstration dataset: version '.$result['from'].' to '.$result['to'].'. Anything already here was kept as it is.');
+
+        if ($result['added'] === []) {
+            $this->line('Nothing was missing.');
+        } else {
+            $groups = collect($result['added'])->groupBy(fn (string $key) => Str::before($key, ':'))->map(fn ($keys) => $keys->map(fn ($key) => Str::after($key, ':'))->implode(', '));
+            foreach ($groups as $kind => $keys) {
+                $this->line("Added {$kind}: {$keys}");
+            }
+        }
+
+        foreach ($result['warnings'] as $warning) {
             $this->warn("Not built in full: {$warning}");
         }
 
@@ -75,11 +81,8 @@ class DemoSeedCommand extends Command
             $person['name'], DemoWorld::email($key), ($person['super_admin'] ?? false) ? 'super admin' : ($person['role'] ?? 'own team only'),
         ])->values()->all());
 
-        // Printed once, to the deployment log only, and never stored anywhere readable.
-        $this->line($generated
-            ? "Every account's password: {$password} (generated because PILOT_DEMO_PASSWORD is not set)"
-            : 'Every account uses the password in PILOT_DEMO_PASSWORD.');
-        $this->info(sprintf('Demonstration data seeded in %.0f seconds. Sign in and open /demo for the guide.', microtime(true) - $started));
+        $this->line('New accounts use the password in PILOT_DEMO_PASSWORD. Accounts that were already here keep theirs; lifna:demo:passwords sets them all to it.');
+        $this->info(sprintf('Done in %.0f seconds. Sign in and open /demo for the guide.', microtime(true) - $started));
 
         return self::SUCCESS;
     }

@@ -10,6 +10,7 @@ use App\Providers\DemoServiceProvider;
 use App\Services\AI\AnthropicChat;
 use App\Services\AI\AnthropicKeyVerifier;
 use App\Services\Demo\DemoMode;
+use App\Services\Demo\DemoSeeder;
 use App\Services\Demo\DemoStore;
 use App\Services\Demo\DemoWorld;
 use App\Services\Demo\Simulated\DemoAnthropicChat;
@@ -31,13 +32,14 @@ use App\Services\Tasks\PlanService;
 use App\Services\Tasks\TaskService;
 use App\Services\Tasks\TaskTesting;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Laravel\Fortify\Features;
 
 /** Turns demo mode on for this test, as PILOT_DEMO=true on a preview would at boot. */
 function enableDemo(array $config = []): void
 {
-    config(['pilot.demo.enabled' => true, 'pilot.demo.step_seconds' => 0, 'app.url' => 'https://pilot-pr-1.example.test', ...$config]);
+    config(['pilot.demo.enabled' => true, 'pilot.demo.step_seconds' => 0, 'pilot.demo.password' => 'demo-password-for-tests', 'app.url' => 'https://pilot-pr-1.example.test', ...$config]);
     app()->register(DemoServiceProvider::class, force: true);
 }
 
@@ -235,9 +237,82 @@ it('seeds every scenario on the first deployment and keeps the data on the next'
     $this->actingAs(demoUser('chris'))->get(route('reports.spend', ['period' => '30d']))->assertOk()->assertSee('Simulated usage')->assertDontSee('data-spend-empty', false);
 
     $tasks = RepositoryAccess::unrestricted(fn () => Task::query()->count());
-    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful()->expectsOutputToContain('already here');
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful()->expectsOutputToContain('Nothing was missing');
 
     expect(RepositoryAccess::unrestricted(fn () => Task::query()->count()))->toBe($tasks);
+});
+
+it('upgrades a preview seeded by an older version: adds missing accounts, teams and scenarios, keeps what testers changed', function () {
+    seedDemo();
+    $store = app(DemoStore::class);
+
+    // What an older preview looks like: no Blake or Jamie, two scenarios never built, no ledger, and things testers changed.
+    $blakeTeam = Organisation::query()->where('name', 'Northfield Agency')->sole();
+    $jamieTeam = Organisation::query()->where('name', 'Fernhill Digital')->sole();
+    RepositoryAccess::unrestricted(function () {
+        Task::query()->whereKey(demoTask('conflict')->id)->delete();
+        Task::query()->whereKey(demoTask('changes')->id)->delete();
+    });
+    $blakeTeam->delete();
+    $jamieTeam->delete();
+    demoUser('blake')->delete();
+    demoUser('jamie')->delete();
+    $store->forget(DemoSeeder::LEDGER);
+    $store->forget(DemoSeeder::DATASET_VERSION);
+    $renamed = demoTask('questions');
+    $renamed->update(['description' => 'Changed by a tester']);
+    demoUser('sam')->forceFill(['name' => 'Sam (renamed while testing)'])->save();
+    $tasks = RepositoryAccess::unrestricted(fn () => Task::query()->count());
+
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful()
+        ->expectsOutputToContain('version 1 to '.DemoSeeder::VERSION)
+        ->expectsOutputToContain('Added person: blake, jamie')
+        ->expectsOutputToContain('Added scenario: conflict, changes');
+
+    expect(RepositoryAccess::unrestricted(fn () => Task::query()->count()))->toBe($tasks + 2)
+        ->and(demoUser('sam')->name)->toBe('Sam (renamed while testing)')
+        ->and($renamed->fresh()->description)->toBe('Changed by a tester')
+        ->and(Organisation::query()->where('name', 'Northfield Agency')->count())->toBe(1)
+        ->and(User::query()->where('email', DemoWorld::email('blake'))->count())->toBe(1)
+        ->and(collect($store->get('scenarios'))->pluck('key'))->toContain('conflict', 'changes')
+        ->and($store->get(DemoSeeder::DATASET_VERSION))->toBe(DemoSeeder::VERSION);
+
+    // The new accounts really sign in, with the configured password.
+    $this->post('/login', ['email' => DemoWorld::email('blake'), 'password' => 'demo-password-for-tests'])->assertRedirect();
+    $this->assertAuthenticatedAs(demoUser('blake'));
+
+    // And running it again adds nothing.
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful()->expectsOutputToContain('Nothing was missing');
+    expect(RepositoryAccess::unrestricted(fn () => Task::query()->count()))->toBe($tasks + 2);
+});
+
+it('lists only accounts and scenarios that exist in this database in the guide', function () {
+    seedDemo();
+    RepositoryAccess::unrestricted(fn () => Task::query()->whereKey(demoTask('closed')->id)->delete());
+    demoUser('blake')->delete();
+
+    $this->actingAs(demoUser('chris'))->get(route('demo.guide'))->assertOk()
+        ->assertDontSee(DemoWorld::email('blake'))
+        ->assertSee(DemoWorld::email('jamie'))
+        ->assertDontSee('Closed without merging');
+});
+
+it('refuses to seed without a configured password, and never prints one', function () {
+    enableDemo(['pilot.demo.password' => '']);
+
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertFailed()->expectsOutputToContain('PILOT_DEMO_PASSWORD');
+    expect(User::query()->count())->toBe(0);
+});
+
+it('sets every demonstration account to a changed password only when asked, and refuses outside a demo', function () {
+    seedDemo();
+    config(['pilot.demo.password' => 'a-new-demo-secret-1']);
+
+    $this->artisan('lifna:demo:passwords', ['--force' => true])->assertSuccessful()->doesntExpectOutputToContain('a-new-demo-secret-1');
+    expect(Hash::check('a-new-demo-secret-1', demoUser('priya')->password))->toBeTrue();
+
+    app()->detectEnvironment(fn () => 'production');
+    $this->artisan('lifna:demo:passwords', ['--force' => true])->assertFailed();
 });
 
 it('swaps every integration for a simulation and refuses outbound requests', function () {

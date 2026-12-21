@@ -62,7 +62,7 @@ Previews don't inherit variables, so the automation needs all of these. Cloud pr
 | `APP_ENV` | `preview` (never `production`) |
 | `APP_DEBUG` | `false` |
 | `PILOT_DEMO` | `true` |
-| `PILOT_DEMO_PASSWORD` | A secret of at least 12 characters: the password of every test account. If unset, one is generated and printed once in the first deployment's log |
+| `PILOT_DEMO_PASSWORD` | Required. A secret of at least 12 characters: the password of every test account. The seed command refuses without it, and never prints it |
 | `PILOT_REGISTRATION` | `false` |
 | `PILOT_DEMO_REGISTRATION` | `false`, or `true` to test sign-up and onboarding |
 | `QUEUE_CONNECTION` | `sync` |
@@ -89,11 +89,13 @@ php artisan migrate --force
 php artisan lifna:demo:seed --if-enabled
 ```
 
-If your dashboard offers **Initial deploy commands** (commands that run only on an environment's first deployment), put `php artisan lifna:demo:seed --if-enabled` there instead. Either works, because the command is built for both:
+Keep it in the deploy commands, so every deployment applies any newer version of the demonstration data. The command is built for that:
 
 - With demo mode off (production, or any environment without `PILOT_DEMO=true`) it prints one line and succeeds, so the same deploy commands are safe on the target environment.
 - On a preview's first deployment it runs the migrations and seeds, in about a second.
-- On every later deployment it sees the data is already there and keeps it, so testers' work survives redeploys.
+- On every later deployment it upgrades the data in place: it adds any account, team, membership, repository, workflow or scenario that is missing (a preview seeded by an older version gains Blake, Jamie and the newer scenarios), and keeps everything that is already there exactly as testers left it. It reports the dataset version it moved from and to, what it added, and any scenario it couldn't build.
+- Each fixture is found by what identifies it (an email, a team's name and owner, a repository's full name, a scenario's ticket or title) and recorded in a ledger with the dataset version, so running it twice, or after an interrupted run, never makes duplicates. Each scenario is built in its own transaction.
+- Accounts it adds use `PILOT_DEMO_PASSWORD`; accounts already there keep their password.
 - If demo mode is asked for somewhere unsafe, it fails the deployment with the reason.
 
 ### Scheduler, workers and queues
@@ -151,7 +153,17 @@ Only by hand, from the preview's **Commands** tab:
 php artisan lifna:demo:reset --force
 ```
 
-It deletes everything in the preview's database and seeds it again. It refuses in production, on a forbidden host, with demo mode off, and whenever the database has an account that isn't a test account. Deleting and recreating the preview does the same.
+It deletes everything in the preview's database and seeds it again. It refuses in production, on a forbidden host, with demo mode off, and whenever the database has an account that isn't a test account. Deleting and recreating the preview does the same. It is never run automatically.
+
+## Changing the demonstration password
+
+After changing `PILOT_DEMO_PASSWORD`, redeploy, then run by hand from the **Commands** tab:
+
+```bash
+php artisan lifna:demo:passwords --force
+```
+
+It sets every test account's password to the new secret and changes nothing else. It has the same refusals as a reset and never prints the password.
 
 ## When something goes wrong
 

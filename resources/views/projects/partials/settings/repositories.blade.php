@@ -2,7 +2,7 @@
     $drafts = $repositories->filter(fn ($r) => $r->open_as_draft)->count();
     $reposSummary = $repositories->count().' '.\Illuminate\Support\Str::plural('repository', $repositories->count()).' · '.($drafts === 0 ? 'pull requests open ready for review' : $drafts.' open pull requests as drafts');
 @endphp
-<x-ui.disclosure id="repositories" :level="2" :framed="false" title="Branches and workflow" :summary="$reposSummary" :open="false" data-defaults-section="repositories">
+<x-lifna::disclosure id="repositories" :level="2" :framed="false" title="Branches and workflow" :summary="$reposSummary" :open="false" data-defaults-section="repositories">
     <div class="space-y-4 bg-canvas/60 px-4 py-4 sm:px-5">
         <p class="text-sm text-fg-muted">
             How Pilot names branches and opens pull requests in each repository, and which workflow it follows.
@@ -12,7 +12,7 @@
     <x-lifna::card padding="p-0" data-repository-settings>
         @foreach ($repositories as $repository)
             <div class="flex items-center gap-3 border-t border-line px-5 py-3 first:border-t-0">
-                <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-fg-muted"></iconify-icon>
+                <x-lifna::brand-logo :brand="$repository->isGitLab() ? 'gitlab' : 'github'" size="sm" />
                 <div class="min-w-0 flex-1">
                     <p class="truncate text-sm font-medium text-fg">{{ $repository->full_name }}</p>
                     <p class="text-xs text-fg-muted">
@@ -24,4 +24,4 @@
         @endforeach
     </x-lifna::card>
     </div>
-</x-ui.disclosure>
+</x-lifna::disclosure>

@@ -83,3 +83,15 @@ test('Integrations lists what is set up, and only admins get the buttons that ne
         ->assertSee(route('settings.jira'), false)
         ->assertDontSee(route('settings.hosting'), false);
 });
+
+test('services show their official logo, and Lifna Cloud hosting its own product symbol, not generic icons', function () {
+    [$owner, $team] = settingsMember(OrganisationRole::Owner);
+
+    $integrations = $this->actingAs($owner)->get(route('settings.integrations'))->assertOk();
+    $integrations->assertSee('data-brand-logo="jira"', false)->assertSee('data-brand-logo="lifna-cloud"', false)
+        ->assertDontSee('lucide:server', false)->assertDontSee('lucide:ticket', false);
+
+    $this->actingAs($owner)->get(route('settings.hosting'))->assertOk()->assertSee('data-brand-logo="lifna-cloud"', false);
+    $this->actingAs($owner)->get(route('settings.ai'))->assertOk()->assertSee('data-brand-logo="claude"', false);
+    $this->actingAs($owner)->get(route('settings.account'))->assertOk()->assertSee('data-brand-logo="github"', false);
+});

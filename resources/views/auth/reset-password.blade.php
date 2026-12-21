@@ -16,11 +16,11 @@
         @endif
         <div>
             <x-lifna::label for="password">New password</x-lifna::label>
-            <x-ui.password-input id="password" autocomplete="new-password" required autofocus hint="At least 12 characters." :error="$errors->get('password')" />
+            <x-lifna::password-input id="password" autocomplete="new-password" required autofocus hint="At least 12 characters." :error="$errors->get('password')" />
         </div>
         <div>
             <x-lifna::label for="password_confirmation">Confirm new password</x-lifna::label>
-            <x-ui.password-input id="password_confirmation" autocomplete="new-password" required />
+            <x-lifna::password-input id="password_confirmation" autocomplete="new-password" required />
         </div>
         <x-lifna::button class="w-full !h-10">Save new password</x-lifna::button>
     </form>

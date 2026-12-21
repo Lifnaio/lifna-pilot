@@ -2,6 +2,7 @@
 
     <div class="space-y-6">
         <x-lifna::card :level="2" title="Claude (Anthropic)" subtitle="Pilot uses this key for planning and implementing tasks in this organisation.">
+            <x-slot:actions><x-lifna::brand-logo :brand="'claude'" size="lg" /></x-slot:actions>
             @if ($anthropic)
                 <div class="flex items-center gap-3 rounded-control border border-success-line bg-success-soft px-4 py-3">
                     <x-lifna::status-dot tone="success" />

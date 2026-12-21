@@ -11,7 +11,7 @@
 
         @forelse ($repositories as $repository)
             <div class="flex items-center gap-3 border-t border-line px-6 py-3 first:border-t-0">
-                <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-fg-muted" title="{{ $repository->providerName() }}"></iconify-icon>
+                <x-lifna::brand-logo :brand="$repository->isGitLab() ? 'gitlab' : 'github'" size="sm" :label="$repository->providerName()" />
                 <div class="min-w-0 flex-1">
                     <p class="truncate text-sm font-medium text-fg">{{ $repository->full_name }}</p>
                     <p class="text-xs text-fg-muted">@if ($repository->isGitLab()){{ $repository->gitlab_host }} · @endif{{ $repository->pullRequestBase() }} · {{ $repository->private ? 'Private' : 'Public' }}@if ($repository->branch_pattern) · branches <code>{{ $repository->branch_pattern }}</code>@endif</p>

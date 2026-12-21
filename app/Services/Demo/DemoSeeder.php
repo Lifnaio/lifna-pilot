@@ -54,6 +54,12 @@ use RuntimeException;
  * Builds the demonstration data (decision A56): the test accounts, two teams, the simulated
  * integrations, and a task in every state the approved designs show.
  *
+ * Every fixture has a stable key and is found by what identifies it (an email, a team's name and owner, a repository's
+ * full name, a scenario's ticket or title) before anything is created, so running it again on a preview seeded by an
+ * older version adds only what is missing and never touches what people changed while testing. Each scenario is built
+ * in its own transaction and recorded in a ledger with the dataset version, so an interrupted run picks up where it
+ * stopped.
+ *
  * Tasks are made by the real services, with the simulations doing the agent's and the Git host's
  * part, so the data is what Pilot itself would have produced. The pretend clock spreads the work
  * over the past fortnight. Background work runs straight away rather than after a response.
@@ -82,11 +88,24 @@ class DemoSeeder
     /** @var list<string> */
     private array $warnings = [];
 
+    /** @var list<string> fixtures this run created, for the command's report */
+    private array $added = [];
+
+    /** Raised when fixtures are added or reshaped, so the report says which version a preview now holds. */
+    public const VERSION = 2;
+
+    /** Ledger in the demo store: fixture key => [id, version], plus the dataset version last applied. */
+    public const LEDGER = 'fixtures';
+
+    public const DATASET_VERSION = 'dataset-version';
+
     public function __construct(private readonly DemoStore $store) {}
 
     /**
+     * Seeds an empty database, or brings one seeded by an earlier version up to date.
+     *
      * @param  callable(string): void  $say  progress for the command's output
-     * @return list<string> scenarios that couldn't be built in full
+     * @return array{added: list<string>, warnings: list<string>, from: ?int, to: int}
      */
     public function run(string $password, callable $say): array
     {
@@ -97,16 +116,11 @@ class DemoSeeder
         // Jobs Pilot would run after a response run here and now, so each step finishes before the next.
         Bus::withoutDispatchingAfterResponses();
 
-        // All or nothing for the accounts and settings, so a failed first deployment can simply be deployed again.
-        return DB::transaction(fn () => $this->build($password, $say));
-    }
-
-    /** @return list<string> */
-    private function build(string $password, callable $say): array
-    {
+        $from = User::query()->exists() ? (int) $this->store->get(self::DATASET_VERSION, 1) : null;
         $start = now()->subDays(13)->setTime(9, 0);
 
-        DemoClock::travel($start, function () use ($password, $say) {
+        // All or nothing for the accounts and settings, so a failed deployment can simply be deployed again.
+        DB::transaction(fn () => DemoClock::travel($start, function () use ($password, $say) {
             $say('Test accounts and teams');
             $this->people($password);
             $this->teams();
@@ -116,16 +130,49 @@ class DemoSeeder
             $this->workflows();
             $this->repositories();
             $this->jira();
-        });
+        }));
 
         $say('Tasks for every state in the approved designs');
         $this->scenarios($start);
 
         $this->store->put(DemoGuideController::SCENARIOS, $this->scenarios);
+        $this->store->put(self::DATASET_VERSION, self::VERSION);
         $this->refreshAccess();
         $this->readTickets();
 
-        return $this->warnings;
+        return ['added' => $this->added, 'warnings' => $this->warnings, 'from' => $from, 'to' => self::VERSION];
+    }
+
+    /** Records a fixture in the ledger, so the next run knows it exists even if what identifies it was edited. */
+    private function remember(string $key, int $id, bool $created): void
+    {
+        $this->store->update(self::LEDGER, fn ($ledger) => [...(array) $ledger, $key => ['id' => $id, 'version' => self::VERSION]], []);
+        if ($created) {
+            $this->added[] = $key;
+        }
+    }
+
+    private function ledgerId(string $key): ?int
+    {
+        return $this->store->get(self::LEDGER, [])[$key]['id'] ?? null;
+    }
+
+    /** A team this person owns, by name: how a team seeded earlier is found again. */
+    private function ownedTeam(User $owner, string $name): ?Organisation
+    {
+        return Organisation::query()->where('name', $name)
+            ->whereHas('members', fn ($query) => $query->where('users.id', $owner->id)->where('organisation_user.role', OrganisationRole::Owner->value))
+            ->oldest('id')->first();
+    }
+
+    private function ensureTeam(string $key, User $owner, string $name, bool $personal = false): array
+    {
+        $team = $this->ownedTeam($owner, $name);
+        $created = ! $team;
+        $team ??= app(OrganisationService::class)->create($owner, $name, personal: $personal);
+        $this->remember("team:{$key}", $team->id, $created);
+
+        return [$team, $created];
     }
 
     /**
@@ -149,6 +196,14 @@ class DemoSeeder
         $hash = Hash::make($password);
 
         foreach (DemoWorld::people() as $key => $person) {
+            // An account seeded earlier keeps its password and anything its tester changed.
+            if ($existing = User::query()->where('email', DemoWorld::email($key))->first()) {
+                $this->users[$key] = $existing;
+                $this->remember("person:{$key}", $existing->id, false);
+
+                continue;
+            }
+
             $user = User::query()->forceCreate([
                 'name' => $person['name'],
                 'email' => DemoWorld::email($key),
@@ -163,6 +218,7 @@ class DemoSeeder
             ], fn ($value) => $value !== null))->save();
 
             $this->users[$key] = $user;
+            $this->remember("person:{$key}", $user->id, true);
         }
     }
 
@@ -170,34 +226,47 @@ class DemoSeeder
     {
         $organisations = app(OrganisationService::class);
 
-        $this->team = $organisations->create($this->users['chris'], DemoWorld::TEAM);
+        [$this->team, $created] = $this->ensureTeam('main', $this->users['chris'], DemoWorld::TEAM);
+        $approvers = collect(DemoWorld::people())->filter(fn ($p) => ($p['approves'] ?? false) && in_array($p['role'], ['developer', 'reviewer'], true))->keys();
         foreach (DemoWorld::people() as $key => $person) {
-            if ($key !== 'chris' && $person['role'] !== null) {
+            // Only people who aren't members yet: a role a tester changed, or someone they removed on purpose, stays as it is.
+            if ($key !== 'chris' && $person['role'] !== null && ($created || ! $this->team->members()->whereKey($this->users[$key]->id)->exists())) {
                 $organisations->addMember($this->team, $this->users['chris'], $this->users[$key], OrganisationRole::from($person['role']));
+                if (! $created && $approvers->contains($key)) {
+                    $this->team->members()->updateExistingPivot($this->users[$key]->id, ['approves_plans' => true]);
+                }
             }
         }
-        $organisations->setApprovers($this->team, $this->users['chris'], collect(DemoWorld::people())->filter(fn ($p) => ($p['approves'] ?? false) && in_array($p['role'], ['developer', 'reviewer'], true))->keys()->map(fn ($key) => $this->users[$key]->id)->all());
+        if ($created) {
+            $organisations->setApprovers($this->team, $this->users['chris'], $approvers->map(fn ($key) => $this->users[$key]->id)->all());
+            app(InvitationService::class)->invite($this->team, $this->users['chris'], DemoWorld::email(DemoWorld::INVITED['email']), OrganisationRole::from(DemoWorld::INVITED['role']));
+        }
 
-        $this->otherTeam = $organisations->create($this->users['riley'], DemoWorld::OTHER_TEAM);
-        $organisations->addMember($this->otherTeam, $this->users['riley'], $this->users['chris'], OrganisationRole::Developer);
+        [$this->otherTeam, $created] = $this->ensureTeam('other', $this->users['riley'], DemoWorld::OTHER_TEAM);
+        if ($created) {
+            $organisations->addMember($this->otherTeam, $this->users['riley'], $this->users['chris'], OrganisationRole::Developer);
+        }
 
         // A new account sees the first-run overview of its own personal team.
-        $organisations->create($this->users['alex'], 'Alex Kim', personal: true);
+        $this->ensureTeam('alex', $this->users['alex'], 'Alex Kim', personal: true);
         // A team owner who has just created a team: no repositories, AI provider or members yet.
-        $organisations->create($this->users['blake'], 'Northfield Agency');
+        $this->ensureTeam('blake', $this->users['blake'], 'Northfield Agency');
         // Part way through setting up: GitHub connected (the simulated fernhill organisation), nothing else yet.
-        $partial = $organisations->create($this->users['jamie'], 'Fernhill Digital');
-        GitHubInstallation::query()->create([
-            'organisation_id' => $partial->id, 'installation_id' => DemoWorld::CLIENT_INSTALLATION, 'account_login' => 'fernhill',
-            'account_type' => 'Organization', 'connected_by' => $this->users['jamie']->id,
-        ]);
-
-        app(InvitationService::class)->invite($this->team, $this->users['chris'], DemoWorld::email(DemoWorld::INVITED['email']), OrganisationRole::from(DemoWorld::INVITED['role']));
+        [$partial, $created] = $this->ensureTeam('jamie', $this->users['jamie'], 'Fernhill Digital');
+        if ($created) {
+            GitHubInstallation::query()->create([
+                'organisation_id' => $partial->id, 'installation_id' => DemoWorld::CLIENT_INSTALLATION, 'account_login' => 'fernhill',
+                'account_type' => 'Organization', 'connected_by' => $this->users['jamie']->id,
+            ]);
+        }
     }
 
     private function integrations(): void
     {
         foreach ([$this->team, $this->otherTeam] as $team) {
+            if (AiCredential::query()->where('organisation_id', $team->id)->exists()) {
+                continue;
+            }
             AiCredential::query()->create([
                 'organisation_id' => $team->id, 'provider' => AiCredential::ANTHROPIC, 'api_key' => 'demo-simulated-key-not-real',
                 'key_hint' => 'demo', 'verified_at' => now(), 'created_by' => $team->is($this->team) ? $this->users['chris']->id : $this->users['riley']->id,
@@ -205,6 +274,9 @@ class DemoSeeder
         }
 
         foreach (DemoWorld::installations() as $id => $installation) {
+            if (GitHubInstallation::query()->where('organisation_id', $this->team->id)->where('installation_id', $id)->exists()) {
+                continue;
+            }
             GitHubInstallation::query()->create([
                 'organisation_id' => $this->team->id, 'installation_id' => $id, 'account_login' => $installation['login'],
                 'account_type' => $installation['type'], 'connected_by' => $this->users['chris']->id,
@@ -212,6 +284,9 @@ class DemoSeeder
         }
 
         foreach (['riley' => $this->otherTeam, 'chris' => $this->otherTeam] as $person => $team) {
+            if (GitLabConnection::query()->where('organisation_id', $team->id)->where('user_id', $this->users[$person]->id)->exists()) {
+                continue;
+            }
             GitLabConnection::query()->create([
                 'organisation_id' => $team->id, 'user_id' => $this->users[$person]->id, 'host' => DemoWorld::GITLAB_HOST, 'token' => 'demo-simulated-token',
                 'token_hint' => 'demo', 'gitlab_user_id' => 77_100_000 + $this->users[$person]->id, 'gitlab_username' => DemoWorld::people()[$person]['github'],
@@ -219,7 +294,7 @@ class DemoSeeder
             ]);
         }
 
-        HostingConnection::query()->create([
+        HostingConnection::query()->where('organisation_id', $this->team->id)->where('provider', 'lifna')->exists() || HostingConnection::query()->create([
             'organisation_id' => $this->team->id, 'provider' => 'lifna', 'credential' => 'demo-simulated-token', 'credential_hint' => 'demo',
             'label' => 'Lifna Cloud (simulated)', 'verified_at' => now(), 'created_by' => $this->users['chris']->id,
         ]);
@@ -231,25 +306,39 @@ class DemoSeeder
         $chris = $this->users['chris'];
         $this->workflows['default'] = $service->defaultFor($this->team);
 
+        $made = [];
         foreach (WorkflowTemplates::all() as $key => $template) {
             if ($key !== 'standard' && $key !== WorkflowTemplates::CUSTOM) {
-                $this->workflows[$key] = $service->createFromTemplate($this->team, $chris, $template['name'], $key);
+                $existing = Workflow::query()->where('organisation_id', $this->team->id)->where('template', $key)->oldest('id')->first();
+                $this->workflows[$key] = $existing ?? $service->createFromTemplate($this->team, $chris, $template['name'], $key);
+                $made[$key] = ! $existing;
+                $this->remember("workflow:{$key}", $this->workflows[$key]->id, ! $existing);
             }
         }
 
         // A draft waiting to be published, so the builder shows draft and published versions side by side.
         $bugFixes = $this->workflows['bugs'] ?? null;
-        if ($bugFixes) {
+        if ($bugFixes && ($made['bugs'] ?? false)) {
             $settings = $bugFixes->latestVersion()->firstOrFail()->settings()->toArray();
             $service->saveDraft($bugFixes, $this->users['morgan'], WorkflowSettings::fromArray([...$settings, 'code_review' => [...($settings['code_review'] ?? []), 'check_fix_limit' => 2]]));
         }
 
         // A custom workflow where people answer reviews and resolve conflicts themselves, so those states wait on a person.
+        $existing = Workflow::query()->whereKey($this->ledgerId('workflow:custom'))->where('organisation_id', $this->team->id)->first()
+            ?? Workflow::query()->where('organisation_id', $this->team->id)->where('name', 'Client sites')->oldest('id')->first();
+        if ($existing) {
+            $this->workflows['custom'] = $existing;
+            $this->remember('workflow:custom', $existing->id, false);
+            $service->defaultFor($this->otherTeam);
+
+            return;
+        }
         $custom = $service->create($this->team, $chris, 'Client sites');
         $settings = $custom->latestVersion()->firstOrFail()->settings()->toArray();
         $service->update($custom, $chris, 'Client sites', WorkflowSettings::fromArray([...$settings,
             'code_review' => [...($settings['code_review'] ?? []), 'answer_reviews' => false, 'resolve_conflicts' => false]]));
         $this->workflows['custom'] = $custom->fresh();
+        $this->remember('workflow:custom', $custom->id, true);
 
         $service->defaultFor($this->otherTeam);
     }
@@ -267,6 +356,16 @@ class DemoSeeder
             // Each team has one place for its repositories; keyed by Git organisation for the scenarios below.
             $this->projects[$owner] ??= $projects->workspaceFor($team, $actor);
 
+            $existing = ProjectRepository::query()->where('full_name', $name)
+                ->whereHas('project', fn ($query) => $query->where('organisation_id', $team->id))->oldest('id')->first();
+            if ($existing) {
+                // Settings a tester changed on a repository seeded earlier stay as they are.
+                $this->repositories[$name] = $existing;
+                $this->remember("repository:{$name}", $existing->id, false);
+
+                continue;
+            }
+
             $repository = $info['provider'] === 'gitlab'
                 ? $add->addFromGitLab($this->projects[$owner], $actor, GitLabConnection::query()->where('organisation_id', $team->id)->where('user_id', $actor->id)->firstOrFail(), $info['id'])
                 : $add->add($this->projects[$owner], $actor, $installations[$info['installation']], $info['id']);
@@ -279,6 +378,7 @@ class DemoSeeder
             ]));
 
             $this->repositories[$name] = $repository->fresh();
+            $this->remember("repository:{$name}", $repository->id, true);
         }
 
         $this->refreshAccess();
@@ -292,13 +392,16 @@ class DemoSeeder
 
     private function jira(): void
     {
-        $this->team->forceFill([
+        $this->team->jira_cloud_id || $this->team->forceFill([
             'jira_cloud_id' => DemoWorld::JIRA_CLOUD_ID,
             'jira_site_url' => DemoJiraClient::siteUrl(),
             'jira_site_name' => DemoWorld::JIRA_SITE_NAME,
         ])->save();
 
         foreach (['chris', 'morgan', 'sam'] as $person) {
+            if (JiraConnection::query()->where('organisation_id', $this->team->id)->where('user_id', $this->users[$person]->id)->exists()) {
+                continue;
+            }
             JiraConnection::query()->create([
                 'organisation_id' => $this->team->id, 'user_id' => $this->users[$person]->id,
                 'access_token' => 'demo-simulated-token', 'refresh_token' => 'demo-simulated-token', 'expires_at' => now()->addYears(5),
@@ -307,6 +410,9 @@ class DemoSeeder
 
         $moves = [JiraProjectLink::STAGE_PICKED_UP => DemoWorld::jiraStatusId('In Progress'), JiraProjectLink::STAGE_UAT => DemoWorld::jiraStatusId('UAT')];
         foreach (['PIL' => 'Lifnaio', 'CORE' => 'Lifnaio', 'FERN' => 'fernhill'] as $key => $owner) {
+            if (JiraProjectLink::query()->where('project_id', $this->projects[$owner]->id)->where('jira_project_key', $key)->exists()) {
+                continue;
+            }
             JiraProjectLink::query()->create([
                 'project_id' => $this->projects[$owner]->id, 'jira_project_key' => $key, 'purpose' => JiraProjectLink::PURPOSE_WORK,
                 // fernhill's tickets go to its own repository: a per-repository override of the team default.
@@ -351,19 +457,66 @@ class DemoSeeder
             [$key, $day, $title, $what, $persona] = $row;
             $at = $start->copy()->addDays($day)->setTime($row[5] ?? 9 + ($day % 3), 10 * ($day % 5));
 
+            // Already here, from this ledger or found by its ticket or title: kept exactly as testers left it.
+            if ($existing = $this->existingScenario($key)) {
+                $this->remember("scenario:{$key}", $existing->id, false);
+                $this->scenarios[] = ['key' => $key, 'title' => $title, 'what' => $what, 'persona' => $persona, 'task_id' => $existing->id];
+
+                continue;
+            }
+
             try {
-                $task = DemoClock::travel($at, function () use ($key) {
+                // One transaction each: a scenario that fails leaves nothing half built, and the others carry on.
+                $task = DB::transaction(fn () => DemoClock::travel($at, function () use ($key) {
                     // Grants older than a day don't count (A49), and the pretend clock moves a day for each scenario.
                     $this->refreshAccess();
 
-                    return $this->{'scenario'.Str::studly($key)}();
-                });
+                    $task = $this->{'scenario'.Str::studly($key)}();
+                    $this->remember("scenario:{$key}", $task->id, true);
+
+                    return $task;
+                }));
                 $this->scenarios[] = ['key' => $key, 'title' => $title, 'what' => $what, 'persona' => $persona, 'task_id' => $task->id];
             } catch (\Throwable $e) {
                 report($e);
                 $this->warnings[] = "{$title}: {$e->getMessage()}";
             }
         }
+    }
+
+    /**
+     * What identifies each scenario's task, so a preview seeded before the ledger existed is matched rather than
+     * given a second copy: its Jira ticket, its GitHub or GitLab issue, its vulnerability, or the title the scenario
+     * gave it.
+     */
+    private function existingScenario(string $key): ?Task
+    {
+        $tasks = Task::query()->whereIn('project_id', collect($this->projects)->pluck('id'));
+
+        if (($id = $this->ledgerId("scenario:{$key}")) && ($task = (clone $tasks)->whereKey($id)->first())) {
+            return $task;
+        }
+
+        $jira = ['done' => 'PIL-398', 'cloud_api' => 'CORE-1290', 'ci' => 'PIL-412', 'testing' => 'FERN-71', 'plan_change' => 'PIL-440', 'journey' => 'PIL-431'];
+        $issues = ['side_panel' => [Task::SOURCE_GITHUB_ISSUE, 'Lifnaio/lifna-ui', 38], 'review_request' => [Task::SOURCE_GITHUB_ISSUE, 'Lifnaio/lifna-energy', 12], 'westbrook' => [Task::SOURCE_GITLAB_ISSUE, 'westbrook/brochure-site', 7]];
+        $titles = [
+            'investigation' => 'Why do overnight plans sometimes time out?', 'ledger' => 'Round VAT per line, not per invoice', 'questions' => 'Tidy the README install steps',
+            'archived' => 'Which README badges still work?', 'closed' => 'Thicker focus rings on dark buttons', 'build_failed' => 'Tariff import skips the last row',
+            'dependencies' => 'Monthly Laravel dependency updates', 'uat_failed' => 'Sort the members table by any column', 'retest' => 'Friendlier empty states in tables',
+            'conflict' => 'Filter the audit log by person', 'changes' => 'Move the export button into the toolbar',
+        ];
+
+        return match (true) {
+            isset($jira[$key]) => (clone $tasks)->where('source', Task::SOURCE_JIRA)->where('external_id', $jira[$key])->oldest('id')->first(),
+            isset($issues[$key]) => isset($this->repositories[$issues[$key][1]])
+                ? (clone $tasks)->where('source', $issues[$key][0])->where('external_id', $issues[$key][1].'#'.$issues[$key][2])->oldest('id')->first()
+                : null,
+            $key === 'security' => isset($this->repositories['fernhill/fernhill-drupal'])
+                ? Task::query()->find(RepositoryVulnerability::query()->where('project_repository_id', $this->repositories['fernhill/fernhill-drupal']->id)->where('package', 'drupal/core')->value('task_id'))
+                : null,
+            isset($titles[$key]) => (clone $tasks)->where('title', $titles[$key])->oldest('id')->first(),
+            default => null,
+        };
     }
 
     private function scenarioDone(): Task

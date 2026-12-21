@@ -1,6 +1,6 @@
 {{-- The title keeps at least 14rem, so on a narrow screen the status and actions wrap below it instead of squeezing it away. --}}
 <div class="flex flex-wrap items-center gap-3 border-t border-line px-6 py-3 first:border-t-0" data-ticket="{{ $ticket['reference'] }}">
-    <iconify-icon icon="{{ ['jira' => 'lucide:ticket', 'github' => 'lucide:github', 'gitlab' => 'lucide:gitlab'][$ticket['source']] }}" class="text-lg text-fg-subtle" title="{{ ['jira' => 'Jira', 'github' => 'GitHub', 'gitlab' => 'GitLab'][$ticket['source']] }}"></iconify-icon>
+    <x-lifna::brand-logo :brand="$ticket['source']" :label="['jira' => 'Jira', 'github' => 'GitHub', 'gitlab' => 'GitLab'][$ticket['source']]" />
     <div class="min-w-0 flex-1 basis-56">
         <a href="{{ $ticket['url'] }}" target="_blank" rel="noopener" class="block truncate text-sm font-medium text-fg hover:text-fg"
             @if ($ticket['source'] === 'jira') data-jira-preview="{{ route('projects.jira.preview', [$project, $ticket['key'], 'repository' => $repository->id]) }}" @endif>{{ $ticket['title'] }}</a>

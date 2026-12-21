@@ -4,6 +4,7 @@
         @foreach ($providers as $key => $provider)
             @php($connection = $connections->get($key))
             <x-lifna::card :level="2" :title="$provider->name()" subtitle="The agent can search a live site's errors while it plans a ticket, so it can find the cause of a bug. Pilot only searches; it never changes anything in your account.">
+                <x-slot:actions><x-lifna::brand-logo :brand="$provider->name()" size="lg" /></x-slot:actions>
                 @if ($connection)
                     <div class="flex items-center gap-3 rounded-control border border-success-line bg-success-soft px-4 py-3">
                         <x-lifna::status-dot tone="success" />

@@ -52,7 +52,7 @@
             <ul class="divide-y divide-line">
                 @foreach ($available as $group)
                     <li class="flex items-center gap-3 px-6 py-3">
-                        <iconify-icon icon="lucide:github" class="text-lg text-fg-muted"></iconify-icon>
+                        <x-lifna::brand-logo brand="github" />
                         <div class="min-w-0 flex-1 text-sm">
                             <p class="font-medium text-fg">{{ $group['installation']->account_login }}</p>
                             <p class="text-xs text-fg-muted">GitHub {{ $group['installation']->account_type === 'User' ? 'personal account' : 'organisation' }} · {{ count($group['repositories']) }} more {{ count($group['repositories']) === 1 ? 'repository' : 'repositories' }} to add</p>
@@ -61,8 +61,8 @@
                     </li>
                 @endforeach
 
-                <li class="flex items-center gap-3 px-6 py-3">
-                    <iconify-icon icon="lucide:github" class="text-lg text-fg-subtle"></iconify-icon>
+                <li id="github" class="flex scroll-mt-20 items-center gap-3 px-6 py-3">
+                    <x-lifna::brand-logo brand="github" />
                     <div class="min-w-0 flex-1 text-sm">
                         @if (! $githubConfigured)
                             <p class="text-fg-muted">GitHub isn't set up on this Pilot. Whoever runs it can follow <code>docs/github-app.md</code>.</p>
@@ -84,9 +84,9 @@
                 @foreach ($gitlabSites as $site)
                     @php($showForm = old('host') === $site['host'] && $errors->has('token'))
                     @php($readOnly = $site['connection'] && $site['connection']->scopes !== null && ! in_array('api', $site['connection']->scopes, true))
-                    <li class="px-6 py-3" data-gitlab-site="{{ $site['host'] }}">
+                    <li @if ($loop->first) id="gitlab" @endif class="scroll-mt-20 px-6 py-3" data-gitlab-site="{{ $site['host'] }}">
                         <div class="flex items-center gap-3">
-                            <iconify-icon icon="lucide:gitlab" class="text-lg {{ $site['connection'] ? 'text-fg-muted' : 'text-fg-subtle' }}"></iconify-icon>
+                            <x-lifna::brand-logo brand="gitlab" />
                             <div class="min-w-0 flex-1 text-sm">
                                 <p class="font-medium text-fg">{{ $site['host'] }}</p>
                                 @if ($site['connection'])

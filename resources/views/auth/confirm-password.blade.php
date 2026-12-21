@@ -3,7 +3,7 @@
         @csrf
         <div>
             <x-lifna::label for="password">Password</x-lifna::label>
-            <x-ui.password-input id="password" required autofocus :error="$errors->get('password')" />
+            <x-lifna::password-input id="password" required autofocus :error="$errors->get('password')" />
         </div>
         <x-lifna::button class="w-full !h-10">Confirm</x-lifna::button>
     </form>

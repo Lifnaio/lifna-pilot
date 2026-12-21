@@ -11,8 +11,8 @@
         <fieldset>
             <legend class="mb-1.5 text-sm font-medium text-fg">Who is it for?</legend>
             <div class="grid grid-cols-1 gap-2 min-[22em]:grid-cols-2" id="account_type">
-                <x-ui.choice-card name="account_type" value="personal" id="account_personal" label="Just me" description="Your own workspace" icon="lucide:user-round" :checked="$accountType === 'personal'" />
-                <x-ui.choice-card name="account_type" value="team" id="account_team" label="A team" description="You'll be the owner" icon="lucide:users-round" :checked="$accountType === 'team'" />
+                <x-lifna::choice-card name="account_type" value="personal" id="account_personal" label="Just me" description="Your own workspace" icon="lucide:user-round" :checked="$accountType === 'personal'" />
+                <x-lifna::choice-card name="account_type" value="team" id="account_team" label="A team" description="You'll be the owner" icon="lucide:users-round" :checked="$accountType === 'team'" />
             </div>
             <x-lifna::field-error :messages="$errors->get('account_type')" />
         </fieldset>
@@ -31,11 +31,11 @@
         </div>
         <div>
             <x-lifna::label for="password">Password</x-lifna::label>
-            <x-ui.password-input id="password" autocomplete="new-password" required hint="At least 12 characters." :error="$errors->get('password')" />
+            <x-lifna::password-input id="password" autocomplete="new-password" required hint="At least 12 characters." :error="$errors->get('password')" />
         </div>
         <div>
             <x-lifna::label for="password_confirmation">Confirm password</x-lifna::label>
-            <x-ui.password-input id="password_confirmation" autocomplete="new-password" required />
+            <x-lifna::password-input id="password_confirmation" autocomplete="new-password" required />
         </div>
         <x-lifna::button class="w-full !h-10">Create account</x-lifna::button>
         <p class="text-center text-xs leading-5 text-fg-muted">By creating an account you have read the <x-lifna::link :href="route('privacy')" :subtle="true">privacy notice</x-lifna::link>.</p>

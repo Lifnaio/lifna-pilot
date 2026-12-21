@@ -34,28 +34,28 @@ class SettingsController extends Controller
         $installations = $organisation->githubInstallations()->pluck('account_login');
         $code = [];
         if ($github->isConfigured()) {
-            $code[] = ['lucide:github', 'GitHub', $installations->isEmpty() ? 'Install the Lifna Pilot app on your GitHub organisation' : 'Lifna Pilot app installed on '.$installations->join(', ', ' and '),
+            $code[] = ['github', 'GitHub', $installations->isEmpty() ? 'Install the Lifna Pilot app on your GitHub organisation' : 'Lifna Pilot app installed on '.$installations->join(', ', ' and '),
                 $installations->isEmpty() ? 'neutral' : 'success', $installations->isEmpty() ? 'Not set up' : 'Connected', route('repositories.add')];
         }
         if ($gitlab->hosts() !== []) {
             $mine = $organisation->gitlabConnections()->where('user_id', $request->user()->id)->count();
-            $code[] = ['lucide:gitlab', 'GitLab', 'Each person connects their own GitLab account', $mine ? 'success' : 'neutral', $mine ? 'Connected' : 'Not connected', route('settings.account').'#gitlab', false];
+            $code[] = ['gitlab', 'GitLab', 'Each person connects their own GitLab account', $mine ? 'success' : 'neutral', $mine ? 'Connected' : 'Not connected', route('settings.account').'#gitlab', false];
         }
 
-        $tickets = [['lucide:ticket', 'Jira', $organisation->hasJiraSite() ? $organisation->jira_site_name : 'Pick up and update Jira tickets from Pilot',
+        $tickets = [['jira', 'Jira', $organisation->hasJiraSite() ? $organisation->jira_site_name : 'Pick up and update Jira tickets from Pilot',
             $organisation->hasJiraSite() ? 'success' : 'neutral', $organisation->hasJiraSite() ? 'Connected' : 'Not set up', route('settings.jira'), false]];
 
         $connected = $organisation->hostingConnections()->get()->keyBy('provider');
         $logged = $organisation->logConnections()->get()->keyBy('provider');
         $previews = [];
         foreach ($hosting->all() as $key => $provider) {
-            $previews[] = ['lucide:server', $provider->name(), 'Preview sites for each task. Pilot never deploys.', $connected->has($key) ? 'success' : 'neutral', $connected->has($key) ? 'Connected' : 'Not set up', route('settings.hosting')];
+            $previews[] = [$key, $provider->name(), 'Preview sites for each task. Pilot never deploys.', $connected->has($key) ? 'success' : 'neutral', $connected->has($key) ? 'Connected' : 'Not set up', route('settings.hosting')];
         }
         foreach ($logs->all() as $key => $provider) {
-            $previews[] = ['lucide:file-search', $provider->name(), 'Read-only search of live errors while planning', $logged->has($key) ? 'success' : 'neutral', $logged->has($key) ? 'Connected' : 'Not set up', route('settings.logs')];
+            $previews[] = [$key, $provider->name(), 'Read-only search of live errors while planning', $logged->has($key) ? 'success' : 'neutral', $logged->has($key) ? 'Connected' : 'Not set up', route('settings.logs')];
         }
 
-        // The last field says whether managing needs the integrations permission (hosting, logs and the GitHub app do).
+        // The first field is the provider's key, for its logo. The last field says whether managing needs the integrations permission (hosting, logs and the GitHub app do).
         $groups = collect(['Code' => $code, 'Tickets' => $tickets, 'Previews and logs' => $previews])
             ->map(fn (array $rows) => array_map(fn (array $row) => [...$row, 'can' => ($row[6] ?? true) === false || $admin], $rows))
             ->filter();

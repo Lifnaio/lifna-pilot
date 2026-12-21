@@ -66,7 +66,7 @@
                     </span>
                 </summary>
                 <ul class="space-y-1.5 px-3.5 pb-3 pl-10 text-xs text-fg-muted">
-                    <li class="flex items-start gap-2"><iconify-icon icon="{{ $gitlab ? 'lucide:gitlab' : 'lucide:github' }}" class="mt-0.5 flex-shrink-0 text-sm" aria-hidden="true"></iconify-icon><a href="{{ $repository->webUrl() }}" target="_blank" rel="noopener noreferrer" class="min-w-0 break-all font-medium text-fg underline decoration-fg/30 underline-offset-[3px] hover:decoration-current">{{ $repository->full_name }}</a>
+                    <li class="flex items-start gap-2"><x-lifna::brand-logo :brand="$gitlab ? 'gitlab' : 'github'" size="xs" class="mt-[0.1875rem]" /><a href="{{ $repository->webUrl() }}" target="_blank" rel="noopener noreferrer" class="min-w-0 break-all font-medium text-fg underline decoration-fg/30 underline-offset-[3px] hover:decoration-current">{{ $repository->full_name }}</a>
                         @if ($row['primary'] && $repositoryRows->count() > 1)
                             <span class="flex-shrink-0">· Main</span>
                         @endif

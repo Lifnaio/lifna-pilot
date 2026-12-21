@@ -4,7 +4,7 @@
     // The Jira form is the only one on this page without a form marker, so a refused save with no marker is its own.
     $jiraOpen = $errors->any() && old('form') === null;
 @endphp
-<x-ui.disclosure id="jira" :level="2" :framed="false" title="Jira" :summary="$jiraSummary" :open="$jiraOpen" data-defaults-section="jira">
+<x-lifna::disclosure id="jira" :level="2" :framed="false" title="Jira" :summary="$jiraSummary" :open="$jiraOpen" data-defaults-section="jira">
     <div class="space-y-4 bg-canvas/60 px-4 py-4 sm:px-5">
         <p class="text-sm text-fg-muted">
             Which Jira projects the team picks up tickets from, which repository each one sends tickets to, and what Pilot does with them.
@@ -54,4 +54,4 @@
         </x-lifna::card>
     @endif
     </div>
-</x-ui.disclosure>
+</x-lifna::disclosure>

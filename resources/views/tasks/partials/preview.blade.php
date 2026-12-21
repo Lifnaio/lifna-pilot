@@ -8,7 +8,14 @@
     <x-task.details-card title="Preview" data-preview-state="{{ $preview['state'] }}" collapsible :open="false"
         :summary="match ($preview['state']) { PreviewFinder::FOUND => 'Ready to open', PreviewFinder::WAITING => 'Not deployed yet', PreviewFinder::NOT_FOUND => 'No preview found', PreviewFinder::UNAVAILABLE => 'Hosting not answering', PreviewFinder::NOT_CONNECTED => 'Hosting not connected', default => null }">
         <div class="px-3.5 py-2.5 text-sm">
-        <p class="mb-2 text-xs text-fg-muted">{{ $preview['site'] && $preview['site'] !== $preview['provider'] ? 'On '.$preview['provider'].' · '.$preview['site'] : 'On '.$preview['provider'] }}</p>
+        <p class="mb-2 flex items-center gap-1.5 text-xs text-fg-muted">
+            @if (($preview['provider_key'] ?? null) === 'lifna')
+                <x-lifna-brand::product-icon product="cloud" :size="14" aria-hidden="true" data-brand-logo="lifna-cloud" />
+            @elseif ($preview['provider'])
+                <x-lifna::brand-logo :brand="$preview['provider']" size="xs" />
+            @endif
+            <span>{{ $preview['site'] && $preview['site'] !== $preview['provider'] ? 'On '.$preview['provider'].' · '.$preview['site'] : 'On '.$preview['provider'] }}</span>
+        </p>
         @if ($preview['state'] === PreviewFinder::FOUND)
             @php
                 [$tone, $label] = $preview['waiting_for'] ? ['neutral', 'Not built yet'] : match ($environment->status) {

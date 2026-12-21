@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Demo;
 
 use App\Http\Controllers\Controller;
 use App\Models\Task;
+use App\Models\User;
 use App\Services\Demo\DemoStore;
 use App\Services\Demo\DemoWorld;
 use App\Services\Demo\Simulated\DemoOutboxTransport;
@@ -26,16 +27,21 @@ class DemoGuideController extends Controller
     public function guide(Request $request): View
     {
         $user = $request->user();
+        $existing = User::query()->whereIn('email', collect(array_keys(DemoWorld::people()))->map(fn ($key) => DemoWorld::email($key)))->pluck('email')->all();
         $scenarios = collect($this->store->get(self::SCENARIOS, []))
             ->map(function (array $scenario) use ($user) {
                 $task = RepositoryAccess::unrestricted(fn () => Task::with('project.organisation')->find($scenario['task_id']));
                 $visible = $task && $this->access->canSeeTask($user, $task);
 
-                return [...$scenario, 'url' => $visible ? route('projects.tasks.show', [$task->project_id, $task->id]) : null];
-            });
+                return [...$scenario, 'exists' => (bool) $task, 'url' => $visible ? route('projects.tasks.show', [$task->project_id, $task->id]) : null];
+            })
+            // A scenario whose task was deleted isn't offered.
+            ->filter(fn (array $scenario) => $scenario['exists'])->values();
 
         return view('demo.guide', [
-            'people' => collect(DemoWorld::people())->map(fn (array $person, string $key) => [...$person, 'email' => DemoWorld::email($key)]),
+            // Only accounts that are really in this database, so the guide never offers a sign-in that can't work.
+            'people' => collect(DemoWorld::people())->map(fn (array $person, string $key) => [...$person, 'email' => DemoWorld::email($key)])
+                ->filter(fn (array $person) => in_array($person['email'], $existing, true)),
             'me' => DemoWorld::personOf($user),
             'scenarios' => $scenarios,
             'repositories' => DemoWorld::repositories(),

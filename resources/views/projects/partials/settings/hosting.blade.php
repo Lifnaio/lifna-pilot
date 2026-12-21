@@ -4,7 +4,7 @@
     $watched = $repositories->filter(fn ($r) => (bool) $r->watch_site);
     $hostingSummary = 'Previews for '.$previewed->count().' of '.$repositories->count().' · '.($watched->isEmpty() ? 'no live site watched' : 'live site watched on '.$watched->count());
 @endphp
-<x-ui.disclosure id="hosting" :level="2" :framed="false" title="Hosting" :summary="$hostingSummary" :open="\Illuminate\Support\Str::startsWith((string) old('form'), ['hosting-', 'watch-'])" data-defaults-section="hosting">
+<x-lifna::disclosure id="hosting" :level="2" :framed="false" title="Hosting" :summary="$hostingSummary" :open="\Illuminate\Support\Str::startsWith((string) old('form'), ['hosting-', 'watch-'])" data-defaults-section="hosting">
     <div class="space-y-4 bg-canvas/60 px-4 py-4 sm:px-5">
         <p class="text-sm text-fg-muted">
             Link each repository to the hosting project that deploys it, so tasks show their preview site and Pilot can watch the live site.
@@ -21,7 +21,7 @@
             @foreach ($repositories as $repository)
                 <div class="space-y-3 border-t border-line px-5 py-5">
                     <h3 class="flex items-center gap-2 text-sm font-semibold text-fg">
-                        <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-fg-subtle"></iconify-icon>{{ $repository->full_name }}
+                        <x-lifna::brand-logo :brand="$repository->isGitLab() ? 'gitlab' : 'github'" size="sm" />{{ $repository->full_name }}
                         @if ($repository->hosting_site_id && ($linked = $hostingProviders[$repository->hosting_provider] ?? null))
                             <x-lifna::badge tone="success">{{ $repository->hosting_site_name ?: $repository->hosting_site_id }} on {{ $linked->name() }}</x-lifna::badge>
                         @endif
@@ -66,7 +66,7 @@
             @php($mine = old('form') === 'watch-'.$repository->id)
             <div class="space-y-3 border-t border-line px-5 py-5">
                 <h3 class="flex items-center gap-2 text-sm font-semibold text-fg">
-                    <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-fg-subtle"></iconify-icon>{{ $repository->full_name }}
+                    <x-lifna::brand-logo :brand="$repository->isGitLab() ? 'gitlab' : 'github'" size="sm" />{{ $repository->full_name }}
                     @if ($watchable[$repository->id])
                         <x-lifna::badge :tone="$repository->watch_site ? 'success' : 'neutral'">{{ $repository->watch_site ? 'On' : 'Off' }}</x-lifna::badge>
                     @endif
@@ -126,4 +126,4 @@
         @endforeach
     </x-lifna::card>
     </div>
-</x-ui.disclosure>
+</x-lifna::disclosure>

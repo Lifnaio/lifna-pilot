@@ -141,3 +141,24 @@ test('members who cannot set Pilot up are told whether it is ready instead of se
     $organisation->aiCredentials()->create(['provider' => AiCredential::ANTHROPIC, 'api_key' => 'sk-ant-x', 'key_hint' => 'x']);
     $this->actingAs($developer)->get(route('dashboard'))->assertSee('Pilot is ready for')->assertSee('data-member-first-run="ready"', false);
 });
+
+test('the first run offers GitHub and GitLab by name, and a step waiting on another offers no action', function () {
+    $user = User::factory()->create(['name' => 'Alex Kim']);
+    $organisation = Organisation::factory()->create(['name' => 'Alex Kim', 'personal' => true]);
+    $organisation->members()->attach($user->id, ['role' => OrganisationRole::Owner]);
+    config()->set('services.github.app_id', '123');
+    config()->set('services.github.private_key', base64_encode('key'));
+
+    $page = $this->actingAs($user)->get(route('dashboard'))->assertOk()
+        ->assertSee('Welcome to Pilot, Alex')
+        // The workspace isn't named after the person a second time under the greeting.
+        ->assertSee('Your personal workspace')
+        ->assertSee(route('repositories.add').'#gitlab', false)
+        ->assertSee('Connect GitLab')
+        ->getContent();
+
+    expect($page)->toMatch('/data-setup-step="current" data-setup-key="git"[\s\S]*data-setup-next/')
+        // Adding a repository needs a Git provider, and the first task needs a repository and a key: no buttons yet.
+        ->and($page)->toMatch('/data-setup-key="repository"[\s\S]*?data-setup-waiting>After “Connect GitHub or GitLab”/')
+        ->and($page)->toMatch('/data-setup-key="task"[\s\S]*?data-setup-waiting>After “Add a repository”/');
+});

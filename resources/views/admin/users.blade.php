@@ -36,7 +36,7 @@
                                                     <x-lifna::badge tone="danger">Blocked</x-lifna::badge>
                                                 @endif
                                                 @if ($person->hasLinkedGitHub())
-                                                    <iconify-icon icon="lucide:github" class="text-fg-subtle" title="GitHub linked" aria-label="GitHub linked"></iconify-icon>
+                                                    <x-lifna::brand-logo brand="github" size="sm" label="GitHub linked" />
                                                 @endif
                                             </p>
                                             <p class="truncate text-xs text-fg-muted">{{ $person->email }}</p>

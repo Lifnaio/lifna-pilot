@@ -51,7 +51,7 @@
                         $ownSettings = $own[$repository->id] ?? [];
                     @endphp
                     <li class="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3" data-repository="{{ $repository->id }}">
-                        <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-base text-fg-muted" aria-hidden="true"></iconify-icon>
+                        <x-lifna::brand-logo :brand="$repository->isGitLab() ? 'gitlab' : 'github'" size="sm" />
                         <div class="min-w-0 flex-[1_1_14rem]">
                             <p class="break-all text-sm font-medium text-fg">{{ $repository->shortName() }} <span class="sr-only">on {{ $repository->providerName() }}</span></p>
                             <p class="mt-0.5 text-xs text-fg-muted">

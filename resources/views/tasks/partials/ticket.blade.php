@@ -8,7 +8,7 @@
             <dt class="sr-only">Source</dt>
             <dd class="text-fg">
                 @if ($task->external_url)
-                    <a href="{{ $task->external_url }}" class="inline-flex items-center gap-1.5 font-medium text-accent-fg hover:underline" target="_blank" rel="noopener"><iconify-icon icon="lucide:external-link" aria-hidden="true"></iconify-icon> {{ $task->sourceLabel() }}</a>
+                    <a href="{{ $task->external_url }}" class="inline-flex items-center gap-1.5 font-medium text-accent-fg hover:underline" target="_blank" rel="noopener">@if ($mark = [\App\Models\Task::SOURCE_GITHUB_ISSUE => 'github', \App\Models\Task::SOURCE_GITLAB_ISSUE => 'gitlab', \App\Models\Task::SOURCE_JIRA => 'jira'][$task->source] ?? null)<span class="inline-flex text-fg"><x-lifna::brand-logo :brand="$mark" size="sm" /></span>@else<iconify-icon icon="lucide:external-link" aria-hidden="true"></iconify-icon>@endif {{ $task->sourceLabel() }}</a>
                 @else
                     {{ $task->sourceLabel() }}
                 @endif

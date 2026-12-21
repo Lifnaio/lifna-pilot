@@ -21,7 +21,7 @@
                         @csrf
                         <div>
                             <x-lifna::label for="code">Enter the 6-digit code from the app</x-lifna::label>
-                            <x-ui.code-input id="code" required autofocus class="max-w-[14rem]" :error="$errors->get('code')" />
+                            <x-lifna::code-input id="code" required autofocus class="max-w-[14rem]" :error="$errors->get('code')" />
                         </div>
                         <div class="flex justify-end">
                             <x-lifna::button icon="lucide:shield-check">Turn on two-factor</x-lifna::button>

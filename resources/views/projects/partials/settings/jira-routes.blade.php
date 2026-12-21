@@ -6,7 +6,7 @@
     @foreach ($project->repositories as $repository)
         <div class="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_14rem]">
             <label for="routes-{{ $repository->id }}" class="flex min-w-0 items-center gap-2 text-sm text-fg-muted">
-                <iconify-icon icon="lucide:github" class="shrink-0 text-fg-subtle"></iconify-icon>
+                <x-lifna::brand-logo brand="github" size="sm" />
                 <span class="truncate">{{ $repository->full_name }}</span>
             </label>
             <x-lifna::input id="routes-{{ $repository->id }}" name="routes[{{ $project->id }}][{{ $repository->id }}]" :value="old('routes.'.$project->id.'.'.$repository->id, implode(', ', $repository->jiraLabels()))" placeholder="Labels, like AUC" maxlength="1000" />

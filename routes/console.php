@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\Demo\DemoMode;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -37,3 +38,10 @@ Schedule::command('pilot:refresh-repository-access')->everyFifteenMinutes()->wit
 
 // Repositories whose workflow schedules a security scan (daily, or weekly on Mondays) have their Dependabot alerts read, and a few remediation tasks started.
 Schedule::command('pilot:scan-vulnerabilities')->dailyAt('03:30')->withoutOverlapping();
+
+// A demonstration environment runs nothing on a timer, so a preview scaled to zero stays asleep until someone opens it (decision A56). Its simulated work happens when a person acts.
+if (DemoMode::active()) {
+    foreach (Schedule::events() as $event) {
+        $event->skip(fn () => true);
+    }
+}

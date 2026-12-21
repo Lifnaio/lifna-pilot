@@ -1,0 +1,213 @@
+<?php
+
+use App\Models\Organisation;
+use App\Models\Task;
+use App\Models\User;
+use App\Providers\DemoServiceProvider;
+use App\Services\Demo\DemoMode;
+use App\Services\Demo\DemoStore;
+use App\Services\Demo\DemoWorld;
+use App\Services\Demo\Simulated\DemoGitHubApp;
+use App\Services\Demo\Simulated\DemoOutboxTransport;
+use App\Services\Demo\Simulated\SimulatedIntegrationRefused;
+use App\Services\GitHub\GitHubApp;
+use App\Services\Repositories\RepositoryAccess;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Http;
+use Laravel\Fortify\Features;
+
+/** Turns demo mode on for this test, as PILOT_DEMO=true on a preview would at boot. */
+function enableDemo(array $config = []): void
+{
+    config(['pilot.demo.enabled' => true, 'pilot.demo.step_seconds' => 0, 'app.url' => 'https://pilot-pr-1.example.test', ...$config]);
+    app()->register(DemoServiceProvider::class, force: true);
+}
+
+function seedDemo(): void
+{
+    enableDemo();
+    test()->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful();
+}
+
+function demoUser(string $person): User
+{
+    return User::query()->where('email', DemoWorld::email($person))->firstOrFail();
+}
+
+/** A seeded scenario's task, found the way the guide lists them. */
+function demoTask(string $scenario): Task
+{
+    $id = collect(app(DemoStore::class)->get('scenarios'))->firstWhere('key', $scenario)['task_id'];
+
+    return RepositoryAccess::unrestricted(fn () => Task::query()->findOrFail($id));
+}
+
+function pullRequestPath(Task $task, string $action = ''): string
+{
+    return '/demo/github/'.$task->repository->full_name.'/pull/'.$task->pull_request_number.($action !== '' ? '/'.$action : '');
+}
+
+it('does nothing, successfully, when demo mode is off', function () {
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful()->expectsOutputToContain('nothing to seed');
+
+    expect(User::query()->count())->toBe(0)
+        ->and(DemoMode::active())->toBeFalse();
+});
+
+it('refuses to seed when asked outright with demo mode off', function () {
+    $this->artisan('lifna:demo:seed')->assertFailed();
+
+    expect(User::query()->count())->toBe(0);
+});
+
+it('never switches on in production, even when asked to', function () {
+    app()->detectEnvironment(fn () => 'production');
+    config(['pilot.demo.enabled' => true]);
+
+    expect(DemoMode::active())->toBeFalse()
+        ->and(DemoMode::requestedButRefused())->toBeTrue();
+
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertFailed();
+    $this->artisan('lifna:demo:reset', ['--force' => true])->assertFailed();
+    expect(User::query()->count())->toBe(0);
+});
+
+it('never switches on for a forbidden host', function () {
+    config(['pilot.demo.enabled' => true, 'app.url' => 'https://pilot.lifna.io', 'pilot.demo.forbidden_hosts' => ['pilot.lifna.io']]);
+
+    expect(DemoMode::active())->toBeFalse();
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertFailed();
+});
+
+it('refuses to seed or reset a database with a real account in it', function () {
+    $real = User::factory()->create(['email' => 'someone@example.com']);
+    enableDemo();
+
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertFailed()->expectsOutputToContain('not a demonstration database');
+    $this->artisan('lifna:demo:reset', ['--force' => true])->assertFailed();
+
+    expect(User::query()->pluck('id')->all())->toBe([$real->id]);
+});
+
+it('seeds every scenario on the first deployment and keeps the data on the next', function () {
+    seedDemo();
+
+    $scenarios = collect(app(DemoStore::class)->get('scenarios'));
+    expect($scenarios)->toHaveCount(13)
+        ->and(User::query()->count())->toBe(count(DemoWorld::people()))
+        ->and(User::query()->get()->every(fn (User $user) => DemoMode::isDemoEmail($user->email)))->toBeTrue();
+
+    expect(demoTask('done')->status)->toBe(Task::STATUS_MERGED)
+        ->and(demoTask('journey')->status)->toBe(Task::STATUS_PLAN_READY)
+        ->and(demoTask('journey')->legs())->toHaveCount(2)
+        ->and(demoTask('ci')->checks_state)->toBe(Task::CHECKS_FAILING)
+        ->and(demoTask('testing')->tester_id)->toBe(demoUser('priya')->id)
+        ->and(demoTask('review_request')->plan_reviewer_id)->toBe(demoUser('chris')->id)
+        ->and(demoTask('side_panel')->status)->toBe(Task::STATUS_PR_OPEN);
+
+    $tasks = RepositoryAccess::unrestricted(fn () => Task::query()->count());
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful()->expectsOutputToContain('already here');
+
+    expect(RepositoryAccess::unrestricted(fn () => Task::query()->count()))->toBe($tasks);
+});
+
+it('swaps every integration for a simulation and refuses outbound requests', function () {
+    enableDemo();
+
+    expect(app(GitHubApp::class))->toBeInstanceOf(DemoGitHubApp::class)
+        ->and(config('queue.default'))->toBe('sync')
+        ->and(config('mail.default'))->toBe('demo')
+        ->and(config('pilot.billing.enabled'))->toBeFalse()
+        ->and(Features::enabled(Features::registration()))->toBeFalse();
+
+    expect(fn () => Http::get('https://api.github.com'))->toThrow(SimulatedIntegrationRefused::class);
+});
+
+it('asks search engines not to index any page', function () {
+    enableDemo();
+
+    $this->get('/login')->assertHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+});
+
+it('runs nothing on a timer, so a preview scaled to zero stays asleep', function () {
+    enableDemo();
+    require base_path('routes/console.php');
+
+    $events = app(Schedule::class)->events();
+
+    expect($events)->not->toBeEmpty()
+        ->and(collect($events)->contains(fn ($event) => $event->filtersPass(app())))->toBeFalse();
+});
+
+it('answers 404 for the simulated services when demo mode is off', function () {
+    $this->actingAs(User::factory()->create())->get('/demo')->assertNotFound();
+    $this->get('/demo/jira')->assertNotFound();
+});
+
+it('merges a pull request on the simulated GitHub page and the task follows', function () {
+    seedDemo();
+    $task = demoTask('side_panel');
+
+    $this->actingAs(demoUser('chris'))->get(pullRequestPath($task))->assertOk()->assertSee('Merge pull request');
+    $this->post(pullRequestPath($task, 'merge'))->assertRedirect();
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_MERGED)
+        ->and(app(DemoGitHubApp::class)->storedPullRequest($task->repository->full_name, $task->pull_request_number)['merged'])->toBeTrue();
+});
+
+it('keeps the simulated host\'s permissions: read access can review but not merge', function () {
+    seedDemo();
+    $task = demoTask('testing');
+
+    $this->actingAs(demoUser('priya'))->post(pullRequestPath($task, 'merge'))->assertForbidden();
+    $this->post(pullRequestPath($task, 'approve'))->assertRedirect();
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
+});
+
+it('shows a pull request only to people who can see its task', function () {
+    seedDemo();
+    $task = demoTask('cloud_api');
+
+    $this->actingAs(demoUser('taylor'))->get(pullRequestPath($task))->assertNotFound();
+    $this->actingAs(demoUser('riley'))->get(pullRequestPath($task))->assertNotFound();
+    $this->actingAs(demoUser('sam'))->get(pullRequestPath($task))->assertOk();
+});
+
+it('keeps the simulated Jira site to the team it belongs to', function () {
+    seedDemo();
+
+    $this->actingAs(demoUser('riley'))->get('/demo/jira')->assertNotFound();
+    $this->actingAs(demoUser('chris'))->get('/demo/jira/browse/PIL-452')->assertOk()->assertSee('Show who is testing a task');
+
+    $this->post('/demo/jira/browse/PIL-452', ['status' => 'In Progress', 'assignee' => 'sam'])->assertRedirect();
+    $this->get('/demo/jira/browse/PIL-452')->assertSee('In Progress');
+});
+
+it('shows each person only their own email in the outbox', function () {
+    seedDemo();
+    $store = app(DemoStore::class);
+    $store->push(DemoOutboxTransport::KEY, ['id' => 'a1', 'to' => [DemoWorld::email('sam')], 'subject' => 'Reset your password for Sam', 'text' => 'secret link', 'sent_at' => now()->toIso8601String()]);
+
+    $this->actingAs(demoUser('chris'))->get('/demo/outbox')->assertOk()->assertDontSee('Reset your password for Sam');
+    $this->actingAs(demoUser('sam'))->get('/demo/outbox')->assertOk()->assertSee('Reset your password for Sam');
+});
+
+it('lists scenarios in the guide without linking tasks the person can\'t open', function () {
+    seedDemo();
+    $ledger = demoTask('ledger');
+
+    $this->actingAs(demoUser('taylor'))->get('/demo')->assertOk()->assertSee('Not visible to you')
+        ->assertDontSee(route('projects.tasks.show', [$ledger->project_id, $ledger->id]));
+    $this->actingAs(demoUser('sam'))->get('/demo')->assertSee(route('projects.tasks.show', [$ledger->project_id, $ledger->id]));
+});
+
+it('keeps the two demo teams apart', function () {
+    seedDemo();
+    $westbrook = Organisation::query()->where('name', DemoWorld::OTHER_TEAM)->firstOrFail();
+    $task = demoTask('westbrook');
+
+    expect($task->project->organisation_id)->toBe($westbrook->id)
+        ->and(app(RepositoryAccess::class)->canSeeTask(demoUser('sam'), $task))->toBeFalse()
+        ->and(app(RepositoryAccess::class)->canSeeTask(demoUser('riley'), $task))->toBeTrue();
+});

@@ -291,3 +291,6 @@ Route::middleware('auth')->group(function () {
         Route::delete('/users/{user}', [PersonController::class, 'erase'])->name('users.erase');
     });
 });
+
+// The simulated Git host, Jira site, preview sites and outbox of a demonstration environment (decision A56). They answer 404 unless demo mode is on.
+require __DIR__.'/demo.php';

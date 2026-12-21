@@ -303,7 +303,7 @@ test('owners and admins see who hasn\'t turned it on; one team\'s setting doesn\
     $other = Organisation::factory()->create();
     $other->forceFill(['two_factor_required_at' => now()])->save();
 
-    $this->actingAs($owner)->get(route('members.index'))->assertSee('Two-factor off');
+    $this->actingAs($owner)->get(route('members.index'))->assertSee('data-no-two-factor', false);
     $this->flushSession();
     $this->actingAs($member)->get(route('dashboard'))->assertOk();
 });

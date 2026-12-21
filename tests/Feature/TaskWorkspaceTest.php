@@ -134,6 +134,37 @@ test('all tasks can be searched by title or ticket and narrowed to one repositor
         ->and(app(TaskWorkspace::class)->items($sam, $project->organisation, TaskWorkspace::ALL, '100%')->all())->toBe([]);
 });
 
+test('all tasks shows the four lists as tabs with counts, and a table of where each task is and who is next', function () {
+    [$sam, $organisation, $project, $shop] = workspaceTeam();
+    $alex = User::factory()->create(['name' => 'Alex Rowe']);
+    $organisation->members()->attach($alex->id, ['role' => OrganisationRole::Developer]);
+    $api = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/api']);
+    $both = workspaceTask($project, $shop, $sam, 'Show VAT everywhere');
+    $both->repositories()->attach($api->id, ['primary' => false]);
+    $reviewing = workspaceTask($project, $shop, $alex, 'Alex is reviewing', Task::STATUS_PR_OPEN);
+    $reviewing->update(['pull_request_number' => 41]);
+    workspaceTask($project, $shop, $sam, 'Shipped', Task::STATUS_MERGED);
+
+    $this->actingAs($sam)->get(route('tasks.index', ['scope' => 'all']))->assertOk()
+        ->assertSee('data-task-tab="all"', false)
+        ->assertSee(', 2 tasks', false)
+        ->assertSeeInOrder(['Task', 'Where it is', 'Next', 'Repositories', 'Updated'])
+        ->assertSeeInOrder(['Show VAT everywhere', 'Writing the change', 'Pilot', 'shop, api'], false)
+        ->assertSeeInOrder(['Alex is reviewing', 'In review, #41', 'Reviewers'], false)
+        ->assertSee('Showing 2 tasks.');
+
+    expect(app(TaskWorkspace::class)->counts($sam, $organisation))
+        ->toBe([TaskWorkspace::MINE => 1, TaskWorkspace::FEEDBACK => 0, TaskWorkspace::ALL => 2, TaskWorkspace::COMPLETED => 1]);
+
+    // The state filter narrows to one of the four groups; anything else is ignored.
+    $this->get(route('tasks.index', ['scope' => 'all', 'state' => 'in_review']))
+        ->assertSee('data-task-row="'.$reviewing->id.'"', false)->assertDontSee('data-task-row="'.$both->id.'"', false);
+    $this->get(route('tasks.index', ['scope' => 'all', 'state' => 'nonsense']))
+        ->assertSee('data-task-row="'.$reviewing->id.'"', false)->assertSee('data-task-row="'.$both->id.'"', false);
+    $this->get(route('tasks.index', ['scope' => 'all', 'state' => 'done']))
+        ->assertSee('No tasks match');
+});
+
 test('a task starts from a repository, not a project, and can name other repositories it changes', function () {
     [$sam, , $project, $shop] = workspaceTeam();
     $api = ProjectRepository::factory()->for(Project::factory()->for($project->organisation)->create())->create(['full_name' => 'acme/api']);

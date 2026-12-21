@@ -84,7 +84,8 @@ class TaskTesting
             ->values();
     }
 
-    public function request(Task $task, User $actor, User $tester): TaskTestRun
+    /** @param  bool  $email  whether the tester is also emailed; they see the task under Needs you either way */
+    public function request(Task $task, User $actor, User $tester, bool $email = true): TaskTestRun
     {
         if ($this->readiness($task) === null) {
             throw new InvalidArgumentException('This task isn\'t ready for testing right now.');
@@ -99,18 +100,18 @@ class TaskTesting
             throw new InvalidArgumentException($candidate['note'].'.');
         }
 
-        $run = DB::transaction(function () use ($task, $actor, $tester): TaskTestRun {
+        $run = DB::transaction(function () use ($task, $actor, $tester, $email): TaskTestRun {
             $run = $task->testRuns()->create(['tester_id' => $tester->id, 'requested_by' => $actor->id, 'commits' => $this->commits($task)]);
             $task->update(['tester_id' => $tester->id]);
             if ($tester->id !== $task->created_by && ! $task->collaborators()->whereKey($tester->id)->exists()) {
                 $task->collaborators()->attach($tester->id, ['added_by' => $actor->id]);
             }
-            $this->audit->record($task->project->organisation, $actor, 'task.testing_requested', $task, ['tester_id' => $tester->id, 'commits' => $run->commits]);
+            $this->audit->record($task->project->organisation, $actor, 'task.testing_requested', $task, ['tester_id' => $tester->id, 'commits' => $run->commits, 'email' => $email]);
 
             return $run;
         });
 
-        if (! $tester->is($actor)) {
+        if ($email && ! $tester->is($actor)) {
             try {
                 $tester->notify(new TestingRequestedNotification($task, $actor));
             } catch (Throwable $e) {

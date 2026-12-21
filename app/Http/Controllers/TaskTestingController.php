@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\Task;
 use App\Models\TaskTestRun;
 use App\Models\User;
+use App\Services\Jira\JiraFollowThrough;
 use App\Services\Tasks\TaskTesting;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -13,27 +14,34 @@ use InvalidArgumentException;
 
 class TaskTestingController extends Controller
 {
-    public function __construct(private readonly TaskTesting $testing) {}
+    public function __construct(private readonly TaskTesting $testing, private readonly JiraFollowThrough $jira) {}
 
     public function store(Request $request, Project $project, Task $task): RedirectResponse
     {
         $this->authorize('view', $project);
         $this->authorize('chat', $task);
-        $data = $request->validate(['tester_id' => ['required', 'integer']]);
+        $data = $request->validate(['tester_id' => ['required', 'integer'], 'email' => ['sometimes', 'boolean'], 'move_to_uat' => ['sometimes', 'boolean']]);
         $tester = User::find($data['tester_id']);
+        // Moving the ticket is the same people's call as the Move to UAT button: those who approve plans (A46).
+        $moveToUat = $request->boolean('move_to_uat') && $request->user()->can('approvePlan', $project) && $this->jira->canMoveToUat($task);
 
         try {
             if (! $tester) {
                 throw new InvalidArgumentException('That person can\'t sign off testing on this team.');
             }
-            $this->testing->request($task, $request->user(), $tester);
+            $this->testing->request($task, $request->user(), $tester, email: $request->boolean('email', true));
         } catch (InvalidArgumentException $e) {
             return back()->with('error', $e->getMessage());
         }
 
-        return redirect()->to(route('projects.tasks.show', [$project, $task]).'#testing')->with('status', $tester->is($request->user())
+        if ($moveToUat) {
+            $this->jira->moveToUat($task, $request->user());
+        }
+
+        return redirect()->to(route('projects.tasks.show', [$project, $task]).'#testing')->with('status', trim(($tester->is($request->user())
             ? 'Over to you: test it on the preview, then record the result here.'
-            : "{$tester->name} has been asked to test it. They've been emailed.");
+            : "{$tester->name} has been asked to test it.".($request->boolean('email', true) ? ' They\'ve been emailed.' : ' They\'ll see it under Needs you.'))
+            .($moveToUat ? ' The ticket is on its way to UAT: the Jira updates line shows how it went.' : '')));
     }
 
     public function record(Request $request, Project $project, Task $task, TaskTestRun $run): RedirectResponse

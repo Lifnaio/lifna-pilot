@@ -11,6 +11,7 @@
             </x-lifna::card>
         @else
             <x-lifna::card :level="2" title="Team Jira site" subtitle="Tickets are picked up from one Jira site per team.">
+                <x-slot:actions><x-lifna::brand-logo :brand="'jira'" size="lg" /></x-slot:actions>
                 @if ($organisation->hasJiraSite())
                     <div class="flex items-center gap-3 rounded-control border border-success-line bg-success-soft px-4 py-3">
                         <x-lifna::status-dot tone="success" />
@@ -45,7 +46,7 @@
                     <p class="mb-4 text-sm text-fg-muted">Sign in with Atlassian to choose your team's Jira site. You'll be asked to let Pilot read Jira tickets. Pilot can't change anything in Jira yet.</p>
                     <form method="POST" action="{{ route('jira.connect') }}">
                         @csrf
-                        <x-lifna::button icon="lucide:link">Connect Jira</x-lifna::button>
+                        <x-lifna::button><x-lifna::brand-logo brand="jira" size="sm" mono class="-ml-0.5" />Connect Jira</x-lifna::button>
                     </form>
                 @else
                     <p class="text-sm text-fg-muted">No Jira site is connected yet. Ask an owner or admin to connect it.</p>
@@ -94,6 +95,7 @@
 
             @if ($organisation->hasJiraSite())
                 <x-lifna::card :level="2" title="Your Atlassian account" subtitle="Each person links their own account, so Pilot only shows the tickets you can see in Jira.">
+                    <x-slot:actions><x-lifna::brand-logo :brand="'atlassian'" size="lg" /></x-slot:actions>
                     @if ($connection)
                         <div class="flex items-center gap-3">
                             <x-lifna::badge tone="success">Linked</x-lifna::badge>
@@ -107,7 +109,7 @@
                     @else
                         <form method="POST" action="{{ route('jira.connect') }}">
                             @csrf
-                            <x-lifna::button icon="lucide:link">Link my Atlassian account</x-lifna::button>
+                            <x-lifna::button><x-lifna::brand-logo brand="atlassian" size="sm" mono class="-ml-0.5" />Link my Atlassian account</x-lifna::button>
                         </form>
                     @endif
                 </x-lifna::card>

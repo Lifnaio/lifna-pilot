@@ -72,7 +72,7 @@
                     <script type="application/json" data-workflow-policies>@json($policies)</script>
                 </div>
                 {{-- Only what every task needs sits above; the rest is folded, and opens by itself when it holds a value or an error. --}}
-                <x-ui.disclosure title="Advanced options" summary="Title, overnight planning" :level="2" :framed="false" class="-mx-5 border-y border-line"
+                <x-lifna::disclosure title="Advanced options" summary="Title, overnight planning" :level="2" :framed="false" class="-mx-5 border-y border-line"
                     :open="filled(old('title')) || (bool) old('overnight') || $errors->has('title')" data-start-advanced>
                     <div class="space-y-4 px-4 py-4 sm:px-5">
                         <div>
@@ -88,7 +88,7 @@
                         </label>
                         <p class="text-xs text-fg-muted">The task is pinned to the workflow version it starts on. Later changes to the workflow don't affect it.</p>
                     </div>
-                </x-ui.disclosure>
+                </x-lifna::disclosure>
                 <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <x-lifna::button icon="lucide:arrow-right" data-start-submit>Start planning</x-lifna::button>
                     <x-lifna::button variant="ghost" :href="url()->previous() !== url()->current() ? url()->previous() : route('dashboard')">Cancel</x-lifna::button>

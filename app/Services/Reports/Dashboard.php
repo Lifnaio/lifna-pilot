@@ -125,13 +125,13 @@ class Dashboard
         $key = $organisation->aiCredentials()->exists();
         $steps = [
             // Both providers are offered by name, each opening its own place on the repositories page.
-            ['key' => 'git', 'label' => 'Connect GitHub or GitLab', 'description' => 'Pilot works on the repositories your Git provider lets it reach.', 'done' => $git, 'url' => route('repositories.add').(app(GitHubApp::class)->isConfigured() ? '#github' : '#gitlab'), 'action' => app(GitHubApp::class)->isConfigured() ? 'Connect GitHub' : 'Connect GitLab', 'optional' => false,
-                'more' => app(GitHubApp::class)->isConfigured() ? [['Connect GitLab', route('repositories.add').'#gitlab']] : []],
+            ['key' => 'git', 'label' => 'Connect GitHub or GitLab', 'description' => 'Pilot works on the repositories your Git provider lets it reach.', 'done' => $git, 'url' => route('repositories.add').(app(GitHubApp::class)->isConfigured() ? '#github' : '#gitlab'), 'action' => app(GitHubApp::class)->isConfigured() ? 'Connect GitHub' : 'Connect GitLab', 'brand' => app(GitHubApp::class)->isConfigured() ? 'github' : 'gitlab', 'optional' => false,
+                'more' => app(GitHubApp::class)->isConfigured() ? [['Connect GitLab', route('repositories.add').'#gitlab', 'gitlab']] : []],
             ['key' => 'repository', 'label' => 'Add a repository', 'description' => 'Choose the first repository Pilot should work on.', 'done' => $repositories, 'url' => route('repositories.add'), 'action' => 'Add a repository', 'optional' => false, 'needs' => ['git']],
-            ['key' => 'ai', 'label' => 'Add an AI provider key', 'description' => 'Pilot uses your own key to plan and write changes. It is stored encrypted and never shown again.', 'done' => $key, 'url' => route('settings.ai'), 'action' => 'Add a key', 'optional' => false],
+            ['key' => 'ai', 'label' => 'Add an AI provider key', 'description' => 'Pilot uses your own key to plan and write changes. It is stored encrypted and never shown again.', 'done' => $key, 'url' => route('settings.ai'), 'action' => 'Add a key', 'brand' => 'claude', 'optional' => false],
             ['key' => 'workflow', 'label' => 'Choose a workflow', 'description' => 'How tasks run: plan approvals, testing, and how often Pilot may fix failing checks. The '.Workflow::DEFAULT_NAME.' workflow suits most teams.', 'done' => $this->workflowChosen($organisation), 'url' => route('settings.workflows'), 'action' => 'Review workflows', 'optional' => false, 'form' => route('onboarding.workflow')],
             ['key' => 'task', 'label' => 'Start your first task', 'description' => 'From a Jira ticket, a GitHub issue or your own words. Pilot plans first and waits for your approval before it writes anything.', 'done' => Task::query()->whereIn('project_id', $projectIds)->exists(), 'url' => route('tasks.create'), 'action' => 'New task', 'optional' => false, 'needs' => ['repository', 'ai']],
-            ['key' => 'jira', 'label' => 'Connect Jira', 'description' => 'Lets Pilot pick up tickets and suggest updates to them.', 'done' => $organisation->hasJiraSite(), 'url' => route('settings.jira'), 'action' => 'Connect Jira', 'optional' => true],
+            ['key' => 'jira', 'label' => 'Connect Jira', 'description' => 'Lets Pilot pick up tickets and suggest updates to them.', 'done' => $organisation->hasJiraSite(), 'url' => route('settings.jira'), 'action' => 'Connect Jira', 'brand' => 'jira', 'optional' => true],
         ];
 
         // A personal workspace has no one to invite.

@@ -68,9 +68,9 @@
                                         </form>
                                         <x-lifna::button :href="$step['url']" size="sm" variant="secondary">{{ $step['action'] }}</x-lifna::button>
                                     @else
-                                        <x-lifna::button :href="$step['url']" size="sm" :variant="$state === 'current' ? 'primary' : 'secondary'">{{ $step['action'] }}</x-lifna::button>
-                                        @foreach ($step['more'] ?? [] as [$label, $url])
-                                            <x-lifna::button :href="$url" size="sm" variant="secondary">{{ $label }}</x-lifna::button>
+                                        <x-lifna::button :href="$step['url']" size="sm" :variant="$state === 'current' ? 'primary' : 'secondary'">@isset($step['brand'])<x-lifna::brand-logo :brand="$step['brand']" size="xs" :mono="$state === 'current'" class="-ml-0.5" />@endisset{{ $step['action'] }}</x-lifna::button>
+                                        @foreach ($step['more'] ?? [] as [$label, $url, $brand])
+                                            <x-lifna::button :href="$url" size="sm" variant="secondary"><x-lifna::brand-logo :brand="$brand" size="xs" class="-ml-0.5" />{{ $label }}</x-lifna::button>
                                         @endforeach
                                     @endif
                                 </div>
@@ -90,7 +90,7 @@
                                         <p class="mt-0.5 text-sm text-fg-muted">{{ $step['description'] }}</p>
                                     </div>
                                     @unless ($step['done'])
-                                        <x-lifna::button :href="$step['url']" size="sm" variant="secondary" class="ml-8 sm:ml-0">{{ $step['action'] }}</x-lifna::button>
+                                        <x-lifna::button :href="$step['url']" size="sm" variant="secondary" class="ml-8 sm:ml-0">@isset($step['brand'])<x-lifna::brand-logo :brand="$step['brand']" size="xs" class="-ml-0.5" />@endisset{{ $step['action'] }}</x-lifna::button>
                                     @endunless
                                 </li>
                             @endforeach

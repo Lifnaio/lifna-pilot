@@ -3,7 +3,7 @@
     $labelled = $showing->filter(fn ($r) => $r->issueLabels() !== []);
     $ticketsSummary = 'Issues from '.$showing->count().' of '.$repositories->count().' '.\Illuminate\Support\Str::plural('repository', $repositories->count()).($labelled->isNotEmpty() ? ' · '.$labelled->count().' filtered by label' : '');
 @endphp
-<x-ui.disclosure id="tickets" :level="2" :framed="false" title="Issues" :summary="$ticketsSummary" :open="str_starts_with((string) old('form'), 'tickets-')" data-defaults-section="tickets">
+<x-lifna::disclosure id="tickets" :level="2" :framed="false" title="Issues" :summary="$ticketsSummary" :open="str_starts_with((string) old('form'), 'tickets-')" data-defaults-section="tickets">
     <div class="space-y-4 bg-canvas/60 px-4 py-4 sm:px-5">
         <p class="text-sm text-fg-muted">Which GitHub and GitLab issues appear on the Tickets tab to pick up.</p>
 
@@ -15,7 +15,7 @@
                 @method('PUT')
                 <input type="hidden" name="form" value="tickets-{{ $repository->id }}">
                 <h3 class="flex items-center gap-2 text-sm font-semibold text-fg">
-                    <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-fg-subtle"></iconify-icon>{{ $repository->full_name }}
+                    <x-lifna::brand-logo :brand="$repository->isGitLab() ? 'gitlab' : 'github'" size="sm" />{{ $repository->full_name }}
                 </h3>
                 @php($show = (string) ($mine ? old('show_issues') : (int) $repository->show_issues))
                 <fieldset>
@@ -38,4 +38,4 @@
         @endforeach
     </x-lifna::card>
     </div>
-</x-ui.disclosure>
+</x-lifna::disclosure>

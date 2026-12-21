@@ -2,7 +2,7 @@
     $logged = $repositories->filter(fn ($r) => $r->log_provider !== null);
     $logsSummary = $logged->isEmpty() ? 'No logs linked yet' : 'Logs linked for '.$logged->count().' of '.$repositories->count().' '.\Illuminate\Support\Str::plural('repository', $repositories->count());
 @endphp
-<x-ui.disclosure id="logs" :level="2" :framed="false" title="Error logs" :summary="$logsSummary" :open="str_starts_with((string) old('form'), 'logs-')" data-defaults-section="logs">
+<x-lifna::disclosure id="logs" :level="2" :framed="false" title="Error logs" :summary="$logsSummary" :open="str_starts_with((string) old('form'), 'logs-')" data-defaults-section="logs">
     <div class="space-y-4 bg-canvas/60 px-4 py-4 sm:px-5">
         <p class="text-sm text-fg-muted">
             Tell Pilot which logs belong to each site. Log search is off on every task until someone turns on live server logs in the task's sidebar.
@@ -27,7 +27,7 @@
                     @php($mine = old('form') === "logs-{$repository->id}-{$key}")
                     <div class="border-t border-line px-5 py-5">
                         <h3 class="mb-3 flex items-center gap-2 text-sm font-semibold text-fg">
-                            <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-fg-subtle"></iconify-icon>{{ $repository->full_name }}
+                            <x-lifna::brand-logo :brand="$repository->isGitLab() ? 'gitlab' : 'github'" size="sm" />{{ $repository->full_name }}
                             <x-lifna::badge :tone="$on ? 'success' : 'neutral'">{{ $on ? 'Set up' : 'Not set up' }}</x-lifna::badge>
                         </h3>
                         @if (! $on && $repository->log_provider === null && $repository->log_scope !== null)
@@ -77,4 +77,4 @@
         </x-lifna::card>
     @endforeach
     </div>
-</x-ui.disclosure>
+</x-lifna::disclosure>

@@ -203,7 +203,7 @@ test('adding a GitLab project links it to the Pilot project and scans it', funct
         ->and($repository->fresh()->health_report['file_count'])->toBe(3)
         ->and(AuditEvent::where('action', 'project.repository.added')->value('metadata'))->toEqualCanonicalizing(['full_name' => 'project/pathauto_extra', 'host' => 'git.drupalcode.org']);
 
-    $this->get(route('projects.repositories.index', $project))->assertSee('project/pathauto_extra')->assertSee('lucide:gitlab', false);
+    $this->get(route('projects.repositories.index', $project))->assertSee('project/pathauto_extra')->assertSee('data-brand-logo="gitlab"', false);
 
     $this->post(route('projects.repositories.store', $project), ['source' => 'gitlab:git.drupalcode.org:77'])
         ->assertSessionHasErrors(['gitlab_project_id' => 'That repository is already connected to this team.']);
@@ -404,7 +404,7 @@ test('the tickets tab lists a GitLab repository\'s open issues, read with the li
         ->assertOk()
         ->assertSee('Aliases break on save')
         ->assertSee('Add Drupal 11 support')
-        ->assertSee('lucide:gitlab', false)
+        ->assertSee('data-brand-logo="gitlab"', false)
         ->assertSee(route('projects.gitlab-issues.store', $project), false)
         ->assertDontSee('Your GitHub username');
 
@@ -457,7 +457,7 @@ test('a repository\'s ticket settings choose which issues appear', function () {
     $this->get(route('projects.tickets', [$project, 'scope' => 'all']))->assertDontSee('Aliases break on save');
     Http::assertNothingSent();
 
-    $this->get(route('projects.settings', $project))->assertSee('data-ticket-settings', false)->assertSee('lucide:gitlab', false)->assertSee($repository->full_name);
+    $this->get(route('projects.settings', $project))->assertSee('data-ticket-settings', false)->assertSee('data-brand-logo="gitlab"', false)->assertSee($repository->full_name);
 });
 
 test('ticket settings refuse labels Pilot cannot search for, and only managers can change them', function () {

@@ -5,7 +5,7 @@
     @endphp
     {{-- One line per area, so the page reads at a glance; each opens where it is changed, and opens by itself after a refused save. --}}
     <div class="overflow-hidden rounded-card border border-line bg-surface shadow-surface divide-y divide-line" data-repository-defaults>
-        <x-ui.disclosure id="workflow" :level="2" :framed="false" title="Workflow" :summary="$workflowName.' for every repository'.($ownWorkflow->isNotEmpty() ? ' · '.$ownWorkflow->count().' with their own' : '')" data-default-workflow>
+        <x-lifna::disclosure id="workflow" :level="2" :framed="false" title="Workflow" :summary="$workflowName.' for every repository'.($ownWorkflow->isNotEmpty() ? ' · '.$ownWorkflow->count().' with their own' : '')" data-default-workflow>
             <div class="space-y-3 bg-canvas/60 px-4 py-4 text-sm sm:px-5">
                 <p class="text-fg-muted">New tasks use the team's default workflow unless their repository has its own.</p>
                 <div class="flex flex-wrap items-center justify-between gap-3">
@@ -16,7 +16,7 @@
                     <p class="text-xs text-fg-muted">Own workflow: {{ $ownWorkflow->map(fn ($repository) => $repository->shortName().' ('.$repository->workflow->name.')')->join(', ') }}</p>
                 @endif
             </div>
-        </x-ui.disclosure>
+        </x-lifna::disclosure>
 
         @include('projects.partials.settings.jira')
 

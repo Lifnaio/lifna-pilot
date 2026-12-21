@@ -7,7 +7,7 @@
     @else
         <div class="space-y-5 p-6">
             <div class="flex flex-wrap items-center gap-2 pr-10 text-xs text-fg-muted">
-                <iconify-icon icon="lucide:ticket" class="text-base text-fg-subtle"></iconify-icon>
+                <x-lifna::brand-logo brand="jira" size="sm" />
                 <span class="font-mono">{{ $issue['key'] }}</span>
                 @if ($issue['type'] !== '') <span>· {{ $issue['type'] }}</span> @endif
                 <x-lifna::badge :tone="match ($issue['status_category']) { 'done' => 'success', 'indeterminate' => 'info', default => 'neutral' }">{{ $issue['status'] ?: 'Unknown' }}</x-lifna::badge>

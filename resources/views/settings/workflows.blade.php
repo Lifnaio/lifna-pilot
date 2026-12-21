@@ -81,7 +81,7 @@
                         ! $settings->build ? null : ($settings->fixFailedChecks ? 'Up to '.$settings->checkFixLimit.' automatic check '.($settings->checkFixLimit === 1 ? 'fix' : 'fixes') : 'Failed checks fixed on request'),
                         $settings->securityScan === 'daily' ? 'Daily security scan' : null,
                     ])))
-                    <x-ui.disclosure :framed="false" title="Steps" :summary="implode(' · ', $summary)" class="mt-4 border-t border-line" data-workflow-steps>
+                    <x-lifna::disclosure :framed="false" title="Steps" :summary="implode(' · ', $summary)" class="mt-4 border-t border-line" data-workflow-steps>
                     <ol class="grid gap-px bg-line sm:grid-cols-2 lg:grid-cols-4" aria-label="Steps of {{ $workflow->name }}">
                         @foreach ($lanes as $lane)
                             <li class="bg-surface px-4 py-3 sm:px-5">
@@ -98,7 +98,7 @@
                             </li>
                         @endforeach
                     </ol>
-                    </x-ui.disclosure>
+                    </x-lifna::disclosure>
                 </x-lifna::card>
             @endforeach
         </section>

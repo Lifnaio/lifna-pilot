@@ -56,11 +56,11 @@
             </div>
             <div>
                 <x-lifna::label for="password">Password</x-lifna::label>
-                <x-ui.password-input id="password" autocomplete="new-password" required hint="At least 12 characters." :error="$errors->get('password')" />
+                <x-lifna::password-input id="password" autocomplete="new-password" required hint="At least 12 characters." :error="$errors->get('password')" />
             </div>
             <div>
                 <x-lifna::label for="password_confirmation">Confirm password</x-lifna::label>
-                <x-ui.password-input id="password_confirmation" autocomplete="new-password" required />
+                <x-lifna::password-input id="password_confirmation" autocomplete="new-password" required />
             </div>
             <x-lifna::button class="w-full !h-10">Create account and join</x-lifna::button>
         </form>

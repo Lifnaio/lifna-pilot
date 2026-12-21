@@ -28,6 +28,7 @@
         </x-lifna::card>
 
         <x-lifna::card :level="2" title="GitHub account" subtitle="Link your own GitHub account so Pilot knows which issues and pull requests are yours." data-github-account>
+            <x-slot:actions><x-lifna::brand-logo :brand="'github'" size="lg" /></x-slot:actions>
             @if ($user->hasLinkedGitHub())
                 <div class="flex items-center gap-3 rounded-control border border-success-line bg-success-soft px-4 py-3">
                     <x-avatar :user="$user" class="h-9 w-9 rounded-full bg-success-soft text-sm font-semibold text-success-fg" />
@@ -50,7 +51,7 @@
                 @endif
                 <form method="POST" action="{{ route('settings.account.github') }}">
                     @csrf
-                    <x-lifna::button icon="lucide:link">Link GitHub account</x-lifna::button>
+                    <x-lifna::button><x-lifna::brand-logo brand="github" size="sm" class="-ml-0.5" />Link GitHub account</x-lifna::button>
                 </form>
             @else
                 <p class="text-sm text-fg-muted">GitHub isn't set up on this Pilot yet. Whoever runs it needs to register a GitHub App; the steps are in <code>docs/github-app.md</code>.</p>
@@ -60,6 +61,7 @@
         @if ($gitlabSites)
             <x-lifna::card :level="2" title="GitLab accounts" id="gitlab" class="scroll-mt-6" data-gitlab-accounts
                 subtitle="Connect your own GitLab token for {{ $team->name }}, so Pilot knows which GitLab account is yours.">
+                <x-slot:actions><x-lifna::brand-logo :brand="'gitlab'" size="lg" /></x-slot:actions>
                 <p class="mb-4 text-sm text-fg-muted">Where a team follows GitLab's permissions, Pilot asks GitLab with your token which repositories you can read, and shows you only those and their tasks. A token belongs to one team; Pilot stores it encrypted and never shows it again.</p>
                 <ul class="divide-y divide-line">
                     @foreach ($gitlabSites as $site)

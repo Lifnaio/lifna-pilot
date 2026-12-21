@@ -48,7 +48,7 @@
 
                     <div class="flex items-center justify-between gap-3 border-t border-line pt-4">
                         <div class="min-w-0 text-sm">
-                            <p class="flex items-center gap-1.5 font-medium text-fg"><iconify-icon icon="lucide:github"></iconify-icon>GitHub</p>
+                            <p class="flex items-center gap-1.5 font-medium text-fg"><x-lifna::brand-logo brand="github" size="sm" />GitHub</p>
                             <p class="truncate text-fg-muted">{{ $person->hasLinkedGitHub() ? 'Linked to '.$person->github_username.'.' : 'Not linked.' }}</p>
                         </div>
                         @if ($person->hasLinkedGitHub())

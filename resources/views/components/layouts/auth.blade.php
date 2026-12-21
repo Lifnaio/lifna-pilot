@@ -12,7 +12,7 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="min-h-dvh bg-canvas font-sans text-fg antialiased">
-    <x-ui.auth-shell :title="$heading ?? $title" :subtitle="$subtitle" :home="url('/')" label="Lifna Pilot, home">
+    <x-lifna::auth-shell :title="$heading ?? $title" :subtitle="$subtitle" :home="url('/')" label="Lifna Pilot, home">
         <x-slot:mark><x-lifna-brand::logo product="pilot" size="lg" /></x-slot:mark>
         @if (\App\Services\Demo\DemoMode::active())
             <x-slot:notice>
@@ -30,7 +30,7 @@
             <span aria-hidden="true"> · </span>
             <span>Open-source AI development with humans in control</span>
         </x-slot:footer>
-    </x-ui.auth-shell>
+    </x-lifna::auth-shell>
     <x-form-errors />
 </body>
 </html>

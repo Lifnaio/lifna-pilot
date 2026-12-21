@@ -7,10 +7,10 @@
     @if (\App\Http\Controllers\GitHubSignInController::enabled())
         <form method="POST" action="{{ route('login.github') }}" data-github-sign-in>
             @csrf
-            <x-ui.provider-button />
+            <x-lifna::provider-button />
         </form>
         <p class="mt-2 text-center text-xs text-fg-muted">Works once you've linked GitHub under Your account.</p>
-        <x-ui.divider label="or with email" class="my-5" />
+        <x-lifna::divider label="or with email" class="my-5" />
     @endif
 
     <form method="POST" action="{{ route('login') }}" class="space-y-4" data-busy-on-submit>
@@ -24,7 +24,7 @@
                 <x-lifna::label for="password">Password</x-lifna::label>
                 <x-lifna::link :href="route('password.request')" class="text-sm">Forgot password?</x-lifna::link>
             </div>
-            <x-ui.password-input id="password" required :error="$errors->get('password')" />
+            <x-lifna::password-input id="password" required :error="$errors->get('password')" />
         </div>
         <x-lifna::checkbox id="remember" name="remember" label="Keep me signed in" />
         <x-lifna::button class="w-full !h-10">Sign in</x-lifna::button>

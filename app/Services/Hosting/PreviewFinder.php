@@ -47,7 +47,7 @@ class PreviewFinder
             return $this->result(self::NOT_LINKED);
         }
 
-        $result = fn (string $state, ?HostingEnvironment $environment = null) => $this->result($state, $provider->name(), $repository->hosting_site_name, $environment, $this->pullRequestWait($task, $provider, $state, $environment));
+        $result = fn (string $state, ?HostingEnvironment $environment = null) => $this->result($state, $provider->name(), $repository->hosting_site_name, $environment, $this->pullRequestWait($task, $provider, $state, $environment), $provider->key());
 
         // Always the repository's own team: a repository can't borrow another team's token.
         $connection = $repository->project->organisation->hostingConnections()->where('provider', $provider->key())->first();
@@ -101,9 +101,10 @@ class PreviewFinder
         };
     }
 
-    /** @return array{state: string, provider: ?string, site: ?string, environment: ?HostingEnvironment, waiting_for: ?string} */
-    private function result(string $state, ?string $provider = null, ?string $site = null, ?HostingEnvironment $environment = null, ?string $waitingFor = null): array
+    /** @return array{state: string, provider: ?string, provider_key: ?string, site: ?string, environment: ?HostingEnvironment, waiting_for: ?string} */
+    private function result(string $state, ?string $provider = null, ?string $site = null, ?HostingEnvironment $environment = null, ?string $waitingFor = null, ?string $providerKey = null): array
     {
-        return ['state' => $state, 'provider' => $provider, 'site' => $site, 'environment' => $environment, 'waiting_for' => $waitingFor];
+        // The key picks the provider's logo; the name is what people read.
+        return ['state' => $state, 'provider' => $provider, 'provider_key' => $providerKey, 'site' => $site, 'environment' => $environment, 'waiting_for' => $waitingFor];
     }
 }

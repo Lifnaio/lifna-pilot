@@ -94,6 +94,17 @@ test('with billing on, the landing page shows the plans and prices', function ()
         ->assertSee('href="#plans"', false);
 });
 
+// The feature list must match what this release does (release readiness, 21 Dec 2026).
+test('the landing page describes multi-repository work, ticket suggestions and testing as shipped', function () {
+    $this->get('/')
+        ->assertOk()
+        ->assertSee('then a pull request in each repository that needs a change, in merge order')
+        ->assertDontSee('Changes in every repository come later')
+        ->assertSee('Testing in Pilot')
+        ->assertDontSee('optionally required before merge')
+        ->assertSee('when you ask, resolves merge conflicts on GitHub');
+});
+
 test('signed-in people go straight to their dashboard', function () {
     $this->actingAs(User::factory()->create())->get('/')->assertRedirect(route('dashboard'));
 });

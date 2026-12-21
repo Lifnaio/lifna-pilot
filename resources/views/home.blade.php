@@ -46,17 +46,17 @@
         ['title' => 'Plans approved by a person', 'text' => 'Nothing is written until someone approves the plan.', 'status' => 'available'],
         ['title' => 'GitHub and GitLab', 'text' => 'Draft pull requests on GitHub, draft merge requests on GitLab.', 'status' => 'available'],
         ['title' => 'Issues and tickets as tasks', 'text' => 'Import GitHub or GitLab issues and Jira tickets, with attachments, or turn a task written in Pilot into one. Pilot can plan tickets overnight.', 'status' => 'available'],
-        ['title' => 'Follows through on the pull request', 'text' => 'Fixes failing checks from their output, answers review comments and resolves conflicts.', 'status' => 'available'],
+        ['title' => 'Follows through on the pull request', 'text' => 'Fixes failing checks from their output, answers review comments and, when you ask, resolves merge conflicts on GitHub.', 'status' => 'available'],
         ['title' => 'Team roles and audit trail', 'text' => 'Organisations, roles and an append-only log of every decision.', 'status' => 'available'],
         ['title' => 'AI spend you can see', 'text' => 'Every task shows what it cost. Your team uses its own Anthropic key, with no mark-up from Pilot.', 'status' => 'available'],
         ['title' => 'Active repositories', 'text' => 'Connect your Git organisations and choose which repositories are active. No projects to set up.', 'status' => 'available'],
-        ['title' => 'Tasks across several repositories', 'text' => 'One task covers up to five repositories, with one plan and one approval. Changes in every repository come later.', 'status' => 'development'],
+        ['title' => 'Tasks across several repositories', 'text' => 'One task covers up to five repositories: one plan and one approval, then a pull request in each repository that needs a change, in merge order.', 'status' => 'available'],
         ['title' => 'Workflow library and builder', 'text' => 'Start from a template, set approvals, UAT timing and CI retry limits, and publish versions.', 'status' => 'available'],
-        ['title' => 'Ticket updates as suggestions', 'text' => 'Pilot suggests Jira status changes; you accept, change or decline them.', 'status' => 'development'],
-        ['title' => 'Security update workflow', 'text' => 'Scheduled scan of GitHub Dependabot alerts: one task per vulnerability and repository. Merging stays with people.', 'status' => 'available'],
+        ['title' => 'Ticket updates as suggestions', 'text' => 'Pilot suggests Jira status changes; you accept, change or decline them. A workflow can make them automatic.', 'status' => 'available'],
+        ['title' => 'Security update workflow', 'text' => 'An optional daily scan of GitHub Dependabot alerts starts one task per advisory and package. Merging stays with people.', 'status' => 'available'],
+        ['title' => 'Testing in Pilot', 'text' => 'Hand a task to a teammate to test, before or after merge. They record a pass or a fail against the latest commits; a fail goes back to Pilot.', 'status' => 'available'],
         ['title' => 'Self-hosting', 'text' => 'Run Pilot on your own servers with no usage limits. Ready for evaluation from source; the production install guide is in development.', 'status' => 'development'],
         ['title' => 'Isolated test runs', 'text' => 'Run your tests in a sandbox before the pull request.', 'status' => 'planned'],
-        ['title' => 'UAT sign-off in Pilot', 'text' => 'Record sign-off against the latest commit, optionally required before merge.', 'status' => 'planned'],
         ['title' => 'More AI providers and local models', 'text' => 'Today Pilot uses Anthropic models with your own key.', 'status' => 'planned'],
     ];
 
@@ -77,7 +77,7 @@
         ['Which languages and frameworks does Pilot work with?', 'Pilot works from your repository and your CI, so it is not tied to one stack. Drupal is one audience among several.'],
         ['Will Pilot merge or deploy anything on its own?', 'No. It opens draft pull requests. Merging and deploying stay with your team.'],
         ['Which AI models does it use?', 'Anthropic models, with your organisation’s own API key. More providers and local models are planned.'],
-        ['Does Pilot run my tests?', 'Today it reads the results from your CI. Running tests in an isolated sandbox is planned.'],
+        ['Does Pilot run my tests?', 'It reads the results from your CI and fixes failing checks. People test in Pilot by recording a pass or fail against the latest commits. Running tests in an isolated sandbox is planned.'],
         ['Can I run it myself?', 'Yes. Self-hosting is part of Pilot, not a paid extra, and has no usage limits. The code is Apache-2.0 on GitHub; you can run it from source today to evaluate it, and the production install guide, signed releases and updates are in development.'],
     ];
 @endphp

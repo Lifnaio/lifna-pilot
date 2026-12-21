@@ -417,6 +417,18 @@ class Task extends Model
         return $settings->uat && ! $settings->uatBeforeMerge && $settings->build;
     }
 
+    /** @return array<string, ?string> each repository's latest commit, by its full name */
+    public function latestCommits(): array
+    {
+        return $this->fresh()->legs()->mapWithKeys(fn (Task $leg) => [(string) ($leg->repository?->full_name ?? $leg->project_repository_id) => $leg->checks_sha])->all();
+    }
+
+    /** Whether a test run was for the commits now on the task: a later push means its result no longer describes the preview. */
+    public function isTestedOnLatest(TaskTestRun $run): bool
+    {
+        return array_filter($run->commits ?? []) === array_filter($this->latestCommits());
+    }
+
     /** Merged, but its workflow still wants testing to pass before the task is done. */
     public function awaitsTestingAfterMerge(): bool
     {

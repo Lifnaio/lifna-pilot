@@ -139,7 +139,7 @@ class TaskTesting
         }
 
         // A result is for the commits that were tested. A newer push means the preview changed underneath them.
-        if (array_filter($this->commits($task)) !== array_filter($run->commits ?? [])) {
+        if (! $task->isTestedOnLatest($run)) {
             DB::transaction(function () use ($run, $task): void {
                 $run->update(['status' => TaskTestRun::STATUS_OUTDATED]);
                 $task->update(['tester_id' => null]);
@@ -193,12 +193,12 @@ class TaskTesting
     {
         $last = $task->testRuns()->where('status', TaskTestRun::STATUS_PASSED)->first();
 
-        return $last !== null && array_filter($last->commits ?? []) === array_filter($this->commits($task));
+        return $last !== null && $task->isTestedOnLatest($last);
     }
 
-    /** @return array<string, ?string> each repository's latest commit, by its full name */
+    /** @return array<string, ?string> */
     private function commits(Task $task): array
     {
-        return $task->fresh()->legs()->mapWithKeys(fn (Task $leg) => [(string) ($leg->repository?->full_name ?? $leg->project_repository_id) => $leg->checks_sha])->all();
+        return $task->latestCommits();
     }
 }

@@ -227,6 +227,8 @@ class TaskProgress
 
         return match (true) {
             $task->tester_id !== null && $run?->status === TaskTestRun::STATUS_REQUESTED => $this->step('uat', $label, self::CURRENT, 'With '.($run->tester?->name ?? 'a tester').' on '.$run->commitLabel(), $run->created_at),
+            // A pass before merging stops counting once Pilot pushes again, so the step asks for a retest rather than staying ticked.
+            $task->testing_passed_at !== null && $run?->status === TaskTestRun::STATUS_PASSED && $beforeMerge && $task->status === Task::STATUS_PR_OPEN && ! $task->isTestedOnLatest($run) => $this->step('uat', $label, self::CURRENT, 'Passed by '.($run->tester?->name ?? 'a tester').' on '.$run->commitLabel().'. Pilot has pushed since, so test again on the latest commit', $run->recorded_at),
             $task->testing_passed_at !== null && $run?->status === TaskTestRun::STATUS_PASSED => $this->step('uat', $label, self::DONE, 'Passed by '.($run->tester?->name ?? 'a tester').' on '.$run->commitLabel(), $run->recorded_at),
             $run?->status === TaskTestRun::STATUS_FAILED && $task->status !== Task::STATUS_MERGED || $run?->status === TaskTestRun::STATUS_FAILED && $task->awaitsTestingAfterMerge() => $this->step('uat', $label, self::CURRENT, 'Failed for '.($run->tester?->name ?? 'a tester').'. Back with Pilot to fix', $run->recorded_at),
             $task->ticket_in_uat && $task->status !== Task::STATUS_PR_CLOSED => $this->step('uat', 'In UAT', self::CURRENT, $this->uatDetail($task), null),

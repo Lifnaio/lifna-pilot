@@ -41,6 +41,12 @@ class TaskMessage extends Model
     /** Merging the base branch into an open pull request whose files conflict. */
     public const STAGE_CONFLICTS = 'conflicts';
 
+    /** @return HasMany<ChatFile, $this> */
+    public function files(): HasMany
+    {
+        return $this->hasMany(ChatFile::class)->orderBy('id');
+    }
+
     /** @return HasMany<ChatImage, $this> */
     public function images(): HasMany
     {

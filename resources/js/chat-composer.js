@@ -44,6 +44,13 @@ export function initChatComposer(root = document) {
         const maxImages = Number(form.dataset.maxImages);
         const maxBytes = Number(form.dataset.maxBytes);
         let files = [];
+        // Text files, such as a log, go in their own input; they show as named chips beside the screenshots.
+        const docInput = form.querySelector('[data-chat-files]');
+        const docTypes = (form.dataset.fileExtensions || '').split(',').filter(Boolean);
+        const maxDocs = Number(form.dataset.maxFiles);
+        const maxDocBytes = Number(form.dataset.maxFileBytes);
+        let docs = [];
+        const isDoc = (file) => docInput && docTypes.includes((file.name.split('.').pop() || '').toLowerCase()) && !file.type.startsWith('image/');
         let syncSend = () => {};
 
         const say = (message) => {
@@ -63,6 +70,11 @@ export function initChatComposer(root = document) {
             const transfer = new DataTransfer();
             files.forEach((file) => transfer.items.add(file));
             input.files = transfer.files;
+            if (docInput) {
+                const docTransfer = new DataTransfer();
+                docs.forEach((file) => docTransfer.items.add(file));
+                docInput.files = docTransfer.files;
+            }
 
             previews.querySelectorAll('img').forEach((img) => URL.revokeObjectURL(img.src));
             previews.replaceChildren(...files.map((file, index) => {
@@ -84,9 +96,28 @@ export function initChatComposer(root = document) {
                 });
                 item.append(img, remove);
                 return item;
+            }), ...docs.map((file, index) => {
+                const item = document.createElement('li');
+                item.className = 'inline-flex h-8 max-w-[16rem] items-center gap-1.5 rounded-control border border-line bg-surface pl-2 pr-1 font-mono text-xs text-fg-muted';
+                item.innerHTML = '<iconify-icon icon="lucide:paperclip" class="flex-shrink-0 text-xs" aria-hidden="true"></iconify-icon>';
+                const name = document.createElement('span');
+                name.className = 'truncate';
+                name.textContent = file.name;
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-control hover:bg-subtle hover:text-fg';
+                remove.setAttribute('aria-label', `Remove ${file.name}`);
+                remove.innerHTML = '<iconify-icon icon="lucide:x" class="text-xs"></iconify-icon>';
+                remove.addEventListener('click', () => {
+                    docs.splice(index, 1);
+                    say('');
+                    render();
+                });
+                item.append(name, remove);
+                return item;
             }));
             // Kept out of the area while there is nothing to show, so it hides itself.
-            if (files.length) slot.append(previews);
+            if (files.length || docs.length) slot.append(previews);
             else previews.remove();
             syncSend();
         };
@@ -98,7 +129,11 @@ export function initChatComposer(root = document) {
                 const file = original.name && original.name !== 'image.png'
                     ? original
                     : new File([original], `screenshot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${original.type.split('/')[1] || 'png'}`, { type: original.type });
-                if (file.type.startsWith('video/')) {
+                if (isDoc(file)) {
+                    if (file.size > maxDocBytes) problems.push(`${file.name} is larger than ${Math.round(maxDocBytes / 1024)} KB. Attach the part that matters.`);
+                    else if (docs.length >= maxDocs) problems.push(`Attach up to ${maxDocs} files to one message.`);
+                    else docs.push(file);
+                } else if (file.type.startsWith('video/')) {
                     problems.push(`${file.name} is a recording. Pilot takes screenshots only.`);
                 } else if (!TYPES.includes(file.type)) {
                     problems.push(`${file.name} is not a PNG, JPEG, GIF or WebP image.`);
@@ -118,6 +153,11 @@ export function initChatComposer(root = document) {
         input.addEventListener('change', () => {
             const picked = [...input.files];
             files = [];
+            add(picked);
+        });
+        docInput?.addEventListener('change', () => {
+            const picked = [...docInput.files];
+            docs = [];
             add(picked);
         });
 
@@ -149,7 +189,7 @@ export function initChatComposer(root = document) {
             // The shared composer refuses a second send while the first is loading; just don't show it twice.
             if ('sending' in form.dataset) return;
             // Fix and push needs no words: pressing it is the go-ahead, and the server fills in the message.
-            if (!event.submitter?.hasAttribute('data-fix-and-push') && !body.value.trim() && !files.length) {
+            if (!event.submitter?.hasAttribute('data-fix-and-push') && !body.value.trim() && !files.length && !docs.length) {
                 event.preventDefault();
                 say(EMPTY);
                 body.focus();
@@ -163,7 +203,7 @@ export function initChatComposer(root = document) {
         const send = form.querySelector('[data-lifna-composer-send]');
         const stop = form.querySelector('[data-composer-stop]');
         syncSend = () => {
-            const empty = !body.value.trim() && !files.length;
+            const empty = !body.value.trim() && !files.length && !docs.length;
             if (send && !('sending' in form.dataset)) send.disabled = empty;
             if (stop && send) {
                 // A class, not the hidden attribute: the buttons' own display class would win over it.

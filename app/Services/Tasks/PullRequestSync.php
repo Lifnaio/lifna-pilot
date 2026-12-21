@@ -272,6 +272,7 @@ class PullRequestSync
             // Screenshots are kept only while the task is open. A pull request closed without merging can
             // still be picked up again in the chat, so those keep theirs.
             $this->images->removeFor($task);
+            app(ChatFiles::class)->removeFor($task);
 
             if (RepositoryNotes::enabled()) {
                 LearnFromMergedTask::dispatchAfterResponse($task);

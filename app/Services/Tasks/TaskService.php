@@ -196,9 +196,10 @@ class TaskService
      * @param  bool  $fixAndPush  the sender asks for the change straight away: the plan that answers this message
      *                            counts as approved by them and is pushed to the open pull request (decision A35)
      * @param  list<UploadedFile>  $images  screenshots to attach
+     * @param  list<UploadedFile>  $files  text files to attach, such as a log
      * @param  int|null  $repositoryId  the repository a Fix and push is about, on a task with several; one that isn't the task's is ignored
      */
-    public function sendMessage(Task $task, User $actor, string $body, bool $fixAndPush = false, array $images = [], ?int $repositoryId = null): TaskMessage
+    public function sendMessage(Task $task, User $actor, string $body, bool $fixAndPush = false, array $images = [], ?int $repositoryId = null, array $files = []): TaskMessage
     {
         if ($task->isWaitingForPickup()) {
             throw new InvalidArgumentException('Pick up this ticket first.');
@@ -209,7 +210,7 @@ class TaskService
         }
 
         // Pressing Fix and push with nothing typed is a go-ahead in itself, so it mustn't be refused as an empty message.
-        if ($fixAndPush && trim($body) === '' && $images === []) {
+        if ($fixAndPush && trim($body) === '' && $images === [] && $files === []) {
             $leg = $repositoryId !== null ? $task->legIn($repositoryId) : null;
             $body = match (true) {
                 $leg?->hasFailingChecks() => "Fix the failing checks on the pull request in {$leg->repository->full_name} and push the fix.",
@@ -226,13 +227,14 @@ class TaskService
             throw new InvalidArgumentException('The agent is planning this overnight. Choose Reply now if you don\'t want to wait.');
         }
 
-        if (trim($body) === '' && $images === []) {
+        if (trim($body) === '' && $images === [] && $files === []) {
             throw new InvalidArgumentException('Write a message or attach a screenshot.');
         }
 
         $prepared = $this->images->prepare($images);
+        $preparedFiles = app(ChatFiles::class)->prepare($files);
 
-        $message = DB::transaction(function () use ($task, $actor, $body, $fixAndPush, $prepared) {
+        $message = DB::transaction(function () use ($task, $actor, $body, $fixAndPush, $prepared, $preparedFiles) {
             $message = $task->messages()->create([
                 'user_id' => $actor->id,
                 'role' => TaskMessage::ROLE_USER,
@@ -240,6 +242,7 @@ class TaskService
                 'fix_and_push' => $fixAndPush,
             ]);
             $this->images->store($message, $actor, $prepared);
+            app(ChatFiles::class)->store($message, $actor, $preparedFiles);
 
             return $message;
         });

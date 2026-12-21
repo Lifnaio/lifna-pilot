@@ -204,7 +204,7 @@ class TaskController extends Controller
         $task->refresh();
         $this->overnight->pollTask($task);
 
-        $messages = $task->messages()->with('user:id,name,github_user_id', 'images', 'helperRuns')->get();
+        $messages = $task->messages()->with('user:id,name,github_user_id', 'images', 'files', 'helperRuns')->get();
         $notes = $task->notes()->with('author:id,name,github_user_id')->get();
 
         $task->load('creator:id,name,github_user_id', 'repository', 'repositories', 'latestMessage', 'workflowVersion.workflow:id,name', 'planReviewer:id,name', 'tester:id,name');

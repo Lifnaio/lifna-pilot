@@ -673,7 +673,7 @@ class AgentReplier
             ->where(fn ($q) => $q->where('status', TaskMessage::STATUS_COMPLETE)
                 // A failed build that explained itself, so the agent can revise the plan from it.
                 ->orWhere(fn ($q) => $q->where('status', TaskMessage::STATUS_FAILED)->whereNotNull('body')))
-            ->with('user:id,name', 'images')
+            ->with('user:id,name', 'images', 'files')
             ->get();
         $lastId = $messages->max('id');
 
@@ -707,6 +707,10 @@ class AgentReplier
     private function fromTeam(TaskMessage $message, bool $unanswered, bool $canView, string $note = ''): string|array
     {
         $text = ($message->user?->name ?? 'A team member').': '.$message->body.$note;
+
+        foreach ($message->files as $file) {
+            $text .= "\n\n".ChatFiles::forAgent($file, $unanswered);
+        }
 
         if ($message->images->isEmpty()) {
             return $text;

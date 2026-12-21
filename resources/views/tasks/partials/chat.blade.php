@@ -73,6 +73,15 @@
                 @if (filled($message->body))
                     <div class="whitespace-pre-line break-words">{{ $message->body }}</div>
                 @endif
+                @if ($message->files->isNotEmpty())
+                    <div class="mt-1.5 flex flex-wrap gap-1.5" data-message-files>
+                        @foreach ($message->files as $file)
+                            <a href="{{ route('projects.tasks.files.show', [$project, $task, $file]) }}" class="inline-flex h-7 max-w-full items-center gap-1.5 rounded-control border border-line bg-surface px-2 font-mono text-xs text-fg-muted hover:border-line-strong hover:text-fg" download>
+                                <iconify-icon icon="lucide:paperclip" class="flex-shrink-0 text-xs" aria-hidden="true"></iconify-icon><span class="truncate">{{ $file->filename }}</span><span class="sr-only">, download</span>
+                            </a>
+                        @endforeach
+                    </div>
+                @endif
                 @if ($message->images->isNotEmpty())
                     <div class="mt-2 flex flex-wrap gap-2" data-chat-images-shown>
                         @foreach ($message->images as $image)

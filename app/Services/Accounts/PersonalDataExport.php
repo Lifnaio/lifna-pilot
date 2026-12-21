@@ -3,6 +3,7 @@
 namespace App\Services\Accounts;
 
 use App\Models\AuditEvent;
+use App\Models\ChatFile;
 use App\Models\ChatImage;
 use App\Models\GitLabConnection;
 use App\Models\JiraConnection;
@@ -71,6 +72,12 @@ class PersonalDataExport
                 'type' => $i->mime_type,
                 'size' => $i->size,
                 'sent_at' => $date($i->created_at),
+            ])->all(),
+            'chat_files' => ChatFile::with('task')->where('user_id', $user->id)->orderBy('id')->get()->map(fn ($f) => [
+                'task' => $f->task?->title,
+                'filename' => $f->filename,
+                'size' => $f->size,
+                'sent_at' => $date($f->created_at),
             ])->all(),
             'task_notes' => TaskNote::with('task')->where('user_id', $user->id)->orderBy('id')->get()->map(fn ($n) => [
                 'task' => $n->task?->title,

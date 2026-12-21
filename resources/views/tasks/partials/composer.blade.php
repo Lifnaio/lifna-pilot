@@ -6,6 +6,7 @@
     submit-icon="lucide:send" :error="$composerError" :focus="(bool) $composerError"
     enctype="multipart/form-data" data-chat-composer data-max-images="{{ config('pilot.chat_images.per_message') }}" data-max-bytes="{{ config('pilot.chat_images.max_bytes') }}"
     :data-mention-people="json_encode($mentionPeople)"
+    data-max-files="{{ config('pilot.chat_files.per_message') }}" data-max-file-bytes="{{ config('pilot.chat_files.max_bytes') }}" data-file-extensions="{{ implode(',', config('pilot.chat_files.extensions')) }}"
     class="data-[dragging]:border-accent data-[dragging]:ring-2 data-[dragging]:ring-accent/25">
     {{-- Filled with screenshot previews as they are chosen, so it stays hidden while empty. --}}
     <x-slot:attachments></x-slot:attachments>
@@ -17,6 +18,11 @@
                 <div class="mt-2 flex flex-wrap gap-2 empty:hidden" data-sending-images></div>
             </x-task.message>
         </template>
+        <input type="file" name="files[]" id="chat-files" accept="{{ collect(config('pilot.chat_files.extensions'))->map(fn ($e) => '.'.$e)->implode(',') }}" multiple class="sr-only" data-chat-files>
+        <label for="chat-files" class="inline-flex h-9 w-9 flex-shrink-0 cursor-pointer items-center justify-center rounded-control text-fg-muted transition-colors hover:bg-subtle hover:text-fg sm:h-8 sm:w-8" title="Attach a text file, such as a log">
+            <iconify-icon icon="lucide:paperclip" class="text-base" aria-hidden="true"></iconify-icon>
+            <span class="sr-only">Attach a file</span>
+        </label>
         <input type="file" name="images[]" id="chat-images" accept="image/png,image/jpeg,image/gif,image/webp" multiple class="sr-only" data-chat-images>
         <label for="chat-images" class="inline-flex h-9 w-9 flex-shrink-0 cursor-pointer items-center justify-center rounded-control text-fg-muted transition-colors hover:bg-subtle hover:text-fg sm:h-8 sm:w-8" title="Add a screenshot. You can also paste or drop one here.">
             <iconify-icon icon="lucide:image" class="text-base" aria-hidden="true"></iconify-icon>

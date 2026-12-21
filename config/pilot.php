@@ -131,6 +131,13 @@ return [
         'max_side' => 8000,
     ],
 
+    // Text files people attach in the task chat, such as a log or a stack trace. Kept on the screenshot disk.
+    'chat_files' => [
+        'max_bytes' => 200 * 1024,
+        'per_message' => 3,
+        'extensions' => ['txt', 'log', 'md', 'csv', 'json', 'yaml', 'yml', 'xml', 'diff', 'patch', 'sql', 'html', 'css', 'js', 'ts', 'php', 'py'],
+    ],
+
     // Lets Pilot regenerate composer.lock with Composer when a change needs it (decision A40). Composer only
     // resolves versions (no installs, scripts or plugins) and only fetches from these registries, so it is
     // off unless the operator turns it on: it is the one place Pilot reaches package registries itself.

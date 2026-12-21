@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Demo\DemoMode;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -74,7 +75,8 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     public function avatarUrl(int $size = 64): ?string
     {
-        if (! $this->hasLinkedGitHub()) {
+        // Test accounts link made-up GitHub ids, which belong to real people (decision A55).
+        if (! $this->hasLinkedGitHub() || DemoMode::isDemoEmail($this->email)) {
             return null;
         }
 

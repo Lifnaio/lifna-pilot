@@ -169,4 +169,20 @@ return [
         'hosting' => env('PILOT_HOSTING_DESCRIPTION'),
     ],
 
+    // Demonstration data and simulated integrations for preview environments (docs/demo-environments.md, decision A55).
+    // Off unless the operator turns it on. When on, Pilot sends nothing to Anthropic, GitHub, GitLab, Jira, hosting or mail
+    // providers: every integration is simulated, and background work runs only when someone acts.
+    'demo' => [
+        'enabled' => (bool) env('PILOT_DEMO', false),
+        // The shared password for every test account. Set it as a secret on the preview automation; with none set, the seed
+        // command generates one and prints it once in the deployment log.
+        'password' => env('PILOT_DEMO_PASSWORD'),
+        // Lets testers try sign-up on a preview. Registration is otherwise off whenever demo mode is on.
+        'registration' => (bool) env('PILOT_DEMO_REGISTRATION', false),
+        // Demo data is never seeded or reset on these hosts, whatever else is set.
+        'forbidden_hosts' => array_values(array_filter(array_map('trim', explode(',', (string) env('PILOT_DEMO_FORBIDDEN_HOSTS', 'pilot.lifna.io'))))),
+        // Seconds between the simulated steps of a background operation, so people can watch Pilot work.
+        'step_seconds' => (float) env('PILOT_DEMO_STEP_SECONDS', 2),
+    ],
+
 ];

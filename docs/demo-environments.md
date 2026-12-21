@@ -1,0 +1,159 @@
+# Demonstration environments (Laravel Cloud previews)
+
+A demonstration environment is a disposable copy of Pilot, such as a Laravel Cloud preview for a pull request, filled with test accounts and tasks in every state of the approved designs. Everything outside Pilot is simulated: GitHub, GitLab, Jira, Claude, Lifna Cloud previews and email. Nothing leaves the server, no AI provider is paid, and no real repository, ticket or inbox is touched. Decision A55 in `docs/decisions.md` records the rules.
+
+## What demo mode does
+
+`PILOT_DEMO=true` turns it on, and only where it is safe. It stays off, whatever the variable says, when:
+
+- `APP_ENV` is `production`. Previews use `APP_ENV=preview`.
+- `APP_URL`'s host is listed in `PILOT_DEMO_FORBIDDEN_HOSTS` (default `pilot.lifna.io`).
+
+When it is on:
+
+- GitHub, GitLab, Jira, Claude (chat and batch), the Lifna Cloud hosting provider and email are replaced by simulations. Their state is kept in the database (the `cache` table, under `demo:`), so it survives deployments and is removed with the database.
+- Laravel's HTTP client refuses every outbound request, as a last line of defence.
+- Email goes to an in-app outbox (**/demo/outbox**). Each person sees only the email sent to them.
+- Queued work runs in the request that asked for it (`QUEUE_CONNECTION=sync`), and background work Pilot does after a response (agent replies, writing a change, waiting for CI) is paced so it can be watched, then stops. Nothing polls, and nothing runs again on its own.
+- Every scheduled command is skipped, so a preview scaled to zero is never woken by Pilot.
+- Public registration is off unless `PILOT_DEMO_REGISTRATION=true`. Billing, GitHub sign-in, Composer and package downloads are off.
+- Every response carries `X-Robots-Tag: noindex, nofollow, noarchive`.
+- Test accounts never show GitHub avatars: their GitHub ids are made up and would belong to real people.
+
+Seeding and resetting are also refused whenever the database holds any account whose email is not on the reserved `demo.lifna.test` domain, so neither command can touch a real database.
+
+## Laravel Cloud setup
+
+Do this once, on the Pilot application's target environment (the one previews are made from), under **Settings → Preview environments → New automation**.
+
+### Automation rules
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| Auto-deploy on creation | **Off** | You start each preview's first deployment by hand |
+| Delete on merge or close | On | The preview and its database go with the pull request |
+| Enable branch filtering | Optional | |
+
+### Replication settings
+
+| Resource | Value |
+| --- | --- |
+| Compute | **Create new and scale to zero** |
+| Database | **Create new and scale to zero** (Laravel MySQL) |
+| Cache | **Create new and scale to zero** (Valkey). Never share the production cache |
+| Object storage | **Create new bucket** (only needed for chat screenshots) |
+| WebSockets | No WebSockets |
+
+Never choose **Share with the target environment** for the database: demo data would be written into it. (Seeding would refuse anyway, because the target's database has real accounts.)
+
+### Options
+
+| Option | Value | Why |
+| --- | --- | --- |
+| HTTP basic authentication | **On**, with a password you share with testers | Keeps bots and link previews from waking a sleeping preview, on top of Pilot's own sign-in |
+| Error monitoring | Disabled, or inherit | |
+
+### Environment variables
+
+Previews don't inherit variables, so the automation needs all of these. Cloud prefills `APP_KEY` and injects the database and cache credentials.
+
+| Variable | Value |
+| --- | --- |
+| `APP_ENV` | `preview` (never `production`) |
+| `APP_DEBUG` | `false` |
+| `PILOT_DEMO` | `true` |
+| `PILOT_DEMO_PASSWORD` | A secret of at least 12 characters: the password of every test account. If unset, one is generated and printed once in the first deployment's log |
+| `PILOT_REGISTRATION` | `false` |
+| `QUEUE_CONNECTION` | `sync` |
+| `CACHE_STORE` | `redis` |
+| `SESSION_DRIVER` | `redis` |
+| `SESSION_COOKIE` | `__Host-pilot_session` |
+| `SESSION_SECURE_COOKIE` | `true` |
+| `MAIL_MAILER` | `log` (demo mode sends to the outbox anyway; no mail credentials) |
+| `PILOT_CHAT_IMAGES_DISK` | the preview bucket's disk name, if you attach one |
+
+Leave out every real credential: no `GITHUB_APP_*`, Jira, GitLab, Anthropic, Resend or Stripe keys. Optional: `PILOT_DEMO_STEP_SECONDS` (default `2`) sets how long each simulated step takes.
+
+`APP_URL` can be left to Cloud's preview domain. If you set `PILOT_DEMO_FORBIDDEN_HOSTS`, include production's host.
+
+### Build and deploy commands
+
+Build commands are copied from the target environment and stay as in `docs/deploy-laravel-cloud.md`.
+
+Deploy commands: add the seed command after the migration.
+
+```bash
+test -f public/build/manifest.json || { echo "public/build/manifest.json missing: check the npm build commands"; exit 1; }
+php artisan migrate --force
+php artisan lifna:demo:seed --if-enabled
+```
+
+If your dashboard offers **Initial deploy commands** (commands that run only on an environment's first deployment), put `php artisan lifna:demo:seed --if-enabled` there instead. Either works, because the command is built for both:
+
+- With demo mode off (production, or any environment without `PILOT_DEMO=true`) it prints one line and succeeds, so the same deploy commands are safe on the target environment.
+- On a preview's first deployment it runs the migrations and seeds, in about a second.
+- On every later deployment it sees the data is already there and keeps it, so testers' work survives redeploys.
+- If demo mode is asked for somewhere unsafe, it fails the deployment with the reason.
+
+### Scheduler, workers and queues
+
+- **Scheduler: off** on the preview's App cluster. Laravel Cloud wakes a sleeping cluster to run scheduled commands, so a preview with the scheduler on never stays asleep. Pilot skips every scheduled command in demo mode, but the wake-up itself costs. If the automation copies the target's scheduler setting, turn it off on the preview (**Infrastructure → App cluster**) before you start its first deployment.
+- **No worker clusters and no managed queue.** Nothing is queued in demo mode.
+- Background processes: none.
+
+### Starting a preview
+
+1. On the open pull request, in **Settings → Preview environments → Open pull requests**, choose **Create preview**.
+2. Check the preview's App cluster has the scheduler off.
+3. Start the first deployment by hand. The deployment log ends with the test accounts.
+4. Open the preview (HTTP basic auth: user `admin`), sign in as a test account, and open **/demo** for the guide.
+
+## Test accounts
+
+Every account uses `PILOT_DEMO_PASSWORD`. Emails are on `demo.lifna.test`, which can't receive mail.
+
+| Account | Email | Role | Use it for |
+| --- | --- | --- | --- |
+| Chris Archer | `chris@demo.lifna.test` | Owner of Lifna, developer in Westbrook Studio | The main journey: plans, approvals, CI fixes, testing handover, merging |
+| Morgan Ellis | `morgan@demo.lifna.test` | Admin | Members, integrations, workflows (has a draft workflow waiting) |
+| Sam Okafor | `sam@demo.lifna.test` | Developer, plan approver | Asking for plan reviews; the only developer who sees the billing ledger task |
+| Priya Shah | `priya@demo.lifna.test` | Reviewer, tester | Recording a UAT pass or fail on FERN-71 |
+| Taylor Brooks | `taylor@demo.lifna.test` | Developer without lifna-core access | The restricted-access screen for a review request |
+| Jordan Reyes | `jordan@demo.lifna.test` | Viewer | Read-only access |
+| Alex Kim | `alex@demo.lifna.test` | Personal team only | The first-run experience |
+| Riley Chen | `riley@demo.lifna.test` | Owner of Westbrook Studio | A second team on GitLab, kept apart from Lifna |
+| Avery Quinn | `avery@demo.lifna.test` | Super admin | The super admin area |
+
+A pending invitation for `casey@demo.lifna.test` shows on the members page.
+
+## What is in the data
+
+Two teams. Lifna has seven repositories on the simulated GitHub, grouped by Git organisation (Lifnaio and the fictional client fernhill), a simulated Jira site (projects PIL, CORE and FERN), simulated Lifna Cloud hosting for three of them, and every workflow template. Westbrook Studio has one repository on the simulated GitLab. All client names are fictional.
+
+Thirteen tasks, one for each state in the approved designs, listed with links in **/demo**: the main multi-repository journey (PIL-431, plan v2 waiting), questions before a plan, a security update from a Dependabot alert, a plan review request, a plan changed after approval, a tester at work, a pull request ready to merge, failed checks after Pilot's automatic fixes, a restricted review across repositories, a private repository, a second team, an investigation, and a finished task.
+
+### Doing things
+
+Everything a person does starts the same work Pilot would do, simulated:
+
+- Approve a plan and Pilot writes the change file by file, opens draft pull requests on the simulated GitHub, waits for CI, and reports the result. A failure starts Pilot's automatic fix, up to the workflow's limit.
+- Pull request links open a simulated GitHub page where you can mark it ready, approve or request changes, merge, close, or re-run the checks (with or without a failure). Merging a multi-repository task's last pull request finishes the task.
+- Ticket links open the simulated Jira, where you can move or assign tickets.
+- Preview links open a placeholder for the preview site.
+
+## Resetting
+
+Only by hand, from the preview's **Commands** tab:
+
+```bash
+php artisan lifna:demo:reset --force
+```
+
+It deletes everything in the preview's database and seeds it again. It refuses in production, on a forbidden host, with demo mode off, and whenever the database has an account that isn't a test account. Deleting and recreating the preview does the same.
+
+## Limitations
+
+- Simulated work runs after the response in the web process. A long chain (a multi-repository change followed by several failed-check fixes) takes up to a minute or two of one PHP worker.
+- The task page shows background progress as it polls; Task details catch up when the page is reloaded.
+- Chat screenshots need the preview bucket; without it they are lost on the next deployment.
+- Lifna Cloud's own demo data lives in lifna-core and isn't part of this.

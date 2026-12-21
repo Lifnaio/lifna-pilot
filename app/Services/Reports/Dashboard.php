@@ -8,6 +8,7 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\User;
 use App\Models\Workflow;
+use App\Services\GitHub\GitHubApp;
 use App\Services\Tasks\TaskAttention;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -112,7 +113,9 @@ class Dashboard
      * apart. Each opens the page that already does it, so there is no separate wizard, and because every step is
      * read from what the team has actually set up, leaving and coming back resumes where it stopped.
      *
-     * @return list<array{key: string, label: string, description: string, done: bool, url: string, action: string, optional: bool, form?: string}>
+     * A step whose prerequisites aren't done yet ('needs') offers no action, so nobody is sent to a page that can't work.
+     *
+     * @return list<array{key: string, label: string, description: string, done: bool, url: string, action: string, optional: bool, form?: string, more?: list<array{0: string, 1: string}>, needs?: list<string>}>
      */
     private function setup(Organisation $organisation, Collection $projects): array
     {
@@ -121,11 +124,13 @@ class Dashboard
         $git = $organisation->githubInstallations()->exists() || $organisation->gitlabConnections()->exists();
         $key = $organisation->aiCredentials()->exists();
         $steps = [
-            ['key' => 'git', 'label' => 'Connect GitHub or GitLab', 'description' => 'Pilot works on the repositories your Git provider lets it reach.', 'done' => $git, 'url' => route('repositories.add'), 'action' => 'Connect GitHub', 'optional' => false],
-            ['key' => 'repository', 'label' => 'Add a repository', 'description' => 'Choose the first repository Pilot should work on.', 'done' => $repositories, 'url' => route('repositories.add'), 'action' => 'Add a repository', 'optional' => false],
+            // Both providers are offered by name, each opening its own place on the repositories page.
+            ['key' => 'git', 'label' => 'Connect GitHub or GitLab', 'description' => 'Pilot works on the repositories your Git provider lets it reach.', 'done' => $git, 'url' => route('repositories.add').(app(GitHubApp::class)->isConfigured() ? '#github' : '#gitlab'), 'action' => app(GitHubApp::class)->isConfigured() ? 'Connect GitHub' : 'Connect GitLab', 'optional' => false,
+                'more' => app(GitHubApp::class)->isConfigured() ? [['Connect GitLab', route('repositories.add').'#gitlab']] : []],
+            ['key' => 'repository', 'label' => 'Add a repository', 'description' => 'Choose the first repository Pilot should work on.', 'done' => $repositories, 'url' => route('repositories.add'), 'action' => 'Add a repository', 'optional' => false, 'needs' => ['git']],
             ['key' => 'ai', 'label' => 'Add an AI provider key', 'description' => 'Pilot uses your own key to plan and write changes. It is stored encrypted and never shown again.', 'done' => $key, 'url' => route('settings.ai'), 'action' => 'Add a key', 'optional' => false],
             ['key' => 'workflow', 'label' => 'Choose a workflow', 'description' => 'How tasks run: plan approvals, testing, and how often Pilot may fix failing checks. The '.Workflow::DEFAULT_NAME.' workflow suits most teams.', 'done' => $this->workflowChosen($organisation), 'url' => route('settings.workflows'), 'action' => 'Review workflows', 'optional' => false, 'form' => route('onboarding.workflow')],
-            ['key' => 'task', 'label' => 'Start your first task', 'description' => 'From a Jira ticket, a GitHub issue or your own words. Pilot plans first and waits for your approval before it writes anything.', 'done' => Task::query()->whereIn('project_id', $projectIds)->exists(), 'url' => route('tasks.create'), 'action' => 'New task', 'optional' => false],
+            ['key' => 'task', 'label' => 'Start your first task', 'description' => 'From a Jira ticket, a GitHub issue or your own words. Pilot plans first and waits for your approval before it writes anything.', 'done' => Task::query()->whereIn('project_id', $projectIds)->exists(), 'url' => route('tasks.create'), 'action' => 'New task', 'optional' => false, 'needs' => ['repository', 'ai']],
             ['key' => 'jira', 'label' => 'Connect Jira', 'description' => 'Lets Pilot pick up tickets and suggest updates to them.', 'done' => $organisation->hasJiraSite(), 'url' => route('settings.jira'), 'action' => 'Connect Jira', 'optional' => true],
         ];
 

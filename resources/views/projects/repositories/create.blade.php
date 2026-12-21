@@ -61,7 +61,7 @@
                     </li>
                 @endforeach
 
-                <li class="flex items-center gap-3 px-6 py-3">
+                <li id="github" class="flex scroll-mt-20 items-center gap-3 px-6 py-3">
                     <iconify-icon icon="lucide:github" class="text-lg text-fg-subtle"></iconify-icon>
                     <div class="min-w-0 flex-1 text-sm">
                         @if (! $githubConfigured)
@@ -84,7 +84,7 @@
                 @foreach ($gitlabSites as $site)
                     @php($showForm = old('host') === $site['host'] && $errors->has('token'))
                     @php($readOnly = $site['connection'] && $site['connection']->scopes !== null && ! in_array('api', $site['connection']->scopes, true))
-                    <li class="px-6 py-3" data-gitlab-site="{{ $site['host'] }}">
+                    <li @if ($loop->first) id="gitlab" @endif class="scroll-mt-20 px-6 py-3" data-gitlab-site="{{ $site['host'] }}">
                         <div class="flex items-center gap-3">
                             <iconify-icon icon="lucide:gitlab" class="text-lg {{ $site['connection'] ? 'text-fg-muted' : 'text-fg-subtle' }}"></iconify-icon>
                             <div class="min-w-0 flex-1 text-sm">

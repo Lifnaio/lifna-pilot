@@ -5,7 +5,7 @@
         // note on whether Pilot is ready for everyone else (an invited member or a non-admin).
         $welcome = $organisation && $dashboard['firstRun'];
     @endphp
-    <x-lifna::page-header :title="$welcome ? 'Welcome to Pilot, '.\Illuminate\Support\Str::before(auth()->user()->name, ' ') : 'Overview'" :subtitle="$organisation ? ($welcome ? $organisation->name : $organisation->name.' · what needs your attention, what Pilot is doing, and what to pick up next') : null">
+    <x-lifna::page-header :title="$welcome ? 'Welcome to Pilot, '.\Illuminate\Support\Str::before(auth()->user()->name, ' ') : 'Overview'" :subtitle="$organisation ? ($welcome ? ($organisation->personal ? 'Your personal workspace' : $organisation->name) : $organisation->name.' · what needs your attention, what Pilot is doing, and what to pick up next') : null">
         @if ($canStart && ! $welcome)
             <x-slot:actions>
                 <x-lifna::button :href="route('tasks.create')" icon="lucide:plus" size="sm">New task</x-lifna::button>
@@ -40,7 +40,10 @@
                 </div>
                 <ol class="divide-y divide-line">
                     @foreach ($required as $i => $step)
-                        @php $state = $step['done'] ? 'done' : ($i === $current ? 'current' : 'todo'); @endphp
+                        @php
+                            $state = $step['done'] ? 'done' : ($i === $current ? 'current' : 'todo');
+                            $waitingOn = collect($step['needs'] ?? [])->map(fn ($key) => $required->firstWhere('key', $key))->filter(fn ($need) => $need && ! $need['done'])->first();
+                        @endphp
                         <li @class(['flex flex-wrap items-start gap-3 px-5 py-4 sm:flex-nowrap', 'bg-subtle' => $state === 'current']) data-setup-step="{{ $state }}" data-setup-key="{{ $step['key'] }}" @if ($state === 'current') aria-current="step" @endif>
                             @if ($state === 'done')
                                 <span class="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-success text-fg-inverse"><iconify-icon icon="lucide:check" class="text-xs" aria-hidden="true"></iconify-icon></span>
@@ -48,10 +51,15 @@
                                 <span @class(['mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border font-mono text-[0.6875rem]', 'border-fg text-fg' => $state === 'current', 'border-line-strong text-fg-muted' => $state !== 'current'])>{{ $i + 1 }}</span>
                             @endif
                             <div class="min-w-0 flex-[1_1_14rem]">
+                                @if ($state === 'current')
+                                    <p class="text-xs font-medium text-fg-muted" data-setup-next>Next</p>
+                                @endif
                                 <h3 @class(['text-sm font-medium', 'text-fg-muted' => $state === 'done', 'text-fg' => $state !== 'done'])>{{ $step['label'] }}@if ($state === 'done')<span class="sr-only">, done</span>@endif</h3>
                                 <p class="mt-0.5 text-sm text-fg-muted">{{ $step['description'] }}</p>
                             </div>
-                            @unless ($step['done'])
+                            @if (! $step['done'] && $waitingOn)
+                                <p class="ml-8 flex-shrink-0 text-xs text-fg-muted sm:ml-0 sm:max-w-[10rem] sm:text-right" data-setup-waiting>After “{{ $waitingOn['label'] }}”</p>
+                            @elseif (! $step['done'])
                                 <div class="ml-8 flex flex-shrink-0 flex-wrap gap-2 sm:ml-0">
                                     @if (isset($step['form']) && $state === 'current')
                                         <form method="POST" action="{{ $step['form'] }}" data-busy-on-submit>
@@ -61,9 +69,12 @@
                                         <x-lifna::button :href="$step['url']" size="sm" variant="secondary">{{ $step['action'] }}</x-lifna::button>
                                     @else
                                         <x-lifna::button :href="$step['url']" size="sm" :variant="$state === 'current' ? 'primary' : 'secondary'">{{ $step['action'] }}</x-lifna::button>
+                                        @foreach ($step['more'] ?? [] as [$label, $url])
+                                            <x-lifna::button :href="$url" size="sm" variant="secondary">{{ $label }}</x-lifna::button>
+                                        @endforeach
                                     @endif
                                 </div>
-                            @endunless
+                            @endif
                         </li>
                     @endforeach
                 </ol>

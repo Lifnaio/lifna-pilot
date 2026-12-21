@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $title ?? 'Dashboard' }} · Lifna Pilot</title>
+    <title>{{ $title ?? 'Dashboard' }} · Lifna Pilot{{ \App\Services\Demo\DemoMode::active() ? ' (demo)' : '' }}</title>
     <x-lifna::theme-script />
     {{-- Marks the page as scripted before it paints, so parts that open on a press (the tester picker) start closed. --}}
     <script nonce="{{ Vite::cspNonce() }}">document.documentElement.setAttribute('data-js', '');</script>
@@ -38,6 +38,12 @@
                     <a href="{{ route('dashboard') }}" class="flex items-center rounded-control px-1" aria-label="Lifna Pilot, overview">
                         <x-lifna-brand::logo product="pilot" />
                     </a>
+                    @if (\App\Services\Demo\DemoMode::active())
+                        {{-- On every page of a demonstration environment, so nobody mistakes simulated work for real work. --}}
+                        <a href="{{ route('demo.guide') }}" class="rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" title="Demonstration environment: Git hosts, Jira, Claude, previews and email are simulated. Open the guide." data-demo-label>
+                            <x-lifna::badge tone="warning" icon="lucide:flask-conical">Demo<span class="max-sm:sr-only">: simulated services</span></x-lifna::badge>
+                        </a>
+                    @endif
                 </x-slot:start>
                 <x-slot:end>
                     {{-- Search or jump to: tasks, places and teams in one list, as designed. ⌘K or Ctrl+K opens it anywhere. --}}

@@ -6,15 +6,25 @@ use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
 use App\Providers\DemoServiceProvider;
+use App\Services\AI\AnthropicChat;
+use App\Services\AI\AnthropicKeyVerifier;
 use App\Services\Demo\DemoMode;
 use App\Services\Demo\DemoStore;
 use App\Services\Demo\DemoWorld;
+use App\Services\Demo\Simulated\DemoAnthropicChat;
+use App\Services\Demo\Simulated\DemoAnthropicKeyVerifier;
 use App\Services\Demo\Simulated\DemoGitHubApp;
+use App\Services\Demo\Simulated\DemoGitLabClient;
+use App\Services\Demo\Simulated\DemoJiraClient;
 use App\Services\Demo\Simulated\DemoOutboxTransport;
+use App\Services\Demo\Simulated\DemoPlanImplementer;
 use App\Services\Demo\Simulated\SimulatedIntegrationRefused;
 use App\Services\GitHub\GitHubApp;
+use App\Services\GitLab\GitLabClient;
+use App\Services\Jira\JiraClient;
 use App\Services\Repositories\RepositoryAccess;
 use App\Services\Tasks\AgentReplier;
+use App\Services\Tasks\PlanImplementer;
 use App\Services\Tasks\PlanService;
 use App\Services\Tasks\TaskService;
 use Illuminate\Console\Scheduling\Schedule;
@@ -216,7 +226,22 @@ it('swaps every integration for a simulation and refuses outbound requests', fun
         ->and(config('pilot.billing.enabled'))->toBeFalse()
         ->and(Features::enabled(Features::registration()))->toBeFalse();
 
-    expect(fn () => Http::get('https://api.github.com'))->toThrow(SimulatedIntegrationRefused::class);
+    expect(fn () => Http::get('https://api.github.com'))->toThrow(SimulatedIntegrationRefused::class)
+        // Claude, Jira, GitLab, hosting and the agent's own work are simulations too, so no SDK reaches out either.
+        ->and(app(AnthropicChat::class))->toBeInstanceOf(DemoAnthropicChat::class)
+        ->and(app(AnthropicKeyVerifier::class))->toBeInstanceOf(DemoAnthropicKeyVerifier::class)
+        ->and(app(JiraClient::class))->toBeInstanceOf(DemoJiraClient::class)
+        ->and(app(GitLabClient::class))->toBeInstanceOf(DemoGitLabClient::class)
+        ->and(app(PlanImplementer::class))->toBeInstanceOf(DemoPlanImplementer::class)
+        ->and(config('pilot.github_sign_in'))->toBeFalse();
+});
+
+it('labels every page as a demonstration, signed in or not', function () {
+    seedDemo();
+
+    $this->get('/login')->assertOk()->assertSee('data-demo-label', false)->assertSee('Demonstration environment')->assertSee('(demo)</title>', false);
+    $this->actingAs(demoUser('chris'))->get('/dashboard')->assertOk()->assertSee('data-demo-label', false)->assertSee('Demo<span', false);
+    $this->get('/tasks')->assertSee('data-demo-label', false);
 });
 
 it('asks search engines not to index any page', function () {

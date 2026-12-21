@@ -38,7 +38,7 @@ class NextTickets
 
             $tickets = $tickets->merge(array_map(fn (array $ticket) => [
                 ...$ticket,
-                'details' => [$project->name, ...$ticket['details']],
+                'details' => $ticket['details'],
                 'project' => $project,
                 'repository' => $repository,
             ], $backlog['tickets']));
@@ -51,7 +51,7 @@ class NextTickets
         // Two projects can link the same Jira project. A ticket picked up in either is left out; otherwise it shows
         // once, under the most recently active project, or the one that planned it ahead overnight.
         $tickets = $tickets->groupBy(fn (array $ticket) => $ticket['source'].':'.$ticket['reference'])
-            ->reject(fn (Collection $copies) => $copies->contains(fn (array $ticket) => $ticket['task'] !== null && ! $ticket['task']->isWaitingForPickup()))
+            ->reject(fn (Collection $copies) => $copies->contains(fn (array $ticket) => ($ticket['task'] !== null && ! $ticket['task']->isWaitingForPickup()) || $ticket['hidden_task'] || $ticket['pickup_blocked'] !== null))
             ->map(fn (Collection $copies) => $copies->firstWhere('task', '!==', null) ?? $copies->first())
             ->sortByDesc(fn (array $ticket) => $ticket['updated']?->getTimestamp() ?? 0)->values();
 
@@ -61,6 +61,7 @@ class NextTickets
             'total' => $tickets->count(),
             'errors' => array_values(array_unique($result['errors'])),
             'projects' => $projects->count(),
+            'more' => $projects->first() ? route('projects.tickets', $projects->first()) : null,
         ];
     }
 }

@@ -18,6 +18,7 @@ use App\Services\AuditLogger;
 use App\Services\Billing\Billing;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Reports\BudgetGuard;
+use App\Services\Repositories\RepositoryAccess;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
@@ -83,6 +84,12 @@ class TaskService
 
         $existing = fn () => $project->tasks()->withTrashed()->where('source', $source)->where('external_id', $externalId)->first();
 
+        // Someone else already has this ticket as a task on a repository this person can't read. Saying so names
+        // nothing from it, and refusing keeps the ticket to one task instead of a second, unrelated one.
+        if (! $existing() && self::ticketTaskHiddenFrom($project, $source, $externalId)) {
+            throw new InvalidArgumentException(self::HIDDEN_TICKET_TASK);
+        }
+
         if ($task = $existing()) {
             if ($task->trashed()) {
                 $task->restore();
@@ -104,8 +111,16 @@ class TaskService
             ], overnight: $overnight, plannedAhead: $plannedAhead);
         } catch (UniqueConstraintViolationException) {
             // Two people imported the same issue at once; both end up on the one task.
-            return $existing();
+            return $existing() ?? throw new InvalidArgumentException(self::HIDDEN_TICKET_TASK);
         }
+    }
+
+    public const HIDDEN_TICKET_TASK = 'This ticket is already a task in Pilot, on a repository you can\'t open. Ask the task\'s owner, or a repository administrator, for access.';
+
+    /** Whether the ticket is already a task that repository access hides from the signed-in person. */
+    public static function ticketTaskHiddenFrom(Project $project, string $source, string $externalId): bool
+    {
+        return RepositoryAccess::unrestricted(fn () => $project->tasks()->withTrashed()->where('source', $source)->where('external_id', $externalId)->exists());
     }
 
     /**

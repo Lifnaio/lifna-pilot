@@ -131,6 +131,30 @@ it('answers a follow-up question about a plan, and treats Fix and push as a smal
         ->not->toContain('needs more than the approved plan covers');
 });
 
+it('offers only tickets that can really be picked up: mine or unassigned, not in review, not already a task, never twice', function () {
+    seedDemo();
+    $chris = demoUser('chris');
+
+    // Tickets to pick up: Chris's own, still in development, and not already tasks.
+    $this->actingAs($chris)->get('/dashboard/tickets')->assertOk()
+        ->assertSee('PIL-447')->assertSee('PIL-455')
+        ->assertDontSee('PIL-458')  // Sam's
+        ->assertDontSee('PIL-452')  // unassigned: on the Tickets page, not "assigned to you"
+        ->assertDontSee('FERN-88'); // already in review in Jira
+
+    // The full list explains instead of offering a pick-up that would be wrong.
+    $project = demoTask('journey')->project;
+    $page = $this->get('/projects/'.$project->id.'/tickets?scope=all')->assertOk();
+    $page->assertSee('Sam Okafor&#039;s ticket', false)->assertSee('Already in review');
+    expect(substr_count($page->getContent(), 'data-ticket="PIL-452"'))->toBe(1);
+
+    // Picking the same ticket up twice ends on the one task.
+    $first = $this->post('/projects/'.$project->id.'/jira', ['repository_id' => demoTask('journey')->project_repository_id, 'key' => 'PIL-447']);
+    $again = $this->post('/projects/'.$project->id.'/jira', ['repository_id' => demoTask('journey')->project_repository_id, 'key' => 'PIL-447']);
+    expect($first->headers->get('Location'))->toBe($again->headers->get('Location'))
+        ->and(Task::query()->where('external_id', 'PIL-447')->count())->toBe(1);
+});
+
 it('refuses, saying how to fix it, when the preview has no database attached', function () {
     enableDemo();
     config(['pilot.demo.database_configured' => false]);

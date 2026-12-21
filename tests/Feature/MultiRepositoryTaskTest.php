@@ -428,3 +428,17 @@ test('a follow-up plan adds commits only to open pull requests, and never reopen
     Http::assertSent(fn ($r) => $r->method() === 'PATCH' && str_contains($r->url(), '/repos/acme/shop/git/refs/heads/'));
     Http::assertNotSent(fn ($r) => $r->method() !== 'GET' && str_contains($r->url(), '/repos/acme/api/'));
 });
+
+test('while Pilot writes a multi-repository change, the conversation lists each repository and where it is', function () {
+    [$user, $project, $task, $repositories] = legsTeam(['shop', 'api']);
+    $plan = $task->plans()->sole();
+    $plan->update(['status' => 'approved', 'decided_by' => $user->id, 'decided_at' => now()]);
+    $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+    // Merge order puts acme/api first: its part of this plan is written, and acme/shop is under way.
+    TaskRepository::where('task_id', $task->id)->where('project_repository_id', $repositories['api']->id)->update(['implemented_plan_id' => $plan->id]);
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING, 'body' => 'Writing src/shop.php (1 of 2)']);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Implementing plan v1')
+        ->assertSeeInOrder(['Done: ', 'acme/api', 'In progress: ', 'acme/shop', 'Writing src/shop.php (1 of 2)']);
+});

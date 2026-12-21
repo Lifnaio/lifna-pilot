@@ -2108,11 +2108,30 @@ test('a long build shows which file it is writing and is not mistaken for a stal
     TaskMessage::whereKey($progress->id)->update(['created_at' => now()->subMinutes(15), 'updated_at' => now()->subMinute(), 'body' => 'Writing app/Checkout.php (2 of 3)']);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSee('Writing app/Checkout.php (2 of 3)…')
+        ->assertSee('Implementing plan v1')
+        ->assertSeeInOrder(['In progress: ', 'Write the change', 'Writing app/Checkout.php (2 of 3)', 'Not started: ', 'Open a draft pull request'])
         ->assertDontSee('Building failed');
 
     expect($progress->fresh()->status)->toBe(TaskMessage::STATUS_PENDING)
         ->and($task->fresh()->status)->toBe(Task::STATUS_IMPLEMENTING);
+});
+
+test('while Pilot writes a change the conversation shows where it is, step by step', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $task->plans()->sole()->update(['status' => 'approved', 'decided_by' => $user->id, 'decided_at' => now()]);
+    $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+    $progress = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+
+    $page = fn () => $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]));
+
+    $page()->assertSee('data-building', false)->assertSeeInOrder(['In progress: ', 'Write the change', 'Not started: ', 'Open a draft pull request']);
+
+    $progress->update(['body' => 'Opening the pull request']);
+    $page()->assertSeeInOrder(['Done: ', 'Write the change', 'In progress: ', 'Open a draft pull request'])->assertDontSee('data-building-detail', false);
+
+    // A reply while Pilot is only thinking keeps the short line: there are no steps to show.
+    $task->update(['status' => Task::STATUS_PLANNING]);
+    $page()->assertDontSee('data-building', false)->assertSee('Thinking…');
 });
 
 test('existing teams keep the same approvers when role settings become ticks', function () {

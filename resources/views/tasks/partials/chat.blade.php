@@ -82,7 +82,9 @@
             </x-task.message>
         @else
             <x-task.message author="Lifna Pilot" pilot :time="$ago($message->created_at)" :id="$loop->last ? 'latest' : null" class="scroll-mt-4">
-                @if ($message->isPending())
+                @if ($message->isPending() && $task->status === \App\Models\Task::STATUS_IMPLEMENTING && ! str_starts_with((string) $message->external_id, ConflictResolver::PROGRESS_MARKER))
+                    @include('tasks.partials.building')
+                @elseif ($message->isPending())
                     <p class="inline-flex items-center gap-2 text-fg-muted" role="status" data-agent-working>
                         <iconify-icon icon="lucide:loader-circle" class="text-base text-accent motion-safe:animate-spin" aria-hidden="true"></iconify-icon> {{ match (true) {
                             str_starts_with((string) $message->external_id, ConflictResolver::PROGRESS_MARKER) => 'Resolving the merge conflicts…',

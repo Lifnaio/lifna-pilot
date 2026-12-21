@@ -55,8 +55,10 @@ return new class extends Migration
                     // The same repository in two groups: its tasks join the kept row, whose settings win.
                     DB::table('tasks')->where('project_repository_id', $repository->id)->update(['project_repository_id' => $twin->id]);
                     if (Schema::hasTable('task_repositories')) {
+                        // Read first: MySQL can't update a table filtered by a subquery on itself.
+                        $already = DB::table('task_repositories')->where('project_repository_id', $twin->id)->pluck('task_id')->all();
                         DB::table('task_repositories')->where('project_repository_id', $repository->id)
-                            ->whereNotIn('task_id', DB::table('task_repositories')->where('project_repository_id', $twin->id)->select('task_id'))
+                            ->whereNotIn('task_id', $already ?: [0])
                             ->update(['project_repository_id' => $twin->id]);
                     }
                     $merged['clashes'][] = ['repository' => $repository->full_name, 'kept_settings_of' => $keeper->name];

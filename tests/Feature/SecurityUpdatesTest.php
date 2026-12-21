@@ -11,6 +11,8 @@ use App\Models\Task;
 use App\Models\User;
 use App\Services\Security\SecurityUpdates;
 use App\Services\Workflows\WorkflowService;
+use App\Services\Workflows\WorkflowSettings;
+use App\Services\Workflows\WorkflowTemplates;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 
@@ -166,9 +168,9 @@ test('scheduled scans are opt-in and daily: the template starts with them off, a
     [$user, , , $repository] = securityTeam();
     securityFakes([securityAlert(1, 'GHSA-aaaa', 'drupal/core')]);
 
-    expect(\App\Services\Workflows\WorkflowTemplates::all()['security']['settings']->securityScan)->toBe('off')
-        ->and(array_keys(\App\Services\Workflows\WorkflowSettings::SECURITY_SCANS))->toBe(['off', 'daily'])
-        ->and(\App\Services\Workflows\WorkflowSettings::fromArray(['security' => ['scan' => 'weekly']])->securityScan)->toBe('daily');
+    expect(WorkflowTemplates::all()['security']['settings']->securityScan)->toBe('off')
+        ->and(array_keys(WorkflowSettings::SECURITY_SCANS))->toBe(['off', 'daily'])
+        ->and(WorkflowSettings::fromArray(['security' => ['scan' => 'weekly']])->securityScan)->toBe('daily');
 
     securityWorkflow($repository, $user, ['scan' => 'off']);
     expect(app(SecurityUpdates::class)->runScheduled())->toBe(0);

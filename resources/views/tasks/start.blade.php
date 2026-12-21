@@ -25,16 +25,12 @@
     @else
         <x-lifna::card>
             <form method="POST" action="{{ route('tasks.store') }}" class="space-y-5" data-start-task>
-                @csrf
+                {{-- The token goes last: as the first child it took space-y's top margin and left a gap above the description. --}}
                 <div>
                     <x-lifna::label for="description">What do you want to achieve?</x-lifna::label>
                     <x-lifna::textarea id="description" name="description" rows="4" required maxlength="20000" autofocus
                         placeholder="Describe the change, the bug or the question."
                         :error="$errors->get('description')">{{ old('description') }}</x-lifna::textarea>
-                </div>
-                <div>
-                    <x-lifna::label for="title">Title <span class="font-normal text-fg-muted">(optional)</span></x-lifna::label>
-                    <x-lifna::input id="title" name="title" :value="old('title')" maxlength="200" placeholder="Pilot will name it for you" :error="$errors->get('title')" />
                 </div>
                 {{-- Repositories are chosen as chips: the first is the main one, whose settings apply. resources/js/start-task.js keeps
                      the hidden repository_id and also[] fields in the order people chose them. --}}
@@ -73,21 +69,32 @@
                     @endif
                     <p class="text-sm text-fg-muted" data-workflow-summary aria-live="polite">Choose a repository to see which workflow the task follows.</p>
                     <ul class="space-y-1 text-sm" data-workflow-checks></ul>
-                    <p class="text-xs text-fg-muted">The task is pinned to this workflow version when it starts. Later changes to the workflow don't affect it.</p>
                     <script type="application/json" data-workflow-policies>@json($policies)</script>
                 </div>
-                <label class="flex cursor-pointer items-start gap-2.5 rounded-control border border-line px-3 py-2.5 text-sm">
-                    <input type="checkbox" name="overnight" value="1" @checked(old('overnight')) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0">
-                    <span>
-                        <span class="block font-medium text-fg">Plan overnight at half price</span>
-                        <span class="block text-xs text-fg-muted">The first reply goes through Anthropic's batch service. It costs half as much and is usually ready within a few hours, always within a day. You can switch to an instant reply at any time.</span>
-                    </span>
-                </label>
+                {{-- Only what every task needs sits above; the rest is folded, and opens by itself when it holds a value or an error. --}}
+                <x-ui.disclosure title="Advanced options" summary="Title, overnight planning" :level="2" :framed="false" class="-mx-5 border-y border-line"
+                    :open="filled(old('title')) || (bool) old('overnight') || $errors->has('title')" data-start-advanced>
+                    <div class="space-y-4 px-4 py-4 sm:px-5">
+                        <div>
+                            <x-lifna::label for="title">Title <span class="font-normal text-fg-muted">(optional)</span></x-lifna::label>
+                            <x-lifna::input id="title" name="title" :value="old('title')" maxlength="200" placeholder="Pilot will name it for you" :error="$errors->get('title')" />
+                        </div>
+                        <label class="flex cursor-pointer items-start gap-2.5 rounded-control border border-line px-3 py-2.5 text-sm">
+                            <input type="checkbox" name="overnight" value="1" @checked(old('overnight')) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0">
+                            <span>
+                                <span class="block font-medium text-fg">Plan overnight at half price</span>
+                                <span class="block text-xs text-fg-muted">The first reply goes through Anthropic's batch service. It costs half as much and is usually ready within a few hours, always within a day. You can switch to an instant reply at any time.</span>
+                            </span>
+                        </label>
+                        <p class="text-xs text-fg-muted">The task is pinned to the workflow version it starts on. Later changes to the workflow don't affect it.</p>
+                    </div>
+                </x-ui.disclosure>
                 <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <x-lifna::button icon="lucide:arrow-right" data-start-submit>Start planning</x-lifna::button>
                     <x-lifna::button variant="ghost" :href="url()->previous() !== url()->current() ? url()->previous() : route('dashboard')">Cancel</x-lifna::button>
                     <span class="text-xs text-fg-muted">No ticket needed. You can link or create one later.</span>
                 </div>
+                @csrf
             </form>
         </x-lifna::card>
 

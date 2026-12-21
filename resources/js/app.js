@@ -38,3 +38,6 @@ initFormErrors();
 initLazyFragments();
 initWorkflowBuilder();
 initStartTask();
+
+// A dialog whose form was refused opens again on the reload, so the errors are seen where they were made.
+document.querySelectorAll('dialog[data-open-on-load]').forEach((dialog) => window.lifnaOpenDialog?.(dialog.id));

@@ -217,3 +217,29 @@ test('a ticket planned ahead overnight follows the workflow as it is when someon
     expect($task->fresh()->workflow_version_id)->not->toBe($before->id)
         ->and($service->settingsFor($task->fresh())->uat)->toBeFalse();
 });
+
+test('the workflows page leads with New workflow, summarises each workflow in a line and opens its steps on demand', function () {
+    [$user, $organisation] = workflowTeam();
+    app(WorkflowService::class)->createFromTemplate($organisation, $user, 'Look into it', 'investigation');
+
+    $page = $this->actingAs($user)->get(route('settings.workflows'))->assertOk();
+    $page->assertSee('data-new-workflow', false)
+        ->assertSee('data-lifna-open="new-workflow"', false)
+        ->assertSee('<dialog id="new-workflow"', false)
+        ->assertDontSee('data-open-on-load', false)
+        ->assertSeeInOrder(['Standard', 'One plan approval · Testing before merge · Up to 3 automatic check fixes'])
+        ->assertSee('Investigation only, no code · One plan approval')
+        ->assertSee('<details class="group/steps', false);
+
+    // A refused name reopens the dialog so the error is beside the field.
+    $this->from(route('settings.workflows'))->followingRedirects()->post(route('settings.workflows.store'), ['template' => 'standard', 'name' => ''])
+        ->assertSee('data-open-on-load', false);
+});
+
+test('people who can\'t change workflows get no New workflow action', function () {
+    [$user] = workflowTeam(OrganisationRole::Developer);
+
+    $this->actingAs($user)->get(route('settings.workflows'))->assertOk()
+        ->assertDontSee('data-new-workflow', false)
+        ->assertDontSee('<dialog id="new-workflow"', false);
+});

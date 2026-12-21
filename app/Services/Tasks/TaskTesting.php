@@ -149,9 +149,17 @@ class TaskTesting
         }
 
         DB::transaction(function () use ($run, $task, $actor, $passed, $note): void {
+            // A pass after merging was the last gate, so the task is done and tidied away like any merged task.
+            $done = $passed && $task->awaitsTestingAfterMerge();
             $run->update(['status' => $passed ? TaskTestRun::STATUS_PASSED : TaskTestRun::STATUS_FAILED, 'note' => $note ?: null, 'recorded_at' => now()]);
-            $task->update(['tester_id' => null, 'testing_passed_at' => $passed ? now() : null]);
+            $task->update(['tester_id' => null, 'testing_passed_at' => $passed ? now() : null, ...($done ? ['archived_at' => $task->archived_at ?? now()] : [])]);
             $this->audit->record($task->project->organisation, $actor, $passed ? 'task.testing_passed' : 'task.testing_failed', $task, ['commits' => $run->commits]);
+
+            if ($done) {
+                $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE,
+                    'body' => "{$actor->name} recorded a pass after merging, so this task is done and Pilot has archived it. You can restore it from this page."]);
+                $this->audit->record($task->project->organisation, null, 'task.archived', $task, ['title' => $task->title, 'automatic' => true]);
+            }
         });
 
         if ($passed) {

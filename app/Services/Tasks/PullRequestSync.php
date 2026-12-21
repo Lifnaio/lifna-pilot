@@ -210,11 +210,13 @@ class PullRequestSync
                 return false;
             }
 
+            // Nothing is left to do once merged, so it leaves the task list; it can still be restored. A workflow
+            // that tests after merging keeps the task open until its tester records a pass.
+            $testsAfterMerge = $merged && $whole->testsAfterMerge() && $whole->testing_passed_at === null;
             $fresh->update([
                 'status' => $merged ? Task::STATUS_MERGED : Task::STATUS_PR_CLOSED,
                 'merged_at' => $merged ? $at : null,
-                // Nothing is left to do once merged, so it leaves the task list; it can still be restored.
-                'archived_at' => $merged ? ($whole->archived_at ?? now()) : $whole->archived_at,
+                'archived_at' => $merged && ! $testsAfterMerge ? ($whole->archived_at ?? now()) : $whole->archived_at,
             ]);
 
             $who = $by ? " by @{$by}" : '';
@@ -230,18 +232,21 @@ class PullRequestSync
                 $next = $merged ? $whole->openLegs()->first() : null;
 
                 $body = match (true) {
+                    $merged && $done && $testsAfterMerge => "{$name} was merged{$who}. Every pull request for this task has now merged. Its workflow tests after merging, so the task stays open until someone records a pass. Hand it to a tester from Task details.",
                     $merged && $done => "{$name} was merged{$who}. Every pull request for this task has now merged, so the task is done and Pilot has archived it. You can restore it from this page.",
                     $merged && $remaining !== [] => "{$name} was merged{$who}. The task stays open until the rest have merged: ".implode(', ', $remaining).'.'
                         .($next ? " Next in the merge order is {$next->repository->full_name}." : ''),
                     $merged => "{$name} was merged{$who}. Another of this task's pull requests was closed without merging, so the task stays open. Reopen that one, or carry on in the chat.",
                     default => "{$name} was closed without merging{$who}. The task can't finish without it. Reopen it on ".($gitlab ? 'GitLab' : 'GitHub').', or carry on in the chat to try a different approach.',
                 };
-                $archived = $merged && $done;
+                $archived = $merged && $done && ! $testsAfterMerge;
             } else {
                 $done = true;
-                $archived = $merged;
+                $archived = $merged && ! $testsAfterMerge;
                 $body = $merged
-                    ? "{$name} was merged{$who}. This task is done, so Pilot has archived it. You can restore it from this page."
+                    ? ($testsAfterMerge
+                        ? "{$name} was merged{$who}. This task's workflow tests after merging, so it stays open until someone records a pass. Hand it to a tester from Task details."
+                        : "{$name} was merged{$who}. This task is done, so Pilot has archived it. You can restore it from this page.")
                         .($closesIssue ? ($gitlab ? " GitLab closes {$fresh->external_id} because the merge request said so." : " GitHub closes {$fresh->external_id} because the pull request said so.") : '')
                     : "{$name} was closed without merging{$who}. Reopen it on ".($gitlab ? 'GitLab' : 'GitHub').', or carry on in the chat to try a different approach.';
             }

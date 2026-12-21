@@ -11,6 +11,8 @@ use App\Models\User;
 use App\Notifications\TaskNeedsYouNotification;
 use App\Services\Tasks\AttentionEmails;
 use App\Services\Tasks\PullRequestSync;
+use App\Services\Tasks\TaskTesting;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Support\Facades\Notification;
 
 function archiveTeam(OrganisationRole $role = OrganisationRole::Developer): array
@@ -173,6 +175,37 @@ test('a task archives itself once its pull request is merged, and says so in the
 
     $this->actingAs($user)->get(route('projects.show', $project))->assertDontSee('text-fg">Gift wrap</p>', false)->assertSee('Archived (1)');
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-archived', false)->assertSee('Restore');
+});
+
+test('a workflow that tests after merging keeps the merged task open, in the lists and unarchivable, until a pass', function () {
+    [$user, $project] = archiveTeam(OrganisationRole::Owner);
+    $workflow = app(WorkflowService::class)->createFromTemplate($project->organisation, $user, 'Test after merge', 'uat-after');
+    $task = archivePullRequest($project, $user);
+    $task->update(['workflow_version_id' => $workflow->latestVersion()->first()->id, 'checks_sha' => str_repeat('a', 40)]);
+
+    app(PullRequestSync::class)->closed(555, 7, true, now()->toIso8601String(), 'chris');
+
+    $task->refresh();
+    expect($task->status)->toBe(Task::STATUS_MERGED)
+        ->and($task->archived_at)->toBeNull()
+        ->and($task->messages()->latest('id')->first()->body)->toContain('tests after merging, so it stays open until someone records a pass')
+        ->and(Task::query()->openWork()->whereKey($task->id)->exists())->toBeTrue()
+        ->and(Task::query()->finishedWork()->whereKey($task->id)->exists())->toBeFalse();
+
+    // Archiving by hand is refused while the gate is open, and the page says why instead of offering it.
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-archive-blocked', false)->assertDontSee('data-archive-task', false);
+    $this->post(route('projects.tasks.archive', [$project, $task]))->assertSessionHasErrors('archive');
+    expect($task->fresh()->archived_at)->toBeNull();
+
+    // The pass is the last gate: the task is done and tidied away like any merged task.
+    $run = app(TaskTesting::class)->request($task->fresh(), $user, $user);
+    app(TaskTesting::class)->record($run->fresh(), $user, true, null);
+
+    $task->refresh();
+    expect($task->archived_at)->not->toBeNull()
+        ->and($task->messages()->reorder('id', 'desc')->first()->body)->toContain('recorded a pass after merging, so this task is done')
+        ->and(Task::query()->finishedWork()->whereKey($task->id)->exists())->toBeTrue();
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('You are testing it.');
 });
 
 test('a pull request closed without merging leaves its task in the list, as the work can carry on', function () {

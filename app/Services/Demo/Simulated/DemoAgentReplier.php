@@ -95,6 +95,15 @@ class DemoAgentReplier extends AgentReplier
             return [DemoScripts::planReply($task, 1), null];
         }
 
+        // Fix and push is the go-ahead for a small follow-up (A35), never a material change that needs a fresh approval.
+        if ($last?->fix_and_push) {
+            return $task->hasFailingChecks()
+                ? [DemoScripts::fixChecksReply($task, (string) $last->body), null]
+                : [Str::of(DemoScripts::planReply($task, $plans + 1, Str::ucfirst(Str::limit(Str::squish((string) $last->body), 160))))
+                    ->replaceFirst('Here is plan v'.($plans + 1).'.', 'You pressed Fix and push, so here is plan v'.($plans + 1).', which counts as approved. I\'ll push it to the pull request now.')
+                    ->replaceLast("\n\nApprove it, ask for changes, or ask someone else to review it.", '')->toString(), null];
+        }
+
         if ($last && ($latest?->status === TaskPlan::STATUS_CHANGES_REQUESTED || (DemoScripts::asksForChange($last) && ($latest?->status === TaskPlan::STATUS_PROPOSED || $task->hasOpenPullRequest())))) {
             // Asked for after the plan was approved and built: the story says whether that goes beyond the plan.
             $material = $task->hasOpenPullRequest() && $latest?->status === TaskPlan::STATUS_APPROVED;

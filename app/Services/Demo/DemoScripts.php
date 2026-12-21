@@ -217,13 +217,28 @@ final class DemoScripts
             ];
         }
 
+        $request = strtolower($task->title.' '.$task->description);
+
+        // The theme story asks about where a preference lives; any other short request gets questions that fit most features.
+        if (preg_match('/\b(dark mode|theme|preference|setting)\b/', $request)) {
+            return [
+                'text' => "I've looked through {$repository}. Before I write a plan I need two decisions from you.",
+                'questions' => [
+                    ['question' => 'Where should the setting be remembered?', 'context' => 'People switch between phones and laptops, so the browser alone may surprise them.',
+                        'options' => [['label' => 'On the account', 'description' => 'Follows the person to every device'], ['label' => 'In this browser only', 'description' => 'No database change']], 'recommended' => 0],
+                    ['question' => 'Should this apply to every team the person belongs to?',
+                        'options' => [['label' => 'Per team', 'description' => 'Each team remembers its own choice'], ['label' => 'One choice for all teams']], 'recommended' => 0],
+                ],
+            ];
+        }
+
         return [
-            'text' => "I've looked through {$repository}. Before I write a plan I need two decisions from you.",
+            'text' => "I've looked through {$repository}. The request is short, so before I write a plan I need two decisions from you.",
             'questions' => [
-                ['question' => 'Where should the setting be remembered?', 'context' => 'People switch between phones and laptops, so the browser alone may surprise them.',
-                    'options' => [['label' => 'On the account', 'description' => 'Follows the person to every device'], ['label' => 'In this browser only', 'description' => 'No database change']], 'recommended' => 0],
-                ['question' => 'Should this apply to every team the person belongs to?',
-                    'options' => [['label' => 'Per team', 'description' => 'Each team remembers its own choice'], ['label' => 'One choice for all teams']], 'recommended' => 0],
+                ['question' => 'Who should be able to use this?', 'context' => 'The existing pages in this area are open to every member, apart from billing.',
+                    'options' => [['label' => 'Every member of the team', 'description' => 'Follows the existing page permissions'], ['label' => 'Admins and owners only', 'description' => 'Adds a policy check']], 'recommended' => 0],
+                ['question' => 'Should it be switched on for everyone straight away?',
+                    'options' => [['label' => 'Yes, for everyone', 'description' => 'No new setting'], ['label' => 'Behind a team setting', 'description' => 'Off until an admin turns it on']], 'recommended' => 0],
             ],
         ];
     }
@@ -243,11 +258,14 @@ final class DemoScripts
     public static function answer(Task $task, string $question): string
     {
         $question = Str::lower($question);
+        $version = (int) $task->plans()->max('version');
 
         return match (true) {
             str_contains($question, 'test') => 'The plan\'s testing steps are in the Testing strategy section. Once the pull request is ready you can hand testing to a tester from Task details.',
             str_contains($question, 'merge') => 'Merging stays with people. When the checks pass and the review is approved, merge the pull request on the Git host; Pilot notices and moves the task to Done.',
             str_contains($question, 'why') => 'I chose that approach because it keeps the change inside the files the plan names and needs no new dependencies.',
+            str_ends_with(trim($question), '?') && $version > 0 => "Not as plan v{$version} stands: it only covers what its Implementation plan section lists. If you want that included, choose Request changes on the plan and say so, and I'll write plan v".($version + 1).' for you to approve.',
+            str_ends_with(trim($question), '?') => 'I\'ll cover that in the plan. Once it\'s written you can approve it or ask for changes.',
             default => 'Noted. If you want me to change the work, tell me what to change and I\'ll write a new plan version for you to approve.',
         };
     }

@@ -16,6 +16,7 @@ use App\Services\GitHub\GitHubApp;
 use App\Services\Repositories\RepositoryAccess;
 use App\Services\Tasks\AgentReplier;
 use App\Services\Tasks\PlanService;
+use App\Services\Tasks\TaskService;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Http;
 use Laravel\Fortify\Features;
@@ -106,6 +107,28 @@ it('revises a plan when changes are requested, investigation-only workflows incl
         $this->actingAs($chris)->get('/projects/'.$task->project_id.'/tasks/'.$task->id)->assertOk()
             ->assertSee('plans/'.$latest->id.'/approve', false);
     }
+});
+
+it('answers a follow-up question about a plan, and treats Fix and push as a small fix rather than a material change', function () {
+    seedDemo();
+    $chris = demoUser('chris');
+    $run = fn (Task $task) => $task->messages()->where('status', TaskMessage::STATUS_PENDING)->get()->each(fn ($reply) => app(AgentReplier::class)->reply($reply));
+
+    $journey = demoTask('journey');
+    $version = $journey->plans()->max('version');
+    app(TaskService::class)->sendMessage($journey, $chris, 'Will this cover the empty state as well?');
+    $run($journey);
+    expect($journey->messages()->reorder('id', 'desc')->first()->body)->toContain("Not as plan v{$version} stands")
+        ->and($journey->plans()->max('version'))->toBe($version);
+
+    $ci = demoTask('ci');
+    $before = $ci->plans()->max('version');
+    app(TaskService::class)->sendMessage($ci, $chris, '', fixAndPush: true);
+    $run($ci);
+    $plan = $ci->fresh()->latestPlan();
+    expect($plan->version)->toBe($before + 1)
+        ->and($ci->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->reorder('id', 'desc')->get()->pluck('body')->implode("\n"))
+        ->not->toContain('needs more than the approved plan covers');
 });
 
 it('refuses, saying how to fix it, when the preview has no database attached', function () {

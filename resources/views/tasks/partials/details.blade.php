@@ -44,7 +44,9 @@
             </details>
         </section>
     @endif
-    @if ($canArchive && ! $task->isArchived())
+    @if ($canArchive && ! $task->isArchived() && $task->awaitsTestingAfterMerge())
+        <p class="px-1 text-xs text-fg-muted" data-archive-blocked>This task can be archived once testing passes after merging, as its workflow requires.</p>
+    @elseif ($canArchive && ! $task->isArchived())
         <form method="POST" action="{{ route('projects.tasks.archive', [$project, $task]) }}" class="px-1" data-archive-task>
             @csrf
             <x-lifna::button type="submit" size="sm" variant="ghost" icon="lucide:archive">Archive task</x-lifna::button>

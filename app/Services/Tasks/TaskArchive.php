@@ -22,6 +22,11 @@ class TaskArchive
             throw new InvalidArgumentException('Pilot is writing a change for this task. Archive it once that has finished.');
         }
 
+        // The workflow makes testing after merging a gate, so the task isn't done until someone records a pass.
+        if ($task->awaitsTestingAfterMerge()) {
+            throw new InvalidArgumentException('This task\'s workflow needs testing to pass after merging before the task is done. Record a pass, or hand it to a tester, first.');
+        }
+
         if ($task->isArchived()) {
             return;
         }

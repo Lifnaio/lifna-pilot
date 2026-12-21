@@ -6,6 +6,7 @@ use App\Models\AuditEvent;
 use App\Models\Organisation;
 use App\Models\OrganisationInvitation;
 use App\Models\Project;
+use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\Billing\Billing;
@@ -36,6 +37,12 @@ function billingReloadRoutes(): void
     $router->setRoutes(new RouteCollection);
     Route::middleware('web')->group(base_path('routes/web.php'));
     $router->getRoutes()->refreshNameLookups();
+}
+
+/** Connects repositories to the team, each in a new internal group so the count is the team's, not a group's. */
+function billingRepositories(Organisation $team, int $count): void
+{
+    ProjectRepository::factory()->count($count)->for(Project::factory()->for($team))->create();
 }
 
 function billingTeam(OrganisationRole $role = OrganisationRole::Owner): array
@@ -81,8 +88,8 @@ test('billing is off by default, so a self-hosted install has no billing page, w
     $this->get('/dashboard')->assertDontSee('Billing');
     $this->post('/stripe/webhook')->assertNotFound();
 
-    $this->post('/projects', ['name' => 'Second project'])->assertRedirect();
-    expect($team->projects()->count())->toBe(2);
+    billingRepositories($team, 5);
+    expect(app(Billing::class)->repositoryBlockReason($team))->toBeNull();
 });
 
 test('owners see the billing page; admins and other teams cannot', function () {
@@ -119,17 +126,21 @@ test('owners, admins and developers are paid seats; reviewers and viewers are fr
     expect(app(Billing::class)->paidSeats($team))->toBe(2);
 });
 
-test('Starter allows one project', function () {
+test('Starter allows three active repositories, counted across the whole team', function () {
     billingOn();
-    [$team, $owner] = billingTeam();
-    Project::factory()->for($team)->create();
+    [$team] = billingTeam();
+    billingRepositories($team, 2);
+    // Repositories in another internal group still count: groups are not a way round the limit.
+    billingRepositories($team, 1);
 
-    $this->actingAs($owner)->from('/projects/create')->post('/projects', ['name' => 'Another'])
-        ->assertRedirect('/projects/create')
-        ->assertSessionHas('error', 'Starter includes 1 project.')
-        ->assertSessionHas('plan_limit', true);
+    expect(fn () => app(Billing::class)->addingRepository($team, fn () => billingRepositories($team, 1)))
+        ->toThrow(PlanLimitReached::class, 'Starter includes 3 active repositories. Remove one from Pilot, or move to the Team plan for unlimited repositories.');
+    expect(app(Billing::class)->activeRepositories($team))->toBe(3);
 
-    expect($team->projects()->count())->toBe(1);
+    // Removing one from Pilot frees its place.
+    ProjectRepository::query()->whereIn('project_id', $team->projects()->select('id'))->first()->delete();
+    app(Billing::class)->addingRepository($team, fn () => billingRepositories($team, 1));
+    expect(app(Billing::class)->activeRepositories($team))->toBe(3);
 });
 
 test('Starter stops new tasks at the monthly allowance, counting deleted ones', function () {
@@ -185,15 +196,15 @@ test('promoting a reviewer to a paid role needs a free seat, but moving between 
 });
 
 test('the Team plan lifts the Starter limits, and so does a payment Stripe is still retrying', function (string $status) {
-    billingOn(['projects' => 1]);
+    billingOn();
     [$team, $owner] = billingTeam();
-    Project::factory()->for($team)->create();
+    billingRepositories($team, 3);
     billingSubscribe($team, $status);
 
-    $this->actingAs($owner)->post('/projects', ['name' => 'Second'])->assertRedirect();
+    app(Billing::class)->addingRepository($team, fn () => billingRepositories($team, 1));
 
-    expect($team->projects()->count())->toBe(2);
-    $this->get('/settings/billing')->assertSee('Team plan')->assertSee('Manage cards, invoices and plan');
+    expect(app(Billing::class)->activeRepositories($team))->toBe(4);
+    $this->actingAs($owner)->get('/settings/billing')->assertSee('Team plan')->assertSee('Manage cards, invoices and plan');
 })->with(['active', 'trialing', 'past_due']);
 
 test('a payment Stripe is retrying shows a warning to update the card', function () {
@@ -207,7 +218,7 @@ test('a payment Stripe is retrying shows a warning to update the card', function
 test('a cancelled plan keeps its limits lifted until the period ends, then Starter applies and nothing is deleted', function () {
     billingOn();
     [$team, $owner] = billingTeam();
-    Project::factory()->for($team)->count(3)->create();
+    billingRepositories($team, 5);
     $subscription = billingSubscribe($team, 'active', now()->addWeek()->toDateTimeString());
 
     $this->actingAs($owner)->get('/settings/billing')->assertSee('The Team plan ends on');
@@ -216,17 +227,17 @@ test('a cancelled plan keeps its limits lifted until the period ends, then Start
     $subscription->update(['stripe_status' => 'canceled', 'ends_at' => now()->subDay()]);
 
     expect(app(Billing::class)->limited($team->fresh()))->toBeTrue()
-        ->and($team->projects()->count())->toBe(3);
+        ->and(app(Billing::class)->activeRepositories($team))->toBe(5);
 });
 
 test('another team paying does not lift this team\'s limits', function () {
     billingOn();
     [$team, $owner] = billingTeam();
     [$other] = billingTeam();
-    Project::factory()->for($team)->create();
+    billingRepositories($team, 3);
     billingSubscribe($other);
 
-    $this->actingAs($owner)->post('/projects', ['name' => 'Second'])->assertSessionHas('error');
+    expect(app(Billing::class)->repositoryBlockReason($team))->not->toBeNull();
     expect(app(Billing::class)->limited($team))->toBeTrue()
         ->and(app(Billing::class)->limited($other))->toBeFalse();
 });
@@ -344,19 +355,17 @@ test('a signed subscription webhook starts the Team plan and is recorded for tha
 
 test('a plan limit is shown as a next step, not reported as an error', function () {
     Exceptions::fake();
-    billingOn();
+    billingOn(['paid_seats' => 1]);
     [$team, $owner] = billingTeam();
-    Project::factory()->for($team)->create();
 
-    $this->actingAs($owner)->from('/projects/create')->post('/projects', ['name' => 'Another'])->assertRedirect('/projects/create');
-    $this->get('/projects/create')
+    $this->actingAs($owner)->from('/settings/members')->post('/settings/invitations', ['email' => 'sam@example.test', 'role' => 'developer'])->assertRedirect('/settings/members');
+    $this->get('/settings/members')
         ->assertSee('This needs the Team plan')
-        ->assertSee('Starter includes 1 project.')
         ->assertSee(route('settings.billing'));
 
-    $this->postJson('/projects', ['name' => 'Another'])
+    $this->postJson('/settings/invitations', ['email' => 'sam@example.test', 'role' => 'developer'])
         ->assertStatus(422)
-        ->assertJson(['message' => 'Starter includes 1 project.', 'plan_limit' => true]);
+        ->assertJson(['plan_limit' => true]);
 
     Exceptions::assertNothingReported();
 });
@@ -372,16 +381,6 @@ test('people who cannot manage billing are told to ask an owner', function () {
         ->assertSee('used its 1 Starter tasks this month')
         ->assertSee('Ask an owner of '.$team->name)
         ->assertDontSee(route('settings.billing'));
-});
-
-test('the new project page warns before the form when Starter is full, and not otherwise', function () {
-    billingOn();
-    [$team, $owner] = billingTeam();
-
-    $this->actingAs($owner)->get('/projects/create')->assertDontSee('This needs the Team plan');
-
-    Project::factory()->for($team)->create();
-    $this->get('/projects/create')->assertSee('This needs the Team plan');
 });
 
 test('promoting someone past the seat limit shows the plan message on the members page', function () {
@@ -401,12 +400,13 @@ test('a team already over a limit keeps what it has and is told so on the billin
     billingOn();
     [$team, $owner] = billingTeam();
     $projects = Project::factory()->for($team)->count(2)->create();
+    billingRepositories($team, 4);
 
-    expect(app(Billing::class)->overLimits($team))->toBe(['2 projects (Starter includes 1)']);
+    expect(app(Billing::class)->overLimits($team))->toBe(['4 active repositories (Starter includes 3)']);
 
     $this->actingAs($owner)->get('/settings/billing')
         ->assertSee('Everything you already have keeps working')
-        ->assertSee('2 projects (Starter includes 1)');
+        ->assertSee('4 active repositories (Starter includes 3)');
     $this->get(route('projects.show', $projects->first()))->assertOk();
 
     billingSubscribe($team);

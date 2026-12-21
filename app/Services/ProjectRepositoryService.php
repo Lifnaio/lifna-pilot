@@ -8,9 +8,11 @@ use App\Models\GitLabConnection;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\User;
+use App\Services\Billing\Billing;
 use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
 use App\Services\Repositories\RepositoryAccess;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\ValidationException;
 
 class ProjectRepositoryService
@@ -19,13 +21,14 @@ class ProjectRepositoryService
         private readonly GitHubApp $github,
         private readonly GitLabClient $gitlab,
         private readonly AuditLogger $audit,
+        private readonly Billing $billing,
     ) {}
 
     /** @return list<array{installation: GitHubInstallation, repositories: list<array{id: int, full_name: string, default_branch: string, private: bool}>}> */
     public function available(Project $project): array
     {
         // Every linked repository, including any the person can't see, so none is offered twice.
-        $linked = RepositoryAccess::unrestricted(fn () => $project->repositories()->whereNotNull('github_repository_id')->pluck('github_repository_id')->all());
+        $linked = RepositoryAccess::unrestricted(fn () => $this->teamRepositories($project)->whereNotNull('github_repository_id')->pluck('github_repository_id')->all());
 
         return $project->organisation->githubInstallations()->orderBy('account_login')->get()
             ->map(fn (GitHubInstallation $installation) => [
@@ -50,17 +53,18 @@ class ProjectRepositoryService
             throw ValidationException::withMessages(['repository_id' => 'That repository is not available to this GitHub installation.']);
         }
 
-        if (RepositoryAccess::unrestricted(fn () => $project->repositories()->where('github_repository_id', $repositoryId)->exists())) {
-            throw ValidationException::withMessages(['repository_id' => 'That repository is already in this project.']);
+        // Connected once per team: a second copy would count twice towards the plan and split its tasks.
+        if (RepositoryAccess::unrestricted(fn () => $this->teamRepositories($project)->where('github_repository_id', $repositoryId)->exists())) {
+            throw ValidationException::withMessages(['repository_id' => 'That repository is already connected to this team.']);
         }
 
-        $repository = $project->repositories()->create([
+        $repository = $this->billing->addingRepository($project->organisation, fn () => $project->repositories()->create([
             'github_installation_id' => $installation->id,
             'github_repository_id' => $repo['id'],
             'full_name' => $repo['full_name'],
             'default_branch' => $repo['default_branch'],
             'private' => $repo['private'],
-        ]);
+        ]));
 
         $this->audit->record($project->organisation, $actor, 'project.repository.added', $repository, ['full_name' => $repo['full_name']]);
         app(RepositoryAccess::class)->added($repository);
@@ -72,7 +76,7 @@ class ProjectRepositoryService
     /** @return list<array{id: int, full_name: string, default_branch: string, private: bool}> */
     public function availableOnGitLab(Project $project, GitLabConnection $connection): array
     {
-        $linked = $project->repositories()->where('gitlab_host', $connection->host)->pluck('gitlab_project_id')->all();
+        $linked = RepositoryAccess::unrestricted(fn () => $this->teamRepositories($project)->where('gitlab_host', $connection->host)->pluck('gitlab_project_id')->all());
 
         return array_values(array_filter(
             $this->gitlab->projects($connection),
@@ -92,11 +96,11 @@ class ProjectRepositoryService
             throw ValidationException::withMessages(['gitlab_project_id' => 'Your GitLab token can\'t see that project, or you aren\'t a maintainer of it.']);
         }
 
-        if ($project->repositories()->where('gitlab_host', $connection->host)->where('gitlab_project_id', $projectId)->exists()) {
-            throw ValidationException::withMessages(['gitlab_project_id' => 'That repository is already in this project.']);
+        if (RepositoryAccess::unrestricted(fn () => $this->teamRepositories($project)->where('gitlab_host', $connection->host)->where('gitlab_project_id', $projectId)->exists())) {
+            throw ValidationException::withMessages(['gitlab_project_id' => 'That repository is already connected to this team.']);
         }
 
-        $repository = $project->repositories()->create([
+        $repository = $this->billing->addingRepository($project->organisation, fn () => $project->repositories()->create([
             'provider' => ProjectRepository::PROVIDER_GITLAB,
             'gitlab_connection_id' => $connection->id,
             'gitlab_host' => $connection->host,
@@ -104,7 +108,7 @@ class ProjectRepositoryService
             'full_name' => $repo['full_name'],
             'default_branch' => $repo['default_branch'],
             'private' => $repo['private'],
-        ]);
+        ]));
 
         $this->audit->record($project->organisation, $actor, 'project.repository.added', $repository, ['full_name' => $repo['full_name'], 'host' => $connection->host]);
         app(RepositoryAccess::class)->added($repository);
@@ -118,5 +122,11 @@ class ProjectRepositoryService
         $repository->delete();
 
         $this->audit->record($repository->project->organisation, $actor, 'project.repository.removed', $repository, ['full_name' => $repository->full_name]);
+    }
+
+    /** @return Builder<ProjectRepository> every repository on the project's team */
+    private function teamRepositories(Project $project): Builder
+    {
+        return ProjectRepository::query()->whereIn('project_id', $project->organisation->projects()->select('id'));
     }
 }

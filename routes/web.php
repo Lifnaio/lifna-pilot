@@ -171,6 +171,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/projects/{project}/tasks/{task}/messages', [TaskController::class, 'messages'])->scopeBindings()->name('projects.tasks.messages');
     Route::post('/projects/{project}/tasks/{task}/messages', [TaskMessageController::class, 'store'])->scopeBindings()->name('projects.tasks.messages.store');
     Route::get('/projects/{project}/tasks/{task}/images/{image}', [TaskMessageController::class, 'image'])->scopeBindings()->name('projects.tasks.images.show');
+    Route::get('/projects/{project}/tasks/{task}/files/{file}', [TaskMessageController::class, 'file'])->scopeBindings()->name('projects.tasks.files.show');
     Route::post('/projects/{project}/tasks/{task}/messages/{message}/answers', [TaskMessageController::class, 'answer'])->scopeBindings()->name('projects.tasks.messages.answer');
     Route::post('/projects/{project}/tasks/{task}/repositories', [TaskRepositoryController::class, 'store'])->scopeBindings()->name('projects.tasks.repositories.store');
     Route::post('/projects/{project}/tasks/{task}/repositories/order', [TaskRepositoryController::class, 'move'])->scopeBindings()->name('projects.tasks.repositories.move');

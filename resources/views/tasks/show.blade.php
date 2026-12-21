@@ -80,6 +80,11 @@
     <x-slot:aside>
         <x-lifna::side-panel id="task-details" title="Task details" drawer width="22rem" class="pilot-details !bg-canvas [&>div:first-child]:bg-surface">
             <x-slot:actions>
+                {{-- On a narrow phone the details cover the conversation, so the way out reads as going back to it (see app.css). --}}
+                <button type="button" data-lifna-drawer-close data-details-back class="-ml-2 hidden min-h-10 items-center gap-1.5 rounded-control px-2 text-sm text-fg-muted hover:bg-subtle hover:text-fg">
+                    <iconify-icon icon="lucide:arrow-left" class="text-base" aria-hidden="true"></iconify-icon>
+                    Conversation
+                </button>
                 <button type="button" data-details-close class="-mr-2 hidden h-8 w-8 items-center justify-center rounded-control text-fg-muted transition-colors hover:bg-subtle hover:text-fg lg:flex">
                     <iconify-icon icon="lucide:x" class="text-base" aria-hidden="true"></iconify-icon>
                     <span class="sr-only">Close task details</span>

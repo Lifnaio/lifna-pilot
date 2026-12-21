@@ -206,7 +206,7 @@ test('adding a GitLab project links it to the Pilot project and scans it', funct
     $this->get(route('projects.repositories.index', $project))->assertSee('project/pathauto_extra')->assertSee('lucide:gitlab', false);
 
     $this->post(route('projects.repositories.store', $project), ['source' => 'gitlab:git.drupalcode.org:77'])
-        ->assertSessionHasErrors(['gitlab_project_id' => 'That repository is already in this project.']);
+        ->assertSessionHasErrors(['gitlab_project_id' => 'That repository is already connected to this team.']);
 });
 
 test('a GitLab project your token cannot push to, or an issue fork, cannot be added', function (int $projectId) {

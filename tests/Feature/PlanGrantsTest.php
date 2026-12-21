@@ -20,7 +20,7 @@ function grantsBillingOn(): void
         'pilot.billing.enabled' => true,
         'pilot.billing.prices' => ['monthly' => 'price_monthly', 'yearly' => 'price_yearly'],
         'pilot.billing.seat_price' => ['monthly' => 15, 'yearly' => 12],
-        'pilot.billing.starter' => ['projects' => 1, 'paid_seats' => 3, 'tasks_per_month' => 25],
+        'pilot.billing.starter' => ['active_repositories' => 3, 'paid_seats' => 3, 'tasks_per_month' => 25],
         'cashier.currency' => 'gbp',
     ]);
 }

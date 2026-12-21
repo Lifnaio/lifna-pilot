@@ -6,12 +6,15 @@ Paid plans are for Lifna-managed Pilot. A self-hosted install leaves `PILOT_BILL
 
 | Plan | Price | Limits |
 | --- | --- | --- |
-| Starter | Free | 1 project, 3 seats (including pending invitations), 25 new tasks a month |
-| Team | £15 a seat a month, or £12 a seat a month paid yearly | None |
+| Starter | Free | 3 active repositories, 3 seats (including pending invitations), 25 new tasks a month |
+| Team | £15 a seat a month, or £12 a seat a month paid yearly | None: unlimited repositories and tasks |
+| Self-hosted | Free and open source | None (`PILOT_BILLING` off) |
 
-Owners, admins and developers are seats. Reviewers and viewers are free and never count against Starter. AI usage is not part of the plan: each team uses its own Anthropic key.
+Owners, admins and developers are seats. Reviewers and viewers are free on every plan and never count against Starter. Workflow building and automated security updates are on every plan, Starter included. AI usage is not part of the plan and carries no markup: each team uses its own AI provider key.
 
-The limits apply to starting new things: projects, paid members and tasks. Work on existing tasks carries on. A team that already has more than Starter allows, for example projects created before billing was turned on, keeps all of it; the billing page explains that only adding more is refused. Tasks a team deleted still count for that month. If a plan ends, the team's data is kept and the Starter limits apply again.
+**Active repository**: a repository connected to the team in Pilot, as listed under Repositories, whatever state its tasks are in. Removing a repository from Pilot frees its place; the repository on GitHub or GitLab is untouched and its finished tasks stay readable. A repository can be connected to a team only once, and every repository on the team counts, whichever internal group holds it. The check and the insert run in one transaction with the team row locked, so two people adding at once can't both take the last place (`Billing::addingRepository`).
+
+The limits apply to starting new things: repositories, paid members and tasks. Work on existing tasks carries on. A team that already has more than Starter allows, for example repositories connected before billing was turned on, keeps all of it; the billing page explains that only adding more is refused. Tasks a team deleted still count for that month. If a plan ends, the team's data is kept and the Starter limits apply again.
 
 A failed payment keeps the Team plan while Stripe retries (`Cashier::keepPastDueSubscriptionsActive()`), and the billing page asks the owner to update their card.
 
@@ -26,7 +29,7 @@ Every change is in the team's audit trail as `platform.free_plan_granted`, `…_
 
 ## How it fits together
 
-- `App\Services\Billing\Billing` holds the plan checks, seat count and the Stripe calls. Services call its `assert…` methods, which throw `PlanLimitReached`. It is never reported as an error: it renders as a "This needs the Team plan" message on the page the person came from, with a link to Billing for owners and "ask an owner" for everyone else. The new project and new task pages show it before the form when the team is already at the limit.
+- `App\Services\Billing\Billing` holds the plan checks, seat count and the Stripe calls. Services call its `assert…` methods, which throw `PlanLimitReached`. It is never reported as an error: it renders as a "This needs the Team plan" message on the page the person came from, with a link to Billing for owners and "ask an owner" for everyone else. The add repository and new task pages show it before the form when the team is already at the limit.
 - The `Organisation` is Cashier's billable model. Stripe's receipts go to the team's first owner.
 - Only owners can open the billing page, start a checkout or open Stripe's customer portal. Card changes, invoices, VAT numbers, switching between monthly and yearly, and cancelling all happen in the portal.
 - Adding, removing or changing the role of a member updates the subscription quantity after the response (`SyncBillingSeats`). Stripe prorates the change on the next invoice.

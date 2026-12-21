@@ -6,6 +6,7 @@
     submit-icon="lucide:send" :error="$composerError" :focus="(bool) $composerError"
     enctype="multipart/form-data" data-chat-composer data-max-images="{{ config('pilot.chat_images.per_message') }}" data-max-bytes="{{ config('pilot.chat_images.max_bytes') }}"
     :data-mention-people="json_encode($mentionPeople)"
+    data-max-files="{{ config('pilot.chat_files.per_message') }}" data-max-file-bytes="{{ config('pilot.chat_files.max_bytes') }}" data-file-extensions="{{ implode(',', config('pilot.chat_files.extensions')) }}"
     class="data-[dragging]:border-accent data-[dragging]:ring-2 data-[dragging]:ring-accent/25">
     {{-- Filled with screenshot previews as they are chosen, so it stays hidden while empty. --}}
     <x-slot:attachments></x-slot:attachments>
@@ -17,6 +18,11 @@
                 <div class="mt-2 flex flex-wrap gap-2 empty:hidden" data-sending-images></div>
             </x-task.message>
         </template>
+        <input type="file" name="files[]" id="chat-files" accept="{{ collect(config('pilot.chat_files.extensions'))->map(fn ($e) => '.'.$e)->implode(',') }}" multiple class="sr-only" data-chat-files>
+        <label for="chat-files" class="inline-flex h-9 w-9 flex-shrink-0 cursor-pointer items-center justify-center rounded-control text-fg-muted transition-colors hover:bg-subtle hover:text-fg sm:h-8 sm:w-8" title="Attach a text file, such as a log">
+            <iconify-icon icon="lucide:paperclip" class="text-base" aria-hidden="true"></iconify-icon>
+            <span class="sr-only">Attach a file</span>
+        </label>
         <input type="file" name="images[]" id="chat-images" accept="image/png,image/jpeg,image/gif,image/webp" multiple class="sr-only" data-chat-images>
         <label for="chat-images" class="inline-flex h-9 w-9 flex-shrink-0 cursor-pointer items-center justify-center rounded-control text-fg-muted transition-colors hover:bg-subtle hover:text-fg sm:h-8 sm:w-8" title="Add a screenshot. You can also paste or drop one here.">
             <iconify-icon icon="lucide:image" class="text-base" aria-hidden="true"></iconify-icon>
@@ -32,14 +38,30 @@
             @include('tasks.partials.add-person')
         @endif
         @if ($canChooseModel)
-            <label for="chat-model" class="sr-only">Model for this task</label>
-            <select id="chat-model" name="chat_model" data-chat-model title="Model for this task"
-                class="h-9 min-w-0 max-w-[11rem] truncate rounded-control border-0 bg-transparent py-0 pl-2 pr-7 text-xs font-medium text-fg-muted transition-colors hover:bg-subtle hover:text-fg focus:outline-none focus:ring-2 focus:ring-accent/25 sm:h-8">
-                <option value="" @selected($task->chat_model === null)>Auto</option>
+            {{-- The designed model menu: each model with what it is for, sent with the next message as before (A50). --}}
+            @php($modelLabel = fn (?string $key) => $key === null ? 'Auto' : \Illuminate\Support\Str::before($chatModels[$key] ?? $key, ' ('))
+            <input type="hidden" name="chat_model" value="{{ $task->chat_model }}" data-chat-model>
+            <x-lifna::dropdown id="chat-model" align="left" width="lg">
+                <x-slot:trigger>
+                    <button type="button" id="chat-model-button" data-lifna-menu-button aria-haspopup="menu" aria-expanded="false" aria-controls="chat-model-menu"
+                        class="flex h-9 min-w-0 max-w-[11rem] items-center gap-1 rounded-control px-2 text-xs font-medium text-fg-muted transition-colors hover:bg-subtle hover:text-fg aria-expanded:bg-subtle sm:h-8">
+                        <span class="sr-only">Model: </span><span class="truncate" data-chat-model-name>{{ $modelLabel($task->chat_model) }}</span>
+                        <iconify-icon icon="lucide:chevron-down" class="flex-shrink-0 text-sm" aria-hidden="true"></iconify-icon>
+                    </button>
+                </x-slot:trigger>
+                <x-slot:header>
+                    <p class="px-2.5 pb-1 pt-1.5 text-xs font-medium text-fg-muted">Model for this task</p>
+                </x-slot:header>
+                <x-lifna::dropdown-item :checked="$task->chat_model === null" data-chat-model-option="" data-label="Auto"
+                    :description="$teamModel ? 'Team default, currently '.\Illuminate\Support\Str::before($teamModel, ' (') : 'Team default'">Auto</x-lifna::dropdown-item>
                 @foreach ($chatModels as $key => $name)
-                    <option value="{{ $key }}" @selected($task->chat_model === $key)>{{ \Illuminate\Support\Str::before($name, ' (') }}</option>
+                    <x-lifna::dropdown-item :checked="$task->chat_model === $key" :data-chat-model-option="$key" :data-label="$modelLabel($key)"
+                        :description="\Illuminate\Support\Str::ucfirst(\Illuminate\Support\Str::between($name, '(', ')'))">{{ $modelLabel($key) }}</x-lifna::dropdown-item>
                 @endforeach
-            </select>
+                <x-slot:footer>
+                    <p class="px-2.5 py-2 text-xs text-fg-muted">Your team's AI policy decides which models appear here.</p>
+                </x-slot:footer>
+            </x-lifna::dropdown>
         @endif
     </x-slot:tools>
     @if ($canStop || $canFixAndPush)

@@ -113,8 +113,10 @@ return [
         // Shown on the billing page; Stripe's prices are what is charged.
         'seat_price' => ['monthly' => 15, 'yearly' => 12],
         // What a team gets on Starter, the free plan. Reviewers and viewers never count as people here.
+        // An active repository is one connected to the team in Pilot (listed under Repositories). Removing it from
+        // Pilot frees its place; its finished tasks stay. Workflow building and security updates are on every plan.
         'starter' => [
-            'projects' => 1,
+            'active_repositories' => 3,
             'paid_seats' => 3,
             'tasks_per_month' => 25,
         ],
@@ -129,6 +131,13 @@ return [
         'per_message' => 4,
         // Longest side Pilot accepts. Anthropic rejects images over 8000 pixels, and decoding a huge image could exhaust memory.
         'max_side' => 8000,
+    ],
+
+    // Text files people attach in the task chat, such as a log or a stack trace. Kept on the screenshot disk.
+    'chat_files' => [
+        'max_bytes' => 200 * 1024,
+        'per_message' => 3,
+        'extensions' => ['txt', 'log', 'md', 'csv', 'json', 'yaml', 'yml', 'xml', 'diff', 'patch', 'sql', 'html', 'css', 'js', 'ts', 'php', 'py'],
     ],
 
     // Lets Pilot regenerate composer.lock with Composer when a change needs it (decision A40). Composer only

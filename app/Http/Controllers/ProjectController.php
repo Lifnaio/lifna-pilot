@@ -44,7 +44,7 @@ class ProjectController extends Controller
 
         return view('projects.create', [
             'organisation' => $organisation,
-            'planLimit' => $this->billing->projectBlockReason($organisation),
+            'planLimit' => null,
         ]);
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ChatFile;
 use App\Models\ChatImage;
 use App\Models\Project;
 use App\Models\Task;
@@ -17,6 +18,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Number;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\HeaderUtils;
@@ -34,7 +36,7 @@ class TaskMessageController extends Controller
         $this->authorize('view', $project);
         $this->authorize('chat', $task);
         $data = $request->validate([
-            'body' => ['required_without_all:images,fix_and_push', 'nullable', 'string', 'max:20000'],
+            'body' => ['required_without_all:images,files,fix_and_push', 'nullable', 'string', 'max:20000'],
             'fix_and_push' => ['nullable', 'boolean'],
             // Which of the task's repositories a Fix with Pilot is for, when it works on several.
             'repository_id' => ['nullable', 'integer'],
@@ -42,13 +44,18 @@ class TaskMessageController extends Controller
             'images' => ['array', 'max:'.config('pilot.chat_images.per_message')],
             // The service checks the bytes; this only stops oversized uploads early.
             'images.*' => ['file', 'max:'.intdiv((int) config('pilot.chat_images.max_bytes'), 1024)],
+            'files' => ['array', 'max:'.config('pilot.chat_files.per_message')],
+            'files.*' => ['file', 'max:'.intdiv((int) config('pilot.chat_files.max_bytes'), 1024)],
         ], [
+            'files.max' => 'Attach up to :max files to one message.',
+            'files.*.max' => 'Each file can be up to '.Number::fileSize((int) config('pilot.chat_files.max_bytes')).'.',
             'body.required_without_all' => 'Write a message or attach a screenshot.',
             'images.max' => 'Attach up to :max screenshots to one message.',
             'images.*.max' => 'Each screenshot can be up to '.Number::fileSize((int) config('pilot.chat_images.max_bytes')).'.',
         ]);
         $body = (string) ($data['body'] ?? '');
         $images = $request->file('images', []);
+        $files = $request->file('files', []);
         // Errors go back to the message box: shown at the top of a long chat, they looked like the button did nothing.
         $toComposer = fn (string $error) => redirect()->to(route('projects.tasks.show', [$project, $task]).'#composer')
             ->withInput()->with('composer_error', $error);
@@ -58,7 +65,7 @@ class TaskMessageController extends Controller
                 $this->tasks->chooseModel($task, $request->user(), $data['chat_model'] ?? null);
             }
 
-            if ($images === []) {
+            if ($images === [] && $files === []) {
                 $mentioned = $this->mentions->post($task, $request->user(), $body);
                 if ($mentioned !== null) {
                     return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest')
@@ -66,10 +73,10 @@ class TaskMessageController extends Controller
                 }
             } elseif ($this->mentions->mentioned($task, $body)->reject(fn ($person) => $person->is($request->user()))->isNotEmpty()) {
                 // Notes are for people and screenshots are for the agent, so a message can't be both.
-                return $toComposer('Notes to teammates can\'t carry screenshots yet. Send the screenshot to the agent without the @mention, or the note without the screenshot.');
+                return $toComposer('Notes to teammates can\'t carry screenshots or files yet. Send the attachment to the agent without the @mention, or the note without the attachment.');
             }
 
-            $this->tasks->sendMessage($task, $request->user(), $body, (bool) ($data['fix_and_push'] ?? false), $images, isset($data['repository_id']) ? (int) $data['repository_id'] : null);
+            $this->tasks->sendMessage($task, $request->user(), $body, (bool) ($data['fix_and_push'] ?? false), $images, isset($data['repository_id']) ? (int) $data['repository_id'] : null, $files);
         } catch (InvalidArgumentException $e) {
             return $toComposer($e->getMessage());
         }
@@ -110,6 +117,22 @@ class TaskMessageController extends Controller
         $this->pullRequests->postpone($task);
 
         return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest');
+    }
+
+    /** Serves a text file from the chat to members of the task's team as a download, never shown in the page. */
+    public function file(Project $project, Task $task, ChatFile $file): Response
+    {
+        $this->authorize('view', $project);
+        $text = $file->contents();
+        abort_if($text === null, 404);
+
+        return response($text, 200, [
+            'Content-Type' => 'text/plain; charset=utf-8',
+            'Content-Disposition' => HeaderUtils::makeDisposition(HeaderUtils::DISPOSITION_ATTACHMENT, $file->filename, preg_replace('/[^A-Za-z0-9._-]/', '_', Str::ascii($file->filename)) ?: 'attachment.txt'),
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+            'Cache-Control' => 'private, max-age=3600',
+        ]);
     }
 
     /** Serves a screenshot from the chat to members of the task's team, never from a public URL. */

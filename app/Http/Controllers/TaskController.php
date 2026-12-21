@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreTaskRequest;
+use App\Models\AiCredential;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\TaskMessage;
@@ -20,6 +21,7 @@ use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PlanReviewers;
 use App\Services\Tasks\PlanService;
 use App\Services\Tasks\PullRequestSync;
+use App\Services\Tasks\TaskActivity;
 use App\Services\Tasks\TaskAttention;
 use App\Services\Tasks\TaskCollaborators;
 use App\Services\Tasks\TaskLifecycle;
@@ -111,6 +113,8 @@ class TaskController extends Controller
             // Changing the model changes what the task costs, so it stays with people who can start tasks.
             'canChooseModel' => $data['canStartTasks'] && count(config('pilot.ai.chat_models')) > 1,
             'chatModels' => config('pilot.ai.chat_models'),
+            // What Auto means today: the team's own choice in AI settings, named in the model menu.
+            'teamModel' => config('pilot.ai.chat_models')[$project->organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->first()?->chatModel() ?? array_key_first(config('pilot.ai.chat_models'))] ?? null,
         ]);
     }
 
@@ -200,7 +204,7 @@ class TaskController extends Controller
         $task->refresh();
         $this->overnight->pollTask($task);
 
-        $messages = $task->messages()->with('user:id,name,github_user_id', 'images', 'helperRuns')->get();
+        $messages = $task->messages()->with('user:id,name,github_user_id', 'images', 'files', 'helperRuns')->get();
         $notes = $task->notes()->with('author:id,name,github_user_id')->get();
 
         $task->load('creator:id,name,github_user_id', 'repository', 'repositories', 'latestMessage', 'workflowVersion.workflow:id,name', 'planReviewer:id,name', 'tester:id,name');
@@ -231,6 +235,7 @@ class TaskController extends Controller
             'canShare' => $this->collaborators->canShare($task, $request->user()),
             'messages' => $messages,
             'notes' => $notes,
+            'activity' => app(TaskActivity::class)->for($task, $request->user()),
             'noteNames' => User::whereIn('id', $notes->pluck('mentioned_user_ids')->flatten()->unique())->pluck('name', 'id')->all(),
             'pending' => $messages->contains(fn ($m) => $m->isPending()),
             'openQuestions' => $messages->last()?->hasOpenQuestions($messages) ? $messages->last() : null,

@@ -51,7 +51,14 @@
                     </label>
                 @endforeach
             </fieldset>
-            <p class="text-xs text-fg-muted">They're emailed and see the task under Needs you.</p>
+            <div class="space-y-2 pt-1">
+                {{-- Sent when the box is unticked; a ticked box comes after it and wins. --}}
+                <input type="hidden" name="email" value="0">
+                <x-lifna::checkbox id="testing-email" name="email" value="1" checked label="Also email the tester" description="They always see it under Needs you in Pilot." />
+                @if (($canMoveToUat ?? false) && ($canApprove ?? false))
+                    <x-lifna::checkbox id="testing-uat" name="move_to_uat" value="1" checked :label="'Move '.$task->external_id.' to UAT in Jira'" description="Suggested for this step. Pilot's own state doesn't depend on it." data-testing-uat />
+                @endif
+            </div>
             <div class="flex flex-wrap gap-2"><x-lifna::button size="sm" icon="lucide:send" class="max-sm:h-10">Ask to test</x-lifna::button><x-lifna::button type="button" size="sm" variant="ghost" class="max-sm:h-10" data-testing-cancel>Cancel</x-lifna::button></div>
         </form>
         <x-slot:actions>

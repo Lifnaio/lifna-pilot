@@ -16,6 +16,7 @@ import { initConfirm } from './confirm';
 import { initCopy } from './copy';
 import { initDashboardLayout } from './dashboard-layout';
 import { initWorkflowBuilder } from './workflow-builder';
+import { initStartTask } from './start-task';
 
 // Icons are bundled so browsers never call the public Iconify API: self-hosted
 // installs must not make outbound requests the operator didn't configure.
@@ -38,3 +39,4 @@ initFormErrors();
 initLazyFragments();
 initDashboardLayout();
 initWorkflowBuilder();
+initStartTask();

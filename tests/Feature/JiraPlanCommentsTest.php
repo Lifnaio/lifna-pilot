@@ -20,6 +20,7 @@ use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 
 /** A team with a Jira site, a linked SHOP project and a task picked up from SHOP-12 by Sam. */
 function planCommentsTeam(array $link = [], bool $uatBeforeMerge = true, bool $uat = true): array
@@ -499,4 +500,27 @@ test('an approved plan is posted to Jira formatted, not as raw markdown', functi
     $body = Http::recorded(fn (Request $request) => str_ends_with($request->url(), '/comment'))->first()[0]->data()['body'];
     expect(json_encode($body))->not->toContain('**')
         ->and(collect($body['content'])->pluck('type')->all())->toBe(['paragraph', 'paragraph', 'bulletList']);
+});
+
+test('handing testing to someone can move the ticket to UAT in the same step, and can skip the email', function () {
+    Notification::fake();
+    [$user, $organisation, $project, $task] = planCommentsTeam(['comment_test_steps' => true, 'status_moves' => ['uat' => '10003']]);
+    approvedPlan($task);
+    $task->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7', 'checks_state' => Task::CHECKS_PASSING, 'checks_sha' => str_repeat('a', 40)]);
+    $tester = User::factory()->create(['name' => 'Priya Tester']);
+    $organisation->members()->attach($tester->id, ['role' => OrganisationRole::Developer, 'approves_plans' => true]);
+    $organisation->members()->updateExistingPivot($user->id, ['approves_plans' => true]);
+    fakeUatTicket();
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Also email the tester')
+        ->assertSee('Move SHOP-12 to UAT in Jira');
+
+    $this->post(route('projects.tasks.testing.store', [$project, $task]), ['tester_id' => $tester->id, 'email' => '0', 'move_to_uat' => '1'])
+        ->assertSessionHas('status', 'Priya Tester has been asked to test it. They\'ll see it under Needs you. The ticket is on its way to UAT: the Jira updates line shows how it went.');
+
+    expect(uatMovesSent())->toBe(1)
+        ->and(AuditEvent::where('action', 'jira.uat_requested')->sole()->actor_id)->toBe($user->id)
+        ->and(AuditEvent::where('action', 'task.testing_requested')->sole()->metadata)->toMatchArray(['email' => false]);
+    Notification::assertNothingSent();
 });

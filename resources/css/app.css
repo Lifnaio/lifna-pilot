@@ -57,6 +57,19 @@ html[data-keyboard] .pilot-workspace-main .sticky {
     #task-details[data-lifna-drawer] {
         width: 100vw;
     }
+
+    /* "Conversation" on the left replaces the close button, as in the approved phone design; the title moves right. */
+    #task-details > div:first-child > div {
+        order: -1;
+    }
+
+    #task-details [data-details-back] {
+        display: inline-flex;
+    }
+
+    #task-details > div:first-child [data-lifna-drawer-close]:not([data-details-back]) {
+        display: none;
+    }
 }
 
 /* Markdown the agent, GitHub or Jira wrote, set in the page's own type. One place, so plans, messages
@@ -105,5 +118,10 @@ html:not([data-js]) [data-testing-delegate] { display: none; }
 /* With the picker closed and nothing else in the card body, the body's divider and padding go too. */
 html[data-js] [data-decision] > div:has(> [data-testing-picker]:only-child:not([data-open])) { display: none; }
 /* Fix and push is a third action on phones: the model menu keeps a readable width and the actions take their own row. */
-form[data-chat-composer] [data-chat-model] { min-width: 4.75rem; }
+form[data-chat-composer] #chat-model-button { min-width: 4.75rem; }
 form[data-chat-composer]:has([data-fix-and-push]) [data-lifna-composer-bar] { flex-wrap: wrap; }
+
+/* New task: the chips under the repository field already list the choice, so the combobox's own summary is kept for screen readers only. */
+[data-start-repositories] [data-combobox-summary] {
+    @apply sr-only;
+}

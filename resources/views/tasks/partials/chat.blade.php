@@ -34,9 +34,13 @@
     </x-task.message>
 
     @php($pendingNotes = $notes ?? collect())
+    @php($pendingActivity = collect($activity ?? []))
     @foreach ($messages as $message)
         @while ($pendingNotes->isNotEmpty() && $pendingNotes->first()->created_at->lte($message->created_at))
             @include('tasks.partials.note', ['note' => $pendingNotes->shift()])
+        @endwhile
+        @while ($pendingActivity->isNotEmpty() && $pendingActivity->first()['at']->lte($message->created_at))
+            @include('tasks.partials.activity-line', ['line' => $pendingActivity->shift()])
         @endwhile
         @if ($message->isFromGitHub())
             {{-- Pull request activity from GitHub folds to a line; the newest one, and a conflict that needs someone, stay open. --}}
@@ -69,6 +73,15 @@
                 @if (filled($message->body))
                     <div class="whitespace-pre-line break-words">{{ $message->body }}</div>
                 @endif
+                @if ($message->files->isNotEmpty())
+                    <div class="mt-1.5 flex flex-wrap gap-1.5" data-message-files>
+                        @foreach ($message->files as $file)
+                            <a href="{{ route('projects.tasks.files.show', [$project, $task, $file]) }}" class="inline-flex h-7 max-w-full items-center gap-1.5 rounded-control border border-line bg-surface px-2 font-mono text-xs text-fg-muted hover:border-line-strong hover:text-fg" download>
+                                <iconify-icon icon="lucide:paperclip" class="flex-shrink-0 text-xs" aria-hidden="true"></iconify-icon><span class="truncate">{{ $file->filename }}</span><span class="sr-only">, download</span>
+                            </a>
+                        @endforeach
+                    </div>
+                @endif
                 @if ($message->images->isNotEmpty())
                     <div class="mt-2 flex flex-wrap gap-2" data-chat-images-shown>
                         @foreach ($message->images as $image)
@@ -82,7 +95,9 @@
             </x-task.message>
         @else
             <x-task.message author="Lifna Pilot" pilot :time="$ago($message->created_at)" :id="$loop->last ? 'latest' : null" class="scroll-mt-4">
-                @if ($message->isPending())
+                @if ($message->isPending() && $task->status === \App\Models\Task::STATUS_IMPLEMENTING && ! str_starts_with((string) $message->external_id, ConflictResolver::PROGRESS_MARKER))
+                    @include('tasks.partials.building')
+                @elseif ($message->isPending())
                     <p class="inline-flex items-center gap-2 text-fg-muted" role="status" data-agent-working>
                         <iconify-icon icon="lucide:loader-circle" class="text-base text-accent motion-safe:animate-spin" aria-hidden="true"></iconify-icon> {{ match (true) {
                             str_starts_with((string) $message->external_id, ConflictResolver::PROGRESS_MARKER) => 'Resolving the merge conflicts…',
@@ -150,6 +165,9 @@
     @endforeach
     @foreach ($pendingNotes as $note)
         @include('tasks.partials.note')
+    @endforeach
+    @foreach ($pendingActivity as $line)
+        @include('tasks.partials.activity-line')
     @endforeach
     @if (isset($repositoryRows) && ! $pending && $task->status === \App\Models\Task::STATUS_PR_OPEN && $task->hasFailingChecks())
         @include('tasks.partials.check-failing')

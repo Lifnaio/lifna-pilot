@@ -19,6 +19,32 @@
             @if ($task->external_url)
                 <dd class="mt-1 text-xs text-fg-muted">The ticket keeps its own state. Pilot only suggests updates.</dd>
             @endif
+            @if ($ticketDestinations['options'] !== [])
+                @php($onlyChoice = count($ticketDestinations['options']) === 1 ? array_key_first($ticketDestinations['options']) : null)
+                <dd class="mt-3">
+                    <form method="POST" action="{{ route('projects.tasks.ticket', [$project, $task]) }}" class="space-y-2" data-create-ticket>
+                        @csrf
+                        @if ($onlyChoice)
+                            <input type="hidden" name="destination" value="{{ $onlyChoice }}">
+                        @else
+                            <label for="ticket-destination" class="sr-only">Where to create the ticket</label>
+                            <x-lifna::select id="ticket-destination" name="destination" required>
+                                @foreach ($ticketDestinations['options'] as $value => $label)
+                                    <option value="{{ $value }}">{{ $label }}</option>
+                                @endforeach
+                            </x-lifna::select>
+                        @endif
+                        <x-lifna::button type="submit" size="sm" variant="secondary" icon="lucide:ticket-plus">{{ $onlyChoice ? 'Create '.$ticketDestinations['options'][$onlyChoice] : 'Create ticket' }}</x-lifna::button>
+                        @error('ticket')
+                            <p class="text-xs text-danger-fg" role="alert">{{ $message }}</p>
+                        @else
+                            <p class="text-xs text-fg-muted">Tracks this task with the rest of your tickets. Pilot copies the title and description across, then keeps the ticket up to date as it would for one you picked up.</p>
+                        @enderror
+                    </form>
+                </dd>
+            @elseif ($ticketDestinations['link_jira'])
+                <dd class="mt-2 text-xs text-fg-muted"><a href="{{ route('settings.jira') }}" class="font-medium text-accent-fg hover:underline">Link your Atlassian account</a> to create a Jira ticket for this task.</dd>
+            @endif
         </div>
         @if ($ticketSuggestions->isNotEmpty())
             <div class="border-t border-line pt-3" data-ticket-suggestions-count="{{ $ticketSuggestions->count() }}">

@@ -28,6 +28,7 @@ use App\Services\Tasks\TaskProgress;
 use App\Services\Tasks\TaskRepositories;
 use App\Services\Tasks\TaskService;
 use App\Services\Tasks\TaskTesting;
+use App\Services\Tasks\TicketCreator;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -50,6 +51,7 @@ class TaskController extends Controller
         private readonly JiraTicketStatus $tickets,
         private readonly TaskAttention $attention,
         private readonly TaskLifecycle $lifecycle,
+        private readonly TicketCreator $ticketCreator,
     ) {}
 
     public function create(Request $request, Project $project): View|RedirectResponse
@@ -102,6 +104,7 @@ class TaskController extends Controller
             'canMoveToUat' => $this->jira->canMoveToUat($task),
             'collaborators' => $this->collaborators->current($task),
             'canArchive' => $request->user()->can('archive', $task),
+            'ticketDestinations' => $request->user()->can('createTask', $project) ? $this->ticketCreator->destinations($task, $request->user()) : ['options' => [], 'link_jira' => false],
             'shareCandidates' => $candidates = $canShare ? $this->collaborators->candidates($task) : collect(),
             'restrictedCandidates' => $candidates->reject(fn ($person) => $this->collaborators->canOpen($task, $person))->pluck('id'),
             'mentionPeople' => $this->mentionPeople($request, $task, $canShare),

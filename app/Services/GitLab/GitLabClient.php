@@ -257,6 +257,19 @@ class GitLabClient
         return [...$this->issueSummary($issue), 'body' => (string) ($issue['description'] ?? ''), 'state' => (string) ($issue['state'] ?? 'opened')];
     }
 
+    /** @return array{number: int, url: string} */
+    public function createIssue(GitLabConnection $connection, int $projectId, string $title, string $description): array
+    {
+        $response = $this->for($connection)->post("/projects/{$projectId}/issues", ['title' => $title, 'description' => $description]);
+
+        // A redirect means the host blocks this call; it must fail rather than read as success.
+        if (! $response->successful()) {
+            throw new RequestException($response);
+        }
+
+        return ['number' => (int) $response->json('iid'), 'url' => (string) $response->json('web_url')];
+    }
+
     /** The commit a branch points at, or null when the branch doesn't exist. */
     public function branchHead(GitLabConnection $connection, int $projectId, string $branch): ?string
     {

@@ -686,6 +686,14 @@ class GitHubApp
         $this->repo($installationId)->post("/repos/{$fullName}/issues/{$number}/comments", ['body' => $body])->throw();
     }
 
+    /** @return array{number: int, url: string} */
+    public function createIssue(int $installationId, string $fullName, string $title, string $body): array
+    {
+        $response = $this->repo($installationId)->post("/repos/{$fullName}/issues", ['title' => $title, 'body' => $body])->throw();
+
+        return ['number' => (int) $response->json('number'), 'url' => (string) $response->json('html_url')];
+    }
+
     /** @return array{number: int, url: string, draft: bool} */
     public function openPullRequest(int $installationId, string $fullName, string $head, string $base, string $title, string $body, bool $draft = true): array
     {

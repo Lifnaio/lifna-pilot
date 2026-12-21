@@ -25,6 +25,14 @@ html[data-keyboard] .pilot-workspace-main .sticky {
     position: static;
 }
 
+/* On a short phone screen (an SE, or landscape) pinned plan and decision actions plus the composer would leave
+   only a sliver of conversation. There they scroll with the card instead, still above the composer and never under it. */
+@media (max-width: 40em) and (max-height: 700px) {
+    .pilot-workspace-main .sticky.bottom-0 {
+        position: static;
+    }
+}
+
 @media (min-width: 64em) {
     /* The details column scrolls inside itself beside the conversation, so the page never scrolls under the header. */
     .pilot-workspace .pilot-details {

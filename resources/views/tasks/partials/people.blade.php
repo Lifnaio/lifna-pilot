@@ -6,7 +6,7 @@
 @endphp
 {{-- Who is on the task and in what role, as designed. People are added from the composer's add-person button, a plan
      reviewer from the plan card. --}}
-<x-task.details-card title="People" id="task-people" data-task-people>
+<x-task.details-card title="People" id="task-people" data-task-people collapsible :open="false" :summary="trans_choice('{1} :count person|[2,*] :count people', max(1, $everyone->count()))">
     <ul class="space-y-2 px-3.5 py-3">
         <li class="flex items-center gap-2.5 text-sm">
             <x-avatar :user="$task->isWaitingForPickup() ? null : $task->creator" class="h-6 w-6 rounded-full bg-subtle text-2xs font-medium text-fg-muted" aria-hidden="true" />

@@ -13,22 +13,16 @@
     @include('tasks.partials.live-site')
     @if ($canSeeSpend)
         @php($spend = $task->spendByStage())
-        <section class="overflow-hidden rounded-card border border-line bg-surface shadow-surface">
-            <details class="group/spend" data-task-spend-card>
-                <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3.5 text-sm [&::-webkit-details-marker]:hidden">
-                    <span class="flex-1 font-semibold text-fg">AI spend</span>
-                    <span class="font-mono tabular-nums text-fg">~{{ \App\Services\Reports\AiCurrency::format($task->estimatedCost()) }}</span>
-                    <iconify-icon icon="lucide:chevron-right" class="text-sm text-fg-muted transition-transform group-open/spend:rotate-90" aria-hidden="true"></iconify-icon>
-                </summary>
-                <dl class="space-y-3 border-t border-line px-3.5 py-3 text-sm" data-task-spend>
-                    <div class="flex items-baseline justify-between gap-2"><dt class="text-xs text-fg-muted">So far</dt><dd class="font-mono font-medium tabular-nums text-fg">~{{ \App\Services\Reports\AiCurrency::format($task->estimatedCost()) }}</dd></div>
+        <x-task.details-card title="AI spend" data-task-spend-card collapsible :open="false" :summary="'~'.\App\Services\Reports\AiCurrency::estimate($task->estimatedCost())">
+                <dl class="space-y-3 px-3.5 py-3 text-sm" data-task-spend>
+                    <div class="flex items-baseline justify-between gap-2"><dt class="text-xs text-fg-muted">So far</dt><dd class="font-mono font-medium tabular-nums text-fg">~{{ \App\Services\Reports\AiCurrency::estimate($task->estimatedCost()) }}</dd></div>
                     @foreach ($spend['stages'] as $stage)
                         <div class="flex items-baseline justify-between gap-2">
                             <dt class="min-w-0">
                                 <span class="block text-fg">{{ $stage['label'] }}</span>
                                 <span class="block text-xs text-fg-muted">{{ trans_choice('{1} :count call|[2,*] :count calls', $stage['calls']) }} · {{ number_format($stage['tokens']) }} tokens</span>
                             </dt>
-                            <dd class="font-mono tabular-nums text-fg">~{{ \App\Services\Reports\AiCurrency::format($stage['cost']) }}</dd>
+                            <dd class="font-mono tabular-nums text-fg">~{{ \App\Services\Reports\AiCurrency::estimate($stage['cost']) }}</dd>
                         </div>
                     @endforeach
                     @php($helpers = $task->helperRuns()->get())
@@ -41,8 +35,7 @@
                         <p class="text-xs text-fg-muted">No AI calls yet.</p>
                     @endif
                 </dl>
-            </details>
-        </section>
+        </x-task.details-card>
     @endif
     @if ($canArchive && ! $task->isArchived() && $task->awaitsTestingAfterMerge())
         <p class="px-1 text-xs text-fg-muted" data-archive-blocked>This task can be archived once testing passes after merging, as its workflow requires.</p>

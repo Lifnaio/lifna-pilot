@@ -5,7 +5,8 @@
     $pullRequestName = ($task->repository?->isGitLab() ? 'merge request !' : 'pull request #').$task->pull_request_number;
 @endphp
 @if ($preview['state'] !== PreviewFinder::NOT_LINKED && ! $task->isTriage())
-    <x-task.details-card title="Preview" data-preview-state="{{ $preview['state'] }}">
+    <x-task.details-card title="Preview" data-preview-state="{{ $preview['state'] }}" collapsible :open="false"
+        :summary="match ($preview['state']) { PreviewFinder::FOUND => 'Ready to open', PreviewFinder::WAITING => 'Not deployed yet', PreviewFinder::NOT_FOUND => 'No preview found', PreviewFinder::UNAVAILABLE => 'Hosting not answering', PreviewFinder::NOT_CONNECTED => 'Hosting not connected', default => null }">
         <div class="px-3.5 py-2.5 text-sm">
         <p class="mb-2 text-xs text-fg-muted">{{ $preview['site'] && $preview['site'] !== $preview['provider'] ? 'On '.$preview['provider'].' · '.$preview['site'] : 'On '.$preview['provider'] }}</p>
         @if ($preview['state'] === PreviewFinder::FOUND)

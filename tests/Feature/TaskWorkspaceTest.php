@@ -152,7 +152,8 @@ test('a task starts from a repository, not a project, and can name other reposit
         ->and($task->spansRepositories())->toBeTrue()
         ->and(AuditEvent::query()->where('action', 'task.repository_added')->count())->toBe(1);
 
-    $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee('acme/api');
+    // On a phone the details close back to the conversation.
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee('acme/api')->assertSee('data-details-back', false);
 });
 
 test('the new task form picks repositories as chips and shows what each repository\'s workflow asks for', function () {

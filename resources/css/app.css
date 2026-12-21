@@ -57,6 +57,19 @@ html[data-keyboard] .pilot-workspace-main .sticky {
     #task-details[data-lifna-drawer] {
         width: 100vw;
     }
+
+    /* "Conversation" on the left replaces the close button, as in the approved phone design; the title moves right. */
+    #task-details > div:first-child > div {
+        order: -1;
+    }
+
+    #task-details [data-details-back] {
+        display: inline-flex;
+    }
+
+    #task-details > div:first-child [data-lifna-drawer-close]:not([data-details-back]) {
+        display: none;
+    }
 }
 
 /* Markdown the agent, GitHub or Jira wrote, set in the page's own type. One place, so plans, messages

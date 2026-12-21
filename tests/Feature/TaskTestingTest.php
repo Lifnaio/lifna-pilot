@@ -258,3 +258,17 @@ test('a merge after a pass on the latest commit finishes the task as usual', fun
     expect($task->fresh()->archived_at)->not->toBeNull()
         ->and($task->fresh()->merged_before_testing_at)->toBeNull();
 });
+
+test('merge conflicts on the head commit block merging and need someone, until the head moves on', function () {
+    [$owner, $project, $task] = uatTask('uat-before', ['pull_request_reviews' => ['sam' => ['state' => Task::REVIEW_APPROVED, 'at' => null]]]);
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'external_id' => 'conflicts:'.str_repeat('a', 40).':'.str_repeat('f', 40), 'body' => 'Pull request #7 has merge conflicts.']);
+
+    expect(app(MergeReadiness::class)->of($task->fresh()))->toBe(MergeReadiness::CONFLICTS)
+        ->and(app(TaskAttention::class)->of($task->fresh())['reason'])->toBe('conflicts')
+        ->and($task->fresh()->statusLabel())->toBe('Merge conflicts')
+        ->and(collect(app(TaskProgress::class)->steps($task->fresh()))->firstWhere('key', 'pull_request')['state'])->toBe(TaskProgress::FAILED);
+
+    // Resolved on GitHub: a new head commit, so the notice no longer describes the pull request.
+    $task->update(['checks_sha' => str_repeat('9', 40)]);
+    expect(app(MergeReadiness::class)->of($task->fresh()))->toBe(MergeReadiness::NEEDS_TESTING);
+});

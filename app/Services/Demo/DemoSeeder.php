@@ -183,6 +183,8 @@ class DemoSeeder
 
         // A new account sees the first-run overview of its own personal team.
         $organisations->create($this->users['alex'], 'Alex Kim', personal: true);
+        // A team owner who has just created a team: no repositories, AI provider or members yet.
+        $organisations->create($this->users['blake'], 'Northfield Agency');
 
         app(InvitationService::class)->invite($this->team, $this->users['chris'], DemoWorld::email(DemoWorld::INVITED['email']), OrganisationRole::from(DemoWorld::INVITED['role']));
     }
@@ -235,6 +237,13 @@ class DemoSeeder
             $settings = $bugFixes->latestVersion()->firstOrFail()->settings()->toArray();
             $service->saveDraft($bugFixes, $this->users['morgan'], WorkflowSettings::fromArray([...$settings, 'code_review' => [...($settings['code_review'] ?? []), 'check_fix_limit' => 2]]));
         }
+
+        // A custom workflow where people answer reviews and resolve conflicts themselves, so those states wait on a person.
+        $custom = $service->create($this->team, $chris, 'Client sites');
+        $settings = $custom->latestVersion()->firstOrFail()->settings()->toArray();
+        $service->update($custom, $chris, 'Client sites', WorkflowSettings::fromArray([...$settings,
+            'code_review' => [...($settings['code_review'] ?? []), 'answer_reviews' => false, 'resolve_conflicts' => false]]));
+        $this->workflows['custom'] = $custom->fresh();
 
         $service->defaultFor($this->otherTeam);
     }
@@ -327,6 +336,8 @@ class DemoSeeder
             ['dependencies', 4, 'Testing after merge: Laravel dependency updates', 'The dependency maintenance workflow tests after merging, so the merged task stays open until someone records a pass.', 'Chris or Priya', 15],
             ['uat_failed', 5, 'Testing failed: lifna-ui table sorting', 'Priya failed the test with a note, and the task went back to Pilot to fix.', 'Chris', 15],
             ['retest', 6, 'Retest needed: lifna-ui empty states', 'Priya passed the test, then Pilot pushed another commit, so the pass no longer counts and testing is offered again.', 'Chris or Priya', 15],
+            ['conflict', 7, 'Merge conflicts: lifna-pilot audit log filters', 'The custom Client sites workflow leaves conflicts to people. Resolve them on the simulated GitHub page, or ask Pilot to.', 'Chris', 15],
+            ['changes', 8, 'Changes requested in code review: lifna-pilot export button', 'Sam asked for changes on the pull request. The Client sites workflow waits for a person rather than answering reviews automatically.', 'Chris', 15],
             ['journey', 12, 'The main journey: PIL-431 UAT results', 'Across lifna-pilot and lifna-ui, plan version 2 waiting for approval. Approve it and follow the whole journey live.', 'Chris'],
         ];
 
@@ -572,6 +583,37 @@ class DemoSeeder
         app(TaskService::class)->sendMessage($task->fresh(), $this->users['chris'], 'Use "Nothing here yet" as the heading on the members table, then push it.', fixAndPush: true);
 
         return $task;
+    }
+
+    private function scenarioConflict(): Task
+    {
+        $task = $this->clientSitesTask('Filter the audit log by person', "Let admins filter the audit log by the person who acted, alongside the existing date and action filters.\n\nAcceptance criteria\n1. The person filter lists team members.\n2. Filters combine.");
+        DemoClock::later(90);
+        // Someone merged a change to the same files on main, so GitHub reports conflicts the next time Pilot looks.
+        app(DemoGitHubApp::class)->changePullRequest($task->repository->full_name, $task->pull_request_number, fn (array $pr) => [...$pr, 'conflicted' => true]);
+        app(PullRequestSync::class)->refresh($task->fresh());
+
+        return $task;
+    }
+
+    private function scenarioChanges(): Task
+    {
+        $task = $this->clientSitesTask('Move the export button into the toolbar', "The export button sits below the table where people miss it. Move it into the table toolbar beside the filters.\n\nAcceptance criteria\n1. Export is in the toolbar.\n2. It keeps its keyboard shortcut.");
+        DemoClock::later(60);
+        $this->review($task->fresh(), 'sam', 'request_changes', 'Please keep a text label on the button. An icon on its own is too easy to miss.');
+
+        return $task;
+    }
+
+    private function clientSitesTask(string $title, string $description): Task
+    {
+        $task = app(TaskService::class)->create($this->projects['Lifnaio'], $this->users['chris'], $title, $description,
+            $this->repositories['Lifnaio/lifna-pilot'], workflow: $this->workflows['custom'] ?? null);
+        $this->approveLatest($task, 'chris');
+        DemoClock::later(30);
+        $this->markReady($task->fresh());
+
+        return $task->fresh();
     }
 
     /** A lifna-ui task under the UAT-before-merge workflow, built and handed to Priya to test. */

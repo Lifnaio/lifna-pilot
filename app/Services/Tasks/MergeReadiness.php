@@ -3,6 +3,7 @@
 namespace App\Services\Tasks;
 
 use App\Models\Task;
+use App\Models\TaskMessage;
 use App\Models\TaskTestRun;
 use App\Services\Workflows\WorkflowService;
 
@@ -21,6 +22,8 @@ class MergeReadiness
     public const CHECKS = 'checks';
 
     public const CHANGES = 'changes';
+
+    public const CONFLICTS = 'conflicts';
 
     public const TESTING = 'testing';
 
@@ -41,6 +44,10 @@ class MergeReadiness
             return self::CHECKS;
         }
 
+        if ($this->hasOpenConflicts($task)) {
+            return self::CONFLICTS;
+        }
+
         $review = $task->reviewState();
         if ($review === Task::REVIEW_CHANGES_REQUESTED) {
             return self::CHANGES;
@@ -51,6 +58,27 @@ class MergeReadiness
         }
 
         return $review === Task::REVIEW_APPROVED ? self::READY : self::REVIEW;
+    }
+
+    /**
+     * Conflicts GitHub reported on the commit now at the head of the pull request, and not resolved by Pilot since.
+     * Resolving them on GitHub adds a commit, which moves the head on, so the notice stops counting by itself.
+     */
+    public function hasOpenConflicts(Task $task): bool
+    {
+        $notice = $task->messages()->where('external_id', 'like', 'conflicts:%')->reorder('id', 'desc')->first(['id', 'external_id']);
+        if (! $notice) {
+            return false;
+        }
+
+        $head = strtok(substr((string) $notice->external_id, strlen('conflicts:')), ':#');
+        $current = $task->legs()->pluck('checks_sha')->filter()->all();
+        if (! in_array($head, $current, true)) {
+            return false;
+        }
+
+        return ! $task->messages()->where('id', '>', $notice->id)->where('status', TaskMessage::STATUS_COMPLETE)
+            ->where('external_id', 'like', ConflictResolver::PROGRESS_MARKER.'%')->exists();
     }
 
     /** Whether the task's workflow wants testing to pass before anyone merges. */

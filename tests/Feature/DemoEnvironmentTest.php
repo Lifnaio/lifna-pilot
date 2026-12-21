@@ -25,6 +25,7 @@ use App\Services\GitLab\GitLabClient;
 use App\Services\Jira\JiraClient;
 use App\Services\Repositories\RepositoryAccess;
 use App\Services\Tasks\AgentReplier;
+use App\Services\Tasks\MergeReadiness;
 use App\Services\Tasks\PlanImplementer;
 use App\Services\Tasks\PlanService;
 use App\Services\Tasks\TaskService;
@@ -201,7 +202,7 @@ it('seeds every scenario on the first deployment and keeps the data on the next'
     seedDemo();
 
     $scenarios = collect(app(DemoStore::class)->get('scenarios'));
-    expect($scenarios)->toHaveCount(19)
+    expect($scenarios)->toHaveCount(21)
         ->and(User::query()->count())->toBe(count(DemoWorld::people()))
         ->and(User::query()->get()->every(fn (User $user) => DemoMode::isDemoEmail($user->email)))->toBeTrue();
 
@@ -222,7 +223,11 @@ it('seeds every scenario on the first deployment and keeps the data on the next'
         ->and(demoTask('dependencies')->awaitsTestingAfterMerge())->toBeTrue()
         ->and(demoTask('uat_failed')->testRuns()->first()->status)->toBe(TaskTestRun::STATUS_FAILED)
         ->and(demoTask('retest')->testing_passed_at)->not->toBeNull()
-        ->and(app(TaskTesting::class)->readiness(demoTask('retest')))->toBe('before_merge');
+        ->and(app(TaskTesting::class)->readiness(demoTask('retest')))->toBe('before_merge')
+        ->and(app(MergeReadiness::class)->of(demoTask('side_panel')))->toBe(MergeReadiness::READY)
+        ->and(app(MergeReadiness::class)->of(demoTask('conflict')))->toBe(MergeReadiness::CONFLICTS)
+        ->and(app(MergeReadiness::class)->of(demoTask('changes')))->toBe(MergeReadiness::CHANGES)
+        ->and(demoTask('done')->archived_at)->not->toBeNull();
 
     // Simulated replies report tokens, so usage and spend have something to show, and the page says they are simulated.
     expect((int) TaskMessage::query()->sum('input_tokens'))->toBeGreaterThan(100_000)

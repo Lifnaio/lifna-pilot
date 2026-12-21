@@ -68,6 +68,7 @@ class TaskAttention
                 MergeReadiness::CHECKS => $this->state(self::IN_REVIEW, 'checks', 'Checks failing', 'lucide:circle-x'),
                 MergeReadiness::READY => [...$this->state(self::NEEDS_YOU, 'merge', 'Approved, ready to merge', 'lucide:git-merge'),
                     'key' => 'merge:'.$task->pull_request_number.':'.implode(',', $task->reviewers(Task::REVIEW_APPROVED))],
+                MergeReadiness::CONFLICTS => $this->state(self::NEEDS_YOU, 'conflicts', 'Merge conflicts to resolve', 'lucide:git-compare-arrows'),
                 MergeReadiness::CHANGES => $this->state(self::IN_REVIEW, 'changes', 'Changes requested on GitHub', 'lucide:git-pull-request-arrow'),
                 MergeReadiness::NEEDS_TESTING => $task->reviewState() === Task::REVIEW_APPROVED
                     ? [...$this->state(self::NEEDS_YOU, 'test_needed', 'Approved, test before merging', 'lucide:flask-conical'), 'key' => 'test_needed:'.$task->pull_request_number.':'.$task->checks_sha]

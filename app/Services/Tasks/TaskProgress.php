@@ -104,6 +104,8 @@ class TaskProgress
         $readiness = app(MergeReadiness::class)->of($task);
 
         $steps[] = match (true) {
+            $readiness === MergeReadiness::CONFLICTS => $this->step('pull_request', 'Merge conflicts', self::FAILED,
+                "{$number} has merge conflicts with its base branch. Resolve them on GitHub, or ask Pilot to from the chat.", null),
             // Approved but the workflow tests first: not ready to merge until a pass on the latest commit.
             $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_APPROVED && in_array($readiness, [MergeReadiness::NEEDS_TESTING, MergeReadiness::TESTING], true) => $this->step('pull_request', 'Approved', self::DONE,
                 "{$number}, approved by ".$this->logins($task->reviewers(Task::REVIEW_APPROVED)).'. Testing has to pass on the latest commit before it is merged.', $this->reviewedAt($task)),

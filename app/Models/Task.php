@@ -275,6 +275,7 @@ class Task extends Model
             self::STATUS_IMPLEMENTING => 'Writing the change',
             self::STATUS_PR_OPEN => match (app(MergeReadiness::class)->of($this)) {
                 MergeReadiness::READY => 'Approved, ready to merge',
+                MergeReadiness::CONFLICTS => 'Merge conflicts',
                 MergeReadiness::CHANGES => 'Changes requested',
                 MergeReadiness::TESTING => 'Being tested',
                 MergeReadiness::NEEDS_TESTING => $this->reviewState() === self::REVIEW_APPROVED ? 'Approved, test before merging' : 'Pull request open',

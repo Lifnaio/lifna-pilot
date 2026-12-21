@@ -229,7 +229,8 @@ class DemoSeeder
             $owner = Str::before($name, '/');
             $team = $info['provider'] === 'gitlab' ? $this->otherTeam : $this->team;
             $actor = $team->is($this->team) ? $this->users['chris'] : $this->users['riley'];
-            $this->projects[$owner] ??= $projects->create($team, $actor, ['name' => $owner]);
+            // Each team has one place for its repositories; keyed by Git organisation for the scenarios below.
+            $this->projects[$owner] ??= $projects->workspaceFor($team, $actor);
 
             $repository = $info['provider'] === 'gitlab'
                 ? $add->addFromGitLab($this->projects[$owner], $actor, GitLabConnection::query()->where('organisation_id', $team->id)->where('user_id', $actor->id)->firstOrFail(), $info['id'])
@@ -273,6 +274,8 @@ class DemoSeeder
         foreach (['PIL' => 'Lifnaio', 'CORE' => 'Lifnaio', 'FERN' => 'fernhill'] as $key => $owner) {
             JiraProjectLink::query()->create([
                 'project_id' => $this->projects[$owner]->id, 'jira_project_key' => $key, 'purpose' => JiraProjectLink::PURPOSE_WORK,
+                // fernhill's tickets go to its own repository: a per-repository override of the team default.
+                'default_repository_id' => $owner === 'fernhill' ? collect($this->repositories)->first(fn ($repository, $name) => str_starts_with($name, 'fernhill/'))?->id : null,
                 'status_moves' => $moves, 'comment_on_pull_request' => true, 'comment_test_steps' => true,
             ]);
         }

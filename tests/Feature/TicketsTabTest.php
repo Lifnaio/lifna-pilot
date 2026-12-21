@@ -79,7 +79,6 @@ test('the tickets tab lists Jira and GitHub tickets together, newest first, sear
 
     $this->actingAs($user)->get(route('projects.tickets', $project))
         ->assertOk()
-        ->assertSee('data-project-tabs', false)
         ->assertSeeInOrder(['Fix VAT rounding', 'Gift wrap option', 'Customer cannot log in'])
         ->assertDontSee('A pull request')
         ->assertSee('Pick up')

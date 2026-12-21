@@ -47,7 +47,7 @@
                 </form>
 
                 @if ($connection)
-                    <p class="mt-4 text-xs text-fg-muted">Next, link each repository to its {{ $provider->name() }} project in its group's settings.</p>
+                    <p class="mt-4 text-xs text-fg-muted">Next, link each repository to its {{ $provider->name() }} project in the repository defaults.</p>
                 @endif
                 @endif
             </x-lifna::card>

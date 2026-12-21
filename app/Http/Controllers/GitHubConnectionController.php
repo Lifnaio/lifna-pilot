@@ -111,11 +111,11 @@ class GitHubConnectionController extends Controller
 
         return $project && $project->organisation_id === $organisation->id
             ? redirect()->route('projects.repositories.create', $project)->with('status', $message)
-            : redirect()->route('projects.index')->with('status', $message);
+            : redirect()->route('repositories.index')->with('status', $message);
     }
 
     private function fail(string $message): RedirectResponse
     {
-        return redirect()->route('projects.index')->with('error', $message);
+        return redirect()->route('repositories.index')->with('error', $message);
     }
 }

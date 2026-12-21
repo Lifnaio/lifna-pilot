@@ -53,7 +53,7 @@ class TaskCollaboratorController extends Controller
         $leaving = $collaborator->is($request->user());
 
         return $leaving
-            ? redirect()->route('projects.show', $project)->with('status', 'You\'re no longer on that task.')
+            ? redirect()->route('tasks.index')->with('status', 'You\'re no longer on that task.')
             : back()->with('status', "{$collaborator->name} is no longer on this task.");
     }
 }

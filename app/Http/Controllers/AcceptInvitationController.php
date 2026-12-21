@@ -53,7 +53,7 @@ class AcceptInvitationController extends Controller
 
         $this->current->switch($request->user(), $organisation);
 
-        return redirect()->route('projects.index')->with('status', "Welcome to {$organisation->name}.");
+        return redirect()->route('dashboard')->with('status', "Welcome to {$organisation->name}.");
     }
 
     public function register(Request $request, string $token): RedirectResponse
@@ -76,7 +76,7 @@ class AcceptInvitationController extends Controller
         $request->session()->regenerate();
         $this->current->switch($user, $invitation->organisation);
 
-        return redirect()->route('projects.index')->with('status', "Welcome to {$invitation->organisation->name}.");
+        return redirect()->route('dashboard')->with('status', "Welcome to {$invitation->organisation->name}.");
     }
 
     private function find(string $token): OrganisationInvitation

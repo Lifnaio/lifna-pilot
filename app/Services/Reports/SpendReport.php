@@ -22,7 +22,7 @@ class SpendReport
 
     private const TOKENS = 'sum(m.input_tokens) as input_tokens, sum(m.output_tokens) as output_tokens, sum(m.cache_read_tokens) as cache_read_tokens, sum(m.cache_write_tokens) as cache_write_tokens, sum(m.cache_write_1h_tokens) as cache_write_1h_tokens, sum(m.is_reply) as replies';
 
-    /** @return array{total: array<string, mixed>, notes: float, daily: list<array{date: string, cost: float}>, models: Collection, projects: Collection, members: Collection, tasks: Collection} */
+    /** @return array{total: array<string, mixed>, notes: float, daily: list<array{date: string, cost: float}>, models: Collection, repositories: Collection, members: Collection, tasks: Collection} */
     public function for(Organisation $organisation, Carbon $from, Carbon $to, ?int $projectId = null): array
     {
         $base = fn () => $this->base($organisation, $from, $to, $projectId);
@@ -48,7 +48,8 @@ class SpendReport
             'notes' => $notes,
             'daily' => $days,
             'models' => $byModel->groupBy('model')->map(fn ($rows, $model) => ['label' => $model, ...$this->summarise($rows)])->sortByDesc('cost')->values(),
-            'projects' => $this->grouped($base(), 'p.id', 'p.name'),
+            // By the task's main repository: projects aren't shown any more (21 Dec 2026).
+            'repositories' => $this->grouped($base()->leftJoin('project_repositories as r', 'r.id', '=', 't.project_repository_id'), 'r.id', 'r.full_name'),
             'members' => $this->grouped($base()->leftJoin('users as u', 'u.id', '=', 't.created_by'), 't.created_by', 'u.name'),
             // Totals count every task, but a task is only named to someone who may see it (A49).
             'tasks' => $this->grouped($base()->whereIn('t.id', Task::query()->select('id')), 't.id', 't.title', 't.project_id')->take(10)->values(),

@@ -162,7 +162,7 @@
                         <x-lifna::button variant="secondary" icon="lucide:check">Save approvers</x-lifna::button>
                     @endif
                 </form>
-                <p class="mt-3 text-xs text-fg-muted">Agencies often invite client contacts as reviewers and tick them here, so they can approve their own groups.</p>
+                <p class="mt-3 text-xs text-fg-muted">Agencies often invite client contacts as reviewers and tick them here, so they can approve plans on their own repositories.</p>
             </x-lifna::card>
         @endif
 
@@ -201,7 +201,7 @@
         </x-lifna::card>
 
         @unless ($organisation->personal)
-            <x-lifna::card :level="2" title="Leave team" subtitle="You'll lose access to its groups and tasks. Your past work stays.">
+            <x-lifna::card :level="2" title="Leave team" subtitle="You'll lose access to its repositories and tasks. Your past work stays.">
                 <form method="POST" action="{{ route('members.destroy', auth()->user()) }}" data-confirm="Leave this team?">
                     @csrf
                     @method('DELETE')

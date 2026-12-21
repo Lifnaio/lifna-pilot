@@ -18,9 +18,9 @@ function formErrorsAdmin(): User
 test('a page shown after a failed save lists its errors for the browser to scroll to', function () {
     $user = formErrorsAdmin();
 
-    $this->actingAs($user)->from(route('projects.create'))
+    $this->actingAs($user)->from(route('teams.create'))
         ->followingRedirects()
-        ->post(route('projects.store'), ['name' => ''])
+        ->post(route('teams.store'), ['name' => ''])
         ->assertOk()
         ->assertSee('<script type="application/json" id="form-errors">', false)
         ->assertSee('"fields":["name"]', false)
@@ -41,7 +41,7 @@ test('errors in a named error bag are listed too', function () {
 test('pages without errors carry no error list', function () {
     $user = formErrorsAdmin();
 
-    $this->actingAs($user)->get(route('projects.create'))
+    $this->actingAs($user)->get(route('teams.create'))
         ->assertOk()
         ->assertDontSee('id="form-errors"', false);
 });

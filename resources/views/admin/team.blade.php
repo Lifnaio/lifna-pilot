@@ -55,9 +55,9 @@
                 </ul>
             </x-lifna::card>
 
-            <x-lifna::card :level="2" padding="p-0" :title="$team['projects']->count().' '.str('group')->plural($team['projects']->count())">
+            <x-lifna::card :level="2" padding="p-0" :title="'Repositories and tasks'">
                 @if ($team['projects']->isEmpty())
-                    <p class="px-5 pb-5 text-sm text-fg-muted">No groups yet.</p>
+                    <p class="px-5 pb-5 text-sm text-fg-muted">No repositories yet.</p>
                 @else
                     <ul class="divide-y divide-line border-t border-line">
                         @foreach ($team['projects'] as $project)

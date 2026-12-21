@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StartTaskRequest;
 use App\Models\Organisation;
-use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Services\Billing\Billing;
 use App\Services\CurrentOrganisation;
@@ -100,9 +99,7 @@ class TaskStartController extends Controller
         $organisation = $this->organisation($request);
         $this->authorize('createProject', $organisation);
 
-        $project = Project::query()->where('organisation_id', $organisation->id)->whereKey((int) $request->query('group'))->first()
-            ?? $organisation->projects()->orderBy('id')->first()
-            ?? $this->projects->create($organisation, $request->user(), ['name' => $organisation->name]);
+        $project = $this->projects->workspaceFor($organisation, $request->user());
 
         return redirect()->route('projects.repositories.create', $project);
     }

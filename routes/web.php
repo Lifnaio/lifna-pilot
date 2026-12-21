@@ -157,7 +157,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/tasks/{restricted}/request-access', [RepositoryAccessController::class, 'request'])->whereNumber('restricted')->middleware('throttle:10,1')->name('tasks.request-access');
     Route::get('/repositories/add', [TaskStartController::class, 'addRepository'])->name('repositories.add');
 
-    Route::resource('projects', ProjectController::class)->only(['index', 'create', 'store', 'show', 'destroy']);
+    Route::resource('projects', ProjectController::class)->only(['index', 'show']);
+    Route::get('/settings/repository-defaults', [ProjectController::class, 'defaults'])->name('settings.defaults');
     Route::get('/projects/{project}/settings', [ProjectController::class, 'settings'])->name('projects.settings');
     Route::put('/projects/{project}/jira', [ProjectJiraController::class, 'update'])->name('projects.jira');
     Route::resource('projects.tasks', TaskController::class)->only(['create', 'store', 'show'])->scoped();

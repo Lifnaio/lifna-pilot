@@ -67,7 +67,7 @@ class Dashboard
                 'month' => $spend['total']['cost'],
                 'daily' => $spend['daily'],
                 'budget' => $organisation->monthly_ai_budget ? (float) $organisation->monthly_ai_budget : null,
-                'projects' => $spend['projects']->take(5)->values(),
+                'repositories' => $spend['repositories']->take(5)->values(),
             ] : null,
             'setup' => $user->can('manageIntegrations', $organisation) ? $this->setup($organisation, $projects) : [],
             'hasRepositories' => $projects->isNotEmpty() && Project::whereIn('id', $projectIds)->whereHas('repositories')->exists(),

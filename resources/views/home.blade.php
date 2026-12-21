@@ -9,7 +9,7 @@
         ['lucide:git-pull-request', 'Draft pull requests', 'An approved plan becomes a draft pull request on a new branch. Pilot never merges or deploys on its own.'],
         ['lucide:message-circle-question', 'Question cards', 'When a ticket is unclear, Pilot asks instead of guessing. Answer with a click and the task carries on.'],
         ['lucide:refresh-cw', 'Pull request follow-up', 'Pilot answers review comments with a new plan for you to approve, and fixes failing checks and simple merge conflicts as new commits.'],
-        ['lucide:chart-column', 'AI spend you can see', 'See what every task cost, by project and by person. Your team uses its own Anthropic key, with no mark-up from Pilot.'],
+        ['lucide:chart-column', 'AI spend you can see', 'See what every task cost, by repository and by person. Your team uses its own Anthropic key, with no mark-up from Pilot.'],
         ['lucide:shield-check', 'Open source, no tracking', 'Apache-2.0 licensed, so you can run your own copy. No analytics, no ads and no tracking.'],
     ];
 @endphp
@@ -153,7 +153,7 @@
                         <x-lifna::card padding="p-0">
                             <div class="flex h-full flex-col p-6" data-plan="starter">
                                 <h3 class="text-lg font-semibold text-fg">Starter</h3>
-                                <p class="mt-1 text-sm text-fg-muted">For trying Pilot on one group of repositories.</p>
+                                <p class="mt-1 text-sm text-fg-muted">For small teams trying Pilot on a few repositories.</p>
                                 <p class="mt-5 text-4xl font-semibold text-fg">Free</p>
                                 <ul class="mt-6 space-y-3 text-sm text-fg-muted">
                                     <li class="flex gap-2"><iconify-icon icon="lucide:check" class="mt-0.5 text-success-fg"></iconify-icon>{{ $starter['active_repositories'] }} active repositories</li>

@@ -4,6 +4,7 @@ use App\Enums\OrganisationRole;
 use App\Models\AuditEvent;
 use App\Models\Organisation;
 use App\Models\Project;
+use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskHelperRun;
 use App\Models\TaskMessage;
@@ -59,10 +60,11 @@ test('the sidebar links to the dashboard only for people who can see it', functi
 
 test('spend is totalled by model price and broken down by project, member, model and task', function () {
     [$user, $organisation, $project] = spendTeam();
-    $other = Project::factory()->for($organisation)->create(['name' => 'Blog']);
+    $shop = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']);
+    $blog = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/blog']);
     $starter = User::factory()->create(['name' => 'Robin']);
-    $checkout = Task::factory()->for($project)->create(['title' => 'Checkout', 'created_by' => $user->id]);
-    $theme = Task::factory()->for($other)->create(['title' => 'Theme', 'created_by' => $starter->id]);
+    $checkout = Task::factory()->for($project)->create(['title' => 'Checkout', 'created_by' => $user->id, 'project_repository_id' => $shop->id]);
+    $theme = Task::factory()->for($project)->create(['title' => 'Theme', 'created_by' => $starter->id, 'project_repository_id' => $blog->id]);
 
     // Opus: 1M input at $4 + 100k output at $20 = $6. Sonnet: 1M input at $2 = $2. Cache reads: 1M at $0.20.
     spendReply($checkout, 'claude-opus-5-5', 1_000_000, 100_000);
@@ -76,15 +78,12 @@ test('spend is totalled by model price and broken down by project, member, model
         ->and($report['total']['replies'])->toBe(3)
         ->and($report['total']['tokens'])->toBe(3_100_000)
         ->and($report['total']['cache_rate'])->toBe(0.333)
-        ->and($report['projects']->pluck('cost', 'label')->all())->toBe(['Shop' => 6.2, 'Blog' => 2.0])
+        ->and($report['repositories']->pluck('cost', 'label')->all())->toBe(['acme/shop' => 6.2, 'acme/blog' => 2.0])
         ->and($report['members']->pluck('cost', 'label')->all())->toBe(['Alex' => 6.2, 'Robin' => 2.0])
         ->and($report['models']->pluck('cost', 'label')->all())->toBe(['claude-opus-5-5' => 6.2, 'claude-sonnet-5-5' => 2.0])
         ->and($report['tasks']->first())->toMatchArray(['label' => 'Checkout', 'extra' => $project->id, 'cost' => 6.2])
         ->and(collect($report['daily'])->last())->toBe(['date' => now()->toDateString(), 'cost' => 8.2])
         ->and($report['daily'])->toHaveCount(30);
-
-    $filtered = app(SpendReport::class)->for($organisation, now()->subDays(29)->startOfDay(), now(), $other->id);
-    expect($filtered['total']['cost'])->toBe(2.0);
 
     $this->actingAs($user)->get(route('reports.spend', ['period' => '7d']))
         ->assertOk()

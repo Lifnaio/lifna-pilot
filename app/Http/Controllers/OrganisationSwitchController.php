@@ -14,6 +14,6 @@ class OrganisationSwitchController extends Controller
         $this->authorize('view', $organisation);
         $current->switch($request->user(), $organisation);
 
-        return redirect()->route('projects.index');
+        return redirect()->route('dashboard');
     }
 }

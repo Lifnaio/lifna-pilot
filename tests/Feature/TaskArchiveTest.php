@@ -41,7 +41,7 @@ test('a developer archives a task: it leaves the task list and is kept, with an 
     archiveTask($project, $user, 'Still going');
 
     $this->actingAs($user)->post(route('projects.tasks.archive', [$project, $task]))
-        ->assertRedirect(route('projects.show', $project))
+        ->assertRedirect(route('tasks.index', ['scope' => 'all']))
         ->assertSessionHas('status', 'Archived "Old idea". You\'ll find it under Archived on this page.');
 
     expect($task->fresh()->archived_at)->not->toBeNull()

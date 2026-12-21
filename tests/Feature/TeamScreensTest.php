@@ -48,7 +48,7 @@ test('a team needs a name', function () {
 test('the sidebar offers a new team and the members page', function () {
     [, $viewer] = teamWith(OrganisationRole::Viewer);
 
-    $this->actingAs($viewer)->get('/projects')
+    $this->actingAs($viewer)->get('/dashboard')
         ->assertSee(route('teams.create'))
         ->assertSee(route('settings.index'));
 });
@@ -232,7 +232,7 @@ test('without a personal workspace, a team the person is in comes first', functi
     [$team, $member] = teamWith(OrganisationRole::Developer);
     $team->update(['name' => 'Vintage Saga']);
 
-    $this->actingAs($member)->get('/projects')->assertOk()->assertSee('Vintage Saga');
+    $this->actingAs($member)->get('/dashboard')->assertOk()->assertSee('Vintage Saga');
 });
 
 test('someone who is in no team is offered a new team instead of an empty dashboard', function () {

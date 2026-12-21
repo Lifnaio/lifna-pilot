@@ -118,7 +118,7 @@ test('an installation the GitHub user can access is connected and audited', func
     [$user, $organisation] = adminOf();
     fakeGitHub([ghInstallation(42, 'acme')]);
 
-    connectInstallation($this, $user, 42)->assertRedirect(route('projects.index'));
+    connectInstallation($this, $user, 42)->assertRedirect(route('repositories.index'));
 
     $installation = GitHubInstallation::sole();
     expect($installation->organisation_id)->toBe($organisation->id)

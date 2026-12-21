@@ -24,7 +24,7 @@ class TaskArchiveController extends Controller
             return back()->withErrors(['archive' => $e->getMessage()]);
         }
 
-        return redirect()->route('projects.show', $project)->with('status', "Archived \"{$task->title}\". You'll find it under Archived on this page.");
+        return redirect()->route('tasks.index', ['scope' => 'all'])->with('status', "Archived \"{$task->title}\". You'll find it under Archived on this page.");
     }
 
     public function destroy(Request $request, Project $project, Task $task): RedirectResponse

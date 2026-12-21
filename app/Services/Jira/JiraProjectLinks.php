@@ -27,6 +27,8 @@ class JiraProjectLinks
     {
         DB::transaction(function () use ($project, $actor, $links) {
             $existing = $project->jiraLinks()->lockForUpdate()->get()->keyBy('jira_project_key');
+            // Only the team's own repositories, so a form can't point tickets across teams.
+            $repositoryIds = $project->repositories()->pluck('id')->all();
             $before = $this->describe($existing->values()->all());
             $keep = [];
 
@@ -42,6 +44,7 @@ class JiraProjectLinks
 
                 $keep[$key] = JiraProjectLink::updateOrCreate(['project_id' => $project->id, 'jira_project_key' => $key], [
                     'purpose' => $purpose,
+                    'default_repository_id' => in_array($link['repository'] ?? null, $repositoryIds, true) ? $link['repository'] : null,
                     'pickup_by' => ! empty($link['pickup']) ? ($current?->pickup_by ?? $actor->id) : null,
                     'pickup_overnight' => ! empty($link['overnight']),
                     'filter_label' => trim((string) ($link['filter_label'] ?? '')) ?: null,
@@ -155,6 +158,7 @@ class JiraProjectLinks
     private function describe(array $links): array
     {
         $described = array_map(fn (JiraProjectLink $link) => $link->jira_project_key.' '.$link->purpose
+            .($link->default_repository_id ? ' to:'.$link->default_repository_id : '')
             .($link->pickup_by ? ' pickup' : '').($link->pickup_by && $link->pickupTrigger() !== JiraProjectLink::TRIGGER_LABEL ? ' on:'.$link->pickupTrigger() : '')
             .($link->pickupStatusIds() !== [] ? ' statuses:'.implode(',', $link->pickupStatusIds()) : '')
             .($link->pickup_overnight ? ' overnight' : '')

@@ -51,7 +51,7 @@
             </x-lifna::card>
         @endif
 
-        <x-lifna::card :level="2" title="Plan detail" subtitle="How much the agent puts into the plans it asks your team to approve. Applies to new plans in every group in this organisation.">
+        <x-lifna::card :level="2" title="Plan detail" subtitle="How much the agent puts into the plans it asks your team to approve. Applies to new plans in every repository in this organisation.">
             <form method="POST" action="{{ route('settings.ai.plan-detail') }}" class="space-y-4">
                 @csrf
                 @method('PUT')

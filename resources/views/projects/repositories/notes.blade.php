@@ -1,6 +1,6 @@
 <x-layouts.app :title="'Notes · '.$repository->full_name">
     <x-lifna::page-header title="Repository notes" :subtitle="$repository->full_name" icon="lucide:notebook-pen"
-        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => $repository->full_name]]" />
+        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => $repository->full_name]]" />
 
     <div class="grid gap-6 lg:grid-cols-3">
         <div class="lg:col-span-2">

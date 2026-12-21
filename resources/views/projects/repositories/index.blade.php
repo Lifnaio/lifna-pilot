@@ -1,8 +1,6 @@
-<x-layouts.app :title="'Repositories · '.$project->name">
-    <x-lifna::page-header :title="$project->name" :subtitle="$project->description" icon="lucide:folder-git-2"
-        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'Repositories']]" />
+<x-layouts.app title="Live site and health">
+    <x-lifna::page-header title="Live site and health" :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => 'Live site and health']]" />
 
-    @include('projects.partials.tabs', ['current' => 'repositories'])
 
     <x-lifna::card :level="2" title="Repositories" padding="p-0">
         @if ($canUpdate && $repositories->isNotEmpty())
@@ -28,10 +26,10 @@
                     <a href="{{ route('projects.repositories.settings', [$project, $repository]) }}" class="rounded-control p-1.5 text-fg-subtle hover:bg-subtle hover:text-fg" title="Repository settings" aria-label="Settings for {{ $repository->full_name }}">
                         <iconify-icon icon="lucide:settings-2"></iconify-icon>
                     </a>
-                    <form method="POST" action="{{ route('projects.repositories.destroy', [$project, $repository]) }}" data-confirm="Remove {{ $repository->full_name }} from this project? Nothing changes in the repository itself.">
+                    <form method="POST" action="{{ route('projects.repositories.destroy', [$project, $repository]) }}" data-confirm="Remove {{ $repository->full_name }} from Pilot? Nothing changes in the repository itself.">
                         @csrf
                         @method('DELETE')
-                        <button type="submit" class="rounded-control p-1.5 text-fg-subtle hover:bg-subtle hover:text-danger-fg" title="Remove from group" aria-label="Remove {{ $repository->full_name }} from group">
+                        <button type="submit" class="rounded-control p-1.5 text-fg-subtle hover:bg-subtle hover:text-danger-fg" title="Remove from Pilot" aria-label="Remove {{ $repository->full_name }} from group">
                             <iconify-icon icon="lucide:x"></iconify-icon>
                         </button>
                     </form>
@@ -43,7 +41,7 @@
                 title="No repositories yet"
                 :description="$canUpdate
                     ? 'Add a GitHub or GitLab repository so Pilot can work on it. Pilot only sees repositories you choose.'
-                    : 'An owner or admin can add repositories to this group.'">
+                    : 'An owner or admin can add repositories.'">
                 @if ($canUpdate)
                     <x-slot:action>
                         <x-lifna::button icon="lucide:plus" :href="route('projects.repositories.create', $project)">Add repository</x-lifna::button>

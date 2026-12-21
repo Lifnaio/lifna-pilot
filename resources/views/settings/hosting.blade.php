@@ -1,7 +1,6 @@
-<x-layouts.app title="Hosting">
-    <x-lifna::page-header title="Hosting" :subtitle="$organisation->name" icon="lucide:server" />
+<x-settings-page current="integrations" title="Hosting" :subtitle="$organisation->name">
 
-    <div class="max-w-2xl space-y-6">
+    <div class="space-y-6">
         @foreach ($providers as $key => $provider)
             @php($connection = $connections->get($key))
             <x-lifna::card :level="2" :title="$provider->name()" subtitle="Pilot reads environments from here, so each task shows its preview site. It never deploys or changes anything.">
@@ -48,10 +47,10 @@
                 </form>
 
                 @if ($connection)
-                    <p class="mt-4 text-xs text-fg-muted">Next, link each repository to its {{ $provider->name() }} project in its group's settings.</p>
+                    <p class="mt-4 text-xs text-fg-muted">Next, link each repository to its {{ $provider->name() }} project in the repository defaults.</p>
                 @endif
                 @endif
             </x-lifna::card>
         @endforeach
     </div>
-</x-layouts.app>
+</x-settings-page>

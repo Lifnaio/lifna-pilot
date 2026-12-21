@@ -1,5 +1,4 @@
-<x-layouts.app title="Usage and spend">
-    <x-lifna::page-header title="Usage and spend" :subtitle="'AI usage for '.$organisation->name" icon="lucide:chart-column" />
+<x-settings-page current="spend" title="Usage and spend" :subtitle="'AI usage for '.$organisation->name">
 
     @php
         $total = $report['total'];
@@ -17,15 +16,7 @@
                 @endforeach
             </select>
         </div>
-        <div>
-            <x-lifna::label for="project">Group</x-lifna::label>
-            <select id="project" name="project" data-auto-submit class="block rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
-                <option value="">All groups</option>
-                @foreach ($projects as $project)
-                    <option value="{{ $project->id }}" @selected($projectId === $project->id)>{{ $project->name }}</option>
-                @endforeach
-            </select>
-        </div>
+
         <noscript><x-lifna::button size="sm" variant="secondary">Apply</x-lifna::button></noscript>
     </form>
 
@@ -71,7 +62,7 @@
     @if ($total['replies'] > 0)
         <div class="mb-6 grid gap-6 lg:grid-cols-2">
             @foreach ([
-                ['By project', 'Project', $report['projects']],
+                ['By repository', 'Repository', $report['repositories']],
                 ['By team member', 'Started by', $report['members']],
                 ['By model', 'Model', $report['models']],
                 ['Most expensive tasks', 'Task', $report['tasks']],
@@ -140,4 +131,4 @@
             <p class="text-xs text-fg-muted">Figures are estimates from the token counts the AI provider returns and the prices in Pilot's configuration. The provider's console is the bill.</p>
         </div>
     </x-lifna::card>
-</x-layouts.app>
+</x-settings-page>

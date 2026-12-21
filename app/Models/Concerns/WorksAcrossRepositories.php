@@ -25,6 +25,12 @@ trait WorksAcrossRepositories
     public ?TaskRepository $leg = null;
 
     /**
+     * Set while Pilot builds one repository of several: a pull request opening there must not move the
+     * whole task to review while later repositories are still being written.
+     */
+    public bool $buildingAcross = false;
+
+    /**
      * The task once per repository, in merge order. A single-repository task returns itself.
      *
      * @return Collection<int, Task>
@@ -190,6 +196,10 @@ trait WorksAcrossRepositories
             unset($rest['status'], $rest['archived_at']);
         } elseif (($rest['status'] ?? null) === Task::STATUS_PR_OPEN && ($own['pull_request_number'] ?? $this->pull_request_number) !== null) {
             $own['status'] = Task::STATUS_PR_OPEN;
+
+            if ($this->buildingAcross) {
+                unset($rest['status']);
+            }
         }
 
         DB::transaction(function () use ($own, $rest) {

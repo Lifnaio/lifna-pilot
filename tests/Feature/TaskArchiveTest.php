@@ -41,7 +41,7 @@ test('a developer archives a task: it leaves the task list and is kept, with an 
     archiveTask($project, $user, 'Still going');
 
     $this->actingAs($user)->post(route('projects.tasks.archive', [$project, $task]))
-        ->assertRedirect(route('projects.show', $project))
+        ->assertRedirect(route('tasks.index', ['scope' => 'all']))
         ->assertSessionHas('status', 'Archived "Old idea". You\'ll find it under Archived on this page.');
 
     expect($task->fresh()->archived_at)->not->toBeNull()
@@ -134,8 +134,8 @@ test('archived tasks leave the sidebar and the Overview', function () {
         ->assertSee('Add VAT')
         ->assertDontSee('Archived plan')
         ->assertSee('data-stat="active">1<', false)
-        // Merged tasks archive themselves, so Recently merged still lists them.
-        ->assertSeeInOrder(['Recently merged', 'Archived merge']);
+        // Merged tasks archive themselves, so recent activity still lists them.
+        ->assertSeeInOrder(['Recent activity and usage', 'Archived merge']);
 });
 
 test('nobody is emailed about an archived task', function () {

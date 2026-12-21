@@ -16,6 +16,7 @@ class EnsureTwoFactorWhenRequired
 
     private const ALLOWED = [
         'settings.account',
+        'settings.security',
         'settings.two-factor.*',
         'two-factor.*',
         'password.confirm',

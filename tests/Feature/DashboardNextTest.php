@@ -90,12 +90,12 @@ test('Needs you leads the Overview, with my own tasks first and tasks with someo
     ]);
 
     $html = $this->actingAs($sam)->get(route('dashboard'))->assertOk()
-        ->assertSeeInOrder(['Needs you', 'Sam questions', 'Questions to answer', 'Alex plan', 'started by Alex', 'Pick up next', 'In progress', 'Sam in UAT', 'In UAT with Tess Tester', 'Tasks in progress'])
+        ->assertSeeInOrder(['Needs your attention', 'Sam questions', 'Questions to answer', 'Alex plan', 'started by Alex', 'Waiting on someone else', 'Sam in UAT', 'In UAT with Tess Tester', 'Tickets to pick up', 'Recent activity and usage', 'Tasks in progress'])
         ->getContent();
 
     expect($html)->toMatch('/data-needs-you-total[^>]*>\s*2\s*</');
 
-    preg_match('/\sdata-needs-you[\s>=].*?(?=data-pick-up-next)/s', $html, $needsYou);
+    preg_match('/\sdata-needs-you[\s>=].*?(?=data-working)/s', $html, $needsYou);
     expect($needsYou[0])->not->toContain('Sam in UAT')->not->toContain('started by Sam');
 });
 
@@ -129,7 +129,7 @@ test('only people who can start tasks get tickets to pick up on the Overview', f
     $viewer = User::factory()->create();
     $organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
 
-    $this->actingAs($viewer)->get(route('dashboard'))->assertOk()->assertDontSee('Pick up next');
+    $this->actingAs($viewer)->get(route('dashboard'))->assertOk()->assertDontSee('Tickets to pick up');
     $this->actingAs($viewer)->get(route('dashboard.tickets'))->assertOk()->assertDontSee('Fix VAT rounding');
 
     Http::assertNothingSent();

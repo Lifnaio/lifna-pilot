@@ -205,7 +205,7 @@ test('the sidebar says where to set up log filters when the team has Logz.io but
 
     $canSetUp
         ? $response->assertSee('Set up log filters')->assertSee(route('projects.settings', $project).'#logs', false)
-        : $response->assertDontSee('Set up log filters')->assertSee('An owner or admin can set them up in the project\'s settings.');
+        : $response->assertDontSee('Set up log filters')->assertSee('An owner or admin can set them up in the repository defaults.');
 })->with([
     'admin' => [OrganisationRole::Admin, true],
     'developer' => [OrganisationRole::Developer, false],

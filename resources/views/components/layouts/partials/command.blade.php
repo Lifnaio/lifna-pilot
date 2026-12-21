@@ -17,7 +17,8 @@
         ['Workflows', route('settings.workflows'), 'lucide:workflow'],
         ['Repositories', route('repositories.index'), 'lucide:folder-git-2'],
         ['Overview', route('dashboard'), 'lucide:layout-dashboard'],
-        ['Settings', route('members.index'), 'lucide:settings'],
+        ['Settings', route('settings.index'), 'lucide:settings'],
+        ['Notifications', route('settings.notifications'), 'lucide:bell'],
         ['Your account', route('settings.account'), 'lucide:user-round'],
         ['Help and support', route('help.index'), 'lucide:life-buoy'],
     ] as [$label, $href, $icon]) {

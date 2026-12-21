@@ -38,7 +38,7 @@
                     <div>
                         <x-lifna::label for="body">Message</x-lifna::label>
                         <textarea id="body" name="body" rows="7" required maxlength="5000"
-                            placeholder="What were you trying to do, and what happened? A link to the task or group helps."
+                            placeholder="What were you trying to do, and what happened? A link to the task or repository helps."
                             @class([
                                 'block w-full rounded-control text-sm shadow-surface',
                                 'border-line-control focus:border-accent focus:ring-accent' => ! $errors->has('body'),

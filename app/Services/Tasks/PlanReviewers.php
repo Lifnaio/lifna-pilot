@@ -79,6 +79,10 @@ class PlanReviewers
             $this->audit->record($task->project->organisation, $actor, 'task.plan_review_requested', $plan, ['task_id' => $task->id, 'version' => $plan->version, 'reviewer_id' => $reviewer->id]);
         });
 
+        if (! $reviewer->email_review_requests) {
+            return;
+        }
+
         try {
             $reviewer->notify(new PlanReviewRequestedNotification($plan, $actor));
         } catch (Throwable $e) {

@@ -54,7 +54,7 @@ class FortifyServiceProvider extends ServiceProvider
         $twoFactor = [
             TwoFactorEnabledResponse::class => ['settings.two-factor.setup', null, false],
             TwoFactorConfirmedResponse::class => ['settings.two-factor.recovery-codes', 'Two-factor authentication is on.', true],
-            TwoFactorDisabledResponse::class => ['settings.account', 'Two-factor authentication is off.', false],
+            TwoFactorDisabledResponse::class => ['settings.security', 'Two-factor authentication is off.', false],
             RecoveryCodesGeneratedResponse::class => ['settings.two-factor.recovery-codes', 'New recovery codes made. The old ones no longer work.', true],
         ];
 
@@ -98,7 +98,7 @@ class FortifyServiceProvider extends ServiceProvider
             {
                 return $request->wantsJson()
                     ? response()->noContent()
-                    : redirect()->route('settings.account')->with('status', 'Changed your password. Any other browsers signed in to Pilot have been signed out.');
+                    : redirect()->route('settings.security')->with('status', 'Changed your password. Any other browsers signed in to Pilot have been signed out.');
             }
         });
     }

@@ -6,7 +6,7 @@
 <p>Each reply and each task has a cap on tokens, so a long chat can't run up a surprise bill.</p>
 
 <h2>Usage and spend report</h2>
-<p>Owners and admins can open <strong>Usage and spend</strong> in the sidebar. It shows estimated spend, tokens and agent replies over a period you choose, with a daily chart and breakdowns by group, team member and model, plus the most expensive tasks. The Overview also shows this month's spend.</p>
+<p>Owners and admins can open <strong>Usage and spend</strong> in the sidebar. It shows estimated spend, tokens and agent replies over a period you choose, with a daily chart and breakdowns by repository, team member and model, plus the most expensive tasks. The Overview also shows this month's spend.</p>
 <p>Figures are estimates from the token counts the AI provider returns. The Claude Console is your actual bill.</p>
 
 <h2>Monthly budget</h2>

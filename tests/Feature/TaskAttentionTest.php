@@ -185,7 +185,7 @@ test('people who can\'t approve plans aren\'t told a plan needs them', function 
 
     $this->actingAs($viewer)->get(route('dashboard'))
         ->assertSee('Nothing needs you right now.')
-        ->assertSeeInOrder(['In progress', 'Waiting on a teammate', 'Add VAT']);
+        ->assertSeeInOrder(['Waiting on someone else', 'Add VAT', 'Plan to review']);
 });
 
 test('the Overview lists everything that needs me and groups the rest', function () {
@@ -198,10 +198,10 @@ test('the Overview lists everything that needs me and groups the rest', function
 
     $this->actingAs($user)->get(route('dashboard'))
         ->assertOk()
-        ->assertSeeInOrder(['Needs you', 'Questions to answer', 'In progress'])
+        ->assertSeeInOrder(['Needs your attention', 'Questions to answer', 'Pilot is working'])
         ->assertSee('Build failed, try again')
         ->assertSee('Approved, ready to merge')
-        ->assertSeeInOrder(['In progress', 'Pilot is working', 'Speed up search', 'In review on GitHub', 'Tidy footer']);
+        ->assertSeeInOrder(['Pilot is working', 'Speed up search', 'Waiting on someone else', 'Tidy footer']);
 });
 
 test('another team\'s tasks never show in my sidebar or Overview', function () {
@@ -286,16 +286,76 @@ test('work that was already waiting a day when Pilot first looks isn\'t emailed'
     expect($task->fresh()->updated_at->lt(now()->subDays(2)))->toBeTrue();
 });
 
-test('people can turn the emails off and on from their account page', function () {
+test('people choose each kind of email from their settings', function () {
     [$user] = attentionTeam();
 
-    $this->actingAs($user)->get(route('settings.account'))->assertSee('Email me when a task needs me')->assertSee('name="email_when_needed" value="1" checked', false);
+    $this->actingAs($user)->get(route('settings.notifications'))->assertOk()
+        ->assertSee('Tasks that need me')->assertSee('Review requests')->assertSee('Testing requests')->assertSee('Failures on my tasks')
+        ->assertSee('never the same news twice');
 
     $this->actingAs($user)->put(route('settings.account.emails'))->assertRedirect()->assertSessionHas('status', 'Pilot won\'t email you about tasks.');
-    expect($user->fresh()->email_when_needed)->toBeFalse();
+    expect($user->fresh()->only(User::EMAIL_PREFERENCES))->each->toBeFalse();
 
-    $this->actingAs($user)->put(route('settings.account.emails'), ['email_when_needed' => '1']);
-    expect($user->fresh()->email_when_needed)->toBeTrue();
+    $this->actingAs($user)->put(route('settings.account.emails'), ['email_when_needed' => '1', 'email_failures' => '1'])->assertSessionHas('status', 'Email settings saved.');
+    expect($user->fresh()->only(User::EMAIL_PREFERENCES))->toBe(['email_when_needed' => true, 'email_review_requests' => false, 'email_testing_requests' => false, 'email_failures' => true]);
+});
+
+/** Runs the attention emails twice, far enough apart for anything still waiting to be sent. */
+function attentionEmailsAfterDelay(): void
+{
+    $emails = app(AttentionEmails::class);
+    $emails->run();
+    test()->travel(AttentionEmails::DELAY_MINUTES + 1)->minutes();
+    $emails->run();
+}
+
+test('a failure is emailed only to whoever picked the task up, and only under failures', function () {
+    Notification::fake();
+    [$owner, $project] = attentionTeam();
+    $helper = User::factory()->create();
+    $project->organisation->members()->attach($helper->id, ['role' => OrganisationRole::Developer]);
+    $failed = attentionTask($project, $owner, 'Build broke', Task::STATUS_APPROVED);
+    $failed->collaborators()->attach($helper->id, ['added_by' => $owner->id]);
+
+    $quiet = User::factory()->create(['email_failures' => false]);
+    $project->organisation->members()->attach($quiet->id, ['role' => OrganisationRole::Developer]);
+    attentionTask($project, $quiet, 'Also broke', Task::STATUS_APPROVED);
+
+    attentionEmailsAfterDelay();
+
+    Notification::assertSentToTimes($owner, TaskNeedsYouNotification::class, 1);
+    Notification::assertNotSentTo($helper, TaskNeedsYouNotification::class);
+    // email_when_needed is still on for them: a failure only follows the failures switch.
+    Notification::assertNotSentTo($quiet, TaskNeedsYouNotification::class);
+});
+
+test('checks still failing after Pilot\'s automatic fixes count as a failure on the owner\'s task', function () {
+    Notification::fake();
+    [$owner, $project] = attentionTeam();
+    attentionPullRequest($project, $owner, 'Red checks', ['status' => Task::STATUS_PLAN_READY, 'checks_state' => Task::CHECKS_FAILING]);
+    $muted = User::factory()->create(['email_failures' => false]);
+    $project->organisation->members()->attach($muted->id, ['role' => OrganisationRole::Developer]);
+    attentionPullRequest($project, $muted, 'Muted', ['status' => Task::STATUS_PLAN_READY, 'checks_state' => Task::CHECKS_FAILING, 'pull_request_number' => 8]);
+
+    attentionEmailsAfterDelay();
+
+    Notification::assertSentToTimes($owner, TaskNeedsYouNotification::class, 1);
+    Notification::assertNotSentTo($muted, TaskNeedsYouNotification::class);
+});
+
+test('a plan with a reviewer, or a task with a tester, isn\'t emailed again: they were asked directly', function () {
+    Notification::fake();
+    [$owner, $project] = attentionTeam();
+    $reviewer = User::factory()->create();
+    $project->organisation->members()->attach($reviewer->id, ['role' => OrganisationRole::Developer, 'approves_plans' => true]);
+    $reviewed = attentionTask($project, $owner, 'With a reviewer', Task::STATUS_PLAN_READY, ['plan_reviewer_id' => $reviewer->id]);
+    $reviewed->collaborators()->attach($reviewer->id, ['added_by' => $owner->id]);
+    $tested = attentionPullRequest($project, $owner, 'With a tester', ['tester_id' => $reviewer->id]);
+    $tested->collaborators()->attach($reviewer->id, ['added_by' => $owner->id]);
+
+    attentionEmailsAfterDelay();
+
+    Notification::assertNothingSent();
 });
 
 test('tickets planned ahead but not yet picked up never need anyone or send email', function () {

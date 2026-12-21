@@ -361,7 +361,7 @@ test('the picker starts in the project\'s first Work link and offers that projec
 
     $this->actingAs($user)->get(route('projects.jira.index', $project))
         ->assertOk()
-        ->assertSeeInOrder(['All projects', 'Linked to '.$project->name, 'Shop (SHOP)', 'Website (WEB)'])
+        ->assertSeeInOrder(['All projects', 'Linked Jira projects', 'Shop (SHOP)', 'Website (WEB)'])
         ->assertSeeInOrder(['Not done', 'SHOP workflow', 'Backlog', 'Code review', 'Released']);
 
     Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')

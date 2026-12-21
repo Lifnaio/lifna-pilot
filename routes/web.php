@@ -11,7 +11,6 @@ use App\Http\Controllers\AiSettingsController;
 use App\Http\Controllers\ApprovalSettingsController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\DashboardLayoutController;
 use App\Http\Controllers\DashboardTicketController;
 use App\Http\Controllers\GitHubConnectionController;
 use App\Http\Controllers\GitHubIssueController;
@@ -44,6 +43,7 @@ use App\Http\Controllers\RepositoryLogsController;
 use App\Http\Controllers\RepositoryNotesController;
 use App\Http\Controllers\RepositorySecurityController;
 use App\Http\Controllers\RepositorySettingsController;
+use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SiteWatchController;
 use App\Http\Controllers\SpendReportController;
 use App\Http\Controllers\SupportRequestController;
@@ -112,14 +112,16 @@ Route::middleware(['guest', 'throttle:10,1'])->group(function () {
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
     Route::get('/dashboard/tickets', DashboardTicketController::class)->name('dashboard.tickets');
-    Route::put('/dashboard/layout', [DashboardLayoutController::class, 'update'])->name('dashboard.layout');
-    Route::delete('/dashboard/layout', [DashboardLayoutController::class, 'destroy'])->name('dashboard.layout.reset');
     Route::post('/organisations/{organisation}/switch', OrganisationSwitchController::class)->name('organisations.switch');
     Route::get('/teams/create', [TeamController::class, 'create'])->name('teams.create');
     Route::post('/teams', [TeamController::class, 'store'])->name('teams.store');
 
     // Name, email and password are saved by Fortify's own routes; see FortifyServiceProvider.
+    Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
     Route::get('/settings/account', [AccountController::class, 'show'])->name('settings.account');
+    Route::get('/settings/security', [AccountController::class, 'security'])->name('settings.security');
+    Route::get('/settings/notifications', [AccountController::class, 'notifications'])->name('settings.notifications');
+    Route::get('/settings/integrations', [SettingsController::class, 'integrations'])->name('settings.integrations');
     Route::put('/settings/account/emails', [AccountController::class, 'updateEmails'])->name('settings.account.emails');
     Route::post('/settings/account/github', [AccountGitHubController::class, 'start'])->middleware('verified')->name('settings.account.github');
     Route::get('/settings/account/github/callback', [AccountGitHubController::class, 'callback'])->middleware('verified')->name('settings.account.github.callback');
@@ -157,7 +159,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/tasks/{restricted}/request-access', [RepositoryAccessController::class, 'request'])->whereNumber('restricted')->middleware('throttle:10,1')->name('tasks.request-access');
     Route::get('/repositories/add', [TaskStartController::class, 'addRepository'])->name('repositories.add');
 
-    Route::resource('projects', ProjectController::class)->only(['index', 'create', 'store', 'show', 'destroy']);
+    Route::resource('projects', ProjectController::class)->only(['index', 'show']);
+    Route::get('/settings/repository-defaults', [ProjectController::class, 'defaults'])->name('settings.defaults');
     Route::get('/projects/{project}/settings', [ProjectController::class, 'settings'])->name('projects.settings');
     Route::put('/projects/{project}/jira', [ProjectJiraController::class, 'update'])->name('projects.jira');
     Route::resource('projects.tasks', TaskController::class)->only(['create', 'store', 'show'])->scoped();
@@ -296,3 +299,6 @@ Route::middleware('auth')->group(function () {
         Route::delete('/users/{user}', [PersonController::class, 'erase'])->name('users.erase');
     });
 });
+
+// The simulated Git host, Jira site, preview sites and outbox of a demonstration environment (decision A56). They answer 404 unless demo mode is on.
+require __DIR__.'/demo.php';

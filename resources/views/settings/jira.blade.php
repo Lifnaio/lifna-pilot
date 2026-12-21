@@ -1,7 +1,6 @@
-<x-layouts.app title="Jira">
-    <x-lifna::page-header title="Jira" :subtitle="$organisation->name" icon="lucide:ticket" />
+<x-settings-page current="integrations" title="Jira" :subtitle="$organisation->name">
 
-    <div class="max-w-2xl space-y-6">
+    <div class="space-y-6">
         @if ($error)
             <x-lifna::alert tone="danger">{{ $error }}</x-lifna::alert>
         @endif
@@ -115,24 +114,19 @@
             @endif
 
             @if ($organisation->hasJiraSite() && $projects->isNotEmpty())
-                <x-lifna::card :level="2" title="Jira projects" subtitle="Each Pilot project chooses its Jira projects, pick-up rules, plan ahead and comments in its own settings." padding="p-0" data-jira-project-list>
-                    @foreach ($projects as $project)
-                        <div class="flex items-center gap-3 border-t border-line px-5 py-3 first:border-t-0">
-                            <div class="min-w-0 flex-1">
-                                <p class="truncate text-sm font-medium text-fg">{{ $project->name }}</p>
-                                <div class="mt-1 flex flex-wrap gap-1.5">
-                                    @forelse ($project->jiraLinks as $link)
-                                        <x-lifna::badge>{{ $link->jira_project_key }}</x-lifna::badge>
-                                    @empty
-                                        <span class="text-xs text-fg-muted">No Jira projects linked yet.</span>
-                                    @endforelse
-                                </div>
-                            </div>
-                            <x-lifna::button variant="secondary" size="sm" icon="lucide:settings" :href="route('projects.settings', $project).'#jira'">Settings</x-lifna::button>
+                <x-lifna::card :level="2" title="Jira projects" subtitle="Which Jira projects Pilot works from, their pick-up rules, plan ahead and comments are part of the repository defaults." data-jira-project-list>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <div class="flex min-w-0 flex-1 flex-wrap gap-1.5">
+                            @forelse ($projects->flatMap->jiraLinks as $link)
+                                <x-lifna::badge>{{ $link->jira_project_key }}</x-lifna::badge>
+                            @empty
+                                <span class="text-xs text-fg-muted">No Jira projects linked yet.</span>
+                            @endforelse
                         </div>
-                    @endforeach
+                        <x-lifna::button variant="secondary" size="sm" icon="lucide:settings" :href="route('settings.defaults').'#jira'">Repository defaults</x-lifna::button>
+                    </div>
                 </x-lifna::card>
             @endif
         @endunless
     </div>
-</x-layouts.app>
+</x-settings-page>

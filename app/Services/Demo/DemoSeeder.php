@@ -1,0 +1,544 @@
+<?php
+
+namespace App\Services\Demo;
+
+use App\Enums\OrganisationRole;
+use App\Http\Controllers\Demo\DemoGuideController;
+use App\Models\AiCredential;
+use App\Models\GitHubInstallation;
+use App\Models\GitLabConnection;
+use App\Models\HostingConnection;
+use App\Models\JiraConnection;
+use App\Models\JiraProjectLink;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectRepository;
+use App\Models\RepositoryVulnerability;
+use App\Models\Task;
+use App\Models\TaskPlan;
+use App\Models\User;
+use App\Models\Workflow;
+use App\Services\Demo\Simulated\DemoGitHubApp;
+use App\Services\Demo\Simulated\DemoJiraClient;
+use App\Services\InvitationService;
+use App\Services\OrganisationService;
+use App\Services\ProjectRepositoryService;
+use App\Services\ProjectService;
+use App\Services\Repositories\RepositoryAccess;
+use App\Services\Security\SecurityUpdates;
+use App\Services\Tasks\GitHubIssueImporter;
+use App\Services\Tasks\GitLabIssueImporter;
+use App\Services\Tasks\JiraIssueImporter;
+use App\Services\Tasks\PlanReviewers;
+use App\Services\Tasks\PlanService;
+use App\Services\Tasks\PullRequestFeedback;
+use App\Services\Tasks\PullRequestSync;
+use App\Services\Tasks\TaskCollaborators;
+use App\Services\Tasks\TaskRepositories;
+use App\Services\Tasks\TaskService;
+use App\Services\Tasks\TaskTesting;
+use App\Services\Workflows\WorkflowService;
+use App\Services\Workflows\WorkflowSettings;
+use App\Services\Workflows\WorkflowTemplates;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use RuntimeException;
+
+/**
+ * Builds the demonstration data (decision A56): the test accounts, two teams, the simulated
+ * integrations, and a task in every state the approved designs show.
+ *
+ * Tasks are made by the real services, with the simulations doing the agent's and the Git host's
+ * part, so the data is what Pilot itself would have produced. The pretend clock spreads the work
+ * over the past fortnight. Background work runs straight away rather than after a response.
+ */
+class DemoSeeder
+{
+    /** @var array<string, User> */
+    private array $users = [];
+
+    private Organisation $team;
+
+    private Organisation $otherTeam;
+
+    /** @var array<string, Project> by Git organisation */
+    private array $projects = [];
+
+    /** @var array<string, ProjectRepository> by full name */
+    private array $repositories = [];
+
+    /** @var array<string, Workflow> by template */
+    private array $workflows = [];
+
+    /** @var list<array<string, mixed>> */
+    private array $scenarios = [];
+
+    /** @var list<string> */
+    private array $warnings = [];
+
+    public function __construct(private readonly DemoStore $store) {}
+
+    /**
+     * @param  callable(string): void  $say  progress for the command's output
+     * @return list<string> scenarios that couldn't be built in full
+     */
+    public function run(string $password, callable $say): array
+    {
+        if (! DemoMode::active()) {
+            throw new RuntimeException('Demo mode is not active.');
+        }
+
+        // Jobs Pilot would run after a response run here and now, so each step finishes before the next.
+        Bus::withoutDispatchingAfterResponses();
+
+        // All or nothing for the accounts and settings, so a failed first deployment can simply be deployed again.
+        return DB::transaction(fn () => $this->build($password, $say));
+    }
+
+    /** @return list<string> */
+    private function build(string $password, callable $say): array
+    {
+        $start = now()->subDays(13)->setTime(9, 0);
+
+        DemoClock::travel($start, function () use ($password, $say) {
+            $say('Test accounts and teams');
+            $this->people($password);
+            $this->teams();
+
+            $say('Simulated GitHub, GitLab, Jira, Claude and hosting');
+            $this->integrations();
+            $this->workflows();
+            $this->repositories();
+            $this->jira();
+        });
+
+        $say('Tasks for every state in the approved designs');
+        $this->scenarios($start);
+
+        $this->store->put(DemoGuideController::SCENARIOS, $this->scenarios);
+        $this->refreshAccess();
+
+        return $this->warnings;
+    }
+
+    private function people(string $password): void
+    {
+        $hash = Hash::make($password);
+
+        foreach (DemoWorld::people() as $key => $person) {
+            $user = User::query()->forceCreate([
+                'name' => $person['name'],
+                'email' => DemoWorld::email($key),
+                'password' => $hash,
+            ]);
+            $user->forceFill(array_filter([
+                'email_verified_at' => now(),
+                'github_user_id' => $person['github_id'],
+                'github_username' => $person['github'],
+                'github_linked_at' => $person['github_id'] ? now() : null,
+                'super_admin_at' => ($person['super_admin'] ?? false) ? now() : null,
+            ], fn ($value) => $value !== null))->save();
+
+            $this->users[$key] = $user;
+        }
+    }
+
+    private function teams(): void
+    {
+        $organisations = app(OrganisationService::class);
+
+        $this->team = $organisations->create($this->users['chris'], DemoWorld::TEAM);
+        foreach (DemoWorld::people() as $key => $person) {
+            if ($key !== 'chris' && $person['role'] !== null) {
+                $organisations->addMember($this->team, $this->users['chris'], $this->users[$key], OrganisationRole::from($person['role']));
+            }
+        }
+        $organisations->setApprovers($this->team, $this->users['chris'], collect(DemoWorld::people())->filter(fn ($p) => ($p['approves'] ?? false) && in_array($p['role'], ['developer', 'reviewer'], true))->keys()->map(fn ($key) => $this->users[$key]->id)->all());
+
+        $this->otherTeam = $organisations->create($this->users['riley'], DemoWorld::OTHER_TEAM);
+        $organisations->addMember($this->otherTeam, $this->users['riley'], $this->users['chris'], OrganisationRole::Developer);
+
+        // A new account sees the first-run overview of its own personal team.
+        $organisations->create($this->users['alex'], 'Alex Kim', personal: true);
+
+        app(InvitationService::class)->invite($this->team, $this->users['chris'], DemoWorld::email(DemoWorld::INVITED['email']), OrganisationRole::from(DemoWorld::INVITED['role']));
+    }
+
+    private function integrations(): void
+    {
+        foreach ([$this->team, $this->otherTeam] as $team) {
+            AiCredential::query()->create([
+                'organisation_id' => $team->id, 'provider' => AiCredential::ANTHROPIC, 'api_key' => 'demo-simulated-key-not-real',
+                'key_hint' => 'demo', 'verified_at' => now(), 'created_by' => $team->is($this->team) ? $this->users['chris']->id : $this->users['riley']->id,
+            ]);
+        }
+
+        foreach (DemoWorld::installations() as $id => $installation) {
+            GitHubInstallation::query()->create([
+                'organisation_id' => $this->team->id, 'installation_id' => $id, 'account_login' => $installation['login'],
+                'account_type' => $installation['type'], 'connected_by' => $this->users['chris']->id,
+            ]);
+        }
+
+        foreach (['riley' => $this->otherTeam, 'chris' => $this->otherTeam] as $person => $team) {
+            GitLabConnection::query()->create([
+                'organisation_id' => $team->id, 'user_id' => $this->users[$person]->id, 'host' => DemoWorld::GITLAB_HOST, 'token' => 'demo-simulated-token',
+                'token_hint' => 'demo', 'gitlab_user_id' => 77_100_000 + $this->users[$person]->id, 'gitlab_username' => DemoWorld::people()[$person]['github'],
+                'scopes' => ['api'], 'verified_at' => now(),
+            ]);
+        }
+
+        HostingConnection::query()->create([
+            'organisation_id' => $this->team->id, 'provider' => 'lifna', 'credential' => 'demo-simulated-token', 'credential_hint' => 'demo',
+            'label' => 'Lifna Cloud (simulated)', 'verified_at' => now(), 'created_by' => $this->users['chris']->id,
+        ]);
+    }
+
+    private function workflows(): void
+    {
+        $service = app(WorkflowService::class);
+        $chris = $this->users['chris'];
+        $this->workflows['default'] = $service->defaultFor($this->team);
+
+        foreach (WorkflowTemplates::all() as $key => $template) {
+            if ($key !== 'standard' && $key !== WorkflowTemplates::CUSTOM) {
+                $this->workflows[$key] = $service->createFromTemplate($this->team, $chris, $template['name'], $key);
+            }
+        }
+
+        // A draft waiting to be published, so the builder shows draft and published versions side by side.
+        $bugFixes = $this->workflows['bugs'] ?? null;
+        if ($bugFixes) {
+            $settings = $bugFixes->latestVersion()->firstOrFail()->settings()->toArray();
+            $service->saveDraft($bugFixes, $this->users['morgan'], WorkflowSettings::fromArray([...$settings, 'code_review' => [...($settings['code_review'] ?? []), 'check_fix_limit' => 2]]));
+        }
+
+        $service->defaultFor($this->otherTeam);
+    }
+
+    private function repositories(): void
+    {
+        $projects = app(ProjectService::class);
+        $add = app(ProjectRepositoryService::class);
+        $installations = GitHubInstallation::query()->where('organisation_id', $this->team->id)->get()->keyBy('installation_id');
+
+        foreach (DemoWorld::repositories() as $name => $info) {
+            $owner = Str::before($name, '/');
+            $team = $info['provider'] === 'gitlab' ? $this->otherTeam : $this->team;
+            $actor = $team->is($this->team) ? $this->users['chris'] : $this->users['riley'];
+            // Each team has one place for its repositories; keyed by Git organisation for the scenarios below.
+            $this->projects[$owner] ??= $projects->workspaceFor($team, $actor);
+
+            $repository = $info['provider'] === 'gitlab'
+                ? $add->addFromGitLab($this->projects[$owner], $actor, GitLabConnection::query()->where('organisation_id', $team->id)->where('user_id', $actor->id)->firstOrFail(), $info['id'])
+                : $add->add($this->projects[$owner], $actor, $installations[$info['installation']], $info['id']);
+
+            $repository->update(array_filter([
+                'hosting_provider' => isset($info['hosting']) ? 'lifna' : null,
+                'hosting_site_id' => $info['hosting']['site'] ?? null,
+                'hosting_site_name' => $info['hosting']['name'] ?? null,
+                'workflow_id' => isset($info['workflow']) ? ($this->workflows[$info['workflow']]->id ?? null) : null,
+            ]));
+
+            $this->repositories[$name] = $repository->fresh();
+        }
+
+        $this->refreshAccess();
+    }
+
+    private function refreshAccess(): void
+    {
+        app(RepositoryAccess::class)->refresh($this->team);
+        app(RepositoryAccess::class)->refresh($this->otherTeam);
+    }
+
+    private function jira(): void
+    {
+        $this->team->forceFill([
+            'jira_cloud_id' => DemoWorld::JIRA_CLOUD_ID,
+            'jira_site_url' => DemoJiraClient::siteUrl(),
+            'jira_site_name' => DemoWorld::JIRA_SITE_NAME,
+        ])->save();
+
+        foreach (['chris', 'morgan', 'sam'] as $person) {
+            JiraConnection::query()->create([
+                'organisation_id' => $this->team->id, 'user_id' => $this->users[$person]->id,
+                'access_token' => 'demo-simulated-token', 'refresh_token' => 'demo-simulated-token', 'expires_at' => now()->addYears(5),
+            ]);
+        }
+
+        $moves = [JiraProjectLink::STAGE_PICKED_UP => DemoWorld::jiraStatusId('In Progress'), JiraProjectLink::STAGE_UAT => DemoWorld::jiraStatusId('UAT')];
+        foreach (['PIL' => 'Lifnaio', 'CORE' => 'Lifnaio', 'FERN' => 'fernhill'] as $key => $owner) {
+            JiraProjectLink::query()->create([
+                'project_id' => $this->projects[$owner]->id, 'jira_project_key' => $key, 'purpose' => JiraProjectLink::PURPOSE_WORK,
+                // fernhill's tickets go to its own repository: a per-repository override of the team default.
+                'default_repository_id' => $owner === 'fernhill' ? collect($this->repositories)->first(fn ($repository, $name) => str_starts_with($name, 'fernhill/'))?->id : null,
+                'status_moves' => $moves, 'comment_on_pull_request' => true, 'comment_test_steps' => true,
+            ]);
+        }
+    }
+
+    /**
+     * Every scenario starts on its own day so the sidebar's order and the times in each
+     * conversation read naturally. A scenario that fails is reported and the rest carry on.
+     */
+    private function scenarios(Carbon $start): void
+    {
+        $plan = [
+            ['done', 0, 'Finished: PIL-398 merged', 'A finished task: plan, pull request, checks and merge, collapsed into summaries.', 'Chris'],
+            ['investigation', 1, 'Investigation only: lifna-pilot #174', 'An investigation-only workflow: Pilot reports findings and nothing is built.', 'Chris'],
+            ['westbrook', 2, 'Second team: Westbrook contact form', 'A GitLab task in another team. Chris can switch teams; Lifna members never see it.', 'Riley or Chris'],
+            ['ledger', 3, 'Private repository: billing ledger', 'Only people who can read billing-ledger see this task at all.', 'Sam (Taylor and Priya never see it)'],
+            ['cloud_api', 4, 'Restricted review: CORE-1290 Cloud API previews', 'Works across lifna-core and lifna-pilot. Sam invited Taylor, who can\'t read lifna-core and gets the restricted screen.', 'Taylor (restricted) or Chris'],
+            ['ci', 5, 'Failed checks: PIL-412', 'Checks keep failing and Pilot paused after its automatic fixes. Try Fix with Pilot in Task details.', 'Chris'],
+            ['side_panel', 6, 'Ready to merge: lifna-ui #38', 'Checks pass and Sam approved the pull request. Merge it on the simulated GitHub page.', 'Chris'],
+            ['testing', 7, 'Waiting for a tester: FERN-71', 'Priya is testing the preview. Sign in as Priya to record a pass or a fail.', 'Priya'],
+            ['plan_change', 8, 'Plan changed after approval: PIL-440', 'A change after approval adds a dependency and a table, so the new plan needs a fresh approval.', 'Chris'],
+            ['review_request', 9, 'Asked to review a plan: lifna-energy #12', 'Sam asked Chris to review the plan before it is approved.', 'Chris'],
+            ['security', 10, 'Security update: FERN-88 Drupal core', 'Started from a critical Dependabot alert by the security updates workflow.', 'Chris'],
+            ['questions', 11, 'Pilot has questions: tidy the README', 'Pilot asks two questions before planning. Answer them to get a plan.', 'Chris'],
+            ['journey', 12, 'The main journey: PIL-431 UAT results', 'Across lifna-pilot and lifna-ui, plan version 2 waiting for approval. Approve it and follow the whole journey live.', 'Chris'],
+        ];
+
+        foreach ($plan as [$key, $day, $title, $what, $persona]) {
+            $at = $start->copy()->addDays($day)->setTime(9 + ($day % 3), 10 * ($day % 5));
+
+            try {
+                $task = DemoClock::travel($at, function () use ($key) {
+                    // Grants older than a day don't count (A49), and the pretend clock moves a day for each scenario.
+                    $this->refreshAccess();
+
+                    return $this->{'scenario'.Str::studly($key)}();
+                });
+                $this->scenarios[] = ['key' => $key, 'title' => $title, 'what' => $what, 'persona' => $persona, 'task_id' => $task->id];
+            } catch (\Throwable $e) {
+                report($e);
+                $this->warnings[] = "{$title}: {$e->getMessage()}";
+            }
+        }
+    }
+
+    private function scenarioDone(): Task
+    {
+        $task = $this->jiraTask('PIL-398', 'chris');
+        $this->approveLatest($task, 'chris');
+        DemoClock::later(40);
+        $this->merge($task, 'chris');
+        $this->jiraClient()->moveTo('PIL-398', 'Done');
+
+        return $task;
+    }
+
+    private function scenarioInvestigation(): Task
+    {
+        $repository = $this->repositories['Lifnaio/lifna-pilot'];
+
+        return app(TaskService::class)->create($this->projects['Lifnaio'], $this->users['chris'], 'Why do overnight plans sometimes time out?',
+            "Overnight plans for large repositories sometimes stop with a timeout. Find out why, and what we could change. Don't change any code yet.",
+            $repository, workflow: $this->workflows['investigation'] ?? null);
+    }
+
+    private function scenarioWestbrook(): Task
+    {
+        $repository = $this->repositories['westbrook/brochure-site'];
+        $task = app(GitLabIssueImporter::class)->import($repository->project, $this->users['riley'], $repository, 7);
+        $this->approveLatest($task, 'riley');
+
+        return $task;
+    }
+
+    private function scenarioLedger(): Task
+    {
+        $task = app(TaskService::class)->create($this->projects['Lifnaio'], $this->users['sam'], 'Round VAT per line, not per invoice',
+            "Invoices round VAT on the total, but HMRC guidance for our customers says per line. Change the ledger to round each line and keep old invoices as they were.\n\nAcceptance criteria\n1. New invoices round per line.\n2. Issued invoices are unchanged.",
+            $this->repositories['Lifnaio/billing-ledger']);
+        $this->approveLatest($task, 'sam');
+
+        return $task;
+    }
+
+    private function scenarioCloudApi(): Task
+    {
+        $task = $this->jiraTask('CORE-1290', 'sam', also: ['Lifnaio/lifna-pilot']);
+        $this->approveLatest($task, 'sam');
+        app(TaskCollaborators::class)->add($task->fresh(), $this->users['sam'], $this->users['taylor'], 'Could you look over the Pilot side of this?');
+
+        return $task;
+    }
+
+    private function scenarioCi(): Task
+    {
+        $settings = app(WorkflowService::class)->currentVersionFor($this->repositories['Lifnaio/lifna-pilot'])->settings();
+        $limit = $settings->checkFixLimit;
+        $github = app(DemoGitHubApp::class);
+
+        // The first push and every automatic fix fail the same check, so Pilot stops at the workflow's limit and asks.
+        $github->failNextPush('Lifnaio/lifna-pilot', '*', ['Pest (MySQL 8)'], $limit + 1);
+
+        $task = $this->jiraTask('PIL-412', 'chris', also: ['Lifnaio/lifna-ui']);
+        $this->approveLatest($task, 'chris');
+        $this->store->forget('gh:fail-next:Lifnaio/lifna-pilot:*');
+
+        return $task;
+    }
+
+    private function scenarioSidePanel(): Task
+    {
+        $repository = $this->repositories['Lifnaio/lifna-ui'];
+        $task = app(GitHubIssueImporter::class)->import($repository->project, $this->users['chris'], $repository, 38);
+        $this->approveLatest($task, 'chris');
+        $task = $task->fresh();
+        $this->markReady($task);
+        DemoClock::later(25);
+        // An approval with no comment, as most are: nothing for Pilot to answer.
+        $this->review($task, 'sam', 'approve', '');
+
+        return $task;
+    }
+
+    private function scenarioTesting(): Task
+    {
+        $task = $this->jiraTask('FERN-71', 'chris');
+        $this->approveLatest($task, 'chris');
+        DemoClock::later(30);
+        $task = $task->fresh();
+        app(TaskTesting::class)->request($task, $this->users['chris'], $this->users['priya']);
+
+        return $task;
+    }
+
+    private function scenarioPlanChange(): Task
+    {
+        $task = $this->jiraTask('PIL-440', 'chris');
+        $this->approveLatest($task, 'chris');
+        DemoClock::later(20);
+        app(TaskService::class)->sendMessage($task->fresh(), $this->users['chris'],
+            'Testers also want the export to include screenshots they attached. Please store results in their own table so we can add more fields later, and use a CSV library rather than writing the format by hand.');
+
+        return $task;
+    }
+
+    private function scenarioReviewRequest(): Task
+    {
+        $repository = $this->repositories['Lifnaio/lifna-energy'];
+        $task = app(GitHubIssueImporter::class)->import($repository->project, $this->users['sam'], $repository, 12);
+        $plan = $task->fresh()->plans()->reorder('id', 'desc')->first();
+        if ($plan) {
+            app(PlanReviewers::class)->ask($plan, $this->users['sam'], $this->users['chris']);
+        }
+
+        return $task;
+    }
+
+    private function scenarioSecurity(): Task
+    {
+        $repository = $this->repositories['fernhill/fernhill-drupal'];
+        app(SecurityUpdates::class)->scan($repository, $this->users['chris']);
+        app(SecurityUpdates::class)->scan($this->repositories['Lifnaio/lifna-pilot'], $this->users['chris']);
+
+        $vulnerability = RepositoryVulnerability::query()->where('project_repository_id', $repository->id)->where('package', 'drupal/core')->firstOrFail();
+        if ($vulnerability->task_id) {
+            return Task::query()->findOrFail($vulnerability->task_id);
+        }
+
+        return app(SecurityUpdates::class)->start($vulnerability, $this->users['chris']);
+    }
+
+    private function scenarioQuestions(): Task
+    {
+        return app(TaskService::class)->create($this->projects['Lifnaio'], $this->users['chris'], 'Tidy the README install steps',
+            'Tidy the README install steps.', $this->repositories['Lifnaio/lifna-pilot']);
+    }
+
+    private function scenarioJourney(): Task
+    {
+        $task = $this->jiraTask('PIL-431', 'chris', also: ['Lifnaio/lifna-ui']);
+        $plan = $task->fresh()->plans()->reorder('id', 'desc')->first();
+        DemoClock::later(15);
+        app(PlanService::class)->requestChanges($plan, $this->users['chris'], 'Store the tested commit with each result, and keep the tester picker to people who can open every repository.');
+
+        return $task;
+    }
+
+    // Steps shared by the scenarios.
+
+    /** @param  list<string>  $also */
+    private function jiraTask(string $key, string $person, array $also = []): Task
+    {
+        $ticket = DemoWorld::jiraTickets()[$key];
+        $primary = $this->repositories[$ticket['repositories'][0]];
+        $connection = JiraConnection::query()->where('organisation_id', $this->team->id)->where('user_id', $this->users[$person]->id)->firstOrFail();
+
+        $task = app(JiraIssueImporter::class)->import($primary->project, $this->users[$person], $connection, $primary, $key);
+        if (! $task) {
+            throw new RuntimeException("Could not import {$key}.");
+        }
+
+        $repositories = app(TaskRepositories::class);
+        foreach ($also as $name) {
+            $repositories->add($task->fresh(), $this->repositories[$name], $this->users[$person]);
+        }
+
+        $this->jiraClient()->assign($key, $person);
+
+        return $task->fresh();
+    }
+
+    private function approveLatest(Task $task, string $person): void
+    {
+        $plan = $task->fresh()->plans()->reorder('id', 'desc')->first();
+        if (! $plan || $plan->status !== TaskPlan::STATUS_PROPOSED) {
+            throw new RuntimeException("{$task->title} has no plan to approve.");
+        }
+
+        DemoClock::later(12);
+        app(PlanService::class)->approve($plan, $this->users[$person]);
+    }
+
+    private function merge(Task $task, string $person): void
+    {
+        $github = app(DemoGitHubApp::class);
+        foreach ($task->fresh()->legs() as $leg) {
+            if (! $leg->pull_request_number || $leg->repository->isGitLab()) {
+                continue;
+            }
+            $name = $leg->repository->full_name;
+            $at = now()->toIso8601String();
+            $login = DemoWorld::people()[$person]['github'];
+            $github->changePullRequest($name, $leg->pull_request_number, fn (array $pr) => [...$pr, 'state' => 'closed', 'merged' => true, 'merged_at' => $at, 'merged_by' => $login, 'draft' => false]);
+            app(PullRequestSync::class)->closed((int) $leg->repository->github_repository_id, (int) $leg->pull_request_number, true, $at, $login);
+        }
+    }
+
+    private function markReady(Task $task): void
+    {
+        foreach ($task->legs() as $leg) {
+            if ($leg->pull_request_number && ! $leg->repository->isGitLab()) {
+                app(DemoGitHubApp::class)->changePullRequest($leg->repository->full_name, $leg->pull_request_number, fn (array $pr) => [...$pr, 'draft' => false]);
+                app(PullRequestSync::class)->draftChanged((int) $leg->repository->github_repository_id, (int) $leg->pull_request_number, false);
+            }
+        }
+    }
+
+    private function review(Task $task, string $person, string $state, string $body): void
+    {
+        $name = $task->repository->full_name;
+        $login = DemoWorld::people()[$person]['github'];
+        $review = ['id' => $this->store->next('gh:review-id', 5_000_001), 'state' => $state === 'approve' ? 'APPROVED' : 'CHANGES_REQUESTED', 'body' => $body, 'login' => $login, 'comments' => [], 'submitted_at' => now()->toIso8601String()];
+        app(DemoGitHubApp::class)->changePullRequest($name, $task->pull_request_number, fn (array $pr) => [...$pr, 'reviews' => [...($pr['reviews'] ?? []), $review]]);
+        app(PullRequestFeedback::class)->review([
+            'action' => 'submitted',
+            'review' => ['id' => $review['id'], 'state' => strtolower($review['state']), 'body' => $body, 'user' => ['login' => $login, 'type' => 'User'], 'author_association' => 'MEMBER', 'submitted_at' => $review['submitted_at']],
+            'repository' => ['id' => (int) $task->repository->github_repository_id],
+            'pull_request' => ['number' => $task->pull_request_number, 'head' => ['ref' => $task->branch]],
+        ]);
+    }
+
+    private function jiraClient(): DemoJiraClient
+    {
+        return app(DemoJiraClient::class);
+    }
+}

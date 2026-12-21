@@ -1,17 +1,8 @@
 <x-layouts.app title="Repositories">
-    <x-lifna::page-header title="Repositories" subtitle="The GitHub and GitLab repositories Pilot may work on. Pilot only sees the ones you add.">
+    <x-lifna::page-header title="Repositories" :subtitle="$organisation->name.' · '.trans_choice('{0} no active repositories|{1} :count active repository|[2,*] :count active repositories', $active, ['count' => $active]).($onTeamPlan ? ' on the Team plan' : '')">
         @if ($canManage)
             <x-slot:actions>
-                @if ($projects->count() > 1)
-                    <x-lifna::dropdown id="add-repository" label="Add repository" icon="lucide:plus" align="right" variant="secondary">
-                        <x-slot:header><p class="px-2.5 py-1.5 text-xs font-medium text-fg-muted">Add to group</p></x-slot:header>
-                        @foreach ($projects as $project)
-                            <x-lifna::dropdown-item :href="route('projects.repositories.create', $project)">{{ $project->name }}</x-lifna::dropdown-item>
-                        @endforeach
-                    </x-lifna::dropdown>
-                @else
-                    <x-lifna::button icon="lucide:plus" :href="route('repositories.add')">Add repository</x-lifna::button>
-                @endif
+                <x-lifna::button icon="lucide:plus" size="sm" :href="route('repositories.add')">Add repository</x-lifna::button>
             </x-slot:actions>
         @endif
     </x-lifna::page-header>
@@ -30,43 +21,54 @@
         </x-lifna::alert>
     @endif
 
-    @if ($owners->count() > 1)
-        <nav aria-label="Filter by organisation" class="mb-4 flex flex-wrap gap-1.5" data-owner-filter>
-            <a href="{{ route('repositories.index') }}" @if (! $owner) aria-current="true" @endif
-                @class(['inline-flex min-h-8 items-center rounded-control border px-2.5 text-sm transition-colors', 'border-line-strong bg-surface font-medium text-fg shadow-surface' => ! $owner, 'border-transparent text-fg-muted hover:bg-subtle hover:text-fg' => $owner])>All</a>
-            @foreach ($owners as $name)
-                <a href="{{ route('repositories.index', ['owner' => $name]) }}" @if ($owner === $name) aria-current="true" @endif
-                    @class(['inline-flex min-h-8 items-center rounded-control border px-2.5 font-mono text-sm transition-colors', 'border-line-strong bg-surface font-medium text-fg shadow-surface' => $owner === $name, 'border-transparent text-fg-muted hover:bg-subtle hover:text-fg' => $owner !== $name])>{{ $name }}</a>
-            @endforeach
-        </nav>
+    @if ($owners->isNotEmpty())
+        <form method="GET" action="{{ route('repositories.index') }}" role="search" aria-label="Filter repositories" class="flex flex-wrap items-center gap-2" data-owner-filter>
+            <div class="min-w-0 flex-[1_1_14rem]"><x-lifna::search-input name="q" label="Search repositories" :value="$search" /></div>
+            @if ($owners->count() > 1)
+                <div class="flex-[1_1_10rem] sm:w-52 sm:flex-none">
+                    <label for="repository-owner" class="sr-only">Organisation</label>
+                    <x-lifna::select id="repository-owner" name="owner" data-submit-on-change>
+                        <option value="">Every organisation</option>
+                        @foreach ($owners as $name)
+                            <option value="{{ $name }}" @selected($owner === $name)>{{ $name }}</option>
+                        @endforeach
+                    </x-lifna::select>
+                </div>
+            @endif
+        </form>
     @endif
 
     @forelse ($groups as $name => $repositories)
-        <x-lifna::card :level="2" padding="p-0" class="mb-6" data-repository-owner="{{ $name }}">
-            <x-slot:title><span class="font-mono text-sm">{{ $name }}</span></x-slot:title>
-            @foreach ($repositories as $repository)
-                @php($open = (int) ($openTasks[$repository->id] ?? 0))
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line px-4 py-3 sm:px-5" data-repository="{{ $repository->id }}">
-                    <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-base text-fg-muted" aria-hidden="true"></iconify-icon>
-                    <div class="min-w-0 flex-[1_1_14rem]">
-                        <p class="break-all text-sm font-medium text-fg">{{ $repository->shortName() }} <span class="sr-only">on {{ $repository->providerName() }}</span></p>
-                        <p class="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-fg-muted">
-                            <span class="font-mono">{{ $repository->pullRequestBase() }}</span>
-                            <span>{{ $repository->private ? 'Private' : 'Public' }}</span>
-                            <span>{{ $repository->workflow?->name ?? 'Team workflow' }}</span>
-                            @if ($projects->count() > 1)
-                                <span>{{ $repository->project->name }}</span>
-                            @endif
-                        </p>
+        <section class="mt-6" aria-labelledby="owner-{{ $loop->index }}" data-repository-owner="{{ $name }}">
+            <div class="mb-2 flex items-baseline gap-2">
+                <h2 id="owner-{{ $loop->index }}" class="text-sm font-semibold text-fg">{{ $name }}</h2>
+                <span class="font-mono text-xs text-fg-muted">{{ $repositories->count() }}</span>
+            </div>
+            <ul class="divide-y divide-line rounded-card border border-line bg-surface shadow-surface">
+                @foreach ($repositories as $repository)
+                    @php
+                        $open = (int) ($openTasks[$repository->id] ?? 0);
+                        $ownSettings = $own[$repository->id] ?? [];
+                    @endphp
+                    <li class="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3" data-repository="{{ $repository->id }}">
+                        <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-base text-fg-muted" aria-hidden="true"></iconify-icon>
+                        <div class="min-w-0 flex-[1_1_14rem]">
+                            <p class="break-all text-sm font-medium text-fg">{{ $repository->shortName() }} <span class="sr-only">on {{ $repository->providerName() }}</span></p>
+                            <p class="mt-0.5 text-xs text-fg-muted">
+                                <span class="font-mono">{{ $repository->pullRequestBase() }}</span>
+                                · {{ $repository->workflow?->name ?? $defaults['Workflow'] }}
+                                · <span data-repository-settings>{{ $ownSettings === [] ? 'Team defaults' : 'Own settings: '.implode(', ', $ownSettings) }}</span>
+                                @unless ($repository->private) · Public @endunless
+                            </p>
+                        </div>
                         @if ($repository->isGitLab() && ! $repository->gitlab_connection_id)
-                            <p class="mt-1 text-xs text-warning-fg">Pilot can't read this repository: the GitLab token that linked it was removed.</p>
+                            <span class="inline-flex items-center gap-1.5 text-xs text-warning-fg"><span aria-hidden="true" class="inline-flex"><x-lifna::status-dot tone="warning" size="sm" /></span>Pilot can't read this repository: the GitLab token that linked it was removed</span>
+                        @elseif ($repository->open_findings_count)
+                            <span class="inline-flex items-center gap-1.5 text-xs text-warning-fg"><span aria-hidden="true" class="inline-flex"><x-lifna::status-dot tone="warning" size="sm" /></span>{{ trans_choice('{1} :count site finding|[2,*] :count site findings', $repository->open_findings_count) }}</span>
+                        @else
+                            <span class="inline-flex items-center gap-1.5 text-xs text-fg-muted"><span aria-hidden="true" class="inline-flex"><x-lifna::status-dot tone="success" size="sm" /></span>Ready</span>
                         @endif
-                    </div>
-                    <div class="flex flex-wrap items-center gap-1.5">
-                        @if ($repository->open_findings_count)
-                            <x-lifna::badge tone="warning">{{ trans_choice('{1} :count site finding|[2,*] :count site findings', $repository->open_findings_count) }}</x-lifna::badge>
-                        @endif
-                        <x-lifna::button size="sm" variant="ghost" :href="route('tasks.index', ['scope' => 'all', 'repository' => $repository->id])">{{ trans_choice('{0} No open tasks|{1} :count open task|[2,*] :count open tasks', $open) }}</x-lifna::button>
+                        <a href="{{ route('tasks.index', ['scope' => 'all', 'repository' => $repository->id]) }}" class="w-28 text-right text-xs text-fg-muted hover:text-fg max-sm:text-left">{{ trans_choice('{0} No open tasks|{1} :count open task|[2,*] :count open tasks', $open) }}</a>
                         <x-lifna::dropdown :id="'repository-'.$repository->id" icon="lucide:ellipsis" :ariaLabel="'Actions for '.$repository->full_name" align="right" variant="ghost" size="sm">
                             @if ($canCreateTask)
                                 <x-lifna::dropdown-item :href="route('tasks.create', ['repository' => $repository->id])" icon="lucide:plus">New task here</x-lifna::dropdown-item>
@@ -76,49 +78,52 @@
                             <x-lifna::dropdown-item :href="route('projects.repositories.index', $repository->project_id)" icon="lucide:activity">Live site and health</x-lifna::dropdown-item>
                             @if ($canManage)
                                 <x-lifna::dropdown-item :href="route('projects.repositories.settings', [$repository->project_id, $repository])" icon="lucide:settings-2">Repository settings</x-lifna::dropdown-item>
-                                <x-lifna::dropdown-item :href="route('projects.settings', $repository->project_id)" icon="lucide:plug">Tickets, hosting and logs</x-lifna::dropdown-item>
                             @endif
                             <x-lifna::dropdown-separator />
                             <x-lifna::dropdown-item :href="$repository->webUrl()" icon="lucide:external-link" target="_blank" rel="noopener noreferrer">Open on {{ $repository->providerName() }}</x-lifna::dropdown-item>
                         </x-lifna::dropdown>
-                    </div>
-                </div>
-            @endforeach
-        </x-lifna::card>
+                    </li>
+                @endforeach
+            </ul>
+        </section>
     @empty
-        <x-lifna::card padding="p-0">
-            <x-lifna::empty-state icon="lucide:git-branch" title="No repositories yet"
-                :description="$canManage ? 'Add a GitHub or GitLab repository so Pilot can work on it. Pilot only sees repositories you choose.' : 'An owner or admin can add repositories.'">
-                @if ($canManage)
-                    <x-slot:action>
-                        <x-lifna::button icon="lucide:plus" :href="route('repositories.add')">Add repository</x-lifna::button>
-                    </x-slot:action>
-                @endif
-            </x-lifna::empty-state>
+        <x-lifna::card padding="p-0" class="mt-6">
+            @if ($search !== '' || $owner)
+                <x-lifna::empty-state icon="lucide:search" title="No repositories match" description="Try another name or organisation." />
+            @else
+                <x-lifna::empty-state icon="lucide:git-branch" title="No repositories yet"
+                    :description="$canManage ? 'Add a GitHub or GitLab repository so Pilot can work on it. Pilot only sees repositories you choose.' : 'An owner or admin can add repositories.'">
+                    @if ($canManage)
+                        <x-slot:action>
+                            <x-lifna::button icon="lucide:plus" :href="route('repositories.add')">Add repository</x-lifna::button>
+                        </x-slot:action>
+                    @endif
+                </x-lifna::empty-state>
+            @endif
         </x-lifna::card>
     @endforelse
 
-    @if ($projects->count() > 1 || $emptyProjects->isNotEmpty())
-        <x-lifna::card :level="2" title="Groups" subtitle="Repositories that share tickets, hosting and log settings sit in a group." padding="p-0" data-repository-groups>
-            @if ($canManage)
-                <x-slot:actions>
-                    <x-lifna::button size="sm" variant="secondary" icon="lucide:plus" :href="route('projects.create')">New group</x-lifna::button>
-                </x-slot:actions>
-            @endif
-            @foreach ($projects as $project)
-                <a href="{{ route('projects.show', $project) }}" class="flex min-h-11 items-center gap-3 border-t border-line px-4 py-2 text-sm hover:bg-subtle sm:px-5">
-                    <iconify-icon icon="lucide:folder" class="text-base text-fg-muted" aria-hidden="true"></iconify-icon>
-                    <span class="min-w-0 flex-1 truncate font-medium text-fg">{{ $project->name }}</span>
-                    @if ($emptyProjects->contains($project))
-                        <span class="text-xs text-fg-muted">No repositories</span>
-                    @endif
-                    <iconify-icon icon="lucide:chevron-right" class="text-fg-muted" aria-hidden="true"></iconify-icon>
-                </a>
-            @endforeach
-        </x-lifna::card>
+    @if ($projects->isNotEmpty())
+        <section class="mt-8" aria-labelledby="team-defaults" data-team-defaults>
+            <div class="mb-2 flex items-baseline justify-between gap-3">
+                <h2 id="team-defaults" class="text-sm font-semibold text-fg">Team defaults</h2>
+                @if ($canManage)
+                    <a href="{{ route('settings.defaults') }}" class="text-sm font-medium text-accent-fg hover:text-fg">Edit team defaults</a>
+                @endif
+            </div>
+            <p class="mb-2 max-w-2xl text-sm text-fg-muted">Every repository follows these unless its own settings say otherwise. Changing a default changes every repository that follows it.</p>
+            <dl class="grid overflow-hidden rounded-card border border-line bg-surface shadow-surface sm:grid-cols-2">
+                @foreach ($defaults as $label => $value)
+                    <div class="border-line px-4 py-3 max-sm:border-t max-sm:first:border-t-0 sm:odd:border-r sm:[&:nth-child(n+3)]:border-t">
+                        <dt class="text-xs text-fg-muted">{{ $label }}</dt>
+                        <dd class="mt-0.5 text-sm text-fg">{{ $value }}</dd>
+                    </div>
+                @endforeach
+            </dl>
+        </section>
     @endif
 
-    <x-lifna::card :level="2" title="Who can see repositories and tasks" class="mt-6" id="repository-access" data-repository-access
+    <x-lifna::card :level="2" title="Who can see repositories and tasks" class="mt-8" id="repository-access" data-repository-access
         subtitle="A task is shown only to people who can see every repository it works on.">
         @if ($canManageAccess)
             <form method="POST" action="{{ route('repositories.access') }}" class="space-y-3">

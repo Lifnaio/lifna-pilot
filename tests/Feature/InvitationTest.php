@@ -104,7 +104,7 @@ test('an existing user with the invited email can accept and is switched into th
     $link = inviteLink('sam@example.com');
 
     $this->actingAs($invitee)->get($link)->assertOk()->assertSee('Accept and join');
-    $this->post($link.'/accept')->assertRedirect(route('projects.index'));
+    $this->post($link.'/accept')->assertRedirect(route('dashboard'));
 
     expect($team->roleOf($invitee))->toBe(OrganisationRole::Reviewer)
         ->and(OrganisationInvitation::sole()->accepted_at)->not->toBeNull()
@@ -149,7 +149,7 @@ test('a new person can create an account from the invitation, with the invited e
         'email' => 'attacker@example.com',
         'password' => 'a-long-enough-password',
         'password_confirmation' => 'a-long-enough-password',
-    ])->assertRedirect(route('projects.index'));
+    ])->assertRedirect(route('dashboard'));
 
     $user = User::where('email', 'new@example.com')->sole();
     expect(User::where('email', 'attacker@example.com')->exists())->toBeFalse()

@@ -180,7 +180,7 @@ test('collaborators can leave, and the owner can take them off', function () {
 
     $this->actingAs($people['priya'])
         ->delete(route('projects.tasks.collaborators.destroy', [$project, $task, $people['priya']]))
-        ->assertRedirect(route('projects.show', $project));
+        ->assertRedirect(route('tasks.index'));
 
     $this->actingAs($people['sam'])
         ->delete(route('projects.tasks.collaborators.destroy', [$project, $task, $people['owner']]))

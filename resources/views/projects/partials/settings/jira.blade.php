@@ -2,7 +2,7 @@
     <div>
         <h2 id="jira-heading" class="text-base font-semibold text-fg">Jira</h2>
         <p class="mt-1 text-sm text-fg-muted">
-            Which Jira projects this project picks up tickets from, and what Pilot does with them.
+            Which Jira projects the team picks up tickets from, which repository each one sends tickets to, and what Pilot does with them.
             The team's Jira site, the Pilot app and your Atlassian account are in <a href="{{ route('settings.jira') }}" class="font-medium text-accent-fg hover:underline">Jira settings</a>.
         </p>
     </div>

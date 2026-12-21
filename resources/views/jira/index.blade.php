@@ -1,6 +1,6 @@
 <x-layouts.app title="Pick up a Jira ticket">
-    <x-lifna::page-header title="Pick up a Jira ticket" :subtitle="$project->name"
-        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'Jira']]" />
+    <x-lifna::page-header title="Pick up a Jira ticket"
+        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => 'Jira']]" />
 
     <div class="max-w-4xl space-y-4">
         @if (! $configured || ! $organisation->hasJiraSite() || ! $connection)
@@ -17,7 +17,7 @@
             </x-lifna::card>
         @elseif (! $repository)
             <x-lifna::card>
-                <x-lifna::empty-state icon="lucide:github" title="No repositories yet" description="Add a GitHub repository to this group first, then pick up Jira tickets as tasks." />
+                <x-lifna::empty-state icon="lucide:github" title="No repositories yet" description="Add a GitHub repository first, then pick up Jira tickets as tasks." />
             </x-lifna::card>
         @else
             <form method="GET" action="{{ route('projects.jira.index', $project) }}" class="flex flex-wrap items-end gap-3">
@@ -39,7 +39,7 @@
                             <option value="" @selected($filters['jira_project'] === '')>All projects</option>
                             @php($linked = collect($jiraProjects)->filter(fn ($option) => in_array($option['key'], $linkedKeys, true)))
                             @if ($linked->isNotEmpty())
-                                <optgroup label="Linked to {{ $project->name }}">
+                                <optgroup label="Linked Jira projects">
                                     @foreach ($linked as $option)
                                         <option value="{{ $option['key'] }}" @selected($filters['jira_project'] === $option['key'])>{{ $option['name'] }} ({{ $option['key'] }})</option>
                                     @endforeach

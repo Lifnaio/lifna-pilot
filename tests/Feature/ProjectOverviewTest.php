@@ -31,7 +31,7 @@ test('your unfinished tasks lead the overview, and everyone else\'s follow', fun
 
     $html = $this->actingAs($user)->get(route('projects.show', $project))
         ->assertOk()
-        ->assertSeeInOrder(['Your tasks', 'Fix VAT rounding', 'Pick up next', 'Everything else in this group', 'Gift wrap option'])
+        ->assertSeeInOrder(['Your tasks', 'Fix VAT rounding', 'Pick up next', 'Everything else in this team', 'Gift wrap option'])
         ->getContent();
 
     preg_match('/data-your-tasks.*?(?=data-pick-up-next)/s', $html, $yours);
@@ -41,20 +41,18 @@ test('your unfinished tasks lead the overview, and everyone else\'s follow', fun
         ->and(substr_count($html, route('projects.tasks.show', [$project, $mine]).'"'))->toBeGreaterThanOrEqual(1);
 });
 
-test('repositories, their health and the live site are on their own tab', function () {
+test('repository health and the live site have their own page, reached from Repositories', function () {
     [$user, $project, $repository] = overviewTeam(OrganisationRole::Admin);
 
-    $this->actingAs($user)->get(route('projects.show', $project))
+    $this->actingAs($user)->get(route('repositories.index'))
         ->assertOk()
-        ->assertSee(route('projects.repositories.index', $project), false)
-        ->assertDontSee('Repository health')
-        ->assertDontSee(route('projects.repositories.notes', [$project, $repository]), false);
+        ->assertSee(route('projects.repositories.index', $project), false);
 
     $this->get(route('projects.repositories.index', $project))
         ->assertOk()
         ->assertSee('acme/shop')
         ->assertSee('Repository health · acme/shop')
-        ->assertSee('data-confirm="Remove acme/shop from this project?', false)
+        ->assertSee('data-confirm="Remove acme/shop from Pilot?', false)
         ->assertSee(route('projects.repositories.create', $project), false);
 });
 

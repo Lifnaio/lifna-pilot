@@ -1,5 +1,4 @@
-<x-layouts.app title="Workflows" width="max-w-5xl">
-    <x-lifna::page-header title="Workflows" :subtitle="$organisation->name" icon="lucide:workflow" />
+<x-settings-page current="workflows" title="Workflows" :subtitle="$organisation->name">
 
     @php($canManage = auth()->user()->can('manageWorkflows', $organisation))
 
@@ -151,4 +150,4 @@
             <p class="text-sm text-fg-muted">Owners and admins can change workflows.</p>
         @endif
     </div>
-</x-layouts.app>
+</x-settings-page>

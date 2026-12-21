@@ -1,12 +1,11 @@
-<x-layouts.app title="Billing">
-    <x-lifna::page-header title="Billing" :subtitle="$organisation->name" icon="lucide:credit-card" />
+<x-settings-page current="billing" title="Plan and billing" :subtitle="$organisation->name">
 
     @php
         $money = fn (int|float $pounds) => '£'.number_format($pounds, floor($pounds) == $pounds ? 0 : 2);
         $seats = max(1, $paidSeats);
     @endphp
 
-    <div class="max-w-3xl space-y-6">
+    <div class="space-y-6">
         @if ($justSubscribed && ! $onTeamPlan)
             <x-lifna::alert tone="info" title="Payment received">Stripe is confirming your plan. Refresh in a few seconds and the Team plan will show here.</x-lifna::alert>
         @endif
@@ -108,4 +107,4 @@
             </ul>
         </x-lifna::card>
     </div>
-</x-layouts.app>
+</x-settings-page>

@@ -41,6 +41,19 @@
         </div>
     </fieldset>
 
+    @if ($repositories->count() > 1)
+        {{-- The per-repository override of the team default (decided 21 Dec 2026). Labels can still send a ticket elsewhere. --}}
+        <div class="flex flex-wrap items-center gap-2 text-sm text-fg-muted" data-link-repository>
+            <label for="{{ $field }}-repository">Its tickets go to</label>
+            <select id="{{ $field }}-repository" name="{{ $field }}[repository]" class="min-w-0 rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+                <option value="">The team's default repository</option>
+                @foreach ($repositories as $repository)
+                    <option value="{{ $repository->id }}" @selected($link?->default_repository_id === $repository->id)>{{ $repository->full_name }}</option>
+                @endforeach
+            </select>
+        </div>
+    @endif
+
     <fieldset class="space-y-2" data-saved-filters>
         <legend class="mb-1.5 text-xs font-medium text-fg-muted">Saved filters <span class="font-normal">(applied whenever anyone in the team lists these tickets)</span></legend>
         <div class="flex flex-wrap items-center gap-2 text-sm text-fg-muted">

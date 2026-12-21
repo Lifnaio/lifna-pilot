@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
 use App\Services\CurrentOrganisation;
 use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
@@ -26,10 +27,21 @@ class AccountController extends Controller
         ]);
     }
 
+    public function security(Request $request): View
+    {
+        return view('settings.security', ['user' => $request->user(), 'requiredBy' => $request->user()->teamRequiringTwoFactor()]);
+    }
+
+    public function notifications(Request $request): View
+    {
+        return view('settings.notifications', ['user' => $request->user()]);
+    }
+
     public function updateEmails(Request $request): RedirectResponse
     {
-        $request->user()->update(['email_when_needed' => $request->boolean('email_when_needed')]);
+        $choices = collect(User::EMAIL_PREFERENCES)->mapWithKeys(fn (string $field) => [$field => $request->boolean($field)]);
+        $request->user()->update($choices->all());
 
-        return back()->with('status', $request->boolean('email_when_needed') ? 'Pilot will email you when a task needs you.' : 'Pilot won\'t email you about tasks.');
+        return back()->with('status', $choices->contains(true) ? 'Email settings saved.' : 'Pilot won\'t email you about tasks.');
     }
 }

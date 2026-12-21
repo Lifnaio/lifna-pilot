@@ -6,6 +6,7 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskTestRun;
 use App\Models\User;
+use App\Notifications\TaskNeedsYouNotification;
 use App\Notifications\TestingRequestedNotification;
 use App\Services\AuditLogger;
 use App\Services\Repositories\RepositoryAccess;
@@ -111,7 +112,7 @@ class TaskTesting
             return $run;
         });
 
-        if ($email && ! $tester->is($actor)) {
+        if ($email && $tester->email_testing_requests && ! $tester->is($actor)) {
             try {
                 $tester->notify(new TestingRequestedNotification($task, $actor));
             } catch (Throwable $e) {
@@ -157,6 +158,16 @@ class TaskTesting
             $task->touch();
 
             return;
+        }
+
+        // A failed test is a failure on the owner's task (decided 21 Dec), so they hear about it under that switch.
+        $owner = $task->creator;
+        if ($owner && ! $owner->is($actor) && $owner->email_failures && $task->involves($owner) && $this->access->canSeeTask($owner, $task)) {
+            try {
+                $owner->notify(new TaskNeedsYouNotification($task, 'Testing failed'));
+            } catch (Throwable $e) {
+                Log::warning('Could not email the owner about a failed test', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+            }
         }
 
         // The fail goes to the agent as the tester's own message, so the next plan answers it.

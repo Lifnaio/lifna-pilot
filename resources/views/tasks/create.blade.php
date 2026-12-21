@@ -1,6 +1,6 @@
 <x-layouts.app title="New task">
-    <x-lifna::page-header title="New task" :subtitle="$project->name"
-        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'New task']]" />
+    <x-lifna::page-header title="New task"
+        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => 'New task']]" />
 
     @if ($planLimit && ! session('plan_limit'))
         <x-plan-limit :message="$planLimit" :organisation="$project->organisation" class="mb-6 max-w-3xl" />

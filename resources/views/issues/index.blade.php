@@ -1,11 +1,11 @@
 <x-layouts.app title="Pick up a GitHub issue">
-    <x-lifna::page-header title="Pick up a GitHub issue" :subtitle="$project->name"
-        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'GitHub issues']]" />
+    <x-lifna::page-header title="Pick up a GitHub issue"
+        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => 'GitHub issues']]" />
 
     @if (! $repository)
         <x-lifna::card class="max-w-4xl">
             <x-lifna::empty-state icon="lucide:github" title="No repositories yet"
-                description="Add a GitHub repository to this group first, then pick up its issues as tasks." />
+                description="Add a GitHub repository first, then pick up its issues as tasks." />
         </x-lifna::card>
     @else
         <div class="max-w-4xl space-y-4">

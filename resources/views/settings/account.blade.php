@@ -1,7 +1,6 @@
-<x-layouts.app title="Your account">
-    <x-lifna::page-header title="Your account" subtitle="These settings are yours and apply in every team you belong to." icon="lucide:circle-user-round" />
+<x-settings-page current="account" title="Account" page-title="Your account" subtitle="Yours, in every team you belong to.">
 
-    <div class="max-w-2xl space-y-6">
+    <div class="space-y-6">
         <x-lifna::card :level="2" title="Profile" subtitle="Your name is shown to your teammates on tasks, approvals and invitations.">
             @php($profileErrors = $errors->getBag('updateProfileInformation'))
             <form method="POST" action="{{ route('user-profile-information.update') }}" class="space-y-4" data-profile-form>
@@ -26,94 +25,6 @@
                 </div>
                 <x-lifna::button icon="lucide:check">Save profile</x-lifna::button>
             </form>
-        </x-lifna::card>
-
-        <x-lifna::card :level="2" title="Emails" subtitle="Pilot can tell you when a task you picked up or were added to is waiting on you." data-email-settings>
-            <form method="POST" action="{{ route('settings.account.emails') }}" class="space-y-4">
-                @csrf
-                @method('PUT')
-                <label class="flex items-start gap-3 text-sm">
-                    <input type="checkbox" name="email_when_needed" value="1" @checked($user->email_when_needed) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
-                    <span>
-                        <span class="font-medium text-fg">Email me when a task needs me</span>
-                        <span class="block text-fg-muted">When the agent has questions, a plan or Jira comment is ready to approve, or a step fails. Pilot waits {{ \App\Services\Tasks\AttentionEmails::DELAY_MINUTES }} minutes first, so nothing is sent if you've already dealt with it, and emails once for each.</span>
-                    </span>
-                </label>
-                <x-lifna::button variant="secondary" icon="lucide:check">Save email settings</x-lifna::button>
-            </form>
-        </x-lifna::card>
-
-        <x-lifna::card :level="2" title="Password" subtitle="Changing your password signs you out of Pilot in every other browser.">
-            @php($passwordErrors = $errors->getBag('updatePassword'))
-            <form method="POST" action="{{ route('user-password.update') }}" class="space-y-4" data-password-form>
-                @csrf
-                @method('PUT')
-                <div>
-                    <x-lifna::label for="current_password">Current password</x-lifna::label>
-                    <x-lifna::input id="current_password" name="current_password" type="password" required autocomplete="current-password" :invalid="$passwordErrors->has('current_password')" />
-                    <x-lifna::field-error :messages="$passwordErrors->get('current_password')" />
-                </div>
-                <div>
-                    <x-lifna::label for="password">New password</x-lifna::label>
-                    <x-lifna::input id="password" name="password" type="password" required autocomplete="new-password" :invalid="$passwordErrors->has('password')" />
-                    <x-lifna::field-error :messages="$passwordErrors->get('password')" />
-                </div>
-                <div>
-                    <x-lifna::label for="password_confirmation">Confirm new password</x-lifna::label>
-                    <x-lifna::input id="password_confirmation" name="password_confirmation" type="password" required autocomplete="new-password" />
-                </div>
-                <x-lifna::button variant="secondary" icon="lucide:key-round">Change password</x-lifna::button>
-            </form>
-        </x-lifna::card>
-
-        <x-lifna::card :level="2" title="Two-factor authentication" subtitle="A code from your phone is needed as well as your password, or GitHub, when you sign in." id="two-factor" class="scroll-mt-6" data-two-factor>
-            @if ($user->hasEnabledTwoFactorAuthentication())
-                @php($twoFactorErrors = $errors->getBag('twoFactor'))
-                @php($recoveryCodesLeft = count($user->recoveryCodes()))
-                <div class="space-y-4">
-                    <div class="flex flex-wrap items-center gap-3">
-                        <x-lifna::badge tone="success" icon="lucide:shield-check">On</x-lifna::badge>
-                        <p class="text-xs text-fg-muted">
-                            Turned on {{ $user->two_factor_confirmed_at->diffForHumans() }} ·
-                            {{ $recoveryCodesLeft }} recovery {{ str('code')->plural($recoveryCodesLeft) }} left
-                        </p>
-                    </div>
-
-                    <form method="POST" action="{{ route('settings.two-factor.recovery-codes.regenerate') }}" class="space-y-3">
-                        @csrf
-                        <div>
-                            <x-lifna::label for="two_factor_current_password">Current password</x-lifna::label>
-                            <x-lifna::input id="two_factor_current_password" name="current_password" type="password" required autocomplete="current-password" :invalid="$twoFactorErrors->has('current_password')" />
-                            <x-lifna::field-error :messages="$twoFactorErrors->get('current_password')" />
-                        </div>
-                        <div class="flex flex-wrap justify-end gap-2">
-                            <x-lifna::button variant="secondary" icon="lucide:refresh-cw" formaction="{{ route('settings.two-factor.recovery-codes.regenerate') }}">
-                                New recovery codes
-                            </x-lifna::button>
-                            @if ($requiredBy)
-                                <x-lifna::button variant="secondary" icon="lucide:smartphone" name="_method" value="DELETE" formaction="{{ route('settings.two-factor.destroy') }}">
-                                    Move to a new phone
-                                </x-lifna::button>
-                            @else
-                                <x-lifna::button variant="danger" icon="lucide:shield-off" name="_method" value="DELETE" formaction="{{ route('settings.two-factor.destroy') }}">
-                                    Turn off
-                                </x-lifna::button>
-                            @endif
-                        </div>
-                    </form>
-                    @if ($requiredBy)
-                        <p class="text-xs text-fg-muted">{{ $requiredBy->name }} requires two-factor authentication, so you can move it to a new phone but not turn it off.</p>
-                    @endif
-                </div>
-            @else
-                @if ($requiredBy)
-                    <x-lifna::alert tone="warning" class="mb-4">{{ $requiredBy->name }} requires two-factor authentication. Set it up to carry on using Pilot.</x-lifna::alert>
-                @endif
-                <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <x-lifna::badge tone="warning" icon="lucide:shield-alert">Off</x-lifna::badge>
-                    <x-lifna::button :href="route('settings.two-factor.setup')" icon="lucide:shield-check">Set up two-factor</x-lifna::button>
-                </div>
-            @endif
         </x-lifna::card>
 
         <x-lifna::card :level="2" title="GitHub account" subtitle="Link your own GitHub account so Pilot knows which issues and pull requests are yours." data-github-account>
@@ -193,4 +104,4 @@
             </x-lifna::card>
         @endif
     </div>
-</x-layouts.app>
+</x-settings-page>

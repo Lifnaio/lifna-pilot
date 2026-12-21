@@ -26,7 +26,7 @@
                         <tr>
                             <th class="w-full px-5 py-2 font-medium">{{ $personal ? 'Workspace' : 'Team' }}</th>
                             <th class="whitespace-nowrap px-3 py-2 text-right font-medium">Members</th>
-                            <th class="whitespace-nowrap px-3 py-2 text-right font-medium">Groups</th>
+                            <th class="whitespace-nowrap px-3 py-2 text-right font-medium">Repositories</th>
                             <th class="whitespace-nowrap px-3 py-2 text-right font-medium">Tasks</th>
                             <th class="whitespace-nowrap px-3 py-2 text-right font-medium">AI spend</th>
                             <th class="whitespace-nowrap px-5 py-2 text-right font-medium">Created</th>

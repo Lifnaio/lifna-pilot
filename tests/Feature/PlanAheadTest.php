@@ -301,7 +301,7 @@ test('waiting tasks stay out of the sidebar and the approval queue, and the Tick
     finishAheadReply($task, "<plan>\nRound VAT per line.\n</plan>");
 
     $dashboard = app(Dashboard::class)->for($organisation, $pat);
-    expect($dashboard['waiting'])->toBeEmpty()->and($dashboard['active'])->toBeEmpty();
+    expect($dashboard['waiting'])->toBeEmpty()->and($dashboard['working'])->toBeEmpty()->and($dashboard['withOthers'])->toBeEmpty();
 
     $this->actingAs($pat)->get(route('projects.tickets', [$project, 'source' => 'jira']))
         ->assertSee('Plan ready')->assertSee('data-planned-ahead', false)->assertSee('Pick up');

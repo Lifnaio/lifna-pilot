@@ -10,11 +10,11 @@
     <form method="GET" action="{{ route('reports.spend') }}" class="mb-6 flex flex-wrap items-end gap-3">
         <div>
             <x-lifna::label for="period">Period</x-lifna::label>
-            <select id="period" name="period" data-auto-submit class="block rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+            <x-lifna::select class="!w-auto" id="period" name="period" data-auto-submit>
                 @foreach ($periods as $key => $label)
                     <option value="{{ $key }}" @selected($period === $key)>{{ $label }}</option>
                 @endforeach
-            </select>
+            </x-lifna::select>
         </div>
 
         <noscript><x-lifna::button size="sm" variant="secondary">Apply</x-lifna::button></noscript>

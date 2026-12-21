@@ -27,13 +27,7 @@
                         @csrf
                         @method('PUT')
                         <x-lifna::label for="body">Notes (Markdown)</x-lifna::label>
-                        <textarea id="body" name="body" rows="22" required maxlength="{{ \App\Services\Repositories\RepositoryNotes::MAX_CHARS }}"
-                            @class([
-                                'block w-full rounded-control font-mono text-sm shadow-surface',
-                                'border-line-control focus:border-accent focus:ring-accent' => ! $errors->has('body'),
-                                'border-danger-line focus:border-danger focus:ring-danger' => $errors->has('body'),
-                            ])>{{ old('body', $current?->body) }}</textarea>
-                        <x-lifna::field-error :messages="$errors->get('body')" />
+                        <x-lifna::textarea id="body" name="body" rows="22" required :maxlength="\App\Services\Repositories\RepositoryNotes::MAX_CHARS" mono :error="$errors->get('body')">{{ old('body', $current?->body) }}</x-lifna::textarea>
                         <p class="text-xs text-fg-muted">Keep it short: up to {{ number_format(\App\Services\Repositories\RepositoryNotes::MAX_CHARS) }} characters. Don't add names, email addresses, client details or secrets.</p>
                         <div class="flex gap-2">
                             <x-lifna::button icon="lucide:save">Save notes</x-lifna::button>

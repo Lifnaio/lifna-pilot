@@ -27,7 +27,7 @@
 <body class="min-h-screen bg-canvas font-sans text-fg antialiased">
     <header class="sticky top-0 z-30 border-b border-line/70 bg-surface/80 backdrop-blur">
         <div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-            <a href="{{ route('home') }}" aria-label="Lifna Pilot home"><x-logo /></a>
+            <a href="{{ route('home') }}" aria-label="Lifna Pilot home"><x-lifna-brand::logo product="pilot" /></a>
             <nav class="hidden items-center gap-6 text-sm font-medium text-fg-muted md:flex" aria-label="Sections">
                 <a href="#how-it-works" class="hover:text-fg">How it works</a>
                 <a href="#features" class="hover:text-fg">Features</a>

@@ -12,11 +12,11 @@
             @if ($repositories->count() > 1)
                 <form method="GET" action="{{ route('projects.issues.index', $project) }}" class="flex items-center gap-2">
                     <x-lifna::label for="repository" class="mb-0">Repository</x-lifna::label>
-                    <select id="repository" name="repository" data-auto-submit class="rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+                    <x-lifna::select class="!w-auto" id="repository" name="repository" data-auto-submit>
                         @foreach ($repositories as $option)
                             <option value="{{ $option->id }}" @selected($option->id === $repository->id)>{{ $option->full_name }}</option>
                         @endforeach
-                    </select>
+                    </x-lifna::select>
                     <noscript><x-lifna::button size="sm" variant="secondary">Show</x-lifna::button></noscript>
                 </form>
             @endif

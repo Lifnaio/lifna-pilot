@@ -36,7 +36,7 @@
                 <x-slot:start>
                     <x-lifna::nav-toggle for="sidebar" label="Open menu" />
                     <a href="{{ route('dashboard') }}" class="flex items-center rounded-control px-1" aria-label="Lifna Pilot, overview">
-                        <x-logo />
+                        <x-lifna-brand::logo product="pilot" />
                     </a>
                 </x-slot:start>
                 <x-slot:end>

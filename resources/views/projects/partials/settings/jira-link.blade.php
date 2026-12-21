@@ -4,7 +4,7 @@
 <div @class(['group/link space-y-3 rounded-control px-4 py-3', 'border border-line has-[[data-remove]:checked]:opacity-50' => $link])>
     <div class="flex flex-wrap items-center gap-3">
         @if ($jiraProjects !== [])
-            <select name="{{ $field }}[key]" aria-label="Jira project" class="min-w-0 flex-1 rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+            <x-lifna::select name="{{ $field }}[key]" aria-label="Jira project" class="min-w-0 flex-1">
                 @unless ($link)
                     <option value="">Choose a Jira project</option>
                 @endunless
@@ -14,7 +14,7 @@
                 @if ($link && ! in_array($link->jira_project_key, array_column($jiraProjects, 'key'), true))
                     <option value="{{ $link->jira_project_key }}" selected>{{ $link->jira_project_key }}</option>
                 @endif
-            </select>
+            </x-lifna::select>
         @else
             <x-lifna::input name="{{ $field }}[key]" :value="$link?->jira_project_key" placeholder="{{ $link ? '' : 'Jira project key, like SHOP' }}" aria-label="Jira project key" maxlength="50" class="min-w-0 flex-1 font-mono uppercase" />
         @endif
@@ -45,12 +45,12 @@
         {{-- The per-repository override of the team default (decided 21 Dec 2026). Labels can still send a ticket elsewhere. --}}
         <div class="flex flex-wrap items-center gap-2 text-sm text-fg-muted" data-link-repository>
             <label for="{{ $field }}-repository">Its tickets go to</label>
-            <select id="{{ $field }}-repository" name="{{ $field }}[repository]" class="min-w-0 rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+            <x-lifna::select id="{{ $field }}-repository" name="{{ $field }}[repository]" class="min-w-0">
                 <option value="">The team's default repository</option>
                 @foreach ($repositories as $repository)
                     <option value="{{ $repository->id }}" @selected($link?->default_repository_id === $repository->id)>{{ $repository->full_name }}</option>
                 @endforeach
-            </select>
+            </x-lifna::select>
         </div>
     @endif
 
@@ -105,12 +105,12 @@
                         'hidden group-has-[[data-purpose-support]:checked]/link:flex' => ! $forWork,
                     ]) data-stage="{{ $stage }}">
                         <span class="w-40 shrink-0">{{ $stageLabel }}</span>
-                        <select name="{{ $field }}[moves][{{ $stage }}]" class="min-w-0 flex-1 rounded-control border-line-control py-1 text-sm sm:max-w-xs shadow-surface focus:border-accent focus:ring-accent">
+                        <x-lifna::select name="{{ $field }}[moves][{{ $stage }}]" class="min-w-0 flex-1 sm:max-w-xs">
                             <option value="">Leave as it is</option>
                             @foreach ($statuses as $status)
                                 <option value="{{ $status['id'] }}" @selected(($moves[$stage] ?? null) === $status['id'])>Move to {{ $status['name'] }}</option>
                             @endforeach
-                        </select>
+                        </x-lifna::select>
                     </label>
                 @endforeach
             </div>

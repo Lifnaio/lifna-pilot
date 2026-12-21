@@ -24,11 +24,11 @@
                     @method('PUT')
                     <div>
                         <x-lifna::label for="region-{{ $key }}">Region</x-lifna::label>
-                        <select id="region-{{ $key }}" name="region" required class="mt-1 block w-full rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+                        <x-lifna::select id="region-{{ $key }}" name="region" required class="mt-1">
                             @foreach ($provider->regions() as $code => $label)
                                 <option value="{{ $code }}" @selected(old('region', $connection?->region) === $code)>{{ $label }}</option>
                             @endforeach
-                        </select>
+                        </x-lifna::select>
                         <x-lifna::field-error :messages="$errors->get('region')" />
                         <p class="mt-1 text-xs text-fg-muted">The address you sign in to {{ $provider->name() }} at shows the region.</p>
                     </div>

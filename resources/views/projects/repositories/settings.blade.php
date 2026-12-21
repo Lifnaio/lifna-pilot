@@ -45,12 +45,12 @@
 
             <div>
                 <x-lifna::label for="workflow_id">Workflow</x-lifna::label>
-                <select id="workflow_id" name="workflow_id" class="block w-full max-w-sm rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+                <x-lifna::select id="workflow_id" name="workflow_id" class="max-w-sm">
                     <option value="">Team default ({{ $defaultWorkflow->name }})</option>
                     @foreach ($workflows->where('is_default', false) as $workflow)
                         <option value="{{ $workflow->id }}" @selected((string) old('workflow_id', $repository->workflow_id) === (string) $workflow->id)>{{ $workflow->name }}</option>
                     @endforeach
-                </select>
+                </x-lifna::select>
                 <p class="mt-1 text-xs text-fg-muted">
                     Sets UAT and what Pilot does on its own once a pull request is open. New tasks follow it; tasks already under way keep the rules they started with.
                     <a href="{{ route('settings.workflows') }}" class="font-medium text-accent-fg hover:underline">Manage workflows</a>

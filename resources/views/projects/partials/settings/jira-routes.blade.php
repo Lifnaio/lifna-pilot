@@ -14,11 +14,11 @@
     @endforeach
     <div class="flex flex-wrap items-center gap-2 border-t border-line pt-3 text-sm text-fg-muted">
         <label for="default-repository-{{ $project->id }}">Tickets with none of these labels go to</label>
-        <select id="default-repository-{{ $project->id }}" name="default_repository[{{ $project->id }}]" class="rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
+        <x-lifna::select class="!w-auto" id="default-repository-{{ $project->id }}" name="default_repository[{{ $project->id }}]" class="rounded-control border-line-control text-sm shadow-surface focus:border-accent focus:ring-accent">
             @foreach ($project->repositories as $repository)
                 <option value="{{ $repository->id }}" @selected($default?->is($repository))>{{ $repository->full_name }}</option>
             @endforeach
-        </select>
+        </x-lifna::select>
     </div>
     <x-lifna::field-error :messages="collect($errors->get('routes.'.$project->id.'.*'))->flatten()->unique()->all()" />
 </fieldset>

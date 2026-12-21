@@ -28,6 +28,13 @@ class DemoSeedCommand extends Command
             return self::SUCCESS;
         }
 
+        // Checked before migrating, which would otherwise create a throwaway SQLite file on a preview with no database.
+        if ($database = DemoMode::databaseRefusal()) {
+            $this->error($database);
+
+            return self::FAILURE;
+        }
+
         // Before checking the accounts: on a preview's first deployment the tables don't exist yet.
         $this->call('migrate', ['--force' => true]);
 

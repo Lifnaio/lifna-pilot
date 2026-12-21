@@ -79,6 +79,25 @@ it('never switches on for a forbidden host', function () {
     $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertFailed();
 });
 
+it('refuses, saying how to fix it, when the preview has no database attached', function () {
+    enableDemo();
+    config(['pilot.demo.database_configured' => false]);
+
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertFailed()->expectsOutputToContain('No database is configured');
+    $this->artisan('lifna:demo:reset', ['--force' => true])->assertFailed()->expectsOutputToContain('Attach a database');
+
+    // A SQLite file that isn't there is refused before migrating, so no throwaway file is created.
+    $missing = sys_get_temp_dir().'/pilot-demo-missing-'.uniqid().'.sqlite';
+    config(['pilot.demo.database_configured' => true, 'database.connections.missing' => ['driver' => 'sqlite', 'database' => $missing, 'prefix' => ''], 'database.default' => 'missing']);
+    try {
+        $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertFailed()->expectsOutputToContain('does not exist');
+        $this->artisan('lifna:demo:reset', ['--force' => true])->assertFailed()->expectsOutputToContain('does not exist');
+        expect(is_file($missing))->toBeFalse();
+    } finally {
+        config(['database.default' => 'sqlite']);
+    }
+});
+
 it('refuses to seed or reset a database with a real account in it', function () {
     $real = User::factory()->create(['email' => 'someone@example.com']);
     enableDemo();

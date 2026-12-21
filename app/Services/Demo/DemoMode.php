@@ -44,6 +44,11 @@ final class DemoMode
 
         $refusals = self::environmentRefusals();
 
+        // Without a database there is nothing to check accounts in, and asking would only fail with a driver error.
+        if ($database = self::databaseRefusal()) {
+            return [...$refusals, $database];
+        }
+
         $others = ! Schema::hasTable('users') ? 0 : User::query()->where('email', 'not like', '%@'.self::EMAIL_DOMAIN)->count();
         if ($others > 0) {
             $refusals[] = "The database has {$others} account(s) that are not test accounts, so it is not a demonstration database. Nothing was changed.";
@@ -55,6 +60,28 @@ final class DemoMode
     public static function isDemoEmail(?string $email): bool
     {
         return $email !== null && str_ends_with(strtolower($email), '@'.self::EMAIL_DOMAIN);
+    }
+
+    /**
+     * Why the demo commands can't use the database, or null when they can. A preview with no database attached falls
+     * back to Laravel's default SQLite file, which doesn't exist on the server and wouldn't survive a deployment.
+     */
+    public static function databaseRefusal(): ?string
+    {
+        $attach = 'Attach a database to this environment (on Laravel Cloud: Infrastructure, Database, Laravel MySQL), redeploy, then run the command again.';
+
+        if (! config('pilot.demo.database_configured')) {
+            return 'No database is configured: DB_CONNECTION is not set, so Laravel would use a SQLite file inside the app. '.$attach;
+        }
+
+        $connection = (string) config('database.default');
+        $path = (string) config("database.connections.{$connection}.database");
+
+        if (config("database.connections.{$connection}.driver") === 'sqlite' && $path !== ':memory:' && ! is_file($path)) {
+            return "The SQLite database file {$path} does not exist. ".$attach;
+        }
+
+        return null;
     }
 
     /** @return list<string> */

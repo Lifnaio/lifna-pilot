@@ -185,6 +185,10 @@ return [
         'forbidden_hosts' => array_values(array_filter(array_map('trim', explode(',', (string) env('PILOT_DEMO_FORBIDDEN_HOSTS', 'pilot.lifna.io'))))),
         // Seconds between the simulated steps of a background operation, so people can watch Pilot work.
         'step_seconds' => (float) env('PILOT_DEMO_STEP_SECONDS', 2),
+        // Whether a database was configured at all. Without DB_CONNECTION Laravel quietly falls back to a SQLite file
+        // inside the app, which a cloud deployment doesn't keep, so the demo commands refuse instead. Read here because
+        // env() returns nothing once the configuration is cached.
+        'database_configured' => env('DB_CONNECTION') !== null || env('DB_URL') !== null && env('DB_URL') !== '',
     ],
 
 ];

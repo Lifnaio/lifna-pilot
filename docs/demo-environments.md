@@ -104,9 +104,10 @@ If your dashboard offers **Initial deploy commands** (commands that run only on 
 ### Starting a preview
 
 1. On the open pull request, in **Settings → Preview environments → Open pull requests**, choose **Create preview**.
-2. Check the preview's App cluster has the scheduler off.
-3. Start the first deployment by hand. The deployment log ends with the test accounts.
-4. Open the preview (HTTP basic auth: user `admin`), sign in as a test account, and open **/demo** for the guide.
+2. **Check the preview has its own database attached** (its Infrastructure page shows a Laravel MySQL database). Without one, Laravel falls back to a SQLite file that doesn't exist on the server, and `lifna:demo:seed` and `lifna:demo:reset` stop with "No database is configured". If it's missing, add a database to the preview (or set the automation's Database to **Create new and scale to zero** and recreate the preview), then redeploy.
+3. Check the preview's App cluster has the scheduler off.
+4. Start the first deployment by hand. The deployment log ends with the test accounts.
+5. Open the preview (HTTP basic auth: user `admin`), sign in as a test account, and open **/demo** for the guide.
 
 ## Test accounts
 
@@ -150,6 +151,15 @@ php artisan lifna:demo:reset --force
 ```
 
 It deletes everything in the preview's database and seeds it again. It refuses in production, on a forbidden host, with demo mode off, and whenever the database has an account that isn't a test account. Deleting and recreating the preview does the same.
+
+## When something goes wrong
+
+| Message | Cause | Fix |
+| --- | --- | --- |
+| `No database is configured: DB_CONNECTION is not set` | The preview has no database attached, so Laravel would use its default SQLite file | Attach a database to the preview, redeploy, run the command again |
+| `Database file at path [.../database/database.sqlite] does not exist` (from a version before this check) | Same as above | Same as above |
+| `The database has N account(s) that are not test accounts` | The preview shares a real database | Give the preview its own database. Never share the target's |
+| `APP_ENV is production` | The preview copied the target's variables | Set `APP_ENV=preview` on the preview |
 
 ## Limitations
 

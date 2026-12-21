@@ -21,8 +21,8 @@
                 <fieldset>
                     <legend class="sr-only">{{ $repository->providerName() }} issues</legend>
                     <div class="flex flex-wrap gap-4 text-sm text-fg-muted">
-                        <label class="inline-flex items-center gap-2"><input type="radio" name="show_issues" value="1" @checked($show === '1') class="text-accent-fg focus:ring-accent"> Show open issues</label>
-                        <label class="inline-flex items-center gap-2"><input type="radio" name="show_issues" value="0" @checked($show === '0') class="text-accent-fg focus:ring-accent"> Don't show issues from this repository</label>
+                        <x-lifna::radio name="show_issues" value="1" :checked="$show === '1'" label="Show open issues" />
+                        <x-lifna::radio name="show_issues" value="0" :checked="$show === '0'" label="Don't show issues from this repository" />
                     </div>
                 </fieldset>
                 <div>

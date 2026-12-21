@@ -30,7 +30,7 @@
         <legend class="mb-1.5 text-xs font-medium text-fg-muted">What Pilot does with its tickets</legend>
         <div class="grid gap-2 sm:grid-cols-2">
             @foreach (\App\Models\JiraProjectLink::PURPOSES as $value => $label)
-                <label class="flex cursor-pointer gap-2.5 rounded-control border border-line px-3 py-2 text-sm has-[:checked]:border-accent-line has-[:checked]:bg-accent-soft">
+                <label class="flex cursor-pointer gap-2.5 rounded-control border border-line px-3 py-2 text-sm has-[:checked]:border-fg">
                     <input type="radio" name="{{ $field }}[purpose]" value="{{ $value }}" @checked($purpose === $value) @if ($value === \App\Models\JiraProjectLink::PURPOSE_SUPPORT) data-purpose-support @endif class="mt-0.5 text-accent-fg focus:ring-accent">
                     <span>
                         <span class="block font-medium text-fg">{{ $label }}</span>
@@ -68,7 +68,7 @@
                 <p class="mb-1.5 text-sm text-fg-muted">Hide tickets in these statuses</p>
                 <div class="flex flex-wrap gap-1.5">
                     @foreach ($statuses as $status)
-                        <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs text-fg-muted has-[:checked]:border-danger-line has-[:checked]:bg-danger-soft has-[:checked]:text-danger-fg has-[:checked]:line-through">
+                        <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs text-fg-muted has-[:checked]:border-line-strong has-[:checked]:bg-subtle has-[:checked]:line-through">
                             <input type="checkbox" name="{{ $field }}[hidden_statuses][]" value="{{ $status['id'] }}" @checked(in_array($status['id'], $hidden, true)) class="sr-only">
                             {{ $status['name'] }}
                         </label>
@@ -126,18 +126,15 @@
         @else
             <p class="text-xs text-fg-muted">Save first, then choose which statuses to move tickets to.</p>
         @endif
-        <label class="flex items-start gap-2 text-sm text-fg-muted group-has-[[data-purpose-support]:checked]/link:hidden">
-            <input type="checkbox" name="{{ $field }}[comment_on_pr]" value="1" @checked($link?->comment_on_pull_request) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0">
-            <span>Comment on the ticket with the pull request link when one opens</span>
-        </label>
-        <label class="flex items-start gap-2 text-sm text-fg-muted group-has-[[data-purpose-support]:checked]/link:hidden">
-            <input type="checkbox" name="{{ $field }}[comment_on_plan]" value="1" @checked($link?->comment_on_plan_approved) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0">
-            <span>Comment with the plan once someone approves it</span>
-        </label>
-        <label class="flex items-start gap-2 text-sm text-fg-muted group-has-[[data-purpose-support]:checked]/link:hidden">
-            <input type="checkbox" name="{{ $field }}[comment_test_steps]" value="1" @checked($link?->comment_test_steps) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0">
-            <span>Comment with plain-English test steps when someone moves the ticket to UAT</span>
-        </label>
+        <div class="group-has-[[data-purpose-support]:checked]/link:hidden">
+            <x-lifna::checkbox name="{{ $field }}[comment_on_pr]" value="1" :checked="$link?->comment_on_pull_request" label="Comment on the ticket with the pull request link when one opens" />
+        </div>
+        <div class="group-has-[[data-purpose-support]:checked]/link:hidden">
+            <x-lifna::checkbox name="{{ $field }}[comment_on_plan]" value="1" :checked="$link?->comment_on_plan_approved" label="Comment with the plan once someone approves it" />
+        </div>
+        <div class="group-has-[[data-purpose-support]:checked]/link:hidden">
+            <x-lifna::checkbox name="{{ $field }}[comment_test_steps]" value="1" :checked="$link?->comment_test_steps" label="Comment with plain-English test steps when someone moves the ticket to UAT" />
+        </div>
     </fieldset>
 
     <div class="group space-y-1.5 text-sm text-fg-muted">
@@ -166,7 +163,7 @@
                     <p class="mb-1.5 text-xs text-fg-muted">Start a task when a ticket that isn't a task yet reaches one of these statuses</p>
                     <div class="flex flex-wrap gap-1.5">
                         @foreach ($statuses as $status)
-                            <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs text-fg-muted has-[:checked]:border-accent-line has-[:checked]:bg-accent-soft has-[:checked]:text-accent-fg">
+                            <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs text-fg-muted has-[:checked]:border-fg has-[:checked]:text-fg">
                                 <input type="checkbox" name="{{ $field }}[pickup_statuses][]" value="{{ $status['id'] }}" @checked(in_array($status['id'], $pickupStatuses, true)) class="sr-only">
                                 {{ $status['name'] }}
                             </label>

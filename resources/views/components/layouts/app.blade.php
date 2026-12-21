@@ -1,4 +1,4 @@
-@props(['title' => null, 'flush' => false, 'width' => 'max-w-5xl', 'settings' => null])
+@props(['title' => null, 'flush' => false, 'width' => 'max-w-5xl', 'settings' => null, 'admin' => null])
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
@@ -78,7 +78,9 @@
         </x-slot:header>
 
         <x-slot:sidebar>
-            @if ($settings)
+            @if ($admin)
+                @include('components.layouts.partials.admin-sidebar', ['current' => $admin])
+            @elseif ($settings)
                 {{-- Settings takes the sidebar's place rather than sitting beside it, as in Cloud: one contextual navigation at a time. --}}
                 @include('components.layouts.partials.settings-sidebar', ['current' => $settings])
             @else

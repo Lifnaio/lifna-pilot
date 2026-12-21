@@ -286,6 +286,8 @@ Route::middleware('auth')->group(function () {
 
     // The super admin check runs before password confirmation so other people get a 404, not a password prompt.
     Route::middleware([EnsureSuperAdmin::class, 'password.confirm'])->prefix('admin')->name('admin.')->group(function () {
+        Route::get('/usage', [PlatformController::class, 'usage'])->name('usage');
+        Route::get('/billing', [PlatformController::class, 'billing'])->name('billing');
         Route::get('/', [PlatformController::class, 'overview'])->name('overview');
         Route::get('/teams', [PlatformController::class, 'teams'])->name('teams');
         Route::get('/teams/{organisation}', [PlatformController::class, 'team'])->withTrashed()->name('teams.show');

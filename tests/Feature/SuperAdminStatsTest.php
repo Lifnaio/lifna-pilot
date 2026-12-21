@@ -169,7 +169,7 @@ test('there are no income figures while billing is off', function () {
     expect(app(IncomeReport::class)->summary())->toBeNull();
 });
 
-test('the overview shows income, support requests, active teams and the merge rate', function () {
+test('billing shows income, and the overview shows support requests, active teams and the merge rate', function () {
     statsBillingOn();
     $team = statsTeam('cus_a');
     statsSubscribe($team, 'sub_a', seats: 2);
@@ -187,13 +187,18 @@ test('the overview shows income, support requests, active teams and the merge ra
     SupportRequest::factory()->for($team)->create(['created_at' => '2026-11-10']);
 
     $this->actingAs(statsAdmin())->withSession(['auth.password_confirmed_at' => time()])
-        ->get(route('admin.overview'))
+        ->get(route('admin.billing'))
         ->assertOk()
         ->assertSee('data-chart-value>£30.00<', false)
         ->assertSee('Expected by 31 December')
         ->assertSee('data-income="mrr">£30.00<', false)
         ->assertSee('data-income="paying-teams">1<', false)
         ->assertSee('£6.00 VAT collected')
+        ->assertDontSee('Billing is off on this installation');
+
+    $this->get(route('admin.overview'))
+        ->assertOk()
+        ->assertDontSee('data-income="mrr"', false)
         ->assertSee('1 of 2 active this month')
         ->assertSee('1 merged, 75% of pull requests merged')
         ->assertSee('data-support="month">3<', false)
@@ -201,8 +206,7 @@ test('the overview shows income, support requests, active teams and the merge ra
         ->assertSee('data-support="total">4<', false)
         ->assertSee('Something isn&#039;t working', false)
         ->assertSee('1 request couldn&#039;t be emailed', false)
-        ->assertSee('data-activity="support"', false)
-        ->assertDontSee('Billing is off on this installation');
+        ->assertSee('data-activity="support"', false);
 });
 
 test('the overview never shows what people wrote to support', function () {

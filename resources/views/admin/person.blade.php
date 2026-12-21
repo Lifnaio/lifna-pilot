@@ -1,6 +1,6 @@
-<x-layouts.app :title="$person->name.' · Super admin'">
+<x-layouts.app :title="$person->name.' · Super admin'" admin="people">
+    <a href="{{ route('admin.users') }}" class="mb-3 inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg" data-admin-back><iconify-icon icon="lucide:arrow-left" aria-hidden="true"></iconify-icon>People</a>
     <x-lifna::page-header :title="$person->name" :subtitle="$person->email.' · joined '.$person->created_at->format('j M Y')" icon="lucide:user-round" />
-    @include('admin.partials.tabs', ['current' => 'users'])
 
     @error('person')
         <x-lifna::alert tone="danger" class="mb-6">{{ $message }}</x-lifna::alert>

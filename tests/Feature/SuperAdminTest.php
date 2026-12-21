@@ -111,8 +111,74 @@ test('the overview totals teams, people, tasks and AI spend across every team', 
         ->assertSee('data-stat="people">3<', false)
         ->assertSee('data-stat="tasks">2<', false)
         ->assertSee('data-stat="ai-spend-this-month">$3.00<', false)
-        ->assertSee('Globex')
-        ->assertSee('Billing is off on this installation');
+        ->assertSee('Globex');
+
+    $this->get(route('admin.billing'))->assertOk()->assertSee('Billing is off on this installation');
+});
+
+test('the super admin area replaces the task sidebar with its own sections', function () {
+    $this->actingAs(superAdmin())->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('admin.teams'))
+        ->assertOk()
+        ->assertSee('data-admin-sidebar', false)
+        ->assertSee('data-back-to-tasks', false)
+        ->assertSeeInOrder(['data-admin-link="overview"', 'data-admin-link="teams"', 'data-admin-link="workspaces"', 'data-admin-link="people"', 'data-admin-link="usage"', 'data-admin-link="billing"'], false)
+        ->assertSee('Personal workspaces')
+        ->assertDontSee('data-new-task', false);
+});
+
+test('AI usage lists each team by this month\'s estimated spend, highest first', function () {
+    [, , $shop] = adminTeam('Acme Agency');
+    [, , $site] = adminTeam('Globex');
+    adminTeam('Quiet Co');
+    foreach ([[$shop, 1_000_000], [$site, 2_000_000]] as [$project, $tokens]) {
+        Task::factory()->for($project)->create()->messages()->create([
+            'role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'Private reply text', 'model' => 'claude-sonnet-5-5',
+            'input_tokens' => $tokens, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0,
+        ]);
+    }
+
+    $this->actingAs(superAdmin())->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('admin.usage'))
+        ->assertOk()
+        ->assertSee('data-admin-usage', false)
+        ->assertSeeInOrder(['Globex', 'Acme Agency'])
+        ->assertDontSee('Quiet Co')
+        ->assertDontSee('Private reply text');
+});
+
+test('AI usage says so when nothing has been spent', function () {
+    $this->actingAs(superAdmin())->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('admin.usage'))
+        ->assertOk()
+        ->assertSee('No AI usage yet');
+});
+
+test('billing lists the free plans and discounts super admins granted', function () {
+    [, $acme] = adminTeam('Acme Agency');
+    [, $globex] = adminTeam('Globex');
+    adminTeam('Paying Co');
+    $acme->forceFill(['free_plan_granted_at' => now()])->save();
+    $globex->forceFill(['discount_percent' => 20, 'discount_months' => 6])->save();
+
+    $this->actingAs(superAdmin())->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('admin.billing'))
+        ->assertOk()
+        ->assertSee('data-admin-grants', false)
+        ->assertSee('Acme Agency')
+        ->assertSee('20% off for 6 months')
+        ->assertDontSee('Paying Co');
+});
+
+test('usage and billing are hidden from everyone but super admins, and ask for the password again', function () {
+    [$owner] = adminTeam();
+
+    foreach (['admin.usage', 'admin.billing'] as $route) {
+        $this->actingAs($owner)->withSession(['auth.password_confirmed_at' => time()])->get(route($route))->assertNotFound();
+    }
+
+    $this->flushSession();
+    $this->actingAs(superAdmin())->get(route('admin.usage'))->assertRedirect(route('password.confirm'));
 });
 
 test('the teams list shows every team with its counts and spend, and searches by name', function () {

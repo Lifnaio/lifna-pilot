@@ -50,6 +50,39 @@ class PlatformOverview
         ];
     }
 
+    /**
+     * Estimated AI spend for every team and workspace this month, highest first, with last month beside it.
+     *
+     * @return array{month: float, last_month: float, rows: Collection<int, array{organisation: Organisation, cost: float, last: float}>}
+     */
+    public function usage(): array
+    {
+        $spend = $this->spend->perOrganisation(now()->startOfMonth(), now());
+        $last = $this->spend->perOrganisation(now()->subMonthNoOverflow()->startOfMonth(), now()->subMonthNoOverflow()->endOfMonth());
+        $ids = $spend->keys()->merge($last->keys())->unique();
+
+        return [
+            'month' => round($spend->sum(), 2),
+            'last_month' => round($last->sum(), 2),
+            'rows' => Organisation::whereIn('id', $ids)->get(['id', 'name', 'personal'])
+                ->map(fn (Organisation $o) => ['organisation' => $o, 'cost' => (float) ($spend[$o->id] ?? 0), 'last' => (float) ($last[$o->id] ?? 0)])
+                ->sortByDesc('cost')->values(),
+        ];
+    }
+
+    /**
+     * Income, and every team a super admin has given a free plan or a discount, so grants are reviewed in one place.
+     *
+     * @return array{income: mixed, grants: Collection<int, Organisation>}
+     */
+    public function billing(): array
+    {
+        return [
+            'income' => $this->income->summary(),
+            'grants' => Organisation::query()->whereNotNull('free_plan_granted_at')->orWhereNotNull('discount_percent')->orderBy('name')->get(),
+        ];
+    }
+
     /** Of the pull requests that ended, how many were merged rather than closed, as a whole percentage. */
     private function mergeRate(): ?int
     {

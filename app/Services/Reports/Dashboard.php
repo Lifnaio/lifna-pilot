@@ -121,7 +121,7 @@ class Dashboard
         $git = $organisation->githubInstallations()->exists() || $organisation->gitlabConnections()->exists();
         $key = $organisation->aiCredentials()->exists();
         $steps = [
-            ['key' => 'git', 'label' => 'Connect GitHub or GitLab', 'description' => 'Pilot works on the repositories your Git provider lets it reach.', 'done' => $git, 'url' => route('repositories.add'), 'action' => 'Connect', 'optional' => false],
+            ['key' => 'git', 'label' => 'Connect GitHub or GitLab', 'description' => 'Pilot works on the repositories your Git provider lets it reach.', 'done' => $git, 'url' => route('repositories.add'), 'action' => 'Connect GitHub', 'optional' => false],
             ['key' => 'repository', 'label' => 'Add a repository', 'description' => 'Choose the first repository Pilot should work on.', 'done' => $repositories, 'url' => route('repositories.add'), 'action' => 'Add a repository', 'optional' => false],
             ['key' => 'ai', 'label' => 'Add an AI provider key', 'description' => 'Pilot uses your own key to plan and write changes. It is stored encrypted and never shown again.', 'done' => $key, 'url' => route('settings.ai'), 'action' => 'Add a key', 'optional' => false],
             ['key' => 'workflow', 'label' => 'Choose a workflow', 'description' => 'How tasks run: plan approvals, testing, and how often Pilot may fix failing checks. The '.Workflow::DEFAULT_NAME.' workflow suits most teams.', 'done' => $this->workflowChosen($organisation), 'url' => route('settings.workflows'), 'action' => 'Review workflows', 'optional' => false, 'form' => route('onboarding.workflow')],

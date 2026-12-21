@@ -14,6 +14,7 @@ use App\Services\Tasks\PullRequestSync;
 use App\Services\Tasks\TaskTesting;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 
 function archiveTeam(OrganisationRole $role = OrganisationRole::Developer): array
 {
@@ -250,4 +251,18 @@ test('tasks merged before automatic archiving are archived once, and nothing els
 
     expect($merged->fresh()->archived_at)->toBeNull()
         ->and($byHand->fresh()->archived_at)->not->toBeNull();
+});
+
+test('archiving sits in the task details menu, and the state card carries no badge repeating the state', function () {
+    [$user, $project] = archiveTeam();
+    $task = archiveTask($project, $user, 'Still going', Task::STATUS_PLAN_READY);
+
+    $page = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+    $html = $page->getContent();
+
+    expect($html)->toMatch('/data-task-actions[\s\S]*data-submits="archive-task"[\s\S]*data-archive-task/')
+        ->and($html)->toContain('<form id="archive-task" method="POST" action="'.route('projects.tasks.archive', [$project, $task]).'" hidden>');
+
+    $state = Str::between($html, 'data-task-state=', 'data-lifecycle');
+    expect($state)->not->toContain('lifna-badge')->not->toContain('Awaiting feedback');
 });

@@ -4,7 +4,6 @@
     $current = $failed ?? collect($steps)->first(fn ($step) => in_array($step['state'], ['waiting', 'current'], true));
     $position = collect($steps)->search(fn ($step) => $step === $current);
     $timeline = ['done' => 'done', 'current' => 'current', 'waiting' => 'warning', 'failed' => 'failed', 'upcoming' => 'pending'];
-    $stateLabel = \App\Services\Tasks\TaskLifecycle::LABELS[$lifecycleState];
     $tone = match (true) {
         $task->hasFailingChecks() || (bool) $failed => 'danger',
         $waiting => 'warning',
@@ -26,10 +25,15 @@
         default => ['bg-accent-solid text-accent-on', 'lucide:loader-circle'],
     };
     $holder = $attention['state']['reason'] === 'someone_else' ? $attention['state']['label'] : null;
+    // The outstanding row names the current step when it needs someone, so the workflow line then names only the workflow.
+    $outstanding = $current && (in_array($current['state'], ['waiting', 'failed'], true) || $attention['mine']) && ! $holder;
 @endphp
 <div id="task-progress">
     <x-task.details-card title="Pilot state" data-task-state="{{ $lifecycleState }}">
-        <x-slot:verdict><x-lifna::badge :tone="$tone">{{ $stateLabel }}</x-lifna::badge></x-slot:verdict>
+        {{-- The steps below already name the state, so a badge appears only for a failure, which they can't show. --}}
+        @if ($tone === 'danger')
+            <x-slot:verdict><x-lifna::badge tone="danger">{{ $task->hasFailingChecks() ? 'Checks failing' : 'Step failed' }}</x-lifna::badge></x-slot:verdict>
+        @endif
 
         <div class="px-3.5 py-3">
             {{-- Pilot's four states, on lifna-ui's steps: each state has its own shape, and the position is spoken. --}}
@@ -43,8 +47,10 @@
             <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3.5 py-2 text-left [&::-webkit-details-marker]:hidden">
                 <iconify-icon icon="lucide:chevron-right" class="text-sm text-fg-muted transition-transform group-open/steps:rotate-90" aria-hidden="true"></iconify-icon>
                 <span class="min-w-0 flex-1">
-                    <span class="block truncate text-sm text-fg">{{ $current['label'] ?? 'Complete' }}</span>
-                    <span class="block truncate text-xs text-fg-muted">{{ $workflowName ?? 'Workflow steps' }}{{ $task->workflowVersion ? ' v'.$task->workflowVersion->version : '' }}</span>
+                    <span class="block truncate text-sm text-fg">{{ $workflowName ?? 'Workflow steps' }}{{ $task->workflowVersion ? ' v'.$task->workflowVersion->version : '' }}</span>
+                    @unless ($outstanding)
+                        <span class="block truncate text-xs text-fg-muted">{{ $current['label'] ?? 'Complete' }}</span>
+                    @endunless
                 </span>
                 <span class="flex-shrink-0 font-mono text-xs tabular-nums text-fg-muted">{{ $position === false ? count($steps) : $position + 1 }} of {{ count($steps) }}</span>
             </summary>
@@ -68,7 +74,7 @@
         </details>
 
         <div class="flex items-center gap-2.5 border-t border-line px-3.5 py-2.5" data-outstanding="{{ $current['state'] ?? 'none' }}">
-            @if ($current && (in_array($current['state'], ['waiting', 'failed'], true) || $attention['mine']) && ! $holder)
+            @if ($outstanding)
                 @php([$markClass, $markIcon] = $mark($current['state'] === 'failed' ? 'failed' : 'waiting'))
                 <span class="relative flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full {{ $markClass }}" aria-hidden="true">
                     @if ($markIcon)<iconify-icon icon="{{ $markIcon }}" class="text-xs"></iconify-icon>@else<span class="text-xs font-bold leading-none">!</span>@endif

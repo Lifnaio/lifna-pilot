@@ -94,3 +94,10 @@ document.addEventListener('lifna:command', (event) => {
     if (!action.startsWith('switch-team:')) return;
     document.querySelector(`form[data-switch-team="${action.slice(12)}"]`)?.requestSubmit();
 });
+
+// A menu item can't be a submit button, so an item with data-submits sends the form it names (archive a task).
+document.addEventListener('click', (event) => {
+    const item = event.target.closest?.('[data-submits]');
+    if (!item || item.disabled) return;
+    document.getElementById(item.dataset.submits)?.requestSubmit();
+});

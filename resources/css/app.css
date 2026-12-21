@@ -4,6 +4,12 @@
 @tailwind components;
 @tailwind utilities;
 
+/* The hidden attribute always wins over a display utility (Tailwind 4 does this in its base layer; 3 does not), so
+   a script can hide a flex row by setting hidden. Without it the plan's buttons stayed beside the Request changes form. */
+[hidden]:not([hidden='until-found']) {
+    display: none !important;
+}
+
 /* A workspace page (a task) fills the viewport under the header and scrolls inside itself, so the
    message box and a plan's actions never leave the screen. --pilot-vh is the visible height while a
    phone's keyboard is open (resources/js/task-workspace.js). */
@@ -68,7 +74,18 @@ html[data-keyboard] .pilot-workspace-main .sticky {
 
     /* "Conversation" on the left replaces the close button, as in the approved phone design; the title moves right. */
     #task-details > div:first-child > div {
+        display: contents;
+    }
+
+    #task-details [data-details-back] {
         order: -1;
+        margin-right: auto;
+    }
+
+    /* The task actions menu stays at the far right, after the title. */
+    #task-details [data-task-actions] {
+        order: 1;
+        margin-left: -0.5rem;
     }
 
     #task-details [data-details-back] {

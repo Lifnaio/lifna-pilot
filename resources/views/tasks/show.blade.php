@@ -80,6 +80,17 @@
     <x-slot:aside>
         <x-lifna::side-panel id="task-details" title="Task details" drawer width="22rem" class="pilot-details !bg-canvas [&>div:first-child]:bg-surface">
             <x-slot:actions>
+                @if ($canArchive && ! $task->isArchived())
+                    {{-- Secondary task actions live in one menu, so the panel's cards carry only the task's state. --}}
+                    <x-lifna::dropdown id="task-actions" variant="ghost" size="sm" icon="lucide:ellipsis" ariaLabel="More task actions" align="right" width="lg" data-task-actions>
+                        @if ($task->awaitsTestingAfterMerge())
+                            <x-lifna::dropdown-item icon="lucide:archive" disabled description="Its workflow needs testing to pass after merging first." data-archive-blocked>Archive task</x-lifna::dropdown-item>
+                        @else
+                            <x-lifna::dropdown-item icon="lucide:archive" description="Out of the task list and sidebar. Nothing is deleted, and you can restore it." data-submits="archive-task" data-archive-task>Archive task</x-lifna::dropdown-item>
+                        @endif
+                    </x-lifna::dropdown>
+                    <form id="archive-task" method="POST" action="{{ route('projects.tasks.archive', [$project, $task]) }}" hidden>@csrf</form>
+                @endif
                 {{-- On a narrow phone the details cover the conversation, so the way out reads as going back to it (see app.css). --}}
                 <button type="button" data-lifna-drawer-close data-details-back class="-ml-2 hidden min-h-10 items-center gap-1.5 rounded-control px-2 text-sm text-fg-muted hover:bg-subtle hover:text-fg">
                     <iconify-icon icon="lucide:arrow-left" class="text-base" aria-hidden="true"></iconify-icon>

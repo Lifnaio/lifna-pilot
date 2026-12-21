@@ -48,17 +48,7 @@
                 </dl>
         </x-task.details-card>
     @endif
-    @if ($canArchive && ! $task->isArchived() && $task->awaitsTestingAfterMerge())
-        <p class="px-1 text-xs text-fg-muted" data-archive-blocked>This task can be archived once testing passes after merging, as its workflow requires.</p>
-    @elseif ($canArchive && ! $task->isArchived())
-        <form method="POST" action="{{ route('projects.tasks.archive', [$project, $task]) }}" class="px-1" data-archive-task>
-            @csrf
-            <x-lifna::button type="submit" size="sm" variant="ghost" icon="lucide:archive">Archive task</x-lifna::button>
-            @error('archive')
-                <p class="mt-1 text-xs text-danger-fg" role="alert">{{ $message }}</p>
-            @else
-                <p class="mt-1 text-xs text-fg-muted">Tidies it out of the task list and the sidebar. Nothing is deleted, and you can restore it.</p>
-            @enderror
-        </form>
-    @endif
+    @error('archive')
+        <p class="px-1 text-xs text-danger-fg" role="alert">{{ $message }}</p>
+    @enderror
 </div>

@@ -5,6 +5,7 @@ namespace App\Services\Demo\Simulated;
 use Anthropic\Beta\Messages\BetaMessage;
 use App\Services\AI\AnthropicChat;
 use App\Services\Demo\DemoClock;
+use App\Services\Demo\DemoScripts;
 use Illuminate\Support\Str;
 
 /**
@@ -68,7 +69,7 @@ class DemoAnthropicChat extends AnthropicChat
         return BetaMessage::fromArray([
             'id' => 'msg_demo_'.Str::random(12), 'type' => 'message', 'role' => 'assistant', 'model' => $model,
             'content' => [['type' => 'text', 'text' => $text]], 'stop_reason' => 'end_turn', 'stop_sequence' => null,
-            'usage' => ['input_tokens' => 0, 'output_tokens' => 0, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0],
+            'usage' => DemoScripts::usage($text, 'chat'),
         ]);
     }
 }

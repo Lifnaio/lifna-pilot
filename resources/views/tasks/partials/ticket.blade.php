@@ -1,5 +1,5 @@
 {{-- The ticket and its own status, kept apart from Pilot's state: the two can differ, and neither overwrites the other. --}}
-<x-task.details-card :title="$task->external_url ? 'Ticket' : 'Source'" data-task-ticket>
+<x-task.details-card :title="$task->external_url ? 'Ticket' : 'Source'" data-task-ticket collapsible :open="false" :summary="$task->ticketRef() ?? $task->sourceLabel()">
     @if ($task->ticket_status)
         <x-slot:verdict><x-lifna::badge tone="neutral" data-ticket-status>{{ $task->ticket_status }}</x-lifna::badge></x-slot:verdict>
     @endif

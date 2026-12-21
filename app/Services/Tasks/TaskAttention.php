@@ -63,11 +63,16 @@ class TaskAttention
             $task->status === Task::STATUS_PLANNING => $this->state(self::WORKING, 'planning', $task->isTriage() ? 'Triaging' : 'Planning', 'lucide:loader-circle'),
 
             // Failing checks come before reviews: nobody should merge on red, and Pilot may be fixing them already.
-            $task->status === Task::STATUS_PR_OPEN && $task->hasFailingChecks() => $this->state(self::IN_REVIEW, 'checks', 'Checks failing', 'lucide:circle-x'),
-            $task->status === Task::STATUS_PR_OPEN => match ($task->reviewState()) {
-                Task::REVIEW_APPROVED => [...$this->state(self::NEEDS_YOU, 'merge', 'Approved, ready to merge', 'lucide:git-merge'),
+            // Ready to merge comes from MergeReadiness, as everywhere else: approved, green, and tested first when the workflow says so.
+            $task->status === Task::STATUS_PR_OPEN => match (app(MergeReadiness::class)->of($task)) {
+                MergeReadiness::CHECKS => $this->state(self::IN_REVIEW, 'checks', 'Checks failing', 'lucide:circle-x'),
+                MergeReadiness::READY => [...$this->state(self::NEEDS_YOU, 'merge', 'Approved, ready to merge', 'lucide:git-merge'),
                     'key' => 'merge:'.$task->pull_request_number.':'.implode(',', $task->reviewers(Task::REVIEW_APPROVED))],
-                Task::REVIEW_CHANGES_REQUESTED => $this->state(self::IN_REVIEW, 'changes', 'Changes requested on GitHub', 'lucide:git-pull-request-arrow'),
+                MergeReadiness::CONFLICTS => $this->state(self::NEEDS_YOU, 'conflicts', 'Merge conflicts to resolve', 'lucide:git-compare-arrows'),
+                MergeReadiness::CHANGES => $this->state(self::IN_REVIEW, 'changes', 'Changes requested on GitHub', 'lucide:git-pull-request-arrow'),
+                MergeReadiness::NEEDS_TESTING => $task->reviewState() === Task::REVIEW_APPROVED
+                    ? [...$this->state(self::NEEDS_YOU, 'test_needed', 'Approved, test before merging', 'lucide:flask-conical'), 'key' => 'test_needed:'.$task->pull_request_number.':'.$task->checks_sha]
+                    : $this->state(self::IN_REVIEW, 'review', "In review, #{$task->pull_request_number}", 'lucide:git-pull-request'),
                 default => $this->state(self::IN_REVIEW, 'review', "In review, #{$task->pull_request_number}", 'lucide:git-pull-request'),
             },
 
@@ -79,7 +84,7 @@ class TaskAttention
      * While the pull request is open, a ticket assigned to someone else in Jira (a tester in UAT, say) is theirs
      * to move on, so this person isn't asked to review or merge it. Questions, plans and failures still need the team.
      */
-    private const SOMEONE_ELSES = ['review', 'checks', 'changes', 'merge'];
+    private const SOMEONE_ELSES = ['review', 'checks', 'changes', 'merge', 'test_needed'];
 
     /**
      * Each task with its state, whether it needs this person (they may act on that reason in its

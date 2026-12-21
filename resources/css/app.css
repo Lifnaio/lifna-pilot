@@ -25,6 +25,14 @@ html[data-keyboard] .pilot-workspace-main .sticky {
     position: static;
 }
 
+/* On a short phone screen (an SE, or landscape) pinned plan and decision actions plus the composer would leave
+   only a sliver of conversation. There they scroll with the card instead, still above the composer and never under it. */
+@media (max-width: 40em) and (max-height: 700px) {
+    .pilot-workspace-main .sticky.bottom-0 {
+        position: static;
+    }
+}
+
 @media (min-width: 64em) {
     /* The details column scrolls inside itself beside the conversation, so the page never scrolls under the header. */
     .pilot-workspace .pilot-details {
@@ -125,3 +133,56 @@ form[data-chat-composer]:has([data-fix-and-push]) [data-lifna-composer-bar] { fl
 [data-start-repositories] [data-combobox-summary] {
     @apply sr-only;
 }
+
+/* The collapsed task rail (64em and up). The task list itself is dropped there: a column of unlabelled
+   dots says nothing, so one link back to the list takes its place, with an amber mark when something needs you. */
+#sidebar:not([data-collapsed='true']) [data-sidebar-rail-only] {
+    display: none;
+}
+
+@media not all and (min-width: 64em) {
+    #sidebar [data-sidebar-rail-only] {
+        display: none;
+    }
+}
+
+@media (min-width: 64em) {
+    /* The header's two buttons sit inside a landmark wrapper, so lifna-ui's rail stacking doesn't reach them. */
+    #sidebar[data-collapsed='true'] [data-sidebar-tools] {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    #sidebar[data-collapsed='true'] [data-sidebar-tools] > * {
+        width: 100%;
+        flex: none;
+        justify-content: center;
+    }
+
+    #sidebar [data-rail-tasks][data-rail-alert]::after {
+        content: '';
+        position: absolute;
+        top: 0.375rem;
+        right: 0.5rem;
+        width: 0.5rem;
+        height: 0.5rem;
+        border-radius: 9999px;
+        background: rgb(var(--lifna-warning));
+        box-shadow: 0 0 0 2px rgb(var(--lifna-canvas));
+    }
+}
+
+/* Stand-in until lifna-ui ships Lifnaio/lifna-ui#13: sidebars sit on the surface colour, like the header,
+   so they read as app chrome against the canvas behind the page. Remove once Pilot is on that release. */
+.lifna-sidebar {
+    background-color: rgb(var(--lifna-surface));
+}
+
+/* Settings forms: a field only needs to be as wide as what goes in it. Text boxes and menus stop at
+   36rem, however wide the page; tables and inline filter rows are left alone. */
+[data-settings-page] form :is(input:not([type='checkbox'], [type='radio'], [type='hidden']), select, textarea):not(table *) {
+    max-width: 36rem;
+}
+
+/* Workflow builder below 80em: the chosen step's settings open under it, inside its lane. */
+[data-step-panels][data-inline] { margin-top: 0.5rem; }

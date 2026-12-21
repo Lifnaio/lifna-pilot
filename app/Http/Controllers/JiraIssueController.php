@@ -124,6 +124,8 @@ class JiraIssueController extends Controller
             return redirect()->route('settings.jira')->with('error', 'Link your Atlassian account first.');
         }
 
+        $startedAt = now()->subSecond();
+
         try {
             $task = $this->importer->import($project, $request->user(), $connection, $repository, $data['key'], $request->boolean('overnight'));
         } catch (JiraNeedsReconnect $e) {
@@ -140,7 +142,9 @@ class JiraIssueController extends Controller
             return back()->with('error', "{$data['key']} wasn't found, or your Jira account can't see it.");
         }
 
-        return redirect()->route('projects.tasks.show', [$project, $task]);
+        // Picking up a ticket that is already a task opens that task rather than making a second one; say so.
+        return redirect()->route('projects.tasks.show', [$project, $task])
+            ->with('status', $task->wasRecentlyCreated || $task->picked_up_at?->gte($startedAt) ? null : 'This ticket is already a task in Pilot, so here it is.'.($task->archived_at ? ' It is archived; restore it to carry on.' : ''));
     }
 
     /** Checks the task's Jira ticket again for files added since it was picked up. */

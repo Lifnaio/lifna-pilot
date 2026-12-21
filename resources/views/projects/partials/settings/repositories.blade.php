@@ -1,11 +1,13 @@
-<section id="repositories" class="scroll-mt-6 space-y-4" aria-labelledby="repositories-heading">
-    <div>
-        <h2 id="repositories-heading" class="text-base font-semibold text-fg">Branches and workflow</h2>
-        <p class="mt-1 text-sm text-fg-muted">
+@php
+    $drafts = $repositories->filter(fn ($r) => $r->open_as_draft)->count();
+    $reposSummary = $repositories->count().' '.\Illuminate\Support\Str::plural('repository', $repositories->count()).' · '.($drafts === 0 ? 'pull requests open ready for review' : $drafts.' open pull requests as drafts');
+@endphp
+<x-ui.disclosure id="repositories" :level="2" :framed="false" title="Branches and workflow" :summary="$reposSummary" :open="false" data-defaults-section="repositories">
+    <div class="space-y-4 bg-canvas/60 px-4 py-4 sm:px-5">
+        <p class="text-sm text-fg-muted">
             How Pilot names branches and opens pull requests in each repository, and which workflow it follows.
             Workflows themselves are in <a href="{{ route('settings.workflows') }}" class="font-medium text-accent-fg hover:underline">Workflow settings</a>.
         </p>
-    </div>
 
     <x-lifna::card padding="p-0" data-repository-settings>
         @foreach ($repositories as $repository)
@@ -21,4 +23,5 @@
             </div>
         @endforeach
     </x-lifna::card>
-</section>
+    </div>
+</x-ui.disclosure>

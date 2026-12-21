@@ -59,6 +59,8 @@ final class DemoWorld
                 'about' => 'A brand-new account with only a personal team: the first-run experience.'],
             'riley' => ['name' => 'Riley Chen', 'role' => null, 'github' => 'riley-chen', 'github_id' => 70_000_008, 'access' => ['westbrook/brochure-site' => 'admin'],
                 'about' => 'Owner of a second team, Westbrook Studio, which Chris also belongs to. Shows team switching and that teams never see each other\'s work.'],
+            'blake' => ['name' => 'Blake Morgan', 'role' => null, 'github' => null, 'github_id' => null, 'access' => [],
+                'about' => 'Owner of a brand-new team, Northfield Agency, with nothing connected yet: the first run for a team owner.'],
             'avery' => ['name' => 'Avery Quinn', 'role' => null, 'github' => null, 'github_id' => null, 'access' => [], 'super_admin' => true,
                 'about' => 'Platform super admin: the Super admin area across every team. Asks for the password again before it opens.'],
         ];

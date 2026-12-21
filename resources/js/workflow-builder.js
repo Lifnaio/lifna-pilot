@@ -1,34 +1,57 @@
-// The workflow builder: choosing a step on the left shows its settings on the right. Without this
-// script every step's settings are on the page in order, so nothing here is needed to edit a workflow.
+// The workflow builder: choosing a step shows its settings. On wide screens they sit in the column on the right;
+// on narrower ones they open directly under the chosen step, so nobody scrolls past the whole workflow to reach
+// them. Without this script every step's settings are on the page in order, so nothing here is needed to edit.
 export function initWorkflowBuilder() {
     const form = document.querySelector('[data-workflow-builder]');
     if (!form) return;
 
     const steps = [...form.querySelectorAll('[data-step]')];
     const panels = [...form.querySelectorAll('[data-step-panel]')];
-    // On narrow screens the settings sit below the steps, so all of them stay open and a step only scrolls to its own.
+    const aside = form.querySelector('[data-step-panels]');
     const wide = window.matchMedia('(min-width: 80em)');
 
+    // Where the settings live on wide screens, so they can go back when the window widens.
+    const home = document.createComment('step settings');
+    aside.before(home);
+
+    const place = (key) => {
+        if (wide.matches) {
+            if (home.nextSibling !== aside) home.after(aside);
+            aside.removeAttribute('data-inline');
+            return;
+        }
+        const step = steps.find((item) => item.dataset.step === key);
+        step?.after(aside);
+        aside.setAttribute('data-inline', '');
+    };
+
     const show = (key, focus) => {
-        steps.forEach((step) => step.setAttribute('aria-current', String(step.dataset.step === key)));
-        panels.forEach((panel) => { panel.hidden = wide.matches && panel.dataset.stepPanel !== key; });
+        steps.forEach((step) => {
+            step.setAttribute('aria-current', String(step.dataset.step === key));
+            step.setAttribute('aria-expanded', String(!wide.matches && step.dataset.step === key));
+        });
+        panels.forEach((panel) => { panel.hidden = panel.dataset.stepPanel !== key; });
+        place(key);
         const panel = panels.find((item) => item.dataset.stepPanel === key);
         if (focus && panel) {
             panel.setAttribute('tabindex', '-1');
-            panel.focus({ preventScroll: wide.matches });
-            if (!wide.matches) panel.scrollIntoView({ block: 'start', behavior: 'auto' });
+            panel.focus({ preventScroll: true });
+            if (!wide.matches) form.querySelector(`[data-step="${key}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'auto' });
         }
     };
 
-    steps.forEach((step) => step.addEventListener('click', (event) => {
-        event.preventDefault();
-        show(step.dataset.step, true);
-    }));
+    let current = null;
+    steps.forEach((step) => {
+        step.setAttribute('aria-controls', 'step-' + step.dataset.step);
+        step.addEventListener('click', (event) => {
+            event.preventDefault();
+            current = step.dataset.step;
+            show(current, true);
+        });
+    });
 
     const fromHash = () => (location.hash.startsWith('#step-') ? location.hash.slice(6) : null);
-    const first = () => fromHash() || steps.find((step) => step.dataset.stepState !== 'off')?.dataset.step || 'plan';
-    let current = first();
+    current = fromHash() || steps.find((step) => step.dataset.stepState !== 'off')?.dataset.step || 'plan';
     show(current, false);
-    steps.forEach((step) => step.addEventListener('click', () => { current = step.dataset.step; }));
     wide.addEventListener('change', () => show(current, false));
 }

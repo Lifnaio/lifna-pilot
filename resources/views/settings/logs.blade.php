@@ -58,7 +58,7 @@
                                 @foreach ($repositories as $repository)
                                     <li class="flex items-center gap-3 py-2">
                                         <x-lifna::status-dot :tone="$repository->log_provider === $key ? 'success' : 'neutral'" />
-                                        <span class="min-w-0 flex-1 truncate">{{ $repository->full_name }}</span>
+                                        <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ $repository->full_name }}</span>
                                         <span class="text-xs {{ $repository->log_provider === $key ? 'text-success-fg' : 'text-fg-muted' }}">{{ $repository->log_provider === $key ? 'Log search on' : 'Off' }}</span>
                                         <a href="{{ route('projects.repositories.settings', [$repository->project, $repository]) }}" class="text-xs font-medium text-accent-fg hover:underline">{{ $repository->log_provider === $key ? 'Settings' : 'Turn on' }}</a>
                                     </li>

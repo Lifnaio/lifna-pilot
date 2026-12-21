@@ -1,9 +1,11 @@
-<x-settings-page current="spend" title="Usage and spend" :subtitle="'AI usage for '.$organisation->name">
+<x-settings-page current="spend" width="max-w-6xl" title="Usage and spend" :subtitle="'AI usage for '.$organisation->name">
 
     @php
         $total = $report['total'];
-        $money = fn (float $v) => \App\Services\Reports\AiCurrency::format($v, $v > 0 && $v < 1 ? 4 : 2);
-        $maxDay = max(array_column($report['daily'], 'cost') ?: [0]) ?: 1;
+        $money = fn (float $v) => \App\Services\Reports\AiCurrency::estimate($v);
+        // The real highest day, never a stand-in: a chart scale of 1 once showed "Highest day $1.00" beside a total of $0.00.
+        $maxDay = (float) max(array_column($report['daily'], 'cost') ?: [0]);
+        $charted = $maxDay > 0;
         $budget = $organisation->monthly_ai_budget !== null ? (float) $organisation->monthly_ai_budget : null;
     @endphp
 
@@ -19,6 +21,13 @@
 
         <noscript><x-lifna::button size="sm" variant="secondary">Apply</x-lifna::button></noscript>
     </form>
+
+    @if (\App\Services\Demo\DemoMode::active())
+        {{-- Demonstration figures look real, so they must never be mistaken for a bill. --}}
+        <x-lifna::alert tone="neutral" icon="lucide:flask-conical" :live="false" class="mb-6" title="Simulated usage" data-spend-simulated>
+            This demonstration simulates Claude. The tokens and costs below are made up from each simulated reply so the report has something to show. No AI provider was called and nothing was charged.
+        </x-lifna::alert>
+    @endif
 
     {{-- One panel split by hairlines rather than four separate cards. --}}
     <div class="mb-6 grid grid-cols-2 overflow-hidden rounded-card border border-line bg-surface shadow-surface lg:grid-cols-4 [&>*]:border-line max-lg:[&>*:nth-child(even)]:border-l max-lg:[&>*:nth-child(n+3)]:border-t lg:[&>*+*]:border-l">
@@ -38,10 +47,17 @@
         <p class="-mt-3 mb-6 text-xs text-fg-muted">Includes {{ $money($report['notes']) }} for keeping repository notes, which isn't shown per day or per task.</p>
     @endif
 
-    @if ($total['replies'] === 0)
-        <x-lifna::card :level="2" padding="p-0" class="mb-6" title="Spend per day">
+    @if (! $charted)
+        {{-- No bars to draw: say why, rather than an empty grid of zeros. --}}
+        <x-lifna::card :level="2" padding="p-0" class="mb-6" title="Spend per day" data-spend-empty>
             <div class="px-5 pb-5">
-                <x-lifna::empty-state icon="lucide:chart-column" title="No AI usage in this period" description="Spend appears here once the agent writes plans or replies to tasks." />
+                @if ($total['replies'] === 0)
+                    <x-lifna::empty-state icon="lucide:chart-column" title="No AI usage in this period" description="Spend appears here once Pilot writes plans or replies to tasks. Try a longer period to see earlier work." />
+                @elseif (\App\Services\Demo\DemoMode::active())
+                    <x-lifna::empty-state icon="lucide:flask-conical" title="No spend to chart in this demonstration" :description="'Pilot sent '.number_format($total['replies']).' '.\Illuminate\Support\Str::plural('reply', $total['replies']).' in this period, but the demonstration simulates Claude, so no tokens were used and nothing was charged. A real team sees its daily spend here.'" />
+                @else
+                    <x-lifna::empty-state icon="lucide:chart-column" title="No spend recorded in this period" :description="'Pilot sent '.number_format($total['replies']).' '.\Illuminate\Support\Str::plural('reply', $total['replies']).', but the AI provider reported no token usage for them, so there is no cost to chart.'" />
+                @endif
             </div>
         </x-lifna::card>
     @else
@@ -80,7 +96,7 @@
                         <tbody class="divide-y divide-line">
                             @foreach ($rows as $row)
                                 <tr>
-                                    <td class="max-w-0 truncate px-5 py-2 text-fg" title="{{ $row['label'] }}">
+                                    <td class="px-5 py-2 text-fg [overflow-wrap:anywhere]">
                                         @if ($column === 'Task' && $row['extra'])
                                             <a href="{{ route('projects.tasks.show', [$row['extra'], $row['id']]) }}" class="hover:text-fg hover:underline">{{ $row['label'] ?: 'Untitled task' }}</a>
                                         @else
@@ -122,7 +138,7 @@
                 </div>
                 <label class="inline-flex items-start gap-2 text-sm text-fg-muted">
                     <input type="hidden" name="pause_at_budget" value="0">
-                    <input type="checkbox" name="pause_at_budget" value="1" @checked(old('pause_at_budget', $organisation->pause_at_budget)) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
+                    <input type="checkbox" name="pause_at_budget" value="1" @checked(old('pause_at_budget', $organisation->pause_at_budget)) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0">
                     <span>Pause the agent when the budget is reached. New replies and builds wait until next month or until the budget is raised. Work already running finishes.</span>
                 </label>
                 <div><x-lifna::button>Save budget</x-lifna::button></div>

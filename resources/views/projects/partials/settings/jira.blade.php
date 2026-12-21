@@ -1,11 +1,15 @@
-<section id="jira" class="scroll-mt-6 space-y-4" aria-labelledby="jira-heading">
-    <div>
-        <h2 id="jira-heading" class="text-base font-semibold text-fg">Jira</h2>
-        <p class="mt-1 text-sm text-fg-muted">
+@php
+    $jiraKeys = $project->jiraLinks->pluck('jira_project_key')->all();
+    $jiraSummary = ! $jiraConfigured ? 'Not set up on this Pilot' : ($jiraKeys === [] ? 'No Jira projects linked' : \Illuminate\Support\Arr::join($jiraKeys, ', ', ' and ').' linked');
+    // The Jira form is the only one on this page without a form marker, so a refused save with no marker is its own.
+    $jiraOpen = $errors->any() && old('form') === null;
+@endphp
+<x-ui.disclosure id="jira" :level="2" :framed="false" title="Jira" :summary="$jiraSummary" :open="$jiraOpen" data-defaults-section="jira">
+    <div class="space-y-4 bg-canvas/60 px-4 py-4 sm:px-5">
+        <p class="text-sm text-fg-muted">
             Which Jira projects the team picks up tickets from, which repository each one sends tickets to, and what Pilot does with them.
             The team's Jira site, the Pilot app and your Atlassian account are in <a href="{{ route('settings.jira') }}" class="font-medium text-accent-fg hover:underline">Jira settings</a>.
         </p>
-    </div>
 
     @if (! $jiraConfigured)
         <x-lifna::card>
@@ -49,4 +53,5 @@
             </form>
         </x-lifna::card>
     @endif
-</section>
+    </div>
+</x-ui.disclosure>

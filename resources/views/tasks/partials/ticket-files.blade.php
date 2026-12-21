@@ -1,5 +1,5 @@
 @php($attachments = $task->attachments())
-<x-task.details-card title="Files">
+<x-task.details-card title="Files" collapsible :open="false" :summary="$attachments === [] ? 'None' : trans_choice('{1} :count file|[2,*] :count files', count($attachments))">
     @if ($canStartTasks)
         <x-slot:verdict>
             <form method="POST" action="{{ route('projects.tasks.ticket-files', [$project, $task]) }}">

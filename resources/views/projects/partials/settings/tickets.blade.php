@@ -1,8 +1,11 @@
-<section id="tickets" class="scroll-mt-6 space-y-4" aria-labelledby="tickets-heading">
-    <div>
-        <h2 id="tickets-heading" class="text-base font-semibold text-fg">Issues</h2>
-        <p class="mt-1 text-sm text-fg-muted">Which GitHub and GitLab issues appear on the Tickets tab to pick up.</p>
-    </div>
+@php
+    $showing = $repositories->filter(fn ($r) => $r->show_issues);
+    $labelled = $showing->filter(fn ($r) => $r->issueLabels() !== []);
+    $ticketsSummary = 'Issues from '.$showing->count().' of '.$repositories->count().' '.\Illuminate\Support\Str::plural('repository', $repositories->count()).($labelled->isNotEmpty() ? ' · '.$labelled->count().' filtered by label' : '');
+@endphp
+<x-ui.disclosure id="tickets" :level="2" :framed="false" title="Issues" :summary="$ticketsSummary" :open="str_starts_with((string) old('form'), 'tickets-')" data-defaults-section="tickets">
+    <div class="space-y-4 bg-canvas/60 px-4 py-4 sm:px-5">
+        <p class="text-sm text-fg-muted">Which GitHub and GitLab issues appear on the Tickets tab to pick up.</p>
 
     <x-lifna::card padding="p-0" data-ticket-settings>
         @foreach ($repositories as $repository)
@@ -34,4 +37,5 @@
             </form>
         @endforeach
     </x-lifna::card>
-</section>
+    </div>
+</x-ui.disclosure>

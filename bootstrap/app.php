@@ -4,6 +4,7 @@ use App\Http\Middleware\EnforceRepositoryAccess;
 use App\Http\Middleware\EnsureNotBlocked;
 use App\Http\Middleware\EnsureTwoFactorWhenRequired;
 use App\Http\Middleware\RecordLastSeen;
+use App\Http\Middleware\RememberTasksPage;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -27,6 +28,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->appendToGroup('web', RecordLastSeen::class);
         // Before route bindings, so a task hidden from someone can still answer "restricted" or "not found".
         $middleware->appendToGroup('web', EnforceRepositoryAccess::class);
+        $middleware->appendToGroup('web', RememberTasksPage::class);
         $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: EnforceRepositoryAccess::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

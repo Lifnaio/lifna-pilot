@@ -68,9 +68,7 @@
                     </div>
                 @endif
                 @include('jira.partials.saved-filters', ['statusNames' => collect($jiraStatuses)->flatten(1)->pluck('name', 'id')->all(), 'on' => $filters['use_saved']])
-                <label class="mb-2 inline-flex items-center gap-2 text-sm text-fg-muted">
-                    <input type="checkbox" name="hide_imported" value="1" @checked($filters['hide_imported']) class="rounded border-line-control text-accent-fg focus:ring-accent"> Hide tickets already picked up
-                </label>
+                <x-lifna::checkbox name="hide_imported" value="1" :checked="$filters['hide_imported']" label="Hide tickets already picked up" />
                 <x-lifna::button variant="secondary" icon="lucide:filter">Filter</x-lifna::button>
             </form>
 

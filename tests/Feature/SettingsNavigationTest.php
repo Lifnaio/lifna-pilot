@@ -13,25 +13,52 @@ function settingsMember(OrganisationRole $role): array
     return [$user, $team];
 }
 
-test('settings is one list, You then Team, and the phone index links every page', function () {
+test('settings is one list, Personal then Team, in a sidebar that takes the task sidebar\'s place', function () {
     [$owner] = settingsMember(OrganisationRole::Owner);
 
-    $this->actingAs($owner)->get(route('settings.index'))->assertOk()
-        ->assertSeeInOrder(['You', 'Account', 'Sign-in and security', 'Notifications', 'Team · Acme', 'Members', 'Workflows', 'AI providers', 'Integrations', 'Usage and spend'])
+    $page = $this->actingAs($owner)->get(route('settings.index'))->assertOk()
+        ->assertSeeInOrder(['Back to tasks', 'Settings', 'Personal', 'Account', 'Sign-in and security', 'Notifications', 'Team', 'Acme', 'Your role: Owner', 'Members', 'Workflows', 'AI providers', 'Integrations', 'Usage and spend'])
         ->assertSee(route('settings.security'), false)->assertSee(route('settings.integrations'), false)
-        // From lg up the same address is Account, chosen in the persistent list; phones get the list on its own.
+        // From lg up the same address is Account, chosen in the sidebar; phones get the plain index.
         ->assertSee('data-settings-index', false)
         ->assertSee('data-settings-page="account"', false)
-        ->assertSee('settings/account"  aria-current="page"', false)
         ->assertSee('Profile');
+    $html = $page->getContent();
+    // One navigation at a time: no task list, and no second settings list inside the page.
+    expect($html)->toContain('data-settings-sidebar')->not->toContain('data-sidebar-tasks')
+        ->and(substr_count($html, 'data-settings-link="account"'))->toBe(2) // the sidebar, and the phone index
+        ->and($html)->toMatch('/href="[^"]*settings\/account" data-nav-item\s+aria-current="page"/');
 
     // Each page marks where it is and offers a way back to the index on small screens.
     $this->get(route('settings.notifications'))->assertOk()
         ->assertSee('data-settings-back', false)
-        ->assertSee('settings/notifications"  aria-current="page"', false)
+        ->assertSee('data-settings-sidebar', false)
         ->assertSee('In Pilot')->assertSee('Failures on my tasks');
+    expect($this->get(route('settings.notifications'))->getContent())->toMatch('/settings\/notifications" data-nav-item\s+aria-current="page"/');
     $this->get(route('settings.security'))->assertOk()->assertSee('Password')->assertSee('Two-factor authentication');
-    $this->get(route('members.index'))->assertOk()->assertSee('settings/members"  aria-current="page"', false);
+    expect($this->get(route('members.index'))->assertOk()->getContent())->toMatch('/settings\/members" data-nav-item\s+aria-current="page"/');
+    expect($this->get(route('reports.spend'))->assertOk()->getContent())->toContain('data-settings-sidebar')->not->toContain('data-sidebar-tasks');
+
+    // Task pages keep the task sidebar.
+    expect($this->get(route('dashboard'))->getContent())->toContain('data-sidebar-tasks')->not->toContain('data-settings-sidebar');
+});
+
+test('Back to tasks returns to the task page, list and filters someone had open', function () {
+    [$owner] = settingsMember(OrganisationRole::Owner);
+
+    $this->actingAs($owner)->get(route('settings.account'))->assertOk()
+        ->assertSee('href="'.route('dashboard').'" data-nav-item', false);
+
+    $this->get(route('tasks.index', ['scope' => 'all', 'q' => 'vat']))->assertOk();
+    $this->get(route('settings.account'))->assertOk()
+        ->assertSee('href="'.e(url('/tasks?q=vat&scope=all')).'" data-nav-item', false);
+
+    // Settings pages, a prefetch and an error page never become the place to go back to.
+    $this->get(route('reports.spend'));
+    $this->get(route('repositories.index'), ['Sec-Purpose' => 'prefetch']);
+    $this->get('/tasks/does-not-exist');
+    $this->get(route('settings.notifications'))
+        ->assertSee('href="'.e(url('/tasks?q=vat&scope=all')).'" data-nav-item', false);
 });
 
 test('people only see the team pages they may use', function () {

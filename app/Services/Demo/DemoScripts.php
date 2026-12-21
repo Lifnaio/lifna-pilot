@@ -18,6 +18,31 @@ final class DemoScripts
     public const FOOTNOTE = '_Demo: simulated reply. No AI provider was called._';
 
     /**
+     * Token counts shaped like a real reply's, so usage, spend and budgets have something to show in a
+     * demonstration. Derived from the text, so a reseed gives the same numbers. Nothing is charged: the
+     * spend page says the figures are simulated.
+     *
+     * @param  'reply'|'build'|'chat'  $kind
+     * @return array{input_tokens: int, output_tokens: int, cache_read_input_tokens: int, cache_creation_input_tokens: int}
+     */
+    public static function usage(string $text, string $kind = 'reply'): array
+    {
+        $seed = crc32($kind.$text);
+        [$input, $cache, $writes] = match ($kind) {
+            'build' => [42_000, 160_000, 6],
+            'chat' => [700, 0, 1],
+            default => [11_000, 28_000, 1],
+        };
+
+        return [
+            'input_tokens' => $input + $seed % intdiv($input, 2),
+            'output_tokens' => max(150, intdiv(strlen($text), 4)) * $writes + $seed % 400,
+            'cache_read_input_tokens' => $cache === 0 ? 0 : $cache + $seed % intdiv($cache, 3),
+            'cache_creation_input_tokens' => $cache === 0 ? 0 : 1_500 + $seed % 3_000,
+        ];
+    }
+
+    /**
      * Plans for the tasks in the approved mockups, by ticket key or issue reference.
      *
      * @return array<string, array{summary: string, steps: list<string>, files: array<string, list<string>>, risks: list<string>, testing: list<string>, test_steps: list<string>, changes?: array<int, string>, material?: string}>

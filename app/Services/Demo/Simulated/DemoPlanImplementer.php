@@ -9,6 +9,7 @@ use App\Models\TaskPlan;
 use App\Models\TaskRepository;
 use App\Services\Demo\DemoClock;
 use App\Services\Demo\DemoScripts;
+use App\Services\Demo\DemoStore;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Repositories\BranchNamer;
 use App\Services\Tasks\ImplementationStopped;
@@ -18,6 +19,7 @@ use App\Services\Tasks\PullRequestFeedback;
 use App\Services\Tasks\TaskStopper;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -29,12 +31,23 @@ use Throwable;
  */
 class DemoPlanImplementer extends PlanImplementer
 {
+    /** Set by the seeder to make the next build fail, so a building failure is in the demonstration data. */
+    public const FAIL_NEXT = 'build:fail-next';
+
     public function run(TaskPlan $plan, TaskMessage $progress): void
     {
         $task = $plan->task()->with('project.organisation', 'repository.installation')->first();
-        $usage = ['stage' => TaskMessage::STAGE_BUILD, 'model' => null];
+        // Simulated tokens for the build, as the real implementer records its own (A56: spend reports need data).
+        $tokens = DemoScripts::usage((string) $plan->body, 'build');
+        $usage = ['stage' => TaskMessage::STAGE_BUILD, 'model' => $task->chat_model ?? array_key_first(config('pilot.ai.chat_models')),
+            'input_tokens' => $tokens['input_tokens'], 'output_tokens' => $tokens['output_tokens'],
+            'cache_read_tokens' => $tokens['cache_read_input_tokens'], 'cache_write_tokens' => $tokens['cache_creation_input_tokens']];
 
         try {
+            if (app(DemoStore::class)->get(self::FAIL_NEXT)) {
+                throw new RuntimeException('Simulated build failure.');
+            }
+
             $legs = $task->legs();
             $parts = [];
 

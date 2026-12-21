@@ -1,12 +1,15 @@
-@php($connectedProviders = collect($hostingProviders)->filter(fn ($provider, $key) => $hostingConnections->has($key)))
-<section id="hosting" class="scroll-mt-6 space-y-4" aria-labelledby="hosting-heading">
-    <div>
-        <h2 id="hosting-heading" class="text-base font-semibold text-fg">Hosting</h2>
-        <p class="mt-1 text-sm text-fg-muted">
+@php
+    $connectedProviders = collect($hostingProviders)->filter(fn ($provider, $key) => $hostingConnections->has($key));
+    $previewed = $repositories->filter(fn ($r) => $r->hosting_site_id !== null);
+    $watched = $repositories->filter(fn ($r) => (bool) $r->watch_site);
+    $hostingSummary = 'Previews for '.$previewed->count().' of '.$repositories->count().' · '.($watched->isEmpty() ? 'no live site watched' : 'live site watched on '.$watched->count());
+@endphp
+<x-ui.disclosure id="hosting" :level="2" :framed="false" title="Hosting" :summary="$hostingSummary" :open="\Illuminate\Support\Str::startsWith((string) old('form'), ['hosting-', 'watch-'])" data-defaults-section="hosting">
+    <div class="space-y-4 bg-canvas/60 px-4 py-4 sm:px-5">
+        <p class="text-sm text-fg-muted">
             Link each repository to the hosting project that deploys it, so tasks show their preview site and Pilot can watch the live site.
             The team's hosting tokens are in <a href="{{ route('settings.hosting') }}" class="font-medium text-accent-fg hover:underline">Hosting settings</a>.
         </p>
-    </div>
 
     <x-lifna::card :level="2" title="Preview sites" subtitle="Each task shows the preview environment for its branch or pull request." padding="p-0" data-hosting-settings>
         @if ($connectedProviders->isEmpty())
@@ -122,4 +125,5 @@
             </div>
         @endforeach
     </x-lifna::card>
-</section>
+    </div>
+</x-ui.disclosure>

@@ -8,10 +8,13 @@
     <div><dt>Needs a retry</dt><dd>Writing the change failed. The chat says why; choose <strong>Try again</strong> when it's fixed.</dd></div>
     <div><dt>Pull request open</dt><dd>Pilot opened a pull request. Review it in GitHub.</dd></div>
     <div><dt>Changes requested</dt><dd>A reviewer asked for changes on GitHub. It stays this way until they review again, as on GitHub.</dd></div>
-    <div><dt>Approved, ready to merge</dt><dd>A reviewer approved the pull request on GitHub and nobody has asked for changes. Merge it in GitHub when you're happy; Pilot never merges. If Pilot adds a commit, the approval no longer counts.</dd></div>
+    <div><dt>Approved, test before merging</dt><dd>The pull request is approved, but the task's workflow tests before merging and no pass is recorded on the latest commit. Hand it to a tester from Task details.</dd></div>
+    <div><dt>Being tested</dt><dd>Someone is testing the preview. Their result counts only for the commit they tested.</dd></div>
+    <div><dt>Approved, ready to merge</dt><dd>A reviewer approved the pull request on GitHub, nobody has asked for changes, checks are not failing and, when the workflow tests first, testing passed on the latest commit. Merge it in GitHub when you're happy; Pilot never merges. If Pilot adds a commit, the approval and any test pass no longer count.</dd></div>
     <div><dt>Follow-up plan ready</dt><dd>The pull request is still open and the agent has a plan to answer a review or comment. It needs approval like any plan.</dd></div>
     <div><dt>Updating the pull request</dt><dd>Pilot is adding a commit to the open pull request.</dd></div>
     <div><dt>Merged</dt><dd>A person merged the pull request in GitHub. The task is done and leaves the sidebar.</dd></div>
+    <div><dt>Merged, ready for testing</dt><dd>Merged under a workflow that tests after merging, or merged on GitHub before the testing the workflow required had passed. The task stays open until someone records a pass on the live site; a fail goes back to Pilot to fix.</dd></div>
     <div><dt>Closed without merging</dt><dd>The pull request was closed. The task leaves the sidebar but stays under <strong>All tasks</strong>.</dd></div>
 </dl>
 <p>Support triage tasks from Jira have their own statuses: <strong>Triaging</strong>, <strong>Comment ready</strong> when a draft reply is waiting to be reviewed, and <strong>Comment posted</strong> once someone has posted it to Jira.</p>

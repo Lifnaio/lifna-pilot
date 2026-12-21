@@ -9,7 +9,10 @@
         default => null,
     };
 @endphp
-<x-task.details-card title="Repositories" id="task-repositories" data-task-repositories>
+{{-- Folded to its verdict unless a repository needs someone: then it opens, so Fix with Pilot is in view. --}}
+<x-task.details-card title="Repositories" id="task-repositories" data-task-repositories collapsible
+    :open="($verdict[0] ?? null) === 'danger' || $repositoryRows->isEmpty()"
+    :summary="$repositoryRows->count() === 1 ? $repositoryRows->first()['repository']->full_name : $repositoryRows->count().' repositories'">
     <x-slot:verdict>
         @php
             [$verdictIcon, $verdictClass] = match ($verdict[0] ?? 'quiet') { 'danger' => ['lucide:circle-x', 'text-danger-fg'], 'success' => ['lucide:circle-check', 'text-success-fg'], default => ['lucide:circle-dashed', 'text-fg-muted'] };

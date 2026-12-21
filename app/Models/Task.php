@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\WorksAcrossRepositories;
 use App\Models\Scopes\RepositoryAccessScope;
+use App\Services\Tasks\MergeReadiness;
 use Database\Factories\TaskFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -15,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'plan_reviewer_id', 'tester_id', 'title', 'description', 'source', 'mode', 'chat_model', 'live_site', 'external_id', 'external_url', 'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'open_pull_requests', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'testing_passed_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since'])]
+#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'plan_reviewer_id', 'tester_id', 'title', 'description', 'source', 'mode', 'chat_model', 'live_site', 'external_id', 'external_url', 'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'open_pull_requests', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'testing_passed_at', 'merged_before_testing_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -142,7 +143,8 @@ class Task extends Model
         $versions = self::afterMergeTestingVersionIds();
         $query->where(fn (Builder $open) => $open->whereNotIn('status', [...self::FINISHED, ...self::DONE_WITHOUT_CHANGE])
             ->when($versions !== [], fn (Builder $q) => $q->orWhere(fn (Builder $waiting) => $waiting->where('status', self::STATUS_MERGED)
-                ->whereNull('testing_passed_at')->whereIn('workflow_version_id', $versions))));
+                ->whereNull('testing_passed_at')->whereIn('workflow_version_id', $versions)))
+            ->orWhere(fn (Builder $bypassed) => $bypassed->where('status', self::STATUS_MERGED)->whereNull('testing_passed_at')->whereNotNull('merged_before_testing_at')));
     }
 
     /** @param  Builder<Task>  $query */
@@ -151,7 +153,8 @@ class Task extends Model
         $versions = self::afterMergeTestingVersionIds();
         $query->whereIn('status', [...self::FINISHED, ...self::DONE_WITHOUT_CHANGE])
             ->when($versions !== [], fn (Builder $q) => $q->whereNot(fn (Builder $waiting) => $waiting->where('status', self::STATUS_MERGED)
-                ->whereNull('testing_passed_at')->whereIn('workflow_version_id', $versions)));
+                ->whereNull('testing_passed_at')->whereIn('workflow_version_id', $versions)))
+            ->whereNot(fn (Builder $bypassed) => $bypassed->where('status', self::STATUS_MERGED)->whereNull('testing_passed_at')->whereNotNull('merged_before_testing_at'));
     }
 
     /**
@@ -224,11 +227,15 @@ class Task extends Model
         return $this->ticket_assignee !== null && $this->ticket_assignee_user_id !== $user->id ? $this->ticket_assignee : null;
     }
 
-    /** The ticket's short reference for tight spaces: the Jira key, or "#12" for an issue. */
+    /**
+     * The ticket's short reference for tight spaces: the Jira key, "#12" for an issue, or "Security alert" for a
+     * Dependabot task, whose stored id ("6:GHSA-...:drupal/core") is Pilot's own dedupe key and means nothing to people.
+     */
     public function ticketRef(): ?string
     {
         return match ($this->source) {
             self::SOURCE_JIRA => $this->external_id,
+            self::SOURCE_SECURITY => 'Security alert',
             self::SOURCE_GITHUB_ISSUE, self::SOURCE_GITLAB_ISSUE => str_contains((string) $this->external_id, '#') ? '#'.substr(strrchr($this->external_id, '#'), 1) : null,
             default => null,
         };
@@ -266,12 +273,15 @@ class Task extends Model
             // Approval moves straight to implementing, so resting here means the last attempt failed.
             self::STATUS_APPROVED => 'Needs a retry',
             self::STATUS_IMPLEMENTING => 'Writing the change',
-            self::STATUS_PR_OPEN => match ($this->reviewState()) {
-                self::REVIEW_APPROVED => 'Approved, ready to merge',
-                self::REVIEW_CHANGES_REQUESTED => 'Changes requested',
+            self::STATUS_PR_OPEN => match (app(MergeReadiness::class)->of($this)) {
+                MergeReadiness::READY => 'Approved, ready to merge',
+                MergeReadiness::CONFLICTS => 'Merge conflicts',
+                MergeReadiness::CHANGES => 'Changes requested',
+                MergeReadiness::TESTING => 'Being tested',
+                MergeReadiness::NEEDS_TESTING => $this->reviewState() === self::REVIEW_APPROVED ? 'Approved, test before merging' : 'Pull request open',
                 default => 'Pull request open',
             },
-            self::STATUS_MERGED => 'Merged',
+            self::STATUS_MERGED => $this->awaitsTestingAfterMerge() ? 'Merged, ready for testing' : 'Merged',
             self::STATUS_PR_CLOSED => 'Closed without merging',
             self::STATUS_COMMENT_READY => 'Comment ready',
             self::STATUS_COMMENT_POSTED => 'Comment posted',
@@ -283,7 +293,7 @@ class Task extends Model
     protected function casts(): array
     {
         return [
-            'merged_at' => 'datetime', 'testing_passed_at' => 'datetime', 'archived_at' => 'datetime', 'planned_ahead_at' => 'datetime', 'picked_up_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime',
+            'merged_at' => 'datetime', 'testing_passed_at' => 'datetime', 'merged_before_testing_at' => 'datetime', 'archived_at' => 'datetime', 'planned_ahead_at' => 'datetime', 'picked_up_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime',
             'pull_request_reviews' => 'array', 'attention_since' => 'datetime', 'jira_comments_since' => 'datetime',
             'ticket_in_uat' => 'boolean', 'ticket_checked_at' => 'datetime',
             'live_site' => 'boolean', 'pull_request_draft' => 'boolean',
@@ -413,10 +423,22 @@ class Task extends Model
         return $settings->uat && ! $settings->uatBeforeMerge && $settings->build;
     }
 
-    /** Merged, but its workflow still wants testing to pass before the task is done. */
+    /** @return array<string, ?string> each repository's latest commit, by its full name */
+    public function latestCommits(): array
+    {
+        return $this->fresh()->legs()->mapWithKeys(fn (Task $leg) => [(string) ($leg->repository?->full_name ?? $leg->project_repository_id) => $leg->checks_sha])->all();
+    }
+
+    /** Whether a test run was for the commits now on the task: a later push means its result no longer describes the preview. */
+    public function isTestedOnLatest(TaskTestRun $run): bool
+    {
+        return array_filter($run->commits ?? []) === array_filter($this->latestCommits());
+    }
+
+    /** Merged, but its workflow still wants testing to pass before the task is done, including a merge made before required testing passed. */
     public function awaitsTestingAfterMerge(): bool
     {
-        return $this->status === self::STATUS_MERGED && $this->testing_passed_at === null && $this->testsAfterMerge();
+        return $this->status === self::STATUS_MERGED && $this->testing_passed_at === null && ($this->testsAfterMerge() || $this->merged_before_testing_at !== null);
     }
 
     /**

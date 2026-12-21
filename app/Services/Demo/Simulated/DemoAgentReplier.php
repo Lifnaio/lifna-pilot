@@ -43,7 +43,7 @@ class DemoAgentReplier extends AgentReplier
             $response = BetaMessage::fromArray([
                 'id' => 'msg_demo_'.Str::random(12), 'type' => 'message', 'role' => 'assistant', 'model' => $task->chat_model ?? array_key_first(config('pilot.ai.chat_models')),
                 'content' => $content, 'stop_reason' => $questions ? 'tool_use' : 'end_turn', 'stop_sequence' => null,
-                'usage' => ['input_tokens' => 0, 'output_tokens' => 0, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0],
+                'usage' => DemoScripts::usage($text),
             ]);
 
             $this->apply($reply, $response, null, DemoScripts::FOOTNOTE);

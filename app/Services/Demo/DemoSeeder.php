@@ -20,6 +20,7 @@ use App\Models\User;
 use App\Models\Workflow;
 use App\Services\Demo\Simulated\DemoGitHubApp;
 use App\Services\Demo\Simulated\DemoJiraClient;
+use App\Services\Demo\Simulated\DemoPlanImplementer;
 use App\Services\InvitationService;
 use App\Services\Jira\JiraTicketStatus;
 use App\Services\OrganisationService;
@@ -34,6 +35,7 @@ use App\Services\Tasks\PlanReviewers;
 use App\Services\Tasks\PlanService;
 use App\Services\Tasks\PullRequestFeedback;
 use App\Services\Tasks\PullRequestSync;
+use App\Services\Tasks\TaskArchive;
 use App\Services\Tasks\TaskCollaborators;
 use App\Services\Tasks\TaskRepositories;
 use App\Services\Tasks\TaskService;
@@ -181,6 +183,8 @@ class DemoSeeder
 
         // A new account sees the first-run overview of its own personal team.
         $organisations->create($this->users['alex'], 'Alex Kim', personal: true);
+        // A team owner who has just created a team: no repositories, AI provider or members yet.
+        $organisations->create($this->users['blake'], 'Northfield Agency');
 
         app(InvitationService::class)->invite($this->team, $this->users['chris'], DemoWorld::email(DemoWorld::INVITED['email']), OrganisationRole::from(DemoWorld::INVITED['role']));
     }
@@ -233,6 +237,13 @@ class DemoSeeder
             $settings = $bugFixes->latestVersion()->firstOrFail()->settings()->toArray();
             $service->saveDraft($bugFixes, $this->users['morgan'], WorkflowSettings::fromArray([...$settings, 'code_review' => [...($settings['code_review'] ?? []), 'check_fix_limit' => 2]]));
         }
+
+        // A custom workflow where people answer reviews and resolve conflicts themselves, so those states wait on a person.
+        $custom = $service->create($this->team, $chris, 'Client sites');
+        $settings = $custom->latestVersion()->firstOrFail()->settings()->toArray();
+        $service->update($custom, $chris, 'Client sites', WorkflowSettings::fromArray([...$settings,
+            'code_review' => [...($settings['code_review'] ?? []), 'answer_reviews' => false, 'resolve_conflicts' => false]]));
+        $this->workflows['custom'] = $custom->fresh();
 
         $service->defaultFor($this->otherTeam);
     }
@@ -312,17 +323,27 @@ class DemoSeeder
             ['ledger', 3, 'Private repository: billing ledger', 'Only people who can read billing-ledger see this task at all.', 'Sam (Taylor and Priya never see it)'],
             ['cloud_api', 4, 'Restricted review: CORE-1290 Cloud API previews', 'Works across lifna-core and lifna-pilot. Sam invited Taylor, who can\'t read lifna-core and gets the restricted screen.', 'Taylor (restricted) or Chris'],
             ['ci', 5, 'Failed checks: PIL-412', 'Checks keep failing and Pilot paused after its automatic fixes. Try Fix with Pilot in Task details.', 'Chris'],
-            ['side_panel', 6, 'Ready to merge: lifna-ui #38', 'Checks pass and Sam approved the pull request. Merge it on the simulated GitHub page.', 'Chris'],
+            ['side_panel', 6, 'Ready to merge: lifna-ui #38', 'Checks pass, Sam approved the pull request and Priya passed testing on the latest commit. Merge it on the simulated GitHub page.', 'Chris'],
             ['testing', 7, 'Waiting for a tester: FERN-71', 'Priya is testing the preview. Sign in as Priya to record a pass or a fail.', 'Priya'],
             ['plan_change', 8, 'Plan changed after approval: PIL-440', 'A change after approval adds a dependency and a table, so the new plan needs a fresh approval.', 'Chris'],
             ['review_request', 9, 'Asked to review a plan: lifna-energy #12', 'Sam asked Chris to review the plan before it is approved.', 'Chris'],
             ['security', 10, 'Security update: FERN-88 Drupal core', 'Started from a critical Dependabot alert by the security updates workflow.', 'Chris'],
             ['questions', 11, 'Pilot has questions: tidy the README', 'Pilot asks two questions before planning. Answer them to get a plan.', 'Chris'],
+            // Afternoon additions, so every workflow template, the remaining task states and each failure state are in the data too.
+            ['archived', 0, 'Archived: README badges', 'A finished investigation someone archived by hand. Find it under All tasks, Archived, and restore it.', 'Chris', 15],
+            ['closed', 2, 'Closed without merging: lifna-ui focus rings', 'The pull request was closed without merging. The task stays open, so the work can carry on.', 'Chris', 15],
+            ['build_failed', 3, 'Building failed: lifna-energy tariff import', 'The bug fixes workflow. Writing the change failed, and Pilot offers to try again.', 'Chris', 15],
+            ['dependencies', 4, 'Testing after merge: Laravel dependency updates', 'The dependency maintenance workflow tests after merging, so the merged task stays open until someone records a pass.', 'Chris or Priya', 15],
+            ['uat_failed', 5, 'Testing failed: lifna-ui table sorting', 'Priya failed the test with a note, and the task went back to Pilot to fix.', 'Chris', 15],
+            ['retest', 6, 'Retest needed: lifna-ui empty states', 'Priya passed the test, then Pilot pushed another commit, so the pass no longer counts and testing is offered again.', 'Chris or Priya', 15],
+            ['conflict', 7, 'Merge conflicts: lifna-pilot audit log filters', 'The custom Client sites workflow leaves conflicts to people. Resolve them on the simulated GitHub page, or ask Pilot to.', 'Chris', 15],
+            ['changes', 8, 'Changes requested in code review: lifna-pilot export button', 'Sam asked for changes on the pull request. The Client sites workflow waits for a person rather than answering reviews automatically.', 'Chris', 15],
             ['journey', 12, 'The main journey: PIL-431 UAT results', 'Across lifna-pilot and lifna-ui, plan version 2 waiting for approval. Approve it and follow the whole journey live.', 'Chris'],
         ];
 
-        foreach ($plan as [$key, $day, $title, $what, $persona]) {
-            $at = $start->copy()->addDays($day)->setTime(9 + ($day % 3), 10 * ($day % 5));
+        foreach ($plan as $row) {
+            [$key, $day, $title, $what, $persona] = $row;
+            $at = $start->copy()->addDays($day)->setTime($row[5] ?? 9 + ($day % 3), 10 * ($day % 5));
 
             try {
                 $task = DemoClock::travel($at, function () use ($key) {
@@ -343,7 +364,12 @@ class DemoSeeder
     {
         $task = $this->jiraTask('PIL-398', 'chris');
         $this->approveLatest($task, 'chris');
+        DemoClock::later(30);
+        $this->markReady($task->fresh());
+        $run = app(TaskTesting::class)->request($task->fresh(), $this->users['chris'], $this->users['priya'], false);
         DemoClock::later(40);
+        app(TaskTesting::class)->record($run->fresh(), $this->users['priya'], true, null);
+        DemoClock::later(20);
         $this->merge($task, 'chris');
         $this->jiraClient()->moveTo('PIL-398', 'Done');
 
@@ -413,6 +439,11 @@ class DemoSeeder
         DemoClock::later(25);
         // An approval with no comment, as most are: nothing for Pilot to answer.
         $this->review($task, 'sam', 'approve', '');
+        // The workflow tests before merging, so it is ready only once Priya passes the latest commit.
+        DemoClock::later(20);
+        $run = app(TaskTesting::class)->request($task->fresh(), $this->users['chris'], $this->users['priya'], false);
+        DemoClock::later(35);
+        app(TaskTesting::class)->record($run->fresh(), $this->users['priya'], true, null);
 
         return $task;
     }
@@ -477,6 +508,123 @@ class DemoSeeder
         $plan = $task->fresh()->plans()->reorder('id', 'desc')->first();
         DemoClock::later(15);
         app(PlanService::class)->requestChanges($plan, $this->users['chris'], 'Store the tested commit with each result, and keep the tester picker to people who can open every repository.');
+
+        return $task;
+    }
+
+    private function scenarioArchived(): Task
+    {
+        $task = app(TaskService::class)->create($this->projects['Lifnaio'], $this->users['chris'], 'Which README badges still work?',
+            'Check which badges in the README still point at working services, and list the ones to remove. No code changes.',
+            $this->repositories['Lifnaio/lifna-pilot'], workflow: $this->workflows['investigation'] ?? null);
+        $this->approveLatest($task, 'chris');
+        DemoClock::later(30);
+        app(TaskArchive::class)->archive($task->fresh(), $this->users['chris']);
+
+        return $task;
+    }
+
+    private function scenarioClosed(): Task
+    {
+        $task = app(TaskService::class)->create($this->projects['Lifnaio'], $this->users['chris'], 'Thicker focus rings on dark buttons',
+            "Focus rings on dark buttons are hard to see. Make them thicker in dark mode only.\n\nAcceptance criteria\n1. Dark buttons show a 3px focus ring.\n2. Light mode is unchanged.", $this->repositories['Lifnaio/lifna-ui']);
+        $this->approveLatest($task, 'chris');
+        DemoClock::later(45);
+        $leg = $task->fresh();
+        $at = now()->toIso8601String();
+        app(DemoGitHubApp::class)->changePullRequest($leg->repository->full_name, $leg->pull_request_number, fn (array $pr) => [...$pr, 'state' => 'closed', 'merged' => false, 'closed_at' => $at]);
+        app(PullRequestSync::class)->closed((int) $leg->repository->github_repository_id, (int) $leg->pull_request_number, false, $at, DemoWorld::people()['sam']['github']);
+
+        return $task;
+    }
+
+    private function scenarioBuildFailed(): Task
+    {
+        $task = app(TaskService::class)->create($this->projects['Lifnaio'], $this->users['chris'], 'Tariff import skips the last row',
+            "The tariff CSV import drops the final row when the file has no trailing newline. Fix it and add a test.\n\nAcceptance criteria\n1. Every row is imported, with or without a trailing newline.",
+            $this->repositories['Lifnaio/lifna-energy'], workflow: $this->workflows['bugs'] ?? null);
+        // The simulated implementer fails its next build, as a real one does when the workspace or the model gives out.
+        $this->store->put(DemoPlanImplementer::FAIL_NEXT, true);
+        $this->approveLatest($task, 'chris');
+        $this->store->forget(DemoPlanImplementer::FAIL_NEXT);
+
+        return $task;
+    }
+
+    private function scenarioDependencies(): Task
+    {
+        $task = app(TaskService::class)->create($this->projects['Lifnaio'], $this->users['chris'], 'Monthly Laravel dependency updates',
+            "Update Composer and npm dependencies within their current major versions, and run the full test suite.\n\nAcceptance criteria\n1. No major version changes.\n2. composer audit is clean.",
+            $this->repositories['Lifnaio/lifna-pilot'], workflow: $this->workflows['dependencies'] ?? null);
+        $this->approveLatest($task, 'chris');
+        DemoClock::later(60);
+        $this->merge($task, 'chris');
+
+        return $task;
+    }
+
+    private function scenarioUatFailed(): Task
+    {
+        $task = $this->testedTask('Sort the members table by any column', "Let people sort the members table by name, role or last active. Keep the current order as the default.\n\nAcceptance criteria\n1. Each column header sorts.\n2. The sort is announced to screen readers.");
+        DemoClock::later(50);
+        $run = $task->fresh()->testRuns()->firstOrFail();
+        app(TaskTesting::class)->record($run, $this->users['priya'], false, 'Sorting by last active puts people who never signed in at the top. They should go to the bottom.');
+
+        return $task;
+    }
+
+    private function scenarioRetest(): Task
+    {
+        $task = $this->testedTask('Friendlier empty states in tables', "Tables with no rows show a bare \"No results\". Use the shared empty state with a short reason and, where there is one, the next action.\n\nAcceptance criteria\n1. Every table uses the shared empty state.");
+        DemoClock::later(40);
+        app(TaskTesting::class)->record($task->fresh()->testRuns()->firstOrFail(), $this->users['priya'], true, null);
+        DemoClock::later(30);
+        // A follow-up commit after the pass: the preview Priya tested is gone, so Pilot asks for a retest.
+        app(TaskService::class)->sendMessage($task->fresh(), $this->users['chris'], 'Use "Nothing here yet" as the heading on the members table, then push it.', fixAndPush: true);
+
+        return $task;
+    }
+
+    private function scenarioConflict(): Task
+    {
+        $task = $this->clientSitesTask('Filter the audit log by person', "Let admins filter the audit log by the person who acted, alongside the existing date and action filters.\n\nAcceptance criteria\n1. The person filter lists team members.\n2. Filters combine.");
+        DemoClock::later(90);
+        // Someone merged a change to the same files on main, so GitHub reports conflicts the next time Pilot looks.
+        app(DemoGitHubApp::class)->changePullRequest($task->repository->full_name, $task->pull_request_number, fn (array $pr) => [...$pr, 'conflicted' => true]);
+        app(PullRequestSync::class)->refresh($task->fresh());
+
+        return $task;
+    }
+
+    private function scenarioChanges(): Task
+    {
+        $task = $this->clientSitesTask('Move the export button into the toolbar', "The export button sits below the table where people miss it. Move it into the table toolbar beside the filters.\n\nAcceptance criteria\n1. Export is in the toolbar.\n2. It keeps its keyboard shortcut.");
+        DemoClock::later(60);
+        $this->review($task->fresh(), 'sam', 'request_changes', 'Please keep a text label on the button. An icon on its own is too easy to miss.');
+
+        return $task;
+    }
+
+    private function clientSitesTask(string $title, string $description): Task
+    {
+        $task = app(TaskService::class)->create($this->projects['Lifnaio'], $this->users['chris'], $title, $description,
+            $this->repositories['Lifnaio/lifna-pilot'], workflow: $this->workflows['custom'] ?? null);
+        $this->approveLatest($task, 'chris');
+        DemoClock::later(30);
+        $this->markReady($task->fresh());
+
+        return $task->fresh();
+    }
+
+    /** A lifna-ui task under the UAT-before-merge workflow, built and handed to Priya to test. */
+    private function testedTask(string $title, string $description): Task
+    {
+        $task = app(TaskService::class)->create($this->projects['Lifnaio'], $this->users['chris'], $title, $description,
+            $this->repositories['Lifnaio/lifna-ui'], workflow: $this->workflows['uat-before'] ?? null);
+        $this->approveLatest($task, 'chris');
+        DemoClock::later(30);
+        $this->markReady($task->fresh());
+        app(TaskTesting::class)->request($task->fresh(), $this->users['chris'], $this->users['priya'], false);
 
         return $task;
     }

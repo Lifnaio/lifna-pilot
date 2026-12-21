@@ -1,6 +1,10 @@
-<x-settings-page current="workflows" title="Workflows" :subtitle="$organisation->name">
-
-    @php($canManage = auth()->user()->can('manageWorkflows', $organisation))
+@php($canManage = auth()->user()->can('manageWorkflows', $organisation))
+<x-settings-page current="workflows" width="max-w-6xl" title="Workflows" :subtitle="$organisation->name">
+    @if ($canManage)
+        <x-slot:actions>
+            <x-lifna::button icon="lucide:plus" href="#new-workflow" data-lifna-open="new-workflow" data-new-workflow>New workflow</x-lifna::button>
+        </x-slot:actions>
+    @endif
 
     <div class="space-y-6">
         <p class="max-w-3xl text-sm text-fg-muted">
@@ -69,8 +73,16 @@
                             @endif
                         </div>
                     </div>
-                    {{-- The four states at a glance; the builder has the detail. --}}
-                    <ol class="mt-4 grid gap-px border-t border-line bg-line sm:grid-cols-2 lg:grid-cols-4" aria-label="Steps of {{ $workflow->name }}">
+                    {{-- One line on what the workflow does; the four states open underneath, and the builder has the detail. --}}
+                    @php($summary = array_values(array_filter([
+                        $settings->build ? null : 'Investigation only, no code',
+                        $settings->planApprovals === 1 ? 'One plan approval' : ($settings->planApprovals === 2 ? 'Two plan approvals' : 'Three plan approvals'),
+                        ! $settings->build ? null : (! $settings->uat ? 'No testing step' : ($settings->uatBeforeMerge ? 'Testing before merge' : 'Testing after merge')),
+                        ! $settings->build ? null : ($settings->fixFailedChecks ? 'Up to '.$settings->checkFixLimit.' automatic check '.($settings->checkFixLimit === 1 ? 'fix' : 'fixes') : 'Failed checks fixed on request'),
+                        $settings->securityScan === 'daily' ? 'Daily security scan' : null,
+                    ])))
+                    <x-ui.disclosure :framed="false" title="Steps" :summary="implode(' · ', $summary)" class="mt-4 border-t border-line" data-workflow-steps>
+                    <ol class="grid gap-px bg-line sm:grid-cols-2 lg:grid-cols-4" aria-label="Steps of {{ $workflow->name }}">
                         @foreach ($lanes as $lane)
                             <li class="bg-surface px-4 py-3 sm:px-5">
                                 <p class="text-xs font-medium text-fg-muted">{{ $lane['title'] }}</p>
@@ -86,6 +98,7 @@
                             </li>
                         @endforeach
                     </ol>
+                    </x-ui.disclosure>
                 </x-lifna::card>
             @endforeach
         </section>
@@ -116,38 +129,41 @@
             </section>
         @endif
 
-        @if ($canManage)
-            <x-lifna::card :level="2" title="Add a workflow" subtitle="Start from a template and change any step afterwards. Templates only set options: plan approval and merging always stay with people." data-workflow-templates>
-                <form method="POST" action="{{ route('settings.workflows.store') }}" class="space-y-4">
-                    @csrf
-                    <fieldset>
-                        <legend class="sr-only">Template</legend>
-                        <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                            @foreach ($templates as $key => $template)
-                                <label class="relative flex cursor-pointer flex-col gap-1 rounded-control border border-line bg-surface p-3 transition-colors hover:border-line-strong has-[:checked]:border-fg has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent" data-template="{{ $key }}">
-                                    <span class="flex items-center gap-2 text-sm font-medium text-fg">
-                                        <input type="radio" name="template" value="{{ $key }}" @checked(old('template', 'standard') === $key) class="border-line-control text-accent-fg focus:ring-0">
-                                        <iconify-icon icon="{{ $template['icon'] }}" class="text-base text-fg-muted" aria-hidden="true"></iconify-icon>
-                                        {{ $template['name'] }}
-                                    </span>
-                                    <span class="text-xs leading-5 text-fg-muted">{{ $template['description'] }}</span>
-                                </label>
-                            @endforeach
-                        </div>
-                        <x-lifna::field-error :messages="$errors->newWorkflow->get('template')" />
-                    </fieldset>
-                    <div class="flex flex-wrap items-end gap-3">
-                        <div class="min-w-0 flex-1 sm:max-w-sm">
-                            <x-lifna::label for="new-workflow-name">Name</x-lifna::label>
-                            <x-lifna::input id="new-workflow-name" name="name" :value="old('name')" maxlength="80" required placeholder="Client sites" :invalid="$errors->newWorkflow->has('name')" />
-                            <x-lifna::field-error :messages="$errors->newWorkflow->get('name')" />
-                        </div>
-                        <x-lifna::button variant="secondary" icon="lucide:plus">Add workflow</x-lifna::button>
-                    </div>
-                </form>
-            </x-lifna::card>
-        @else
+        @unless ($canManage)
             <p class="text-sm text-fg-muted">Owners and admins can change workflows.</p>
-        @endif
+        @endunless
     </div>
+    @if ($canManage)
+        {{-- Opened again after a refused submit, so the errors show beside the fields they are about. --}}
+        <x-lifna::dialog id="new-workflow" size="lg" title="New workflow" description="Start from a template and change any step afterwards. Templates only set options: plan approval and merging always stay with people." data-workflow-templates :data-open-on-load="$errors->newWorkflow->any() ? '' : null">
+            <form id="new-workflow-form" method="POST" action="{{ route('settings.workflows.store') }}" class="space-y-4">
+                @csrf
+                <div class="max-w-sm">
+                    <x-lifna::label for="new-workflow-name">Name</x-lifna::label>
+                    <x-lifna::input id="new-workflow-name" data-lifna-initial-focus name="name" :value="old('name')" maxlength="80" required placeholder="Client sites" :invalid="$errors->newWorkflow->has('name')" />
+                    <x-lifna::field-error :messages="$errors->newWorkflow->get('name')" />
+                </div>
+                <fieldset>
+                    <legend class="mb-1.5 text-sm font-medium text-fg">Start from</legend>
+                    <div class="grid gap-2 sm:grid-cols-2">
+                        @foreach ($templates as $key => $template)
+                            <label class="relative flex cursor-pointer flex-col gap-1 rounded-control border border-line bg-surface p-3 transition-colors hover:border-line-strong has-[:checked]:border-fg has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent" data-template="{{ $key }}">
+                                <span class="flex items-center gap-2 text-sm font-medium text-fg">
+                                    <input type="radio" name="template" value="{{ $key }}" @checked(old('template', 'standard') === $key) class="border-line-control text-accent-fg focus:ring-0">
+                                    <iconify-icon icon="{{ $template['icon'] }}" class="text-base text-fg-muted" aria-hidden="true"></iconify-icon>
+                                    {{ $template['name'] }}
+                                </span>
+                                <span class="text-xs leading-5 text-fg-muted">{{ $template['description'] }}</span>
+                            </label>
+                        @endforeach
+                    </div>
+                    <x-lifna::field-error :messages="$errors->newWorkflow->get('template')" />
+                </fieldset>
+            </form>
+            <x-slot:footer>
+                <x-lifna::button variant="secondary" type="button" data-lifna-close>Cancel</x-lifna::button>
+                <x-lifna::button icon="lucide:plus" type="submit" form="new-workflow-form">Add workflow</x-lifna::button>
+            </x-slot:footer>
+        </x-lifna::dialog>
+    @endif
 </x-settings-page>

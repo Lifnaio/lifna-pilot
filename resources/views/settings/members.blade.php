@@ -1,5 +1,5 @@
 @php $canManage = $myRole?->canManageMembers() && ! $organisation->personal; @endphp
-<x-settings-page current="members" title="Members" :subtitle="'Who is in '.$organisation->name.' and what each person may do'">
+<x-settings-page current="members" width="max-w-6xl" title="Members" :subtitle="'Who is in '.$organisation->name.' and what each person may do'">
 
     <div class="space-y-6">
         @if ($organisation->personal)

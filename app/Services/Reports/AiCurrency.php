@@ -24,6 +24,15 @@ class AiCurrency
         return Number::currency($amount, in: self::code(), locale: self::locale(), precision: $decimals);
     }
 
+    /**
+     * An estimated amount for reports: always to the penny or cent, so figures in one table line up and
+     * add up as written, with "< $0.01" for a real but tiny cost rather than a misleading $0.00.
+     */
+    public static function estimate(float $amount): string
+    {
+        return $amount > 0 && $amount < 0.005 ? '< '.self::format(0.01) : self::format($amount);
+    }
+
     /** "US dollars", "pounds sterling": for sentences such as "in pounds sterling". */
     public static function name(): string
     {

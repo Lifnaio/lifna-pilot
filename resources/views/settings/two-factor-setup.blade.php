@@ -1,4 +1,4 @@
-<x-layouts.app title="Set up two-factor authentication">
+<x-layouts.app title="Set up two-factor authentication" settings="security">
     <x-lifna::page-header title="Set up two-factor authentication"
         :subtitle="$requiredBy ? $requiredBy->name.' needs a code from your phone as well as your password. Finish this step to carry on.' : 'Add a code from your phone to your password, or GitHub, when you sign in.'"
         icon="lucide:shield-check" />
@@ -21,8 +21,7 @@
                         @csrf
                         <div>
                             <x-lifna::label for="code">Enter the 6-digit code from the app</x-lifna::label>
-                            <x-two-factor-code-input autofocus align="start" :invalid="$errors->has('code')" />
-                            <x-lifna::field-error :messages="$errors->get('code')" />
+                            <x-ui.code-input id="code" required autofocus class="max-w-[14rem]" :error="$errors->get('code')" />
                         </div>
                         <div class="flex justify-end">
                             <x-lifna::button icon="lucide:shield-check">Turn on two-factor</x-lifna::button>

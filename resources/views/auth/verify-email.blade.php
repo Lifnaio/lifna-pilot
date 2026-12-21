@@ -1,23 +1,18 @@
-<x-layouts.guest title="Confirm your email">
-    <x-lifna::card>
-        <h1 class="text-xl font-semibold text-fg">Confirm your email</h1>
-        <p class="mt-1 text-sm text-fg-muted">
-            We sent a link to <span class="font-medium text-fg-muted">{{ auth()->user()->email }}</span>.
-            Open it to confirm the address, then you can connect GitHub, Jira, GitLab, an AI key, hosting and logs.
-        </p>
-
-        @if (session('status'))
-            <x-lifna::alert tone="success" class="mt-4">{{ session('status') }}</x-lifna::alert>
+<x-layouts.auth title="Confirm your email" heading="Confirm your email" :subtitle="'We sent a link to '.auth()->user()->email">
+    <div class="space-y-4 text-sm text-fg-muted">
+        <p>Open it to confirm the address. Until then you can look around, but not connect GitHub, Jira, GitLab, an AI key, hosting or logs.</p>
+        @if (session('status') === 'verification-link-sent' || session('status'))
+            <x-lifna::alert tone="success" :live="false">We've sent a new link.</x-lifna::alert>
         @endif
-
-        <form method="POST" action="{{ route('verification.send') }}" class="mt-6">
+        <form method="POST" action="{{ route('verification.send') }}" data-busy-on-submit>
             @csrf
-            <x-lifna::button class="w-full" icon="lucide:mail">Send the link again</x-lifna::button>
+            <x-lifna::button variant="secondary" class="w-full !h-10" icon="lucide:mail">Send the link again</x-lifna::button>
         </form>
-    </x-lifna::card>
-
-    <p class="mt-6 text-center text-sm text-fg-muted">
-        Wrong address? <a href="{{ route('settings.account') }}" class="font-medium text-accent-fg hover:text-fg">Change it under Your account</a>
-        · <a href="{{ route('dashboard') }}" class="font-medium text-accent-fg hover:text-fg">Back to Pilot</a>
-    </p>
-</x-layouts.guest>
+        <x-lifna::button variant="ghost" class="w-full" :href="route('dashboard')">Continue to Pilot</x-lifna::button>
+    </div>
+    <x-slot:after>
+        Wrong address? <x-lifna::link :href="route('settings.account')">Change it</x-lifna::link>
+        <span aria-hidden="true">·</span>
+        <form method="POST" action="{{ route('logout') }}" class="inline">@csrf<button type="submit" class="font-medium text-accent-fg underline underline-offset-2 hover:text-fg">Sign out</button></form>
+    </x-slot:after>
+</x-layouts.auth>

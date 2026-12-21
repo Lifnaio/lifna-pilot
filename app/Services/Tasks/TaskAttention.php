@@ -95,16 +95,16 @@ class TaskAttention
             $state = $this->of($task);
 
             if (in_array($state['reason'], self::SOMEONE_ELSES, true) && ($holder = $task->ticketHolder($user)) !== null) {
-                $state = $this->state(self::IN_REVIEW, 'someone_else', $task->ticket_in_uat ? "In UAT with {$holder}" : "With {$holder}", 'lucide:user-round');
+                $state = [...$this->state(self::IN_REVIEW, 'someone_else', $task->ticket_in_uat ? "In UAT with {$holder}" : "With {$holder}", 'lucide:user-round'), 'holder' => $holder];
             }
 
             // A plan someone was asked to review is theirs; for everyone else it is with them, though approvers may still approve.
             if ($state['reason'] === 'plan' && $task->plan_reviewer_id !== null && $task->plan_reviewer_id !== $user->id) {
-                $state = $this->state(self::IN_REVIEW, 'someone_else', 'With '.($task->planReviewer?->name ?? 'a reviewer').' · reviewing the plan', 'lucide:user-round');
+                $state = [...$this->state(self::IN_REVIEW, 'someone_else', 'With '.($task->planReviewer?->name ?? 'a reviewer').' · reviewing the plan', 'lucide:user-round'), 'holder' => $task->planReviewer?->name];
             }
 
             if ($state['reason'] === 'testing' && $task->tester_id !== $user->id) {
-                $state = $this->state(self::IN_REVIEW, 'someone_else', 'With '.($task->tester?->name ?? 'a tester').' · testing', 'lucide:user-round');
+                $state = [...$this->state(self::IN_REVIEW, 'someone_else', 'With '.($task->tester?->name ?? 'a tester').' · testing', 'lucide:user-round'), 'holder' => $task->tester?->name];
             }
 
             $mine = $state['group'] === self::NEEDS_YOU && $this->canAct($user, $task, $state['reason'], $abilities);

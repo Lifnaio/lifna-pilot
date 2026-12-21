@@ -68,21 +68,12 @@ class TaskWorkspace
             return collect();
         }
 
-        $tasks = Task::query()->pickedUp()->notArchived()
-            ->whereIn('project_id', $projects->pluck('id'))
-            ->accessibleTo($user)
-            ->when($scope === self::COMPLETED,
-                fn (Builder $query) => $query->whereIn('status', [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE]),
-                fn (Builder $query) => $query->whereNotIn('status', [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE]))
-            ->when($scope === self::MINE, fn (Builder $query) => $query->where(fn (Builder $mine) => $mine
-                ->where('created_by', $user->id)
-                ->orWhere('ticket_assignee_user_id', $user->id)
-                ->orWhereHas('collaborators', fn (Builder $people) => $people->whereKey($user->id))))
+        $tasks = $this->query($user, $projects->pluck('id')->all(), $scope)
             ->when($repositoryId, fn (Builder $query) => $query->onRepository($repositoryId))
             ->when(filled($search), fn (Builder $query) => $query->where(fn (Builder $match) => $match
                 ->where('title', 'like', '%'.addcslashes((string) $search, '%_\\').'%')
                 ->orWhere('external_id', 'like', '%'.addcslashes((string) $search, '%_\\').'%')))
-            ->with('latestMessage:id,task_id,role,status', 'planReviewer:id,name', 'tester:id,name', 'repository:id,project_id,full_name,provider')
+            ->with('latestMessage:id,task_id,role,status', 'planReviewer:id,name', 'tester:id,name', 'creator:id,name', 'repository:id,project_id,full_name,provider', 'repositories:project_repositories.id,project_repositories.full_name')
             ->withSharedCount()
             ->latest('updated_at')
             ->limit($limit)
@@ -92,6 +83,75 @@ class TaskWorkspace
         $items = $this->attention->forUser($user, $tasks);
 
         return $scope === self::FEEDBACK ? $items->where('mine', true)->values() : $items;
+    }
+
+    /**
+     * Who the task waits on now, for the All tasks page's Next column: this person, Pilot, a named
+     * teammate, or no one once it is done.
+     *
+     * @param  array{task: Task, state: array<string, mixed>, mine: bool}  $item
+     */
+    public function next(array $item, User $user): ?string
+    {
+        $task = $item['task'];
+        $state = $item['state'];
+        $owner = $task->created_by === $user->id ? 'You' : ($task->creator?->name ?? 'The task owner');
+
+        return match (true) {
+            $state['group'] === TaskAttention::DONE => null,
+            $state['group'] === TaskAttention::WORKING => 'Pilot',
+            $item['mine'] => 'You',
+            $state['reason'] === 'someone_else' => $state['holder'] ?? 'Someone else',
+            $state['reason'] === 'review' => 'Reviewers',
+            in_array($state['reason'], TaskAttention::APPROVALS, true) => 'An approver',
+            default => $owner,
+        };
+    }
+
+    /**
+     * How many tasks each of the four lists holds, for the All tasks page's tabs. Awaiting my
+     * feedback depends on each task's state, so it is worked out from the open tasks themselves.
+     *
+     * @param  Collection<int, array<string, mixed>>|null  $open  the All accessible list, when already loaded
+     * @return array<string, int>
+     */
+    public function counts(User $user, Organisation $organisation, ?Collection $open = null): array
+    {
+        $projectIds = $organisation->projects()->pluck('id')->all();
+
+        if ($projectIds === []) {
+            return array_fill_keys(array_keys(self::SCOPES), 0);
+        }
+
+        $open ??= $this->items($user, $organisation, self::ALL);
+
+        return [
+            self::MINE => $this->query($user, $projectIds, self::MINE)->count(),
+            self::FEEDBACK => $open->where('mine', true)->count(),
+            self::ALL => $this->query($user, $projectIds, self::ALL)->count(),
+            self::COMPLETED => $this->query($user, $projectIds, self::COMPLETED)->count(),
+        ];
+    }
+
+    /**
+     * The tasks in one list, before search and ordering. Feedback starts from every open task:
+     * which of them wait on this person is decided per task afterwards.
+     *
+     * @param  list<int>  $projectIds
+     * @return Builder<Task>
+     */
+    private function query(User $user, array $projectIds, string $scope): Builder
+    {
+        return Task::query()->pickedUp()->notArchived()
+            ->whereIn('project_id', $projectIds)
+            ->accessibleTo($user)
+            ->when($scope === self::COMPLETED,
+                fn (Builder $query) => $query->whereIn('status', [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE]),
+                fn (Builder $query) => $query->whereNotIn('status', [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE]))
+            ->when($scope === self::MINE, fn (Builder $query) => $query->where(fn (Builder $mine) => $mine
+                ->where('created_by', $user->id)
+                ->orWhere('ticket_assignee_user_id', $user->id)
+                ->orWhereHas('collaborators', fn (Builder $people) => $people->whereKey($user->id))));
     }
 
     /**

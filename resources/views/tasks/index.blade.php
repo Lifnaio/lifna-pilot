@@ -51,6 +51,8 @@
 
     <div class="mt-4" data-task-list="{{ $scope }}">
         @if ($items->isEmpty())
+            {{-- The empty state's own heading is an h3, so name the list first and keep the heading order. --}}
+            <h2 class="sr-only">{{ \App\Services\Tasks\TaskWorkspace::SCOPES[$scope] }}</h2>
             <x-lifna::card padding="p-0">
                 @if ($filtered)
                     <x-lifna::empty-state icon="lucide:search-x" title="No tasks match" description="Try another search, or show every repository and state.">

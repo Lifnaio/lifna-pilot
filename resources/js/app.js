@@ -15,6 +15,7 @@ import { initConfirm } from './confirm';
 import { initCopy } from './copy';
 import { initWorkflowBuilder } from './workflow-builder';
 import { initStartTask } from './start-task';
+import { initLogViewer } from './log-viewer';
 
 // Icons are bundled so browsers never call the public Iconify API: self-hosted
 // installs must not make outbound requests the operator didn't configure.
@@ -36,6 +37,7 @@ initFormErrors();
 initLazyFragments();
 initWorkflowBuilder();
 initStartTask();
+initLogViewer();
 
 // A dialog whose form was refused opens again on the reload, so the errors are seen where they were made.
 document.querySelectorAll('dialog[data-open-on-load]').forEach((dialog) => window.lifnaOpenDialog?.(dialog.id));

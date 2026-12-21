@@ -17,7 +17,7 @@
         @endif
 
         @if ($freePlan)
-            <x-lifna::card :level="2" title="Team plan" subtitle="Unlimited repositories and tasks, Jira and GitHub pickup, and pull request follow-ups.">
+            <x-lifna::card :level="2" title="Team plan" subtitle="Unlimited active repositories and tasks. Reviewers and viewers stay free.">
                 <div class="flex flex-wrap items-center gap-3">
                     <x-lifna::badge tone="success" icon="lucide:gift">Free</x-lifna::badge>
                     <p class="text-sm text-fg-muted" data-plan-summary>
@@ -29,7 +29,7 @@
                 @endif
             </x-lifna::card>
         @elseif ($onTeamPlan)
-            <x-lifna::card :level="2" title="Team plan" subtitle="Unlimited repositories and tasks, Jira and GitHub pickup, and pull request follow-ups.">
+            <x-lifna::card :level="2" title="Team plan" subtitle="Unlimited active repositories and tasks. Reviewers and viewers stay free.">
                 <div class="flex flex-wrap items-center gap-3">
                     <x-lifna::badge tone="success" icon="lucide:check">Active</x-lifna::badge>
                     <p class="text-sm text-fg-muted" data-plan-summary>

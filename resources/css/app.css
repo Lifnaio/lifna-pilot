@@ -6,6 +6,20 @@
 
 /* The hidden attribute always wins over a display utility (Tailwind 4 does this in its base layer; 3 does not), so
    a script can hide a flex row by setting hidden. Without it the plan's buttons stayed beside the Request changes form. */
+/* Stand-in for lifna-ui v0.3.1's terminal tokens, used by the log viewer (components/ui/log-viewer). The same in
+   light and dark: logs are one dark terminal everywhere. Remove once Pilot is on that release. */
+:root {
+    --lifna-terminal: 12 12 15;
+    --lifna-terminal-header: 22 22 26;
+    --lifna-terminal-line: 38 38 44;
+    --lifna-terminal-fg: 228 228 232;
+    --lifna-terminal-muted: 155 155 166;
+    --lifna-terminal-error: 252 165 165;
+    --lifna-terminal-error-bg: 59 18 25;
+    --lifna-terminal-warning: 252 211 77;
+    --lifna-terminal-success: 134 239 172;
+}
+
 [hidden]:not([hidden='until-found']) {
     display: none !important;
 }
@@ -109,7 +123,9 @@ html[data-keyboard] .pilot-workspace-main .sticky {
     .pilot-prose :where(li) { margin-block: 0.125rem; }
     .pilot-prose :where(a) { color: rgb(var(--lifna-accent-fg)); text-decoration: underline; text-underline-offset: 2px; }
     .pilot-prose :where(code) { border-radius: 4px; background: rgb(var(--lifna-subtle)); padding: 0.0625rem 0.25rem; font-family: theme('fontFamily.mono'); font-size: 0.8125em; overflow-wrap: anywhere; }
-    .pilot-prose :where(pre) { max-height: 20rem; overflow: auto; border: 1px solid rgb(var(--lifna-line)); border-radius: var(--lifna-radius-control); background: rgb(var(--lifna-subtle)); padding: 0.75rem; font-size: 0.75rem; line-height: 1.25rem; }
+    /* Code and output blocks in messages use the log viewer's dark terminal colours in both themes, so every piece of
+       raw output in Pilot reads the same way. */
+    .pilot-prose :where(pre) { max-height: 20rem; overflow: auto; border: 1px solid rgb(var(--lifna-terminal-line)); border-radius: var(--lifna-radius-control); background: rgb(var(--lifna-terminal)); color: rgb(var(--lifna-terminal-fg)); padding: 0.75rem; font-size: 0.75rem; line-height: 1.25rem; }
     .pilot-prose :where(pre code) { background: transparent; padding: 0; overflow-wrap: normal; }
     .pilot-prose :where(blockquote) { border-left: 2px solid rgb(var(--lifna-line-strong)); padding-left: 0.75rem; color: rgb(var(--lifna-fg-muted)); }
     .pilot-prose :where(table) { display: block; overflow-x: auto; }

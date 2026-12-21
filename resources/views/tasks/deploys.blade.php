@@ -43,11 +43,11 @@
                     </div>
                     @if ($deployment->log)
                         <details class="mt-3" @if ($loop->first && $deployment->state === HostingDeployment::STATE_FAILED) open @endif>
-                            <summary class="cursor-pointer text-xs font-medium text-accent-fg">Show log</summary>
+                            <summary class="cursor-pointer text-xs font-medium text-fg-muted hover:text-fg">Show log</summary>
                             @if ($deployment->logTruncated)
                                 <p class="mt-2 text-xs text-fg-muted">Showing the end of the log.</p>
                             @endif
-                            <pre class="mt-2 max-h-96 overflow-auto rounded-control border border-line bg-subtle p-3 font-mono text-xs leading-relaxed text-fg">{{ $deployment->log }}</pre>
+                            <x-ui.log-viewer class="mt-2" :log="$deployment->log" :source="'Deploy '.($deployment->startedAt?->format('j M H:i') ?? 'log')" max-height="max-h-96" />
                         </details>
                     @endif
                 </x-lifna::card>

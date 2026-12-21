@@ -799,7 +799,7 @@ test('a failing check shows in the conversation as a decision, with Fix with Pil
     $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('data-check-failing', false)
         ->assertSee('tests is failing')
-        ->assertSee('https://github.com/acme/shop/pull/7/checks', false)
+        ->assertSee(route('projects.tasks.check-logs', [$project, $task, $task->project_repository_id]), false)
         // Nothing to test while a check fails.
         ->assertDontSee('data-testing-ready', false);
 });

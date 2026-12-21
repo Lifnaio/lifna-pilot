@@ -24,7 +24,10 @@
                     <x-lifna::button icon="lucide:wrench" class="max-sm:h-10">Fix with Pilot</x-lifna::button>
                 </form>
             @endif
-            @if ($row['url'])
+            {{-- GitHub logs open in Pilot's log viewer for people who work on tasks; GitLab pipelines still open on GitLab. --}}
+            @if (! $repository->isGitLab() && $row['url'] && auth()->user()->can('createTask', $project))
+                <x-lifna::button variant="secondary" icon="lucide:scroll-text" class="max-sm:h-10" :href="route('projects.tasks.check-logs', [$project, $task, $repository->id])" data-view-logs>View logs</x-lifna::button>
+            @elseif ($row['url'])
                 <x-lifna::button variant="secondary" icon="lucide:scroll-text" class="max-sm:h-10" :href="$row['url'].($repository->isGitLab() ? '/pipelines' : '/checks')" target="_blank" rel="noopener noreferrer">View logs</x-lifna::button>
             @endif
         </x-slot:actions>

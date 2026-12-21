@@ -40,6 +40,8 @@ class TaskAttention
         $followUp = $task->hasOpenPullRequest();
 
         return match (true) {
+            // Tidied away before it finished: nothing is waiting on anyone until someone restores it.
+            $task->isArchived() && ! in_array($task->status, [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE], true) => $this->state(self::DONE, 'archived', 'Archived', 'lucide:archive'),
             // Someone asked to test holds the task until they record a result; forUser() tells everyone else who it is with.
             $task->tester_id !== null && in_array($task->status, [Task::STATUS_PR_OPEN, Task::STATUS_MERGED], true) => $this->state(self::NEEDS_YOU, 'testing', 'Test it on the preview', 'lucide:flask-conical'),
             $task->awaitsTestingAfterMerge() => $this->state(self::NEEDS_YOU, 'test_ready', 'Merged, ready for testing', 'lucide:flask-conical'),

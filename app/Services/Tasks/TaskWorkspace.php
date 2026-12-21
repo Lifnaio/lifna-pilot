@@ -23,6 +23,9 @@ class TaskWorkspace
 
     public const COMPLETED = 'completed';
 
+    /** Only on the All tasks page: every archived task, finished or tidied away by hand, so none is lost. */
+    public const ARCHIVED = 'archived';
+
     public const SCOPES = [
         self::MINE => 'My tasks',
         self::FEEDBACK => 'Awaiting my feedback',
@@ -42,6 +45,11 @@ class TaskWorkspace
     public function scope(Request $request): string
     {
         $asked = $request->query('scope');
+
+        // Archived is a page tab, not a sidebar list, so it isn't remembered for the sidebar.
+        if ($asked === self::ARCHIVED) {
+            return self::ARCHIVED;
+        }
 
         if (is_string($asked) && isset(self::SCOPES[$asked])) {
             $request->session()->put('task_scope', $asked);
@@ -68,7 +76,7 @@ class TaskWorkspace
             return collect();
         }
 
-        $tasks = $this->query($user, $projects->pluck('id')->all(), $scope)
+        $tasks = $this->query($user, $projects->pluck('id')->all(), $scope, filled($search))
             ->when($repositoryId, fn (Builder $query) => $query->onRepository($repositoryId))
             ->when(filled($search), fn (Builder $query) => $query->where(fn (Builder $match) => $match
                 ->where('title', 'like', '%'.addcslashes((string) $search, '%_\\').'%')
@@ -120,7 +128,7 @@ class TaskWorkspace
         $projectIds = $organisation->projects()->pluck('id')->all();
 
         if ($projectIds === []) {
-            return array_fill_keys(array_keys(self::SCOPES), 0);
+            return array_fill_keys([...array_keys(self::SCOPES), self::ARCHIVED], 0);
         }
 
         $open ??= $this->items($user, $organisation, self::ALL);
@@ -130,6 +138,7 @@ class TaskWorkspace
             self::FEEDBACK => $open->where('mine', true)->count(),
             self::ALL => $this->query($user, $projectIds, self::ALL)->count(),
             self::COMPLETED => $this->query($user, $projectIds, self::COMPLETED)->count(),
+            self::ARCHIVED => $this->query($user, $projectIds, self::ARCHIVED)->count(),
         ];
     }
 
@@ -140,14 +149,16 @@ class TaskWorkspace
      * @param  list<int>  $projectIds
      * @return Builder<Task>
      */
-    private function query(User $user, array $projectIds, string $scope): Builder
+    private function query(User $user, array $projectIds, string $scope, bool $search = false): Builder
     {
-        return Task::query()->pickedUp()->notArchived()
+        return Task::query()->pickedUp()
             ->whereIn('project_id', $projectIds)
             ->accessibleTo($user)
-            ->when($scope === self::COMPLETED,
-                fn (Builder $query) => $query->finishedWork(),
-                fn (Builder $query) => $query->openWork())
+            // Merged tasks archive themselves, so Completed is the history and keeps them; a search looks everywhere.
+            ->when(! in_array($scope, [self::COMPLETED, self::ARCHIVED], true) && ! $search, fn (Builder $query) => $query->notArchived())
+            ->when($scope === self::ARCHIVED, fn (Builder $query) => $query->whereNotNull('archived_at'))
+            ->when($scope === self::COMPLETED, fn (Builder $query) => $query->finishedWork())
+            ->when(! in_array($scope, [self::COMPLETED, self::ARCHIVED], true) && ! $search, fn (Builder $query) => $query->openWork())
             ->when($scope === self::MINE, fn (Builder $query) => $query->where(fn (Builder $mine) => $mine
                 ->where('created_by', $user->id)
                 ->orWhere('ticket_assignee_user_id', $user->id)

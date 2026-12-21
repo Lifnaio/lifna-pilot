@@ -154,7 +154,7 @@ test('all tasks shows the four lists as tabs with counts, and a table of where e
         ->assertSee('Showing 2 tasks.');
 
     expect(app(TaskWorkspace::class)->counts($sam, $organisation))
-        ->toBe([TaskWorkspace::MINE => 1, TaskWorkspace::FEEDBACK => 0, TaskWorkspace::ALL => 2, TaskWorkspace::COMPLETED => 1]);
+        ->toBe([TaskWorkspace::MINE => 1, TaskWorkspace::FEEDBACK => 0, TaskWorkspace::ALL => 2, TaskWorkspace::COMPLETED => 1, TaskWorkspace::ARCHIVED => 0]);
 
     // The state filter narrows to one of the four groups; anything else is ignored.
     $this->get(route('tasks.index', ['scope' => 'all', 'state' => 'in_review']))
@@ -163,6 +163,31 @@ test('all tasks shows the four lists as tabs with counts, and a table of where e
         ->assertSee('data-task-row="'.$reviewing->id.'"', false)->assertSee('data-task-row="'.$both->id.'"', false);
     $this->get(route('tasks.index', ['scope' => 'all', 'state' => 'done']))
         ->assertSee('No tasks match');
+});
+
+test('finished and archived tasks stay findable: Completed keeps merged history, Archived lists the rest, search looks everywhere', function () {
+    [$sam, $organisation, $project, $shop] = workspaceTeam();
+    $merged = workspaceTask($project, $shop, $sam, 'Shipped VAT export', Task::STATUS_MERGED);
+    // Merging archives a task by itself, so Completed must not hide archived ones.
+    $merged->update(['archived_at' => now()]);
+    $parked = workspaceTask($project, $shop, $sam, 'Parked basket idea', Task::STATUS_PLAN_READY);
+    $parked->update(['archived_at' => now()]);
+    workspaceTask($project, $shop, $sam, 'Open checkout work');
+
+    $this->actingAs($sam)->get(route('tasks.index', ['scope' => 'completed']))->assertOk()
+        ->assertSee('Shipped VAT export')->assertDontSee('Parked basket idea')->assertDontSee('Open checkout work');
+    $this->get(route('tasks.index', ['scope' => 'archived']))->assertOk()
+        ->assertSee('Shipped VAT export')->assertSee('Parked basket idea')->assertDontSee('Open checkout work')
+        // Nothing waits on anyone in an archived task, so it doesn't claim a plan needs review.
+        ->assertSeeInOrder(['Parked basket idea', 'Archived'])->assertDontSee('Plan to review');
+    $this->get(route('tasks.index', ['scope' => 'all']))->assertDontSee('Parked basket idea');
+    $this->get(route('tasks.index', ['scope' => 'all', 'q' => 'basket']))->assertSee('Parked basket idea')->assertSee('data-archived-task', false);
+
+    // Archived is a page tab, not a sidebar list, so the sidebar keeps its last list.
+    $this->get(route('tasks.index', ['scope' => 'mine']));
+    $this->get(route('tasks.index', ['scope' => 'archived']));
+    expect(session('task_scope'))->toBe('mine')
+        ->and(app(TaskWorkspace::class)->counts($sam, $organisation))->toMatchArray([TaskWorkspace::COMPLETED => 1, TaskWorkspace::ARCHIVED => 2]);
 });
 
 test('a task starts from a repository, not a project, and can name other repositories it changes', function () {

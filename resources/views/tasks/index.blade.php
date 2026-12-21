@@ -1,4 +1,4 @@
-<x-layouts.app :title="'Tasks · '.\App\Services\Tasks\TaskWorkspace::SCOPES[$scope]">
+<x-layouts.app :title="'Tasks · '.($scope === \App\Services\Tasks\TaskWorkspace::ARCHIVED ? 'Archived tasks' : \App\Services\Tasks\TaskWorkspace::SCOPES[$scope])">
     <x-lifna::page-header title="Tasks" :subtitle="$organisation->name.' · tasks on repositories you can access'">
         @if ($canCreate)
             <x-slot:actions>
@@ -13,7 +13,9 @@
             \App\Services\Tasks\TaskWorkspace::FEEDBACK => 'Awaiting my feedback',
             \App\Services\Tasks\TaskWorkspace::ALL => 'All accessible',
             \App\Services\Tasks\TaskWorkspace::COMPLETED => 'Completed',
+            \App\Services\Tasks\TaskWorkspace::ARCHIVED => 'Archived',
         ];
+        $heading = $scope === \App\Services\Tasks\TaskWorkspace::ARCHIVED ? 'Archived tasks' : \App\Services\Tasks\TaskWorkspace::SCOPES[$scope];
         $filters = array_filter(['q' => $search, 'repository' => $repository?->id, 'state' => $state]);
         $filtered = $search || $repository || $state;
     @endphp
@@ -52,7 +54,7 @@
     <div class="mt-4" data-task-list="{{ $scope }}">
         @if ($items->isEmpty())
             {{-- The empty state's own heading is an h3, so name the list first and keep the heading order. --}}
-            <h2 class="sr-only">{{ \App\Services\Tasks\TaskWorkspace::SCOPES[$scope] }}</h2>
+            <h2 class="sr-only">{{ $heading }}</h2>
             <x-lifna::card padding="p-0">
                 @if ($filtered)
                     <x-lifna::empty-state icon="lucide:search-x" title="No tasks match" description="Try another search, or show every repository and state.">
@@ -62,7 +64,7 @@
                     </x-lifna::empty-state>
                 @else
                     <x-lifna::empty-state icon="lucide:list-checks"
-                        :title="match ($scope) { 'feedback' => 'Nothing is waiting on you', 'completed' => 'No completed tasks yet', 'all' => 'No open tasks', default => 'You have no open tasks' }"
+                        :title="match ($scope) { 'feedback' => 'Nothing is waiting on you', 'completed' => 'No completed tasks yet', 'archived' => 'Nothing is archived', 'all' => 'No open tasks', default => 'You have no open tasks' }"
                         :description="$canCreate ? 'Describe a change and talk it through with Pilot. You approve the plan before any code is written.' : 'Owners, admins and developers can start tasks.'">
                         @if ($canCreate)
                             <x-slot:action>
@@ -73,7 +75,7 @@
                 @endif
             </x-lifna::card>
         @else
-            <x-lifna::table :caption="\App\Services\Tasks\TaskWorkspace::SCOPES[$scope]">
+            <x-lifna::table :caption="$heading">
                 <thead class="border-b border-line text-left text-xs text-fg-muted">
                     <tr>
                         <th scope="col" class="px-4 py-2.5 font-medium">Task</th>
@@ -104,6 +106,9 @@
                                 <a href="{{ route('projects.tasks.show', [$task->project_id, $task]) }}" class="break-words font-medium text-fg hover:underline">{{ $task->title }}</a>
                                 @if ($task->ticketRef())
                                     <span class="ml-2 font-mono text-xs text-fg-muted">{{ $task->ticketRef() }}</span>
+                                @endif
+                                @if ($task->isArchived() && $scope !== \App\Services\Tasks\TaskWorkspace::ARCHIVED)
+                                    <x-lifna::badge class="ml-2" icon="lucide:archive" data-archived-task>Archived</x-lifna::badge>
                                 @endif
                                 @if ($task->shared_with_count)
                                     <span class="ml-2 inline-flex items-center gap-1 text-xs text-fg-muted" data-shared-task><iconify-icon icon="lucide:users" aria-hidden="true"></iconify-icon> Shared</span>

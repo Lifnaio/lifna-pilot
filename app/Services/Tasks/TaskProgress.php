@@ -101,10 +101,15 @@ class TaskProgress
         // A ticket someone else holds in Jira, such as a tester in UAT, is theirs to move on, so merging doesn't wait on this person.
         $holder = $viewer ? $task->ticketHolder($viewer) : null;
 
+        $readiness = app(MergeReadiness::class)->of($task);
+
         $steps[] = match (true) {
+            // Approved but the workflow tests first: not ready to merge until a pass on the latest commit.
+            $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_APPROVED && in_array($readiness, [MergeReadiness::NEEDS_TESTING, MergeReadiness::TESTING], true) => $this->step('pull_request', 'Approved', self::DONE,
+                "{$number}, approved by ".$this->logins($task->reviewers(Task::REVIEW_APPROVED)).'. Testing has to pass on the latest commit before it is merged.', $this->reviewedAt($task)),
             $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_APPROVED && $holder !== null => $this->step('pull_request', 'Approved', self::CURRENT,
                 "{$number}, approved by ".$this->logins($task->reviewers(Task::REVIEW_APPROVED)).". {$holder} has the ticket in Jira.", $this->reviewedAt($task)),
-            $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_APPROVED => $this->step('pull_request', 'Approved, ready to merge', self::WAITING,
+            $task->status === Task::STATUS_PR_OPEN && $readiness === MergeReadiness::READY => $this->step('pull_request', 'Approved, ready to merge', self::WAITING,
                 "{$number}, approved by ".$this->logins($task->reviewers(Task::REVIEW_APPROVED)).($mergeNext === '' ? '. Merge it on GitHub when you\'re happy.' : '. Merge on GitHub when you\'re happy.'.$mergeNext), $this->reviewedAt($task)),
             $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_CHANGES_REQUESTED => $this->step('pull_request', 'Changes requested', self::CURRENT,
                 "{$number}, ".$this->logins($task->reviewers(Task::REVIEW_CHANGES_REQUESTED)).' asked for changes on GitHub', $this->reviewedAt($task)),
@@ -232,7 +237,7 @@ class TaskProgress
             $task->testing_passed_at !== null && $run?->status === TaskTestRun::STATUS_PASSED => $this->step('uat', $label, self::DONE, 'Passed by '.($run->tester?->name ?? 'a tester').' on '.$run->commitLabel(), $run->recorded_at),
             $run?->status === TaskTestRun::STATUS_FAILED && $task->status !== Task::STATUS_MERGED || $run?->status === TaskTestRun::STATUS_FAILED && $task->awaitsTestingAfterMerge() => $this->step('uat', $label, self::CURRENT, 'Failed for '.($run->tester?->name ?? 'a tester').'. Back with Pilot to fix', $run->recorded_at),
             $task->ticket_in_uat && $task->status !== Task::STATUS_PR_CLOSED => $this->step('uat', 'In UAT', self::CURRENT, $this->uatDetail($task), null),
-            $task->awaitsTestingAfterMerge() => $this->step('uat', $label, self::WAITING, 'Merged. Ready for testing on the live site', null),
+            $task->awaitsTestingAfterMerge() => $this->step('uat', $label, self::WAITING, $task->merged_before_testing_at ? 'Merged before testing passed. Test it on the live site' : 'Merged. Ready for testing on the live site', null),
             $beforeMerge && $task->status === Task::STATUS_PR_OPEN && ! $task->hasFailingChecks() => $this->step('uat', $label, self::CURRENT, 'Ready for testing on the preview', null),
             $beforeMerge && $task->status === Task::STATUS_MERGED => $this->step('uat', $label, self::DONE, 'Merged without a test recorded in Pilot', null),
             default => $this->step('uat', $label, self::UPCOMING, $beforeMerge ? 'Before merging, on the preview' : 'After merging', null),

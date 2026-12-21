@@ -212,7 +212,14 @@ class PullRequestSync
 
             // Nothing is left to do once merged, so it leaves the task list; it can still be restored. A workflow
             // that tests after merging keeps the task open until its tester records a pass.
-            $testsAfterMerge = $merged && $whole->testsAfterMerge() && $whole->testing_passed_at === null;
+            // Merged on GitHub before the testing its workflow required had passed on the latest commit: Pilot can't stop
+            // that, so it says so and keeps the task open until a pass, as if the workflow tested after merging.
+            $readiness = app(MergeReadiness::class);
+            $bypassed = $merged && $readiness->requiresTestingFirst($whole) && ! $readiness->passedOnLatest($whole);
+            $testsAfterMerge = $merged && (($whole->testsAfterMerge() && $whole->testing_passed_at === null) || $bypassed);
+            if ($bypassed) {
+                $whole->update(['merged_before_testing_at' => $whole->merged_before_testing_at ?? now(), 'testing_passed_at' => null]);
+            }
             $fresh->update([
                 'status' => $merged ? Task::STATUS_MERGED : Task::STATUS_PR_CLOSED,
                 'merged_at' => $merged ? $at : null,
@@ -232,6 +239,7 @@ class PullRequestSync
                 $next = $merged ? $whole->openLegs()->first() : null;
 
                 $body = match (true) {
+                    $merged && $done && $bypassed => "{$name} was merged{$who}. Every pull request for this task has now merged, but its workflow needed testing to pass on the latest commit first, and it hadn't. Pilot keeps the task open until someone tests it on the live site and records a pass. Hand it to a tester from Task details.",
                     $merged && $done && $testsAfterMerge => "{$name} was merged{$who}. Every pull request for this task has now merged. Its workflow tests after merging, so the task stays open until someone records a pass. Hand it to a tester from Task details.",
                     $merged && $done => "{$name} was merged{$who}. Every pull request for this task has now merged, so the task is done and Pilot has archived it. You can restore it from this page.",
                     $merged && $remaining !== [] => "{$name} was merged{$who}. The task stays open until the rest have merged: ".implode(', ', $remaining).'.'
@@ -244,9 +252,11 @@ class PullRequestSync
                 $done = true;
                 $archived = $merged && ! $testsAfterMerge;
                 $body = $merged
-                    ? ($testsAfterMerge
+                    ? ($bypassed
+                        ? "{$name} was merged{$who} before testing passed on the latest commit, which this task's workflow requires first. Pilot can't undo a merge, so it keeps the task open until someone tests it on the live site and records a pass. Hand it to a tester from Task details."
+                        : ($testsAfterMerge
                         ? "{$name} was merged{$who}. This task's workflow tests after merging, so it stays open until someone records a pass. Hand it to a tester from Task details."
-                        : "{$name} was merged{$who}. This task is done, so Pilot has archived it. You can restore it from this page.")
+                        : "{$name} was merged{$who}. This task is done, so Pilot has archived it. You can restore it from this page."))
                         .($closesIssue ? ($gitlab ? " GitLab closes {$fresh->external_id} because the merge request said so." : " GitHub closes {$fresh->external_id} because the pull request said so.") : '')
                     : "{$name} was closed without merging{$who}. Reopen it on ".($gitlab ? 'GitLab' : 'GitHub').', or carry on in the chat to try a different approach.';
             }
@@ -262,6 +272,9 @@ class PullRequestSync
 
             if ($archived) {
                 $this->audit->record($whole->project->organisation, null, 'task.archived', $whole, ['title' => $whole->title, 'automatic' => true]);
+            }
+            if ($bypassed && $done) {
+                $this->audit->record($whole->project->organisation, null, 'task.merged_before_testing', $whole, ['pull_request' => $fresh->pull_request_number, 'by' => $by]);
             }
 
             return true;

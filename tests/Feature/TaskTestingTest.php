@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\OrganisationRole;
+use App\Models\AuditEvent;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
@@ -8,7 +9,9 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskTestRun;
 use App\Models\User;
+use App\Services\Tasks\MergeReadiness;
 use App\Services\Tasks\PullRequestSync;
+use App\Services\Tasks\TaskAttention;
 use App\Services\Tasks\TaskProgress;
 use App\Services\Tasks\TaskTesting;
 use App\Services\Workflows\WorkflowService;
@@ -181,4 +184,77 @@ test('someone without access to the task\'s repository can\'t be asked to test i
     expect(fn () => app(TaskTesting::class)->request($task->fresh(), $owner, $outsider, false))
         ->toThrow(InvalidArgumentException::class, 'can\'t sign off testing on this team');
     expect($task->fresh()->tester_id)->toBeNull();
+});
+
+test('an approved pull request whose workflow tests first is not ready to merge until a pass on the latest commit, everywhere', function () {
+    [$owner, $project, $task] = uatTask('uat-before', ['pull_request_reviews' => ['sam' => ['state' => Task::REVIEW_APPROVED, 'at' => null]]]);
+    $attention = app(TaskAttention::class);
+    $readiness = app(MergeReadiness::class);
+    $pullRequest = fn () => collect(app(TaskProgress::class)->steps($task->fresh()))->firstWhere('key', 'pull_request');
+
+    expect($readiness->of($task->fresh()))->toBe(MergeReadiness::NEEDS_TESTING)
+        ->and($attention->of($task->fresh())['reason'])->toBe('test_needed')
+        ->and($task->fresh()->statusLabel())->toBe('Approved, test before merging')
+        ->and($pullRequest()['label'])->toBe('Approved')
+        ->and($pullRequest()['detail'])->toContain('Testing has to pass on the latest commit');
+    $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('ready to merge');
+
+    $run = app(TaskTesting::class)->request($task->fresh(), $owner, $owner, false);
+    expect($readiness->of($task->fresh()))->toBe(MergeReadiness::TESTING);
+    app(TaskTesting::class)->record($run->fresh(), $owner, true, null);
+
+    expect($readiness->of($task->fresh()))->toBe(MergeReadiness::READY)
+        ->and($attention->of($task->fresh())['reason'])->toBe('merge')
+        ->and($task->fresh()->statusLabel())->toBe('Approved, ready to merge')
+        ->and($pullRequest()['label'])->toBe('Approved, ready to merge');
+
+    // A later push undoes it, in every place at once.
+    $task->update(['checks_sha' => str_repeat('e', 40)]);
+    expect($readiness->of($task->fresh()))->toBe(MergeReadiness::NEEDS_TESTING)
+        ->and($attention->of($task->fresh())['reason'])->toBe('test_needed');
+});
+
+test('a standard workflow without testing is ready to merge once approved and green', function () {
+    [$owner, $project, $task, $workflow] = uatTask('uat-before', ['pull_request_reviews' => ['sam' => ['state' => Task::REVIEW_APPROVED, 'at' => null]]]);
+    app(WorkflowService::class)->saveDraft($workflow, $owner, new WorkflowSettings(uat: false));
+    app(WorkflowService::class)->publish($workflow->fresh(), $owner);
+    $task->update(['workflow_version_id' => $workflow->fresh()->latestVersion()->first()->id]);
+
+    expect(app(MergeReadiness::class)->of($task->fresh()))->toBe(MergeReadiness::READY);
+    $task->update(['checks_state' => Task::CHECKS_FAILING]);
+    expect(app(MergeReadiness::class)->of($task->fresh()))->toBe(MergeReadiness::CHECKS);
+});
+
+test('a pull request merged outside Pilot before required testing passed keeps the task open, says so and is audited', function () {
+    Queue::fake();
+    [$owner, $project, $task] = uatTask('uat-before');
+
+    app(PullRequestSync::class)->closed(555, 7, true, now()->toIso8601String(), 'sam');
+
+    $task->refresh();
+    expect($task->status)->toBe(Task::STATUS_MERGED)
+        ->and($task->archived_at)->toBeNull()
+        ->and($task->merged_before_testing_at)->not->toBeNull()
+        ->and($task->awaitsTestingAfterMerge())->toBeTrue()
+        ->and(Task::query()->openWork()->whereKey($task->id)->exists())->toBeTrue()
+        ->and(Task::query()->finishedWork()->whereKey($task->id)->exists())->toBeFalse()
+        ->and($task->messages()->reorder('id', 'desc')->first()->body)->toContain('before testing passed on the latest commit')
+        ->and(AuditEvent::where('action', 'task.merged_before_testing')->where('subject_id', $task->id)->exists())->toBeTrue()
+        ->and(app(TaskTesting::class)->readiness($task))->toBe('after_merge')
+        ->and(app(TaskAttention::class)->of($task)['reason'])->toBe('test_ready');
+
+    $run = app(TaskTesting::class)->request($task->fresh(), $owner, $owner, false);
+    app(TaskTesting::class)->record($run->fresh(), $owner, true, null);
+    expect($task->fresh()->archived_at)->not->toBeNull();
+});
+
+test('a merge after a pass on the latest commit finishes the task as usual', function () {
+    [$owner, $project, $task] = uatTask('uat-before');
+    $run = app(TaskTesting::class)->request($task->fresh(), $owner, $owner, false);
+    app(TaskTesting::class)->record($run->fresh(), $owner, true, null);
+
+    app(PullRequestSync::class)->closed(555, 7, true, now()->toIso8601String(), 'sam');
+
+    expect($task->fresh()->archived_at)->not->toBeNull()
+        ->and($task->fresh()->merged_before_testing_at)->toBeNull();
 });

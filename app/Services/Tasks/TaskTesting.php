@@ -50,7 +50,7 @@ class TaskTesting
 
         $stage = match (true) {
             $settings->uatBeforeMerge && $task->status === Task::STATUS_PR_OPEN && ! $task->hasFailingChecks() => 'before_merge',
-            ! $settings->uatBeforeMerge && $task->status === Task::STATUS_MERGED => 'after_merge',
+            $task->awaitsTestingAfterMerge() => 'after_merge',
             default => null,
         };
 

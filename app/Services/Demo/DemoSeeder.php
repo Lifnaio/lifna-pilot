@@ -314,7 +314,7 @@ class DemoSeeder
             ['ledger', 3, 'Private repository: billing ledger', 'Only people who can read billing-ledger see this task at all.', 'Sam (Taylor and Priya never see it)'],
             ['cloud_api', 4, 'Restricted review: CORE-1290 Cloud API previews', 'Works across lifna-core and lifna-pilot. Sam invited Taylor, who can\'t read lifna-core and gets the restricted screen.', 'Taylor (restricted) or Chris'],
             ['ci', 5, 'Failed checks: PIL-412', 'Checks keep failing and Pilot paused after its automatic fixes. Try Fix with Pilot in Task details.', 'Chris'],
-            ['side_panel', 6, 'Ready to merge: lifna-ui #38', 'Checks pass and Sam approved the pull request. Merge it on the simulated GitHub page.', 'Chris'],
+            ['side_panel', 6, 'Ready to merge: lifna-ui #38', 'Checks pass, Sam approved the pull request and Priya passed testing on the latest commit. Merge it on the simulated GitHub page.', 'Chris'],
             ['testing', 7, 'Waiting for a tester: FERN-71', 'Priya is testing the preview. Sign in as Priya to record a pass or a fail.', 'Priya'],
             ['plan_change', 8, 'Plan changed after approval: PIL-440', 'A change after approval adds a dependency and a table, so the new plan needs a fresh approval.', 'Chris'],
             ['review_request', 9, 'Asked to review a plan: lifna-energy #12', 'Sam asked Chris to review the plan before it is approved.', 'Chris'],
@@ -353,7 +353,12 @@ class DemoSeeder
     {
         $task = $this->jiraTask('PIL-398', 'chris');
         $this->approveLatest($task, 'chris');
+        DemoClock::later(30);
+        $this->markReady($task->fresh());
+        $run = app(TaskTesting::class)->request($task->fresh(), $this->users['chris'], $this->users['priya'], false);
         DemoClock::later(40);
+        app(TaskTesting::class)->record($run->fresh(), $this->users['priya'], true, null);
+        DemoClock::later(20);
         $this->merge($task, 'chris');
         $this->jiraClient()->moveTo('PIL-398', 'Done');
 
@@ -423,6 +428,11 @@ class DemoSeeder
         DemoClock::later(25);
         // An approval with no comment, as most are: nothing for Pilot to answer.
         $this->review($task, 'sam', 'approve', '');
+        // The workflow tests before merging, so it is ready only once Priya passes the latest commit.
+        DemoClock::later(20);
+        $run = app(TaskTesting::class)->request($task->fresh(), $this->users['chris'], $this->users['priya'], false);
+        DemoClock::later(35);
+        app(TaskTesting::class)->record($run->fresh(), $this->users['priya'], true, null);
 
         return $task;
     }

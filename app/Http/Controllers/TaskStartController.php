@@ -10,6 +10,7 @@ use App\Services\Billing\Billing;
 use App\Services\CurrentOrganisation;
 use App\Services\ProjectService;
 use App\Services\Tasks\TaskService;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,6 +28,7 @@ class TaskStartController extends Controller
         private readonly TaskService $tasks,
         private readonly Billing $billing,
         private readonly ProjectService $projects,
+        private readonly WorkflowService $workflows,
     ) {}
 
     public function create(Request $request): View
@@ -34,13 +36,29 @@ class TaskStartController extends Controller
         $organisation = $this->organisation($request);
         abort_unless((bool) $organisation->roleOf($request->user())?->canCreateTasks(), 403);
 
-        $repositories = $this->repositories($organisation)->with('project:id,name')->orderBy('full_name')->get();
+        $repositories = $this->repositories($organisation)->with(['project.organisation', 'workflow'])->orderBy('full_name')->get();
+        $workflows = $organisation->workflows()->with('latestVersion')->orderByDesc('is_default')->orderBy('name')->get();
+        $selected = $repositories->firstWhere('id', (int) old('repository_id', $request->query('repository'))) ?? ($repositories->count() === 1 ? $repositories->first() : null);
 
         return view('tasks.start', [
             'organisation' => $organisation,
             'repositories' => $repositories,
-            'workflows' => $organisation->workflows()->with('latestVersion')->orderByDesc('is_default')->orderBy('name')->get(),
-            'selected' => $repositories->firstWhere('id', (int) old('repository_id', $request->query('repository'))) ?? ($repositories->count() === 1 ? $repositories->first() : null),
+            'workflows' => $workflows,
+            'selected' => $selected,
+            'chosen' => collect([$selected?->id, ...array_map('intval', (array) old('also', []))])->filter()->unique()
+                ->map(fn (int $id) => $repositories->firstWhere('id', $id))->filter()->values(),
+            // What each repository's own workflow asks for, so the form can show the policy checks as people choose.
+            // The server applies the same rule again when the task starts (WorkflowService::versionForTask).
+            'policies' => [
+                'repositories' => $repositories->mapWithKeys(function (ProjectRepository $repository) {
+                    $version = $this->workflows->currentVersionFor($repository);
+
+                    return [$repository->id => ['name' => $repository->full_name, 'workflow' => $version->workflow->name, 'version' => $version->version, 'approvals' => $version->settings()->planApprovals]];
+                }),
+                'workflows' => $workflows->filter->latestVersion->mapWithKeys(fn ($workflow) => [$workflow->id => [
+                    'name' => $workflow->name, 'version' => $workflow->latestVersion->version, 'approvals' => $workflow->latestVersion->settings()->planApprovals,
+                ]]),
+            ],
             'ticketGroups' => $organisation->projects()->whereHas('repositories')->orderBy('name')->get(['id', 'name']),
             'hasKey' => $organisation->aiCredentials()->exists(),
             'planLimit' => $this->billing->taskBlockReason($organisation),

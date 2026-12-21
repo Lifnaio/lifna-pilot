@@ -28,7 +28,7 @@
                 @csrf
                 <div>
                     <x-lifna::label for="description">What do you want to achieve?</x-lifna::label>
-                    <x-lifna::textarea id="description" name="description" rows="7" required maxlength="20000" autofocus
+                    <x-lifna::textarea id="description" name="description" rows="4" required maxlength="20000" autofocus
                         placeholder="Describe the change, the bug or the question."
                         :error="$errors->get('description')">{{ old('description') }}</x-lifna::textarea>
                 </div>
@@ -36,50 +36,46 @@
                     <x-lifna::label for="title">Title <span class="font-normal text-fg-muted">(optional)</span></x-lifna::label>
                     <x-lifna::input id="title" name="title" :value="old('title')" maxlength="200" placeholder="Pilot will name it for you" :error="$errors->get('title')" />
                 </div>
-                <div>
-                    <x-lifna::label for="repository_id">Main repository</x-lifna::label>
-                    <x-lifna::select id="repository_id" name="repository_id" required :error="$errors->get('repository_id')" hint="Where most of the change happens. Its workflow and settings apply to the task.">
-                        @if (! $selected)
-                            <option value="">Choose a repository</option>
-                        @endif
-                        @foreach ($repositories->groupBy(fn ($repository) => $repository->owner()) as $owner => $group)
-                            <optgroup label="{{ $owner }}">
-                                @foreach ($group as $repository)
-                                    <option value="{{ $repository->id }}" @selected($selected?->is($repository))>{{ $repository->full_name }}</option>
-                                @endforeach
-                            </optgroup>
+                {{-- Repositories are chosen as chips: the first is the main one, whose settings apply. resources/js/start-task.js keeps
+                     the hidden repository_id and also[] fields in the order people chose them. --}}
+                <div data-start-repositories data-limit="{{ \App\Services\Tasks\TaskRepositories::LIMIT }}">
+                    <x-lifna::combobox id="repositories" label="Repositories" multiple placeholder="Add a repository…" selected-label="Add another repository…"
+                        empty-label="No repository matches"
+                        :value="$chosen->pluck('id')->all()"
+                        :options="$repositories->map(fn ($repository) => ['value' => $repository->id, 'label' => $repository->full_name, 'group' => $repository->owner()])->all()"
+                        :error="[...$errors->get('repository_id'), ...$errors->get('also')]"
+                        hint="The first is the main repository: its settings apply. Pilot plans and writes the change in each one. Everyone on the task needs access to all of them." />
+                    <ul class="mt-2 flex flex-wrap gap-1.5 empty:hidden" aria-label="Chosen repositories" data-repository-chips>
+                        @foreach ($chosen as $repository)
+                            <li class="inline-flex h-7 items-center gap-1.5 rounded-control border border-line bg-subtle pl-2 pr-1 font-mono text-xs text-fg" data-repository-chip="{{ $repository->id }}">
+                                {{ $repository->full_name }}
+                                @if ($loop->first)<span class="font-sans text-fg-muted">main</span>@endif
+                            </li>
                         @endforeach
-                    </x-lifna::select>
+                    </ul>
+                    <span hidden data-repository-fields>
+                        @foreach ($chosen as $repository)
+                            <input type="hidden" name="{{ $loop->first ? 'repository_id' : 'also[]' }}" value="{{ $repository->id }}">
+                        @endforeach
+                    </span>
                 </div>
-                @if ($repositories->count() > 1)
-                    <details class="group rounded-control border border-line" @if (old('also') || $errors->has('also')) open @endif data-also-repositories>
-                        <summary class="flex min-h-10 cursor-pointer list-none items-center gap-2 px-3 text-sm font-medium text-fg [&::-webkit-details-marker]:hidden">
-                            <iconify-icon icon="lucide:chevron-right" class="text-sm text-fg-muted transition-transform group-open:rotate-90" aria-hidden="true"></iconify-icon>
-                            This task also changes other repositories
-                        </summary>
-                        <fieldset class="border-t border-line px-3 py-2">
-                            <legend class="sr-only">Other repositories this task works on</legend>
-                            <p class="pb-1 text-xs text-fg-muted">Pilot plans with all of them in mind and says what each needs. For now it writes the change and opens the pull request in the main repository only. Everyone on the task needs access to every repository.</p>
-                            <div class="grid gap-x-4 sm:grid-cols-2">
-                                @foreach ($repositories as $repository)
-                                    <x-lifna::checkbox id="also-{{ $repository->id }}" name="also[]" value="{{ $repository->id }}" :label="$repository->full_name" :checked="in_array((string) $repository->id, array_map('strval', (array) old('also', [])), true)" />
-                                @endforeach
-                            </div>
-                            <x-lifna::field-error :messages="$errors->get('also')" />
-                        </fieldset>
-                    </details>
-                @endif
-                @if ($workflows->count() > 1)
-                    <div data-workflow-choice>
+                <div class="space-y-2 border-t border-line pt-4" data-workflow-choice>
+                    @if ($workflows->count() > 1)
                         <x-lifna::label for="workflow_id">Workflow</x-lifna::label>
-                        <x-lifna::select id="workflow_id" name="workflow_id" :error="$errors->get('workflow_id')" hint="Pilot suggests the main repository's workflow. Another choice can add steps, but never lowers the plan approvals a repository requires.">
-                            <option value="">Suggested: the repository's workflow</option>
+                        <x-lifna::select id="workflow_id" name="workflow_id" :error="$errors->get('workflow_id')">
+                            <option value="">Suggested for these repositories</option>
                             @foreach ($workflows as $workflow)
                                 <option value="{{ $workflow->id }}" @selected((string) old('workflow_id') === (string) $workflow->id)>{{ $workflow->name }}{{ $workflow->is_default ? ' (team default)' : '' }}</option>
                             @endforeach
                         </x-lifna::select>
-                    </div>
-                @endif
+                    @else
+                        <p class="text-sm font-medium text-fg">Workflow</p>
+                    @endif
+                    <p class="text-sm text-fg-muted" data-workflow-summary aria-live="polite">Choose a repository to see which workflow the task follows.</p>
+                    <ul class="space-y-1 text-sm" data-workflow-checks></ul>
+                    <p class="text-xs text-fg-muted">The task is pinned to this workflow version when it starts. Later changes to the workflow don't affect it.</p>
+                    <script type="application/json" data-workflow-policies>@json($policies)</script>
+                </div>
                 <label class="flex cursor-pointer items-start gap-2.5 rounded-control border border-line px-3 py-2.5 text-sm">
                     <input type="checkbox" name="overnight" value="1" @checked(old('overnight')) class="mt-0.5 h-4 w-4 rounded-[4px] border-line-control bg-surface text-accent focus:ring-2 focus:ring-accent/25 focus:ring-offset-0">
                     <span>
@@ -87,26 +83,22 @@
                         <span class="block text-xs text-fg-muted">The first reply goes through Anthropic's batch service. It costs half as much and is usually ready within a few hours, always within a day. You can switch to an instant reply at any time.</span>
                     </span>
                 </label>
-                <div class="flex flex-wrap items-center gap-2">
-                    <x-lifna::button icon="lucide:arrow-right">Start planning</x-lifna::button>
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <x-lifna::button icon="lucide:arrow-right" data-start-submit>Start planning</x-lifna::button>
                     <x-lifna::button variant="ghost" :href="url()->previous() !== url()->current() ? url()->previous() : route('dashboard')">Cancel</x-lifna::button>
+                    <span class="text-xs text-fg-muted">No ticket needed. You can link or create one later.</span>
                 </div>
             </form>
         </x-lifna::card>
 
         @if ($ticketGroups->isNotEmpty())
-            <x-lifna::card :level="2" class="mt-6" title="Or pick up a ticket" subtitle="Start from a Jira ticket or a GitHub or GitLab issue instead of writing the task yourself.">
-                <ul class="-my-1 divide-y divide-line">
-                    @foreach ($ticketGroups as $group)
-                        <li>
-                            <a href="{{ route('projects.tickets', $group) }}" class="flex min-h-10 items-center gap-2 py-1.5 text-sm text-fg hover:text-accent-fg" data-pick-up-link>
-                                <iconify-icon icon="lucide:ticket" class="text-base text-fg-muted" aria-hidden="true"></iconify-icon>
-                                <span class="min-w-0 flex-1 truncate">{{ $ticketGroups->count() === 1 ? 'Browse tickets' : 'Tickets for '.$group->name }}</span>
-                                <iconify-icon icon="lucide:chevron-right" class="text-fg-muted" aria-hidden="true"></iconify-icon>
-                            </a>
-                        </li>
-                    @endforeach
-                </ul>
+            {{-- The same list as the Overview's "Pick up next", loaded after the page because it searches Jira, GitHub and GitLab. --}}
+            <x-lifna::card :level="2" class="mt-6" title="Or start from a ticket assigned to you" padding="p-0" data-start-tickets>
+                <div data-lazy-fragment="{{ route('dashboard.tickets') }}" data-lazy-error="Your tickets could not be loaded. Try a repository's Tickets tab.">
+                    <p class="flex items-center gap-2 px-6 pb-5 text-sm text-fg-muted" data-lazy-loading>
+                        <iconify-icon icon="lucide:loader-circle" class="animate-spin" aria-hidden="true"></iconify-icon> Looking for your tickets…
+                    </p>
+                </div>
             </x-lifna::card>
         @endif
     @endif

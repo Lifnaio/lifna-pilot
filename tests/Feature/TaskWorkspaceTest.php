@@ -14,6 +14,8 @@ use App\Services\Tasks\PlanSections;
 use App\Services\Tasks\TaskLifecycle;
 use App\Services\Tasks\TaskRepositories;
 use App\Services\Tasks\TaskWorkspace;
+use App\Services\Workflows\WorkflowService;
+use App\Services\Workflows\WorkflowSettings;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -151,6 +153,31 @@ test('a task starts from a repository, not a project, and can name other reposit
         ->and(AuditEvent::query()->where('action', 'task.repository_added')->count())->toBe(1);
 
     $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee('acme/api');
+});
+
+test('the new task form picks repositories as chips and shows what each repository\'s workflow asks for', function () {
+    [$sam, $organisation, $project, $shop] = workspaceTeam();
+    $api = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/api']);
+    $strict = app(WorkflowService::class)->create($organisation, $sam, 'Two approvals');
+    app(WorkflowService::class)->update($strict, $sam, 'Two approvals', WorkflowSettings::fromArray(['plan' => ['approvals' => 2]]));
+    $api->update(['workflow_id' => $strict->id]);
+
+    $response = $this->actingAs($sam)->get(route('tasks.create', ['repository' => $shop->id]))->assertOk()
+        ->assertSee('data-repository-chip="'.$shop->id.'"', false)
+        ->assertSee('<input type="hidden" name="repository_id" value="'.$shop->id.'">', false)
+        ->assertSee('No ticket needed. You can link or create one later.')
+        ->assertSee('Or start from a ticket assigned to you')
+        ->assertSee(route('dashboard.tickets'), false);
+
+    preg_match('/<script type="application\/json" data-workflow-policies>(.*?)<\/script>/s', $response->getContent(), $json);
+    $policies = json_decode($json[1], true);
+    expect($policies['repositories'][$api->id])->toMatchArray(['name' => 'acme/api', 'workflow' => 'Two approvals', 'approvals' => 2])
+        ->and($policies['repositories'][$shop->id]['approvals'])->toBe(1)
+        ->and($policies['workflows'][$strict->id])->toMatchArray(['name' => 'Two approvals', 'approvals' => 2]);
+
+    // After a refused start, the chips come back in the order they were chosen.
+    $this->from(route('tasks.create'))->post(route('tasks.store'), ['description' => '', 'repository_id' => $api->id, 'also' => [$shop->id]])->assertRedirect();
+    $this->get(route('tasks.create'))->assertSeeInOrder(['data-repository-chip="'.$api->id.'"', 'data-repository-chip="'.$shop->id.'"'], false);
 });
 
 test('a task cannot start on, or reach into, another team\'s repository', function () {

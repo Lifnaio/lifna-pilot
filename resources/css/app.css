@@ -107,3 +107,8 @@ html[data-js] [data-decision] > div:has(> [data-testing-picker]:only-child:not([
 /* Fix and push is a third action on phones: the model menu keeps a readable width and the actions take their own row. */
 form[data-chat-composer] #chat-model-button { min-width: 4.75rem; }
 form[data-chat-composer]:has([data-fix-and-push]) [data-lifna-composer-bar] { flex-wrap: wrap; }
+
+/* New task: the chips under the repository field already list the choice, so the combobox's own summary is kept for screen readers only. */
+[data-start-repositories] [data-combobox-summary] {
+    @apply sr-only;
+}

@@ -61,6 +61,8 @@ final class DemoWorld
                 'about' => 'Owner of a second team, Westbrook Studio, which Chris also belongs to. Shows team switching and that teams never see each other\'s work.'],
             'blake' => ['name' => 'Blake Morgan', 'role' => null, 'github' => null, 'github_id' => null, 'access' => [],
                 'about' => 'Owner of a brand-new team, Northfield Agency, with nothing connected yet: the first run for a team owner.'],
+            'jamie' => ['name' => 'Jamie Lowe', 'role' => null, 'github' => null, 'github_id' => null, 'access' => [],
+                'about' => 'Owner of Fernhill Digital, part way through setting up: GitHub is connected, but no repository, AI key or workflow yet. The first run resumes at "Add a repository".'],
             'avery' => ['name' => 'Avery Quinn', 'role' => null, 'github' => null, 'github_id' => null, 'access' => [], 'super_admin' => true,
                 'about' => 'Platform super admin: the Super admin area across every team. Asks for the password again before it opens.'],
         ];

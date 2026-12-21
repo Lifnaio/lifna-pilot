@@ -185,6 +185,12 @@ class DemoSeeder
         $organisations->create($this->users['alex'], 'Alex Kim', personal: true);
         // A team owner who has just created a team: no repositories, AI provider or members yet.
         $organisations->create($this->users['blake'], 'Northfield Agency');
+        // Part way through setting up: GitHub connected (the simulated fernhill organisation), nothing else yet.
+        $partial = $organisations->create($this->users['jamie'], 'Fernhill Digital');
+        GitHubInstallation::query()->create([
+            'organisation_id' => $partial->id, 'installation_id' => DemoWorld::CLIENT_INSTALLATION, 'account_login' => 'fernhill',
+            'account_type' => 'Organization', 'connected_by' => $this->users['jamie']->id,
+        ]);
 
         app(InvitationService::class)->invite($this->team, $this->users['chris'], DemoWorld::email(DemoWorld::INVITED['email']), OrganisationRole::from(DemoWorld::INVITED['role']));
     }

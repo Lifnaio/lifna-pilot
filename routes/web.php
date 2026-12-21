@@ -28,6 +28,7 @@ use App\Http\Controllers\JiraIssueController;
 use App\Http\Controllers\LifnaConnectionController;
 use App\Http\Controllers\LogSettingsController;
 use App\Http\Controllers\MemberController;
+use App\Http\Controllers\OnboardingWorkflowController;
 use App\Http\Controllers\OrganisationSwitchController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\ProjectGitLabController;
@@ -109,6 +110,7 @@ Route::middleware(['guest', 'throttle:10,1'])->group(function () {
 
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
+    Route::post('/onboarding/workflow', OnboardingWorkflowController::class)->name('onboarding.workflow');
     Route::get('/dashboard/tickets', DashboardTicketController::class)->name('dashboard.tickets');
     Route::post('/organisations/{organisation}/switch', OrganisationSwitchController::class)->name('organisations.switch');
     Route::get('/teams/create', [TeamController::class, 'create'])->name('teams.create');

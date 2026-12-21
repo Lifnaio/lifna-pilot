@@ -2,12 +2,14 @@
 
 use App\Enums\OrganisationRole;
 use App\Models\AiCredential;
+use App\Models\AuditEvent;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\User;
+use App\Models\Workflow;
 
 function dashboardTeam(OrganisationRole $role = OrganisationRole::Owner): array
 {
@@ -84,5 +86,58 @@ test('managers see a setup checklist until the essentials are done', function ()
     $organisation->aiCredentials()->create(['provider' => AiCredential::ANTHROPIC, 'api_key' => 'sk-ant-x', 'key_hint' => 'x']);
     $organisation->githubInstallations()->create(['installation_id' => 1, 'account_login' => 'acme', 'account_type' => 'Organization']);
 
+    // Choosing a workflow and starting the first task are steps too, so the list stays until then.
+    $this->actingAs($owner)->get(route('dashboard'))->assertSee('Finish setting up Pilot')->assertSee('3 of 5');
+
+    $organisation->forceFill(['workflow_chosen_at' => now()])->save();
+    dashboardTask($project, $owner, 'First task', Task::STATUS_PLANNING);
+
     $this->actingAs($owner)->get(route('dashboard'))->assertDontSee('Finish setting up Pilot');
+});
+
+test('the first run resumes at the first unfinished step, keeps optional steps apart, and keeping the default workflow is recorded', function () {
+    [$owner, $organisation] = dashboardTeam();
+    $organisation->githubInstallations()->create(['installation_id' => 1, 'account_login' => 'acme', 'account_type' => 'Organization']);
+
+    $page = $this->actingAs($owner)->get(route('dashboard'))->assertOk()
+        ->assertSee('Welcome to Pilot')->assertSee('2 of 5')->assertSee('Optional, whenever you like')->assertSee('Invite your team')
+        ->getContent();
+    // Git and repository are done; the AI key is the current step, and nothing past it is.
+    expect($page)->toMatch('/data-setup-step="current" data-setup-key="ai"/')
+        ->and(substr_count($page, 'data-setup-step="current"'))->toBe(1);
+
+    $organisation->aiCredentials()->create(['provider' => AiCredential::ANTHROPIC, 'api_key' => 'sk-ant-x', 'key_hint' => 'x']);
+    $this->actingAs($owner)->get(route('dashboard'))->assertSee('Keep '.Workflow::DEFAULT_NAME);
+
+    $this->actingAs($owner)->post(route('onboarding.workflow'))->assertRedirect(route('dashboard'));
+    expect($organisation->fresh()->workflow_chosen_at)->not->toBeNull()
+        ->and(AuditEvent::where('action', 'workflow.default_kept')->where('organisation_id', $organisation->id)->exists())->toBeTrue();
+
+    expect($this->actingAs($owner)->get(route('dashboard'))->assertSee('4 of 5')->getContent())
+        ->toMatch('/data-setup-step="current" data-setup-key="task"/');
+});
+
+test('a personal workspace has nothing to invite people to', function () {
+    [$owner, $organisation] = dashboardTeam();
+    $organisation->forceFill(['personal' => true])->save();
+
+    $this->actingAs($owner)->get(route('dashboard'))->assertSee('Connect Jira')->assertDontSee('Invite your team');
+});
+
+test('only people who manage workflows can keep the default for the team', function () {
+    [$developer] = dashboardTeam(OrganisationRole::Developer);
+
+    $this->actingAs($developer)->post(route('onboarding.workflow'))->assertForbidden();
+});
+
+test('members who cannot set Pilot up are told whether it is ready instead of seeing steps', function () {
+    [$owner, $organisation] = dashboardTeam();
+    $developer = User::factory()->create();
+    $organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer]);
+
+    $this->actingAs($developer)->get(route('dashboard'))->assertOk()
+        ->assertSee('Welcome to Pilot')->assertSee('is still being set up')->assertDontSee('Finish setting up Pilot')->assertDontSee('Add an AI provider key');
+
+    $organisation->aiCredentials()->create(['provider' => AiCredential::ANTHROPIC, 'api_key' => 'sk-ant-x', 'key_hint' => 'x']);
+    $this->actingAs($developer)->get(route('dashboard'))->assertSee('Pilot is ready for')->assertSee('data-member-first-run="ready"', false);
 });

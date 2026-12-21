@@ -41,3 +41,15 @@ initStartTask();
 
 // A dialog whose form was refused opens again on the reload, so the errors are seen where they were made.
 document.querySelectorAll('dialog[data-open-on-load]').forEach((dialog) => window.lifnaOpenDialog?.(dialog.id));
+
+// A link or redirect to a folded section (such as /settings/repository-defaults#hosting after a save) opens it.
+const openTarget = () => {
+    const target = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
+    const disclosure = target?.closest('details');
+    if (disclosure && !disclosure.open) {
+        disclosure.open = true;
+        target.scrollIntoView({ block: 'start' });
+    }
+};
+openTarget();
+window.addEventListener('hashchange', openTarget);

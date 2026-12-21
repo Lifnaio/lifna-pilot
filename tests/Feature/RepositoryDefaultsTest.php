@@ -121,3 +121,23 @@ test('Repository defaults waits for the first repository', function () {
 
     $this->actingAs($user)->get(route('settings.defaults'))->assertRedirect(route('repositories.index'));
 });
+
+test('repository defaults read as one line per area, folded, and a refused save opens its own area', function () {
+    [$user, $team] = defaultsTeam();
+    $project = Project::factory()->for($team)->create();
+    $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop', 'hosting_site_id' => 'shop', 'hosting_provider' => 'lifna']);
+    ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/blog']);
+
+    $page = $this->actingAs($user)->get(route('settings.defaults'))->assertOk();
+    foreach (['workflow', 'jira', 'tickets', 'hosting', 'logs', 'repositories'] as $area) {
+        $page->assertSee('id="'.$area.'" data-lifna-disclosure', false);
+    }
+    $page->assertSee('Previews for 1 of 2 · no live site watched')
+        ->assertSee('No logs linked yet');
+    expect($page->getContent())->not->toMatch('/data-lifna-disclosure\s+open/');
+
+    $refused = $this->from(route('settings.defaults'))->followingRedirects()
+        ->put(route('projects.repositories.tickets', [$project, $repository]), ['form' => 'tickets-'.$repository->id, 'show_issues' => '1', 'issue_labels' => str_repeat('x', 1001)]);
+    expect($refused->getContent())->toMatch('/id="tickets" data-lifna-disclosure\s+open/')
+        ->not->toMatch('/id="hosting" data-lifna-disclosure\s+open/');
+});

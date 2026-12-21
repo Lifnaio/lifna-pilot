@@ -1,11 +1,13 @@
-<section id="logs" class="scroll-mt-6 space-y-4" aria-labelledby="logs-heading">
-    <div>
-        <h2 id="logs-heading" class="text-base font-semibold text-fg">Error logs</h2>
-        <p class="mt-1 text-sm text-fg-muted">
+@php
+    $logged = $repositories->filter(fn ($r) => $r->log_provider !== null);
+    $logsSummary = $logged->isEmpty() ? 'No logs linked yet' : 'Logs linked for '.$logged->count().' of '.$repositories->count().' '.\Illuminate\Support\Str::plural('repository', $repositories->count());
+@endphp
+<x-ui.disclosure id="logs" :level="2" :framed="false" title="Error logs" :summary="$logsSummary" :open="str_starts_with((string) old('form'), 'logs-')" data-defaults-section="logs">
+    <div class="space-y-4 bg-canvas/60 px-4 py-4 sm:px-5">
+        <p class="text-sm text-fg-muted">
             Tell Pilot which logs belong to each site. Log search is off on every task until someone turns on live server logs in the task's sidebar.
             The team's log tokens are in <a href="{{ route('settings.logs') }}" class="font-medium text-accent-fg hover:underline">Logs settings</a>.
         </p>
-    </div>
 
     @foreach ($logProviders as $key => $provider)
         <x-lifna::card :level="2" :title="'Error logs on '.$provider->name()" padding="p-0" data-log-settings="{{ $key }}">
@@ -74,4 +76,5 @@
             @endif
         </x-lifna::card>
     @endforeach
-</section>
+    </div>
+</x-ui.disclosure>

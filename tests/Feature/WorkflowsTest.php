@@ -229,7 +229,7 @@ test('the workflows page leads with New workflow, summarises each workflow in a 
         ->assertDontSee('data-open-on-load', false)
         ->assertSeeInOrder(['Standard', 'One plan approval · Testing before merge · Up to 3 automatic check fixes'])
         ->assertSee('Investigation only, no code · One plan approval')
-        ->assertSee('<details class="group/steps', false);
+        ->assertSee('data-workflow-steps', false);
 
     // A refused name reopens the dialog so the error is beside the field.
     $this->from(route('settings.workflows'))->followingRedirects()->post(route('settings.workflows.store'), ['template' => 'standard', 'name' => ''])

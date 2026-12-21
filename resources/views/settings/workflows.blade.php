@@ -81,13 +81,8 @@
                         ! $settings->build ? null : ($settings->fixFailedChecks ? 'Up to '.$settings->checkFixLimit.' automatic check '.($settings->checkFixLimit === 1 ? 'fix' : 'fixes') : 'Failed checks fixed on request'),
                         $settings->securityScan === 'daily' ? 'Daily security scan' : null,
                     ])))
-                    <details class="group/steps mt-4 border-t border-line" data-workflow-steps>
-                        <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2.5 text-sm outline-none hover:bg-subtle/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40 sm:px-5 [&::-webkit-details-marker]:hidden">
-                            <iconify-icon icon="lucide:chevron-right" class="flex-shrink-0 text-base text-fg-muted transition-transform group-open/steps:rotate-90" aria-hidden="true"></iconify-icon>
-                            <span class="flex-shrink-0 font-medium text-fg">Steps</span>
-                            <span class="min-w-0 text-fg-muted" data-workflow-summary>{{ implode(' · ', $summary) }}</span>
-                        </summary>
-                    <ol class="grid gap-px border-t border-line bg-line sm:grid-cols-2 lg:grid-cols-4" aria-label="Steps of {{ $workflow->name }}">
+                    <x-ui.disclosure :framed="false" title="Steps" :summary="implode(' · ', $summary)" class="mt-4 border-t border-line" data-workflow-steps>
+                    <ol class="grid gap-px bg-line sm:grid-cols-2 lg:grid-cols-4" aria-label="Steps of {{ $workflow->name }}">
                         @foreach ($lanes as $lane)
                             <li class="bg-surface px-4 py-3 sm:px-5">
                                 <p class="text-xs font-medium text-fg-muted">{{ $lane['title'] }}</p>
@@ -103,7 +98,7 @@
                             </li>
                         @endforeach
                     </ol>
-                    </details>
+                    </x-ui.disclosure>
                 </x-lifna::card>
             @endforeach
         </section>

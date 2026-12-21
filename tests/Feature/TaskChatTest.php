@@ -1136,7 +1136,7 @@ test('the progress panel follows a task from planning to an open pull request', 
     $task = Task::sole();
 
     $this->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSeeInOrder(['id="task-progress"', 'data-lifecycle', 'Plan', 'Implement', 'Awaiting feedback', 'Done', 'data-workflow-steps', 'Plan review', 'Building', 'Pull request', 'Testing', 'Merged', 'data-outstanding', 'The agent has questions. Reply to carry on.'], false)
+        ->assertSeeInOrder(['id="task-progress"', 'data-lifecycle', 'Plan', 'Implement', 'Awaiting feedback', 'Done', 'data-workflow-steps', 'Plan review', 'Building', 'Pull request', 'Testing', 'Merged', 'data-outstanding', 'Pilot has questions. Reply to carry on.'], false)
         ->assertSee('Waiting on you');
 });
 
@@ -1147,9 +1147,11 @@ test('the progress panel shows a plan waiting for review, then the revision', fu
 
     fakeClaude(claudeReply('Should AGENTS.md just point to CLAUDE.md?'));
     $this->post(route('projects.tasks.plans.changes', [$project, $task, $task->plans()->sole()]), ['note' => 'Also add AGENTS.md']);
+    // Pilot answered with a question rather than a new version, so the task waits on the person, as its header says.
     $this->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSee('Revising the plan')
-        ->assertSee('Changes requested on v1');
+        ->assertSee('Waiting on you')
+        ->assertSee('Pilot has questions. Reply to carry on.')
+        ->assertSee('Questions to answer');
 });
 
 test('after the pull request opens, the steps show who approved and the pull request', function () {
@@ -1692,7 +1694,7 @@ test('the progress panel only says the agent has questions when it asked some', 
     $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'I read the checkout code. See https://example.com/a?b=1 for the spec.']);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSee('Waiting on you')->assertSee('The agent has replied. Reply to carry on.')->assertDontSee('The agent has questions');
+        ->assertSee('Waiting on you')->assertSee('Pilot has replied. Reply to carry on.')->assertDontSee('Pilot has questions');
 });
 
 test('a failure part way through a lookup still records the tokens spent', function () {

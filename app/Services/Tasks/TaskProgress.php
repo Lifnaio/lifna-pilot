@@ -42,7 +42,10 @@ class TaskProgress
         $plans = $task->plans()->with('decider:id,name')->get();
         $latest = $plans->last();
         $approved = $latest?->status === TaskPlan::STATUS_APPROVED ? $latest : null;
-        $revising = $task->status === Task::STATUS_PLANNING && $latest?->status === TaskPlan::STATUS_CHANGES_REQUESTED;
+        // Once Pilot has answered the change request without a new version, the task waits on the person, as its header says.
+        $replied = $task->messages()->reorder('id', 'desc')->first();
+        $revising = $task->status === Task::STATUS_PLANNING && $latest?->status === TaskPlan::STATUS_CHANGES_REQUESTED
+            && ! ($replied?->role === TaskMessage::ROLE_ASSISTANT && $replied->status === TaskMessage::STATUS_COMPLETE);
 
         $overnight = $task->messages()->where('status', TaskMessage::STATUS_QUEUED)->exists();
         $steps = [];
@@ -50,9 +53,10 @@ class TaskProgress
         $steps[] = match (true) {
             $overnight => $this->step('planning', $latest ? 'Revising overnight' : 'Planning overnight', self::CURRENT, 'Queued at half price, usually ready within a few hours', $task->updated_at),
             $revising => $this->step('planning', 'Revising the plan', self::CURRENT, "Changes requested on v{$latest->version}", $latest->decided_at),
+            $task->status === Task::STATUS_PLANNING && $latest?->status === TaskPlan::STATUS_CHANGES_REQUESTED => $this->step('planning', 'Waiting on you', self::WAITING, $this->waitingDetail($task), $replied?->created_at),
             $latest !== null => $this->step('planning', 'Planning', self::DONE, $plans->count() > 1 ? $plans->count().' versions' : null, $task->created_at),
             ($answered = $this->answeredAt($task)) !== null => $this->step('planning', 'Waiting on you', self::WAITING, $this->waitingDetail($task), $answered),
-            default => $this->step('planning', 'Planning', self::CURRENT, 'The agent is clarifying the request', $task->created_at),
+            default => $this->step('planning', 'Planning', self::CURRENT, 'Pilot is clarifying the request', $task->created_at),
         };
 
         $steps[] = match (true) {
@@ -176,9 +180,9 @@ class TaskProgress
 
         return match ($count) {
             // Overnight replies ask in their text; anything else is an update, not a question.
-            0 => preg_match('/\?(\s|$)/', (string) $last?->body) ? 'The agent has questions. Reply to carry on.' : 'The agent has replied. Reply to carry on.',
-            1 => 'The agent has a question. Answer it to carry on.',
-            default => "The agent has {$count} questions. Answer them to carry on.",
+            0 => preg_match('/\?(\s|$)/', (string) $last?->body) ? 'Pilot has questions. Reply to carry on.' : 'Pilot has replied. Reply to carry on.',
+            1 => 'Pilot has a question. Answer it to carry on.',
+            default => "Pilot has {$count} questions. Answer them to carry on.",
         };
     }
 

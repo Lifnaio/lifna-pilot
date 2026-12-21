@@ -119,11 +119,11 @@ test('the task page shows the questions as an answer card and the Progress panel
     $this->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
         ->assertSee('data-question-card', false)
-        ->assertSee('The agent has 2 questions for you')
+        ->assertSee('Pilot has 2 questions for you')
         ->assertSeeInOrder(['Should QTYTYP be units or litres?', 'The supplier recommends counting bottles.', 'Units (UNS)', 'Recommended', 'One per bottle', 'Litres', 'Something else'])
         ->assertSeeInOrder(['Check other fields as well?', 'Yes', 'No', 'Something else'])
         ->assertSee('Send answers')
-        ->assertSee('The agent has 2 questions. Answer them to carry on.')
+        ->assertSee('Pilot has 2 questions. Answer them to carry on.')
         ->assertSee('href="#questions"', false);
 });
 

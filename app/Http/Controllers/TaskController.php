@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreTaskRequest;
+use App\Models\AiCredential;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\TaskMessage;
@@ -112,6 +113,8 @@ class TaskController extends Controller
             // Changing the model changes what the task costs, so it stays with people who can start tasks.
             'canChooseModel' => $data['canStartTasks'] && count(config('pilot.ai.chat_models')) > 1,
             'chatModels' => config('pilot.ai.chat_models'),
+            // What Auto means today: the team's own choice in AI settings, named in the model menu.
+            'teamModel' => config('pilot.ai.chat_models')[$project->organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->first()?->chatModel() ?? array_key_first(config('pilot.ai.chat_models'))] ?? null,
         ]);
     }
 

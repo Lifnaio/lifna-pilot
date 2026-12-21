@@ -32,14 +32,30 @@
             @include('tasks.partials.add-person')
         @endif
         @if ($canChooseModel)
-            <label for="chat-model" class="sr-only">Model for this task</label>
-            <select id="chat-model" name="chat_model" data-chat-model title="Model for this task"
-                class="h-9 min-w-0 max-w-[11rem] truncate rounded-control border-0 bg-transparent py-0 pl-2 pr-7 text-xs font-medium text-fg-muted transition-colors hover:bg-subtle hover:text-fg focus:outline-none focus:ring-2 focus:ring-accent/25 sm:h-8">
-                <option value="" @selected($task->chat_model === null)>Auto</option>
+            {{-- The designed model menu: each model with what it is for, sent with the next message as before (A50). --}}
+            @php($modelLabel = fn (?string $key) => $key === null ? 'Auto' : \Illuminate\Support\Str::before($chatModels[$key] ?? $key, ' ('))
+            <input type="hidden" name="chat_model" value="{{ $task->chat_model }}" data-chat-model>
+            <x-lifna::dropdown id="chat-model" align="left" width="lg">
+                <x-slot:trigger>
+                    <button type="button" id="chat-model-button" data-lifna-menu-button aria-haspopup="menu" aria-expanded="false" aria-controls="chat-model-menu"
+                        class="flex h-9 min-w-0 max-w-[11rem] items-center gap-1 rounded-control px-2 text-xs font-medium text-fg-muted transition-colors hover:bg-subtle hover:text-fg aria-expanded:bg-subtle sm:h-8">
+                        <span class="sr-only">Model: </span><span class="truncate" data-chat-model-name>{{ $modelLabel($task->chat_model) }}</span>
+                        <iconify-icon icon="lucide:chevron-down" class="flex-shrink-0 text-sm" aria-hidden="true"></iconify-icon>
+                    </button>
+                </x-slot:trigger>
+                <x-slot:header>
+                    <p class="px-2.5 pb-1 pt-1.5 text-xs font-medium text-fg-muted">Model for this task</p>
+                </x-slot:header>
+                <x-lifna::dropdown-item :checked="$task->chat_model === null" data-chat-model-option="" data-label="Auto"
+                    :description="$teamModel ? 'Team default, currently '.\Illuminate\Support\Str::before($teamModel, ' (') : 'Team default'">Auto</x-lifna::dropdown-item>
                 @foreach ($chatModels as $key => $name)
-                    <option value="{{ $key }}" @selected($task->chat_model === $key)>{{ \Illuminate\Support\Str::before($name, ' (') }}</option>
+                    <x-lifna::dropdown-item :checked="$task->chat_model === $key" :data-chat-model-option="$key" :data-label="$modelLabel($key)"
+                        :description="\Illuminate\Support\Str::ucfirst(\Illuminate\Support\Str::between($name, '(', ')'))">{{ $modelLabel($key) }}</x-lifna::dropdown-item>
                 @endforeach
-            </select>
+                <x-slot:footer>
+                    <p class="px-2.5 py-2 text-xs text-fg-muted">Your team's AI policy decides which models appear here.</p>
+                </x-slot:footer>
+            </x-lifna::dropdown>
         @endif
     </x-slot:tools>
     @if ($canStop || $canFixAndPush)

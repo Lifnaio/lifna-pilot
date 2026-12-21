@@ -15,6 +15,20 @@ export function initChatComposer(root = document) {
             body.focus();
             body.setSelectionRange(body.value.length, body.value.length);
         });
+
+        // The model menu sets the hidden field sent with the next message, and shows the choice in its button.
+        document.addEventListener('click', (event) => {
+            const option = event.target.closest('[data-chat-model-option]');
+            const form = option?.closest('form[data-chat-composer]');
+            if (!form) return;
+            form.querySelector('input[data-chat-model]').value = option.dataset.chatModelOption;
+            form.querySelector('[data-chat-model-name]').textContent = option.dataset.label;
+            option.parentElement.querySelectorAll('[data-chat-model-option]').forEach((item) => {
+                const on = item === option;
+                item.setAttribute('aria-checked', on ? 'true' : 'false');
+                item.querySelector('iconify-icon[icon="lucide:check"]')?.classList.toggle('invisible', !on);
+            });
+        });
     }
 
     root.querySelectorAll('form[data-chat-composer]').forEach((form) => {

@@ -258,7 +258,8 @@ test('people who can start tasks choose a task\'s model from the composer; the a
     $task = workspaceTask($project, $shop, $sam, 'Docs', Task::STATUS_PLANNING);
     $sent = workspaceClaude('On it.', 'Again.');
 
-    $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-chat-model', false);
+    $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-chat-model', false)
+        ->assertSeeInOrder(['Model for this task', 'Auto', 'Team default, currently Claude Opus 5.5', 'Claude Opus 5.5', 'Best results', 'Claude Sonnet 5.5', 'About half the cost', 'Your team\'s AI policy decides which models appear here.']);
     $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Use the cheaper one', 'chat_model' => 'claude-sonnet-5-5'])->assertRedirect();
 
     expect($task->refresh()->chat_model)->toBe('claude-sonnet-5-5')

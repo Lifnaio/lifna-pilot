@@ -41,7 +41,7 @@
                     @if (\App\Services\Demo\DemoMode::active())
                         {{-- On every page of a demonstration environment, so nobody mistakes simulated work for real work. --}}
                         <a href="{{ route('demo.guide') }}" class="rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" title="Demonstration environment: Git hosts, Jira, Claude, previews and email are simulated. Open the guide." data-demo-label>
-                            <x-lifna::badge tone="warning" icon="lucide:flask-conical">Demo<span class="max-sm:sr-only">: simulated services</span></x-lifna::badge>
+                            <x-lifna::badge tone="warning" icon="lucide:flask-conical"><span>Demo<span class="max-sm:sr-only">: simulated services</span></span></x-lifna::badge>
                         </a>
                     @endif
                 </x-slot:start>
@@ -82,7 +82,7 @@
                 <x-slot:header>
                     {{-- Landmarks, so screen reader users can jump to the task tools, the workspace links and the account controls. --}}
                     <section aria-label="Task list tools" class="contents">
-                    <div class="flex items-center gap-2">
+                    <div class="flex items-center gap-2" data-sidebar-tools>
                         @if ($canStartTask)
                             <x-lifna::button :href="route('tasks.create')" icon="lucide:plus" size="sm" class="min-w-0 flex-1" data-new-task><span data-sidebar-label>New task</span></x-lifna::button>
                         @else
@@ -100,12 +100,28 @@
                                 <option value="{{ $key }}" @selected($taskScope === $key)>{{ $label }}</option>
                             @endforeach
                         </x-lifna::select>
+                        @if ($sidebarRepositories->count() > 1)
+                            {{-- Narrows whichever list is chosen to one repository, and stays chosen between pages like the list does. --}}
+                            <label for="task-repository" class="sr-only">Repository</label>
+                            <x-lifna::select id="task-repository" name="repo" class="mt-2" data-submit-on-change data-task-repository>
+                                <option value="">Every repository</option>
+                                @foreach ($sidebarRepositories as $option)
+                                    <option value="{{ $option->id }}" @selected($sidebarRepository?->is($option))>{{ $option->full_name }}</option>
+                                @endforeach
+                            </x-lifna::select>
+                        @endif
                         <noscript><x-lifna::button size="sm" variant="secondary" class="mt-2 w-full">Show</x-lifna::button></noscript>
                     </form>
                     </section>
                 </x-slot:header>
 
-                <div data-sidebar-tasks>
+                {{-- The rail can't show task names, so it gives one way back to the list, marked when something needs this person. --}}
+                <div data-sidebar-rail-only>
+                    <x-lifna::nav-item :href="route('tasks.index', ['scope' => $taskScope])" icon="lucide:inbox" :data-rail-alert="$sidebar['needsYou'] ? 'true' : null" data-rail-tasks>
+                        {{ \App\Services\Tasks\TaskWorkspace::SCOPES[$taskScope] ?? 'My tasks' }}@if ($sidebar['needsYou']): {{ $sidebar['needsYou'] }} {{ $sidebar['needsYou'] === 1 ? 'needs' : 'need' }} you @endif
+                    </x-lifna::nav-item>
+                </div>
+                <div data-sidebar-tasks data-sidebar-hide>
                     @forelse ($sidebar['groups'] as $group)
                         <x-lifna::task-group :title="$group['title']" :count="$group['items']->count()" :open="true"
                             data-task-group="{{ $group['key'] }}">
@@ -115,16 +131,20 @@
                         </x-lifna::task-group>
                     @empty
                         <p class="px-2.5 py-3 text-sm text-fg-muted" data-sidebar-label data-sidebar-empty>
+                            @if ($sidebarRepository)
+                                Nothing in this list on {{ $sidebarRepository->full_name }}.
+                            @else
                             @switch ($taskScope)
                                 @case ('feedback') Nothing is waiting on you. @break
                                 @case ('completed') No completed tasks yet. @break
                                 @case ('all') No open tasks. @break
                                 @default You have no open tasks.
                             @endswitch
+                            @endif
                         </p>
                     @endforelse
                     @if ($sidebar['more'])
-                        <a href="{{ route('tasks.index', ['scope' => $taskScope]) }}" data-sidebar-hide class="mt-1 block rounded-control px-2.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-subtle hover:text-fg">{{ $sidebar['more'] }} more</a>
+                        <a href="{{ route('tasks.index', array_filter(['scope' => $taskScope, 'repository' => $sidebarRepository?->id])) }}" data-sidebar-hide class="mt-1 block rounded-control px-2.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-subtle hover:text-fg">{{ $sidebar['more'] }} more</a>
                     @endif
                 </div>
 

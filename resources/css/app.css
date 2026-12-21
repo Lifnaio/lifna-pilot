@@ -125,3 +125,41 @@ form[data-chat-composer]:has([data-fix-and-push]) [data-lifna-composer-bar] { fl
 [data-start-repositories] [data-combobox-summary] {
     @apply sr-only;
 }
+
+/* The collapsed task rail (64em and up). The task list itself is dropped there: a column of unlabelled
+   dots says nothing, so one link back to the list takes its place, with an amber mark when something needs you. */
+#sidebar:not([data-collapsed='true']) [data-sidebar-rail-only] {
+    display: none;
+}
+
+@media not all and (min-width: 64em) {
+    #sidebar [data-sidebar-rail-only] {
+        display: none;
+    }
+}
+
+@media (min-width: 64em) {
+    /* The header's two buttons sit inside a landmark wrapper, so lifna-ui's rail stacking doesn't reach them. */
+    #sidebar[data-collapsed='true'] [data-sidebar-tools] {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    #sidebar[data-collapsed='true'] [data-sidebar-tools] > * {
+        width: 100%;
+        flex: none;
+        justify-content: center;
+    }
+
+    #sidebar [data-rail-tasks][data-rail-alert]::after {
+        content: '';
+        position: absolute;
+        top: 0.375rem;
+        right: 0.5rem;
+        width: 0.5rem;
+        height: 0.5rem;
+        border-radius: 9999px;
+        background: rgb(var(--lifna-warning));
+        box-shadow: 0 0 0 2px rgb(var(--lifna-canvas));
+    }
+}

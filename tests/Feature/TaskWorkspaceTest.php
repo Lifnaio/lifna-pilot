@@ -84,6 +84,41 @@ test('the sidebar opens on my tasks and remembers the list I choose', function (
     expect($tasks($this->get(route('dashboard', ['scope' => 'everything']))->getContent()))->toContain('Shipped last week');
 });
 
+test('the sidebar narrows to one repository, remembers it, and never offers another team\'s', function () {
+    [$sam, $organisation, $project, $shop] = workspaceTeam();
+    $docs = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/docs']);
+    [, , $otherProject, $secret] = workspaceTeam(OrganisationRole::Owner, 'rival/secret');
+    workspaceTask($project, $shop, $sam, 'Fix VAT rounding');
+    workspaceTask($project, $docs, $sam, 'Write the guide', Task::STATUS_PLAN_READY);
+
+    $tasks = fn (string $html) => substr($html, strpos($html, 'data-sidebar-tasks'), strpos($html, 'data-sidebar-secondary') - strpos($html, 'data-sidebar-tasks'));
+
+    $page = $this->actingAs($sam)->get(route('dashboard'))->assertOk()
+        ->assertSee('data-task-repository', false)->assertSee('acme/docs')->assertDontSee('rival/secret');
+    expect($tasks($page->getContent()))->toContain('Fix VAT rounding')->toContain('Write the guide');
+
+    expect($tasks($this->get(route('dashboard', ['repo' => $docs->id]))->getContent()))->toContain('Write the guide')->not->toContain('Fix VAT rounding');
+    // It stays chosen between pages, and the bell still counts everything that needs me.
+    expect($tasks($this->get(route('repositories.index'))->getContent()))->not->toContain('Fix VAT rounding');
+
+    // Another team's repository narrows nothing; "Every repository" clears the choice.
+    expect($tasks($this->get(route('dashboard', ['repo' => $secret->id]))->getContent()))->toContain('Fix VAT rounding');
+    $this->get(route('dashboard', ['repo' => $docs->id]));
+    expect($tasks($this->get(route('dashboard', ['repo' => '']))->getContent()))->toContain('Fix VAT rounding')->toContain('Write the guide');
+});
+
+test('the collapsed rail swaps the task list for one link back to it, marked when something needs me', function () {
+    [$sam, , $project, $repository] = workspaceTeam(OrganisationRole::Owner);
+    workspaceTask($project, $repository, $sam, 'Plan to look at', Task::STATUS_PLAN_READY);
+
+    $this->actingAs($sam)->get(route('dashboard'))->assertOk()
+        ->assertSee('data-sidebar-rail-only', false)
+        ->assertSee('data-rail-alert="true"', false)
+        ->assertSee('My tasks: 1 needs you')
+        ->assertSee('data-sidebar-tasks data-sidebar-hide', false)
+        ->assertSee('data-sidebar-tools', false);
+});
+
 test('awaiting my feedback lists only what needs me, and the bell counts it whichever list is showing', function () {
     [$sam, $organisation, $project, $repository] = workspaceTeam(OrganisationRole::Owner);
     $alex = User::factory()->create();

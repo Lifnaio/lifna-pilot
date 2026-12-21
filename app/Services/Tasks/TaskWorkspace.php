@@ -3,6 +3,7 @@
 namespace App\Services\Tasks;
 
 use App\Models\Organisation;
+use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -60,6 +61,39 @@ class TaskWorkspace
         $kept = $request->hasSession() ? $request->session()->get('task_scope') : null;
 
         return is_string($kept) && isset(self::SCOPES[$kept]) ? $kept : self::MINE;
+    }
+
+    /**
+     * The repositories the sidebar can narrow to: the team's own, minus any the person can't read
+     * (the access scope on repositories hides those), so the menu never names one they can't open.
+     *
+     * @return Collection<int, ProjectRepository>
+     */
+    public function repositories(Organisation $organisation): Collection
+    {
+        return ProjectRepository::query()->whereIn('project_id', $organisation->projects()->select('id'))->orderBy('full_name')->get(['id', 'full_name', 'provider']);
+    }
+
+    /**
+     * The repository the sidebar is narrowed to. Like the list, it stays chosen between pages until
+     * the person picks "Every repository"; an id from another team, or one they lost access to, is dropped.
+     *
+     * @param  Collection<int, ProjectRepository>  $repositories
+     */
+    public function repository(Request $request, Collection $repositories): ?ProjectRepository
+    {
+        // "Every repository" arrives as an empty value, which Laravel turns into null, so presence is what counts.
+        if ($request->query->has('repo') && $request->hasSession()) {
+            $asked = $request->query('repo');
+            $chosen = filled($asked) ? $repositories->firstWhere('id', (int) $asked) : null;
+            $chosen ? $request->session()->put('task_repository', $chosen->id) : $request->session()->forget('task_repository');
+
+            return $chosen;
+        }
+
+        $kept = $request->hasSession() ? $request->session()->get('task_repository') : null;
+
+        return $kept ? $repositories->firstWhere('id', (int) $kept) : null;
     }
 
     /**
@@ -171,11 +205,11 @@ class TaskWorkspace
      *
      * @return array{groups: list<array{key: string, title: string, items: Collection<int, array<string, mixed>>}>, more: int, needsYou: int, waiting: Collection<int, array<string, mixed>>}
      */
-    public function sidebar(User $user, Organisation $organisation, string $scope): array
+    public function sidebar(User $user, Organisation $organisation, string $scope, ?int $repositoryId = null): array
     {
-        $items = $this->items($user, $organisation, $scope);
-        // The bell counts everything waiting on this person, whichever list the sidebar is showing.
-        $waiting = in_array($scope, [self::ALL, self::FEEDBACK], true)
+        $items = $this->items($user, $organisation, $scope, repositoryId: $repositoryId);
+        // The bell counts everything waiting on this person, whichever list or repository the sidebar is showing.
+        $waiting = in_array($scope, [self::ALL, self::FEEDBACK], true) && ! $repositoryId
             ? $items->where('mine', true)->values()
             : $this->items($user, $organisation, self::FEEDBACK);
         $shown = $items->take(max(self::SIDEBAR_LIMIT, $items->where('mine', true)->count()));

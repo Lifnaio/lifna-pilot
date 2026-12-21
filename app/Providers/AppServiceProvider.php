@@ -57,13 +57,17 @@ class AppServiceProvider extends ServiceProvider
             $organisation = $user ? $current->for($user) : null;
             $workspace = app(TaskWorkspace::class);
             $scope = $workspace->scope(request());
+            $repositories = $user && $organisation ? $workspace->repositories($organisation) : collect();
+            $repository = $workspace->repository(request(), $repositories);
 
             $view->with([
                 'currentOrganisation' => $organisation,
                 'organisations' => $user ? $current->available($user) : collect(),
                 'taskScope' => $scope,
+                'sidebarRepositories' => $repositories,
+                'sidebarRepository' => $repository,
                 // The task list is the sidebar: what this person is working on, whatever repository it is in.
-                'sidebar' => $user && $organisation ? $workspace->sidebar($user, $organisation, $scope) : ['groups' => [], 'more' => 0, 'needsYou' => 0, 'waiting' => collect()],
+                'sidebar' => $user && $organisation ? $workspace->sidebar($user, $organisation, $scope, $repository?->id) : ['groups' => [], 'more' => 0, 'needsYou' => 0, 'waiting' => collect()],
             ]);
         });
     }

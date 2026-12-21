@@ -88,13 +88,14 @@ it('refuses, saying how to fix it, when the preview has no database attached', f
 
     // A SQLite file that isn't there is refused before migrating, so no throwaway file is created.
     $missing = sys_get_temp_dir().'/pilot-demo-missing-'.uniqid().'.sqlite';
+    $default = config('database.default');
     config(['pilot.demo.database_configured' => true, 'database.connections.missing' => ['driver' => 'sqlite', 'database' => $missing, 'prefix' => ''], 'database.default' => 'missing']);
     try {
         $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertFailed()->expectsOutputToContain('does not exist');
         $this->artisan('lifna:demo:reset', ['--force' => true])->assertFailed()->expectsOutputToContain('does not exist');
         expect(is_file($missing))->toBeFalse();
     } finally {
-        config(['database.default' => 'sqlite']);
+        config(['database.default' => $default]);
     }
 });
 

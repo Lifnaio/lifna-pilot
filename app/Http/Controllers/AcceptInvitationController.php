@@ -82,7 +82,8 @@ class AcceptInvitationController extends Controller
     private function find(string $token): OrganisationInvitation
     {
         $invitation = OrganisationInvitation::findPendingByToken($token);
-        abort_unless($invitation, 404, 'This invitation has expired, been revoked or already been used.');
+        // Expired, withdrawn, used and made-up links look the same, so a link never reveals whether an invitation existed.
+        abort_unless($invitation, response()->view('invitations.invalid', [], 404));
 
         return $invitation;
     }

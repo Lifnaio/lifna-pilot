@@ -71,6 +71,7 @@ use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 use Laravel\Cashier\Http\Controllers\WebhookController as StripeWebhookController;
 use Laravel\Cashier\Http\Middleware\VerifyWebhookSignature;
+use Laravel\Fortify\Features;
 
 Route::get('/', HomeController::class)->name('home');
 Route::view('/privacy', 'privacy')->name('privacy');
@@ -102,6 +103,11 @@ Route::middleware('throttle:30,1')->group(function () {
     Route::post('/invitations/{token}/accept', [AcceptInvitationController::class, 'accept'])->middleware('auth')->name('invitations.accept');
     Route::post('/invitations/{token}/register', [AcceptInvitationController::class, 'register'])->middleware('guest')->name('invitations.register');
 });
+
+// With sign-ups off, /register explains that instead of a bare 404, so a link from an old email or the marketing site still lands somewhere.
+if (! Features::enabled(Features::registration())) {
+    Route::view('/register', 'auth.registration-closed')->middleware('guest')->name('register.closed');
+}
 
 Route::middleware(['guest', 'throttle:10,1'])->group(function () {
     Route::post('/login/github', [GitHubSignInController::class, 'start'])->name('login.github');

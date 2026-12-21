@@ -69,6 +69,6 @@ Add `pilot.lifna.io` under Domains with wildcard off, then add the DNS record Cl
 
 ## First user
 
-With `PILOT_REGISTRATION=true`, open `https://pilot.lifna.io/register` and create your account. Then set `PILOT_REGISTRATION=false` and redeploy. Further users can be created from a shell with `php artisan pilot:create-user email@example.com` (it prompts for the password, so it needs an interactive terminal).
+With `PILOT_REGISTRATION=true`, open `https://pilot.lifna.io/register` and create your account. Then set `PILOT_REGISTRATION=false` and redeploy; **/register** then shows a "Sign-ups are closed" page asking people to get an invitation. Further users can be created from a shell with `php artisan pilot:create-user email@example.com` (it prompts for the password, so it needs an interactive terminal).
 
 To see every team, run `php artisan pilot:super-admin you@example.com` from Cloud's Commands tab, then open **Super admin** in the sidebar (it asks for your password again). `--revoke` takes it away. Nothing in the web app can grant it.

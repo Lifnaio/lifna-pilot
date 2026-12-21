@@ -48,7 +48,7 @@
         ['title' => 'Workflow library and builder', 'text' => 'Start from a template, set approvals, UAT timing and CI retry limits, and publish versions.', 'status' => 'development'],
         ['title' => 'Ticket updates as suggestions', 'text' => 'Pilot suggests Jira status changes; you accept, change or decline them.', 'status' => 'development'],
         ['title' => 'Security update workflow', 'text' => 'Scheduled scan of GitHub Dependabot alerts: one task per vulnerability and repository. Merging stays with people.', 'status' => 'development'],
-        ['title' => 'Self-hosting', 'text' => 'Install Pilot on your own servers with no usage limits. Early access once the install guide is verified.', 'status' => 'development'],
+        ['title' => 'Self-hosting', 'text' => 'Run Pilot on your own servers with no usage limits. Ready for evaluation from source; the production install guide is in development.', 'status' => 'development'],
         ['title' => 'Isolated test runs', 'text' => 'Run your tests in a sandbox before the pull request.', 'status' => 'planned'],
         ['title' => 'UAT sign-off in Pilot', 'text' => 'Record sign-off against the latest commit, optionally required before merge.', 'status' => 'planned'],
         ['title' => 'More AI providers and local models', 'text' => 'Today Pilot uses Anthropic models with your own key.', 'status' => 'planned'],
@@ -63,7 +63,7 @@
 
     $hosting = [
         ['cells' => ['Managed by Lifna', 'We run Pilot. Sign up and connect GitHub or GitLab; bring your own AI provider key.', $billing ? 'Starter free' : '—'], 'status' => 'available'],
-        ['cells' => ['Self-hosted by you', 'The same Apache-2.0 code on your infrastructure, with no usage limits', 'free'], 'status' => 'development'],
+        ['cells' => ['Self-hosted by you', 'The same Apache-2.0 code on your infrastructure, with no usage limits. Evaluation from source today; production install guide in development', 'free'], 'status' => 'development'],
         ['cells' => ['On your laptop', 'DDEV setup for trying and contributing', 'free'], 'status' => 'available'],
     ];
 
@@ -72,7 +72,7 @@
         ['Will Pilot merge or deploy anything on its own?', 'No. It opens draft pull requests. Merging and deploying stay with your team.'],
         ['Which AI models does it use?', 'Anthropic models, with your organisation’s own API key. More providers and local models are planned.'],
         ['Does Pilot run my tests?', 'Today it reads the results from your CI. Running tests in an isolated sandbox is planned.'],
-        ['Can I run it myself?', 'Yes. Self-hosting is part of Pilot, not a paid extra, and has no usage limits. The code is Apache-2.0 on GitHub; the install guide is in development and becomes early access once it is verified.'],
+        ['Can I run it myself?', 'Yes. Self-hosting is part of Pilot, not a paid extra, and has no usage limits. The code is Apache-2.0 on GitHub; you can run it from source today to evaluate it, and the production install guide, signed releases and updates are in development.'],
     ];
 @endphp
 <x-marketing.layout
@@ -95,7 +95,7 @@
         eyebrow="Open source · Apache-2.0 · Any language"
         title="From ticket to reviewed pull request, with your team deciding each step."
         lead="Pilot reads a ticket and the code it touches, writes a plan for a person to approve, then opens a draft pull request and works through your CI until it passes. It never merges on its own."
-        :note="$billing ? 'Starter is free for '.$starter['paid_seats'].' people and '.$starter['tasks_per_month'].' tasks a month. No card needed.' : 'Open source under the Apache-2.0 licence.'"
+        :note="$billing ? 'Starter is free for '.$starter['active_repositories'].' active repositories, '.$starter['paid_seats'].' people and '.$starter['tasks_per_month'].' tasks a month. No card needed.' : 'Open source under the Apache-2.0 licence.'"
     >
         <x-slot:actions>
             <x-lifna::button size="lg" :href="$startUrl">{{ $startLabel }}</x-lifna::button>

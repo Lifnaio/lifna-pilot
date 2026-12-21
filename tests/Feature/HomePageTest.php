@@ -74,6 +74,14 @@ test('the pricing page names no hard-coded host and links Self-host to the landi
         ->assertSee('href="'.route('home').'#self-host"', false);
 });
 
+// Chris, 21 Dec 2026: say plainly how ready self-hosting is.
+test('the marketing pages say self-hosting is for evaluation until the install guide is ready', function () {
+    config(['pilot.billing.enabled' => true]);
+
+    $this->get('/')->assertOk()->assertSee('production install guide is in development');
+    $this->get('/pricing')->assertOk()->assertSee('we do not yet recommend self-hosting for production');
+});
+
 test('signed-in people go straight to their dashboard', function () {
     $this->actingAs(User::factory()->create())->get('/')->assertRedirect(route('dashboard'));
 });
@@ -84,17 +92,21 @@ test('the landing page links to pricing when billing is on', function () {
     $this->get('/')
         ->assertOk()
         ->assertSee('href="'.route('pricing').'"', false)
-        ->assertSee('Starter is free for 3 people and 25 tasks a month.');
+        ->assertSee('Starter is free for 3 active repositories, 3 people and 25 tasks a month.');
 });
 
 test('the pricing page shows the plans from the billing config', function () {
-    config(['pilot.billing.enabled' => true, 'pilot.billing.seat_price.monthly' => 18, 'pilot.billing.starter.tasks_per_month' => 40]);
+    config(['pilot.billing.enabled' => true, 'pilot.billing.seat_price.monthly' => 18, 'pilot.billing.starter.tasks_per_month' => 40, 'pilot.billing.starter.active_repositories' => 4]);
 
     $this->get('/pricing')
         ->assertOk()
         ->assertSee('Free')
         ->assertSee('£18')
         ->assertSee('40 new tasks a month')
+        ->assertSee('4 active repositories')
+        ->assertSee('Workflow builder and automated security updates')
+        ->assertSee('Unlimited active repositories and tasks')
+        ->assertDontSee('repository group')
         ->assertSee('Reviewers and viewers are free')
         ->assertSee(route('register', ['account' => 'team']), false);
 });

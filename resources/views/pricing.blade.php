@@ -12,27 +12,30 @@
     // Plans and limits come from config/pilot.php, the same values the app enforces.
     $tiers = [
         ['name' => 'Starter', 'price' => 'Free', 'per' => 'managed by Lifna', 'list' => [
-            $starter['projects'].' repository '.\Illuminate\Support\Str::plural('group', $starter['projects']),
+            $starter['active_repositories'].' active '.\Illuminate\Support\Str::plural('repository', $starter['active_repositories']),
             'Up to '.$starter['paid_seats'].' owners, admins or developers',
             $starter['tasks_per_month'].' new tasks a month',
-            'Bring your own AI provider key',
+            'Reviewers and viewers are free',
+            'Workflow builder and automated security updates',
         ], 'cta' => [$canRegister ? 'Start free' : 'Sign in', $start]],
         ['name' => 'Team', 'price' => $money($seatPrice['monthly']), 'per' => 'a seat a month, or '.$money($seatPrice['yearly']).' a seat a month paid yearly', 'featured' => true, 'list' => [
-            'Unlimited repositories and tasks',
+            'Unlimited active repositories and tasks',
             'Owners, admins and developers are seats',
             'Reviewers and viewers are free, so clients can approve plans at no cost',
-            'Team roles and an audit trail of every decision',
+            'Everything in Starter',
         ], 'cta' => [$canRegister ? 'Start a team' : 'Sign in', $team]],
         ['name' => 'Self-hosted', 'price' => 'Free', 'per' => 'Apache-2.0, run by you', 'list' => [
-            'No plans and no artificial limits',
+            'Free and open source, with no artificial limits',
             'Your servers and your AI keys',
-            'In development; early access once the install guide is verified',
+            'Ready today for evaluation from source. A production install guide, signed releases and updates are in development',
         ], 'cta' => ['Read the code', 'https://github.com/Lifnaio/lifna-pilot']],
     ];
     $faq = [
-        ['Who needs a seat?', 'Owners, admins and developers. Reviewers and viewers are free.'],
+        ['Who needs a seat?', 'Owners, admins and developers. Reviewers and viewers are free on every plan.'],
+        ['What is an active repository?', 'A repository connected to your team in Pilot, as listed under Repositories, whatever state its tasks are in. Removing one from Pilot frees its place; the repository on GitHub or GitLab is untouched and its finished tasks stay readable.'],
         ['What does AI cost?', 'You pay Anthropic directly with your own key, at their prices. Pilot shows what each task cost and adds no mark-up.'],
         ['Is self-hosted Pilot limited?', 'No. Plans and limits only apply to Pilot managed by Lifna.'],
+        ['Can I install it in production today?', 'You can run it from source now to evaluate it. The production install guide, signed releases and an update process are still in development, so we do not yet recommend self-hosting for production.'],
         ['Are prices in pounds?', 'Yes, plus VAT where it applies. Teams start on Starter and can upgrade at any time.'],
     ];
 @endphp

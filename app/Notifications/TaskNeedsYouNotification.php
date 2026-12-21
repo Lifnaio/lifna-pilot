@@ -28,6 +28,6 @@ class TaskNeedsYouNotification extends Notification
             ->line("**{$this->reason}** on \"{$this->task->title}\" in {$this->task->project->name}.")
             ->line('Pilot is waiting for you before it carries on.')
             ->action('Open the task', $this->url())
-            ->line('You get these emails for tasks you picked up or were added to. You can turn them off on your [account page]('.route('settings.account').').');
+            ->line('You get these emails for tasks you picked up or were added to. You can choose which emails you get in your [settings]('.route('settings.account').').');
     }
 }

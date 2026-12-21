@@ -98,6 +98,11 @@ class TaskCollaborators
     /** Sharing or a note has happened either way, so a mail outage mustn't undo it or show an error. */
     public function email(Task $task, User $actor, User $person, ?string $note, bool $added): void
     {
+        // Being added or mentioned is someone asking for a look, so it follows the review requests switch.
+        if (! $person->email_review_requests) {
+            return;
+        }
+
         try {
             // Someone who can't see every repository the task works on is told who invited them and nothing more.
             if (! $this->access->canSeeTask($person, $task)) {

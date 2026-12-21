@@ -40,7 +40,7 @@ class TaskTestingController extends Controller
 
         return redirect()->to(route('projects.tasks.show', [$project, $task]).'#testing')->with('status', trim(($tester->is($request->user())
             ? 'Over to you: test it on the preview, then record the result here.'
-            : "{$tester->name} has been asked to test it.".($request->boolean('email', true) ? ' They\'ve been emailed.' : ' They\'ll see it under Needs you.'))
+            : "{$tester->name} has been asked to test it.".($request->boolean('email', true) && $tester->email_testing_requests ? ' They\'ve been emailed.' : ' They\'ll see it under Needs you.'))
             .($moveToUat ? ' The ticket is on its way to UAT: the Jira updates line shows how it went.' : '')));
     }
 

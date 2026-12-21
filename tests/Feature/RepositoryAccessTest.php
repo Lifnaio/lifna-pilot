@@ -630,6 +630,21 @@ function testingTeam(): array
     return [$alex, $sam, $riley, $project, $task->fresh(), $shop, $payments];
 }
 
+test('a reviewer or tester who turned those emails off is asked in Pilot without an email', function () {
+    [$alex, $sam, , $organisation, $project, $shop] = accessTeam();
+    $organisation->members()->updateExistingPivot($sam->id, ['approves_plans' => true]);
+    $sam->update(['email_review_requests' => false]);
+    Notification::fake();
+    $task = accessTask($project, $shop, $alex, 'Fix the basket');
+    $plan = $task->plans()->create(['version' => 1, 'body' => 'Summary.', 'status' => 'proposed', 'task_message_id' => $task->messages()->create(['role' => 'assistant', 'status' => 'complete', 'body' => 'Here is a plan.'])->id]);
+
+    $this->actingAs($alex)->post(route('projects.tasks.plans.reviewer', [$project, $task, $plan]), ['reviewer_id' => $sam->id])
+        ->assertSessionHas('status', 'Sam Dev has been asked to review plan v1. They\'ll see it under Needs you.');
+
+    expect($task->fresh()->plan_reviewer_id)->toBe($sam->id);
+    Notification::assertNothingSent();
+});
+
 function attentionFor(User $user, Task $task): array
 {
     return app(TaskAttention::class)->forUser($user, collect([$task->fresh()]))->first();

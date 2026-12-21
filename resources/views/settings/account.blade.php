@@ -28,19 +28,8 @@
             </form>
         </x-lifna::card>
 
-        <x-lifna::card :level="2" title="Emails" subtitle="Pilot can tell you when a task you picked up or were added to is waiting on you." data-email-settings>
-            <form method="POST" action="{{ route('settings.account.emails') }}" class="space-y-4">
-                @csrf
-                @method('PUT')
-                <label class="flex items-start gap-3 text-sm">
-                    <input type="checkbox" name="email_when_needed" value="1" @checked($user->email_when_needed) class="mt-0.5 rounded border-line-control text-accent-fg focus:ring-accent">
-                    <span>
-                        <span class="font-medium text-fg">Email me when a task needs me</span>
-                        <span class="block text-fg-muted">When the agent has questions, a plan or Jira comment is ready to approve, or a step fails. Pilot waits {{ \App\Services\Tasks\AttentionEmails::DELAY_MINUTES }} minutes first, so nothing is sent if you've already dealt with it, and emails once for each.</span>
-                    </span>
-                </label>
-                <x-lifna::button variant="secondary" icon="lucide:check">Save email settings</x-lifna::button>
-            </form>
+        <x-lifna::card :level="2" title="Emails" subtitle="Choose what Pilot emails you about.">
+            @include('settings.partials.email-preferences')
         </x-lifna::card>
 
         <x-lifna::card :level="2" title="Password" subtitle="Changing your password signs you out of Pilot in every other browser.">

@@ -14,12 +14,18 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\DB;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 
-#[Fillable(['name', 'email', 'password', 'github_username', 'email_when_needed'])]
+#[Fillable(['name', 'email', 'password', 'github_username', 'email_when_needed', 'email_review_requests', 'email_testing_requests', 'email_failures'])]
 #[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, TwoFactorAuthenticatable;
+
+    /**
+     * The email switches on the Notifications settings page: tasks that need me, review requests (and
+     * being added or mentioned), testing requests, and failures on tasks I picked up.
+     */
+    public const EMAIL_PREFERENCES = ['email_when_needed', 'email_review_requests', 'email_testing_requests', 'email_failures'];
 
     protected static function booted(): void
     {
@@ -33,7 +39,7 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /** @var array<string, mixed> */
-    protected $attributes = ['email_when_needed' => true];
+    protected $attributes = ['email_when_needed' => true, 'email_review_requests' => true, 'email_testing_requests' => true, 'email_failures' => true];
 
     /**
      * Get the attributes that should be cast.
@@ -51,6 +57,9 @@ class User extends Authenticatable implements MustVerifyEmail
             'super_admin_at' => 'datetime',
             'last_seen_at' => 'datetime',
             'email_when_needed' => 'boolean',
+            'email_review_requests' => 'boolean',
+            'email_testing_requests' => 'boolean',
+            'email_failures' => 'boolean',
             'blocked_at' => 'datetime',
             'erased_at' => 'datetime',
             'dashboard_layout' => 'array',

@@ -111,7 +111,7 @@ class TaskTesting
             return $run;
         });
 
-        if ($email && ! $tester->is($actor)) {
+        if ($email && $tester->email_testing_requests && ! $tester->is($actor)) {
             try {
                 $tester->notify(new TestingRequestedNotification($task, $actor));
             } catch (Throwable $e) {

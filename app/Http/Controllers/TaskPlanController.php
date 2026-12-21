@@ -65,7 +65,7 @@ class TaskPlanController extends Controller
         }
 
         return redirect()->to(route('projects.tasks.show', [$project, $task]).'#plan-v'.$plan->version)
-            ->with('status', "{$reviewer->name} has been asked to review plan v{$plan->version}. They've been emailed.");
+            ->with('status', "{$reviewer->name} has been asked to review plan v{$plan->version}.".($reviewer->email_review_requests ? ' They\'ve been emailed.' : ' They\'ll see it under Needs you.'));
     }
 
     private function authorizePlan(Project $project, Task $task, TaskPlan $plan): void

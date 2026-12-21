@@ -33,7 +33,7 @@
                         <fieldset class="space-y-2">
                             <legend class="sr-only">Jira site</legend>
                             @foreach ($sites as $site)
-                                <label class="flex items-center gap-3 rounded-control border border-line px-4 py-3 text-sm has-[:checked]:border-accent-line has-[:checked]:bg-accent-soft">
+                                <label class="flex items-center gap-3 rounded-control border border-line px-4 py-3 text-sm has-[:checked]:border-fg">
                                     <input type="radio" name="cloud_id" value="{{ $site['id'] }}" required class="text-accent-fg focus:ring-accent">
                                     <span class="min-w-0"><span class="block font-medium text-fg">{{ $site['name'] }}</span><span class="block truncate text-fg-muted">{{ $site['url'] }}</span></span>
                                 </label>

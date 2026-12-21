@@ -29,8 +29,8 @@
             <fieldset>
                 <legend class="mb-1 block text-sm font-medium text-fg-muted">Open pull requests as</legend>
                 <div class="flex flex-wrap gap-4 text-sm text-fg-muted">
-                    <label class="inline-flex items-center gap-2"><input type="radio" name="open_as_draft" value="1" @checked((string) old('open_as_draft', (int) $repository->open_as_draft) === '1') class="text-accent-fg focus:ring-accent"> Draft</label>
-                    <label class="inline-flex items-center gap-2"><input type="radio" name="open_as_draft" value="0" @checked((string) old('open_as_draft', (int) $repository->open_as_draft) === '0') class="text-accent-fg focus:ring-accent"> Ready for review</label>
+                    <x-lifna::radio name="open_as_draft" value="1" :checked="(string) old('open_as_draft', (int) $repository->open_as_draft) === '1'" label="Draft" />
+                    <x-lifna::radio name="open_as_draft" value="0" :checked="(string) old('open_as_draft', (int) $repository->open_as_draft) === '0'" label="Ready for review" />
                 </div>
                 <p class="mt-1 text-xs text-fg-muted">Either way, Pilot never merges. A person reviews and merges in GitHub.</p>
             </fieldset>

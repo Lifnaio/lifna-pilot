@@ -97,7 +97,11 @@ test('the sidebar narrows to one repository, remembers it, and never offers anot
         ->assertSee('data-task-repository', false)->assertSee('acme/docs')->assertDontSee('rival/secret');
     expect($tasks($page->getContent()))->toContain('Fix VAT rounding')->toContain('Write the guide');
 
-    expect($tasks($this->get(route('dashboard', ['repo' => $docs->id]))->getContent()))->toContain('Write the guide')->not->toContain('Fix VAT rounding');
+    $page->assertDontSee('data-repository-filtered', false)->assertSee('aria-label="Repository: every repository"', false);
+
+    $narrowed = $this->get(route('dashboard', ['repo' => $docs->id]))
+        ->assertSee('data-repository-filtered', false)->assertSee('aria-label="Repository: acme/docs"', false);
+    expect($tasks($narrowed->getContent()))->toContain('Write the guide')->not->toContain('Fix VAT rounding');
     // It stays chosen between pages, and the bell still counts everything that needs me.
     expect($tasks($this->get(route('repositories.index'))->getContent()))->not->toContain('Fix VAT rounding');
 

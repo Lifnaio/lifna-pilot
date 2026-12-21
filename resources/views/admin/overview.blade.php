@@ -1,6 +1,5 @@
-<x-layouts.app title="Super admin">
-    <x-lifna::page-header title="Super admin" subtitle="Everything on this Pilot installation" icon="lucide:shield-check" />
-    @include('admin.partials.tabs', ['current' => 'overview'])
+<x-layouts.app title="Super admin" admin="overview">
+    <x-lifna::page-header title="Overview" subtitle="Everything on this Pilot installation" />
 
     @php($money = fn (float $v) => \App\Services\Reports\AiCurrency::format($v))
 
@@ -19,7 +18,6 @@
         @endforeach
     </div>
 
-    @include('admin.partials.income', ['income' => $summary['income']])
 
     @php($activity = $summary['activity'])
     <x-lifna::chart-panel class="mb-6" title="Last 30 days" icon="lucide:activity" :columns="3">

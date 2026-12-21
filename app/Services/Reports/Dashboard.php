@@ -7,6 +7,7 @@ use App\Models\Project;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\User;
+use App\Models\Workflow;
 use App\Services\Tasks\TaskAttention;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -77,6 +78,8 @@ class Dashboard
             'pickUp' => $pickUp,
             // A brand-new team sees only the setup list; a team already using Pilot keeps its tasks in view.
             'firstRun' => ! Task::query()->whereIn('project_id', $projectIds)->exists(),
+            // Someone who can't change integrations is told whether Pilot is ready, instead of being shown steps they can't do.
+            'ready' => $organisation->aiCredentials()->exists() && $projects->isNotEmpty() && Project::whereIn('id', $projectIds)->whereHas('repositories')->exists(),
         ];
     }
 
@@ -105,22 +108,41 @@ class Dashboard
     }
 
     /**
-     * First-run steps, in order. Each opens the page that already does it, so there is no separate wizard.
+     * First-run steps, in order: five that Pilot needs before it can plan a first task, then optional ones listed
+     * apart. Each opens the page that already does it, so there is no separate wizard, and because every step is
+     * read from what the team has actually set up, leaving and coming back resumes where it stopped.
      *
-     * @return list<array{label: string, description: string, done: bool, url: string, action: string, optional: bool}>
+     * @return list<array{key: string, label: string, description: string, done: bool, url: string, action: string, optional: bool, form?: string}>
      */
     private function setup(Organisation $organisation, Collection $projects): array
     {
-        $repositories = $projects->isNotEmpty() && Project::whereIn('id', $projects->pluck('id'))->whereHas('repositories')->exists();
+        $projectIds = $projects->pluck('id');
+        $repositories = $projectIds->isNotEmpty() && Project::whereIn('id', $projectIds)->whereHas('repositories')->exists();
+        $git = $organisation->githubInstallations()->exists() || $organisation->gitlabConnections()->exists();
+        $key = $organisation->aiCredentials()->exists();
         $steps = [
-            ['label' => 'Connect GitHub or GitLab', 'description' => 'Pilot works on the repositories your Git provider lets it reach.', 'done' => $organisation->githubInstallations()->exists() || $organisation->gitlabConnections()->exists(), 'url' => route('repositories.add'), 'action' => 'Connect', 'optional' => false],
-            ['label' => 'Add a repository', 'description' => 'Choose the first repository Pilot should work on.', 'done' => $repositories, 'url' => route('repositories.add'), 'action' => 'Add a repository', 'optional' => false],
-            ['label' => 'Add an AI provider key', 'description' => 'Pilot uses your own key to plan and write changes. It is stored encrypted and never shown again.', 'done' => $organisation->aiCredentials()->exists(), 'url' => route('settings.ai'), 'action' => 'Add a key', 'optional' => false],
-            ['label' => 'Connect Jira', 'description' => 'Optional. Lets Pilot pick up tickets and suggest updates to them.', 'done' => $organisation->hasJiraSite(), 'url' => route('settings.jira'), 'action' => 'Connect Jira', 'optional' => true],
-            ['label' => 'Invite your team', 'description' => 'Optional. People see tasks only on repositories they can access.', 'done' => $organisation->members()->count() > 1 || $organisation->invitations()->pending()->exists(), 'url' => route('members.index'), 'action' => 'Invite people', 'optional' => true],
+            ['key' => 'git', 'label' => 'Connect GitHub or GitLab', 'description' => 'Pilot works on the repositories your Git provider lets it reach.', 'done' => $git, 'url' => route('repositories.add'), 'action' => 'Connect GitHub', 'optional' => false],
+            ['key' => 'repository', 'label' => 'Add a repository', 'description' => 'Choose the first repository Pilot should work on.', 'done' => $repositories, 'url' => route('repositories.add'), 'action' => 'Add a repository', 'optional' => false],
+            ['key' => 'ai', 'label' => 'Add an AI provider key', 'description' => 'Pilot uses your own key to plan and write changes. It is stored encrypted and never shown again.', 'done' => $key, 'url' => route('settings.ai'), 'action' => 'Add a key', 'optional' => false],
+            ['key' => 'workflow', 'label' => 'Choose a workflow', 'description' => 'How tasks run: plan approvals, testing, and how often Pilot may fix failing checks. The '.Workflow::DEFAULT_NAME.' workflow suits most teams.', 'done' => $this->workflowChosen($organisation), 'url' => route('settings.workflows'), 'action' => 'Review workflows', 'optional' => false, 'form' => route('onboarding.workflow')],
+            ['key' => 'task', 'label' => 'Start your first task', 'description' => 'From a Jira ticket, a GitHub issue or your own words. Pilot plans first and waits for your approval before it writes anything.', 'done' => Task::query()->whereIn('project_id', $projectIds)->exists(), 'url' => route('tasks.create'), 'action' => 'New task', 'optional' => false],
+            ['key' => 'jira', 'label' => 'Connect Jira', 'description' => 'Lets Pilot pick up tickets and suggest updates to them.', 'done' => $organisation->hasJiraSite(), 'url' => route('settings.jira'), 'action' => 'Connect Jira', 'optional' => true],
         ];
+
+        // A personal workspace has no one to invite.
+        if (! $organisation->personal) {
+            $steps[] = ['key' => 'invite', 'label' => 'Invite your team', 'description' => 'People see tasks only on repositories they can access.', 'done' => $organisation->members()->count() > 1 || $organisation->invitations()->pending()->exists(), 'url' => route('members.index'), 'action' => 'Invite people', 'optional' => true];
+        }
 
         // Once the required steps are done, the list gets out of the way.
         return collect($steps)->reject->optional->every('done') ? [] : $steps;
+    }
+
+    /** Keeping the default counts, and so does any sign the team has already shaped its workflows. */
+    private function workflowChosen(Organisation $organisation): bool
+    {
+        return $organisation->workflow_chosen_at !== null
+            || $organisation->workflows()->where('is_default', false)->exists()
+            || $organisation->workflows()->where('is_default', true)->withCount('versions')->get()->contains(fn (Workflow $workflow) => $workflow->versions_count > 1);
     }
 }

@@ -3,8 +3,6 @@
     $lanes = \App\Services\Workflows\WorkflowSteps::lanes($settings);
     $problems = $settings->problems();
     $bag = $errors->getBag('workflow'.$workflow->id);
-    $check = 'mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0';
-    $radio = 'h-4 w-4 border-line-control bg-surface text-accent-fg focus:ring-accent';
 @endphp
 <x-layouts.app :title="$workflow->name.' workflow'" width="max-w-6xl" settings="workflows">
     <x-lifna::page-header :title="$workflow->name" icon="lucide:workflow"
@@ -148,11 +146,8 @@
                     </x-lifna::card>
 
                     <x-lifna::card :level="2" id="step-plan" title="Plan" subtitle="Pilot reads the code, asks what it needs to and writes a plan with test steps." data-step-panel="plan">
-                        <label class="flex items-start gap-2 text-sm text-fg">
-                            <input type="hidden" name="live_site" value="0">
-                            <input type="checkbox" name="live_site" value="1" @checked($settings->liveSite) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0" data-step-input>
-                            <span>Read the live site's errors and logs while planning, where a repository is linked to its hosting</span>
-                        </label>
+                        <input type="hidden" name="live_site" value="0">
+                        <x-lifna::checkbox name="live_site" value="1" :checked="$settings->liveSite"  data-step-input label="Read the live site's errors and logs while planning, where a repository is linked to its hosting" />
                     </x-lifna::card>
 
                     <x-lifna::card :level="2" id="step-review" title="Plan review" subtitle="A person always approves the plan before any code is written. This step can't be removed." data-step-panel="review">
@@ -166,37 +161,25 @@
                     </x-lifna::card>
 
                     <x-lifna::card :level="2" id="step-build" title="Build" subtitle="Pilot writes the approved change on a branch and opens a pull request." data-step-panel="build">
-                        <label class="flex items-start gap-2 text-sm text-fg">
-                            <input type="hidden" name="build" value="0">
-                            <input type="checkbox" name="build" value="1" @checked($settings->build) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0" data-step-input>
-                            <span>Write the change and open a pull request</span>
-                        </label>
-                        <p class="mt-1.5 pl-6 text-xs text-fg-muted">Turned off, this is an investigation-only workflow: the approved plan is the outcome and no code is written.</p>
+                        <input type="hidden" name="build" value="0">
+                        <x-lifna::checkbox name="build" value="1" :checked="$settings->build"  data-step-input label="Write the change and open a pull request" />
+                        <p class="mt-1.5 pl-[1.625rem] text-xs text-fg-muted">Turned off, this is an investigation-only workflow: the approved plan is the outcome and no code is written.</p>
                     </x-lifna::card>
 
                     <x-lifna::card :level="2" id="step-followups" title="Pull request follow-ups" subtitle="What Pilot may do while its pull request is open." data-step-panel="followups">
-                        <div class="space-y-3 text-sm text-fg">
-                            <label class="flex items-start gap-2">
-                                <input type="hidden" name="answer_reviews" value="0">
-                                <input type="checkbox" name="answer_reviews" value="1" @checked($settings->answerReviews) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0" data-step-input>
-                                <span>Answer reviews and comments from people with write access. Any change it suggests is a new plan that needs approval.</span>
-                            </label>
-                            <label class="flex items-start gap-2">
-                                <input type="hidden" name="fix_failed_checks" value="0">
-                                <input type="checkbox" name="fix_failed_checks" value="1" @checked($settings->fixFailedChecks) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0" data-step-input>
-                                <span>Fix failed checks on its own, without waiting for approval.</span>
-                            </label>
-                            <div class="flex flex-wrap items-center gap-2 pl-6 text-fg-muted">
+                        <div class="space-y-1 text-sm text-fg">
+                            <input type="hidden" name="answer_reviews" value="0">
+                            <x-lifna::checkbox name="answer_reviews" value="1" :checked="$settings->answerReviews"  data-step-input label="Answer reviews and comments from people with write access. Any change it suggests is a new plan that needs approval." />
+                            <input type="hidden" name="fix_failed_checks" value="0">
+                            <x-lifna::checkbox name="fix_failed_checks" value="1" :checked="$settings->fixFailedChecks"  data-step-input label="Fix failed checks on its own, without waiting for approval." />
+                            <div class="flex flex-wrap items-center gap-2 pl-[1.625rem] text-fg-muted">
                                 <label for="check-fix-limit">Stop and ask after</label>
                                 <input type="number" id="check-fix-limit" name="check_fix_limit" min="1" max="{{ WorkflowSettings::MAX_CHECK_FIX_LIMIT }}" value="{{ old('check_fix_limit', $settings->checkFixLimit) }}" data-step-input
                                     class="w-16 rounded-control border-line-control bg-surface py-1 text-sm text-fg shadow-surface focus:border-accent focus:ring-accent">
                                 <span>automatic attempts. Pilot then explains what it tried and waits for you.</span>
                             </div>
-                            <label class="flex items-start gap-2">
-                                <input type="hidden" name="resolve_conflicts" value="0">
-                                <input type="checkbox" name="resolve_conflicts" value="1" @checked($settings->resolveConflicts) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0" data-step-input>
-                                <span>Resolve merge conflicts on its own, once per commit. Turned off, people can still ask it to from the task.</span>
-                            </label>
+                            <input type="hidden" name="resolve_conflicts" value="0">
+                            <x-lifna::checkbox name="resolve_conflicts" value="1" :checked="$settings->resolveConflicts"  data-step-input label="Resolve merge conflicts on its own, once per commit. Turned off, people can still ask it to from the task." />
                         </div>
                         <p class="mt-3 text-xs text-fg-muted">Turned off, Pilot still shows the activity in the task, and you can ask for a follow-up in the chat.</p>
                     </x-lifna::card>
@@ -206,19 +189,16 @@
                     </x-lifna::card>
 
                     <x-lifna::card :level="2" id="step-uat" title="UAT" subtitle="Someone tests the change and signs it off." data-step-panel="uat">
-                        <label class="flex items-start gap-2 text-sm text-fg">
-                            <input type="hidden" name="uat" value="0">
-                            <input type="checkbox" name="uat" value="1" @checked($settings->uat) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0" data-step-input>
-                            <span>Someone tests the change before it's done</span>
-                        </label>
-                        <fieldset class="mt-3 pl-6">
+                        <input type="hidden" name="uat" value="0">
+                        <x-lifna::checkbox name="uat" value="1" :checked="$settings->uat"  data-step-input label="Someone tests the change before it's done" />
+                        <fieldset class="mt-3 pl-[1.625rem]">
                             <legend class="text-xs font-medium text-fg-muted">Where it sits</legend>
-                            <div class="mt-1.5 space-y-2 text-sm text-fg">
-                                <label class="flex items-center gap-2"><input type="radio" name="uat_before_merge" value="1" @checked($settings->uatBeforeMerge) class="{{ $radio }}" data-step-input> Before the pull request is merged</label>
-                                <label class="flex items-center gap-2"><input type="radio" name="uat_before_merge" value="0" @checked(! $settings->uatBeforeMerge) class="{{ $radio }}" data-step-input> After it's merged</label>
+                            <div class="mt-1 space-y-0.5">
+                                <x-lifna::radio name="uat_before_merge" value="1" :checked="$settings->uatBeforeMerge" data-step-input label="Before the pull request is merged" />
+                                <x-lifna::radio name="uat_before_merge" value="0" :checked="! $settings->uatBeforeMerge" data-step-input label="After it's merged" />
                             </div>
                         </fieldset>
-                        <p class="mt-2 pl-6 text-xs text-fg-muted">Most teams test a preview of the pull request first. Choose after if UAT happens on a shared test site once changes are merged.</p>
+                        <p class="mt-2 pl-[1.625rem] text-xs text-fg-muted">Most teams test a preview of the pull request first. Choose after if UAT happens on a shared test site once changes are merged.</p>
                     </x-lifna::card>
 
                     <x-lifna::card :level="2" id="step-merge" title="Merge" subtitle="People merge in GitHub or GitLab. Pilot never merges or deploys, and no setting changes that." data-step-panel="merge">
@@ -226,11 +206,9 @@
                     </x-lifna::card>
 
                     <x-lifna::card :level="2" id="step-tickets" title="Ticket updates" subtitle="What happens to the task's Jira ticket as the task moves on. Pilot's own states never depend on the ticket." data-step-panel="tickets">
-                        <div class="space-y-2 text-sm text-fg">
-                            <label class="flex items-start gap-2"><input type="radio" name="ticket_updates" value="suggest" @checked($settings->ticketUpdates === 'suggest') class="{{ $radio }} mt-0.5" data-step-input>
-                                <span>Suggest each update<span class="block text-xs text-fg-muted">A person accepts, changes or declines every status move and comment.</span></span></label>
-                            <label class="flex items-start gap-2"><input type="radio" name="ticket_updates" value="automatic" @checked($settings->ticketUpdates === 'automatic') class="{{ $radio }} mt-0.5" data-step-input>
-                                <span>Send updates automatically<span class="block text-xs text-fg-muted">Uses the moves and comments chosen for each Jira project in the repository defaults.</span></span></label>
+                        <div class="space-y-0.5">
+                            <x-lifna::radio id="ticket-updates-suggest" name="ticket_updates" value="suggest" :checked="$settings->ticketUpdates === 'suggest'" data-step-input label="Suggest each update" description="A person accepts, changes or declines every status move and comment." />
+                            <x-lifna::radio id="ticket-updates-automatic" name="ticket_updates" value="automatic" :checked="$settings->ticketUpdates === 'automatic'" data-step-input label="Send updates automatically" description="Uses the moves and comments chosen for each Jira project in the repository defaults." />
                         </div>
                     </x-lifna::card>
                 </fieldset>

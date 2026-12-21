@@ -46,6 +46,16 @@ class PlatformController extends Controller
         ]);
     }
 
+    public function usage(PlatformOverview $platform): View
+    {
+        return view('admin.usage', ['usage' => $platform->usage()]);
+    }
+
+    public function billing(PlatformOverview $platform, Billing $billing): View
+    {
+        return view('admin.billing', [...$platform->billing(), 'billingOn' => $billing->enabled()]);
+    }
+
     public function users(Request $request, PlatformOverview $platform): View
     {
         $search = $request->string('search')->trim()->limit(100, '')->toString();

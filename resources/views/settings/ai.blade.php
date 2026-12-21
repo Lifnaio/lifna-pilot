@@ -38,7 +38,7 @@
                     <fieldset class="space-y-2">
                         <legend class="sr-only">Chat model</legend>
                         @foreach (config('pilot.ai.chat_models') as $value => $label)
-                            <label class="flex cursor-pointer items-center gap-3 rounded-control border border-line px-4 py-3 text-sm hover:border-line-strong has-[:checked]:border-accent-line has-[:checked]:bg-accent-soft">
+                            <label class="flex cursor-pointer items-center gap-3 rounded-control border border-line px-4 py-3 text-sm hover:border-line-strong has-[:checked]:border-fg">
                                 <input type="radio" name="chat_model" value="{{ $value }}" @checked($anthropic->chatModel() === $value) class="text-accent-fg focus:ring-accent">
                                 <span class="text-fg">{{ $label }}</span>
                             </label>
@@ -58,7 +58,7 @@
                 <fieldset class="space-y-2">
                     <legend class="sr-only">Plan detail</legend>
                     @foreach (\App\Enums\PlanDetail::cases() as $detail)
-                        <label class="flex cursor-pointer items-start gap-3 rounded-control border border-line px-4 py-3 text-sm hover:border-line-strong has-[:checked]:border-accent-line has-[:checked]:bg-accent-soft">
+                        <label class="flex cursor-pointer items-start gap-3 rounded-control border border-line px-4 py-3 text-sm hover:border-line-strong has-[:checked]:border-fg">
                             <input type="radio" name="plan_detail" value="{{ $detail->value }}" @checked($organisation->planDetail() === $detail) class="mt-0.5 text-accent-fg focus:ring-accent">
                             <span>
                                 <span class="block font-medium text-fg">{{ $detail->label() }}</span>

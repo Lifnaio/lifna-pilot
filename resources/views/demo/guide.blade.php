@@ -24,7 +24,8 @@
         </x-lifna::card>
 
         <x-lifna::card :level="2" title="Test accounts" subtitle="Every account uses the shared demonstration password set in the environment (PILOT_DEMO_PASSWORD).">
-            <div class="overflow-x-auto">
+            {{-- Focusable, so keyboard users can scroll the table sideways on a phone. --}}
+            <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Test accounts">
                 <table class="w-full text-left text-sm">
                     <thead class="text-xs text-fg-muted">
                         <tr><th scope="col" class="py-2 pr-4 font-medium">Person</th><th scope="col" class="py-2 pr-4 font-medium">Email</th><th scope="col" class="py-2 pr-4 font-medium">Role</th><th scope="col" class="py-2 font-medium">What to try</th></tr>

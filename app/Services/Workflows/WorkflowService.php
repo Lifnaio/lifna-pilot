@@ -36,6 +36,19 @@ class WorkflowService
         });
     }
 
+    /** The first-run "Keep it" answer: the team accepts its default workflow as it is, so the step is done. */
+    public function keepDefault(Organisation $organisation, User $actor): Workflow
+    {
+        $workflow = $this->defaultFor($organisation);
+
+        if ($organisation->workflow_chosen_at === null) {
+            $organisation->forceFill(['workflow_chosen_at' => now()])->save();
+            $this->audit->record($organisation, $actor, 'workflow.default_kept', $workflow);
+        }
+
+        return $workflow;
+    }
+
     public function workflowFor(ProjectRepository $repository): Workflow
     {
         $organisation = $repository->project->organisation;

@@ -1,18 +1,8 @@
 @php($attachments = $task->attachments())
 <x-task.details-card title="Files" collapsible :open="false" :summary="$attachments === [] ? 'None' : trans_choice('{1} :count file|[2,*] :count files', count($attachments))">
-    @if ($canStartTasks)
-        <x-slot:verdict>
-            <form method="POST" action="{{ route('projects.tasks.ticket-files', [$project, $task]) }}">
-                @csrf
-                <button type="submit" class="-my-1.5 inline-flex h-8 w-8 items-center justify-center rounded-control text-fg-muted hover:bg-subtle hover:text-fg [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10" title="Check Jira for new files">
-                    <iconify-icon icon="lucide:refresh-cw"></iconify-icon><span class="sr-only">Check Jira for new files</span>
-                </button>
-            </form>
-        </x-slot:verdict>
-    @endif
     <div class="px-3.5 py-3">
     @if ($attachments === [])
-        <p class="text-xs text-fg-muted">{{ $task->ticket_files_checked_at ? 'The ticket has no attached files.' : 'Not checked yet. Use the refresh button to look for files on the ticket.' }}</p>
+        <p class="text-xs text-fg-muted">{{ $task->ticket_files_checked_at ? 'The ticket has no attached files.' : 'Not checked yet.' }}</p>
     @else
         <ul class="space-y-2 text-sm" data-ticket-files>
             @foreach ($attachments as $file)
@@ -42,6 +32,13 @@
             </div>
             <div data-attachment-content class="flex max-h-[80vh] min-h-48 overflow-auto bg-subtle"></div>
         </dialog>
+    @endif
+    {{-- In the body, not the summary row: a button inside <summary> is a control inside a control. --}}
+    @if ($canStartTasks)
+        <form method="POST" action="{{ route('projects.tasks.ticket-files', [$project, $task]) }}" class="mt-3">
+            @csrf
+            <x-lifna::button type="submit" size="sm" variant="secondary" icon="lucide:refresh-cw">Check Jira for new files</x-lifna::button>
+        </form>
     @endif
     </div>
 </x-task.details-card>

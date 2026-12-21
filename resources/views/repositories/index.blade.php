@@ -131,14 +131,14 @@
                 @method('PUT')
                 <fieldset class="space-y-2">
                     <legend class="sr-only">Who can see repositories and tasks</legend>
-                    <label class="flex cursor-pointer items-start gap-3 rounded-control border border-line p-3 has-[:checked]:border-line-strong has-[:checked]:bg-subtle">
+                    <label class="flex cursor-pointer items-start gap-3 rounded-control border border-line p-3 has-[:checked]:border-fg">
                         <input type="radio" name="repository_access" value="team" @checked(! $followsProvider) class="mt-0.5 border-line-control text-accent focus:ring-accent">
                         <span class="min-w-0 text-sm">
                             <span class="block font-medium text-fg">Everyone in the team</span>
                             <span class="block text-fg-muted">Every member sees every repository added to Pilot and the tasks on them.</span>
                         </span>
                     </label>
-                    <label class="flex cursor-pointer items-start gap-3 rounded-control border border-line p-3 has-[:checked]:border-line-strong has-[:checked]:bg-subtle">
+                    <label class="flex cursor-pointer items-start gap-3 rounded-control border border-line p-3 has-[:checked]:border-fg">
                         <input type="radio" name="repository_access" value="provider" @checked($followsProvider) class="mt-0.5 border-line-control text-accent focus:ring-accent">
                         <span class="min-w-0 text-sm">
                             <span class="block font-medium text-fg">Follow GitHub and GitLab</span>

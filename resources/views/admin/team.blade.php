@@ -1,6 +1,6 @@
-<x-layouts.app :title="$organisation->name.' · Super admin'">
+<x-layouts.app :title="$organisation->name.' · Super admin'" :admin="$organisation->personal ? 'workspaces' : 'teams'">
+    <a href="{{ $organisation->personal ? route('admin.teams', ['show' => 'personal']) : route('admin.teams') }}" class="mb-3 inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg" data-admin-back><iconify-icon icon="lucide:arrow-left" aria-hidden="true"></iconify-icon>{{ $organisation->personal ? 'Personal workspaces' : 'Teams' }}</a>
     <x-lifna::page-header :title="$organisation->name" :subtitle="($organisation->personal ? 'Personal workspace' : 'Team').' created '.$organisation->created_at->format('j M Y')" :icon="$organisation->personal ? 'lucide:user-round' : 'lucide:building-2'" />
-    @include('admin.partials.tabs', ['current' => 'teams'])
 
     @if ($organisation->trashed())
         <x-lifna::alert tone="warning" class="mb-6">This team was deleted on {{ $organisation->deleted_at->format('j M Y') }}.</x-lifna::alert>

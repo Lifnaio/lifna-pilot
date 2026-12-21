@@ -1,4 +1,4 @@
-@props(['title' => null, 'flush' => false, 'width' => 'max-w-5xl', 'settings' => null])
+@props(['title' => null, 'flush' => false, 'width' => 'max-w-5xl', 'settings' => null, 'admin' => null])
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
@@ -41,7 +41,7 @@
                     @if (\App\Services\Demo\DemoMode::active())
                         {{-- On every page of a demonstration environment, so nobody mistakes simulated work for real work. --}}
                         <a href="{{ route('demo.guide') }}" class="rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" title="Demonstration environment: Git hosts, Jira, Claude, previews and email are simulated. Open the guide." data-demo-label>
-                            <x-lifna::badge tone="warning" icon="lucide:flask-conical"><span>Demo<span class="max-sm:sr-only">: simulated services</span></span></x-lifna::badge>
+                            <x-lifna::badge tone="warning" icon="lucide:flask-conical"><span class="max-[22em]:sr-only">Demo<span class="max-sm:sr-only">: simulated services</span></span></x-lifna::badge>
                         </a>
                     @endif
                 </x-slot:start>
@@ -78,7 +78,9 @@
         </x-slot:header>
 
         <x-slot:sidebar>
-            @if ($settings)
+            @if ($admin)
+                @include('components.layouts.partials.admin-sidebar', ['current' => $admin])
+            @elseif ($settings)
                 {{-- Settings takes the sidebar's place rather than sitting beside it, as in Cloud: one contextual navigation at a time. --}}
                 @include('components.layouts.partials.settings-sidebar', ['current' => $settings])
             @else
@@ -97,25 +99,35 @@
                     <form method="GET" action="{{ route('tasks.index') }}" role="search" aria-label="Search tasks" data-sidebar-hide class="space-y-2">
                         <x-lifna::search-input name="q" label="Search tasks" />
                     </form>
-                    <form method="GET" action="{{ url()->current() }}" data-sidebar-hide data-task-scope>
-                        <label for="task-scope" class="sr-only">Show</label>
-                        <x-lifna::select id="task-scope" name="scope" data-submit-on-change>
-                            @foreach (\App\Services\Tasks\TaskWorkspace::SCOPES as $key => $label)
-                                <option value="{{ $key }}" @selected($taskScope === $key)>{{ $label }}</option>
-                            @endforeach
-                        </x-lifna::select>
-                        @if ($sidebarRepositories->count() > 1)
-                            {{-- Narrows whichever list is chosen to one repository, and stays chosen between pages like the list does. --}}
-                            <label for="task-repository" class="sr-only">Repository</label>
-                            <x-lifna::select id="task-repository" name="repo" class="mt-2" data-submit-on-change data-task-repository>
-                                <option value="">Every repository</option>
-                                @foreach ($sidebarRepositories as $option)
-                                    <option value="{{ $option->id }}" @selected($sidebarRepository?->is($option))>{{ $option->full_name }}</option>
+                    {{-- The list and the repository filter share one row; a chosen repository adds a line that says so and clears it. --}}
+                    <div class="flex items-center gap-2" data-sidebar-hide data-sidebar-filters>
+                        <form method="GET" action="{{ url()->current() }}" class="min-w-0 flex-1" data-task-scope>
+                            <label for="task-scope" class="sr-only">Show</label>
+                            <x-lifna::select id="task-scope" name="scope" data-submit-on-change>
+                                @foreach (\App\Services\Tasks\TaskWorkspace::SCOPES as $key => $label)
+                                    <option value="{{ $key }}" @selected($taskScope === $key)>{{ $label }}</option>
                                 @endforeach
                             </x-lifna::select>
+                            <noscript><x-lifna::button size="sm" variant="secondary" class="mt-2 w-full">Show</x-lifna::button></noscript>
+                        </form>
+                        @if ($sidebarRepositories->count() > 1)
+                            @php($repoUrl = fn ($id) => url()->current().'?'.http_build_query(['scope' => $taskScope, 'repo' => $id]))
+                            <x-lifna::dropdown id="task-repository" icon="lucide:folder-git-2" size="md" align="right" width="lg" class="max-sm:[&_[data-lifna-menu-button]]:h-10 max-sm:[&_[data-lifna-menu-button]]:w-10"
+                                :ariaLabel="'Repository: '.($sidebarRepository?->full_name ?? 'every repository')" data-task-repository>
+                                <x-lifna::dropdown-item :href="$repoUrl('')" :checked="! $sidebarRepository">Every repository</x-lifna::dropdown-item>
+                                <x-lifna::dropdown-separator />
+                                @foreach ($sidebarRepositories as $option)
+                                    <x-lifna::dropdown-item :href="$repoUrl($option->id)" :checked="(bool) $sidebarRepository?->is($option)" class="font-mono text-xs">{{ $option->full_name }}</x-lifna::dropdown-item>
+                                @endforeach
+                            </x-lifna::dropdown>
                         @endif
-                        <noscript><x-lifna::button size="sm" variant="secondary" class="mt-2 w-full">Show</x-lifna::button></noscript>
-                    </form>
+                    </div>
+                    @if ($sidebarRepository)
+                        <p class="-mt-1 flex items-center gap-1.5 px-1 text-xs text-fg-muted" data-sidebar-hide data-repository-filtered>
+                            <span class="min-w-0 flex-1 truncate">Only <span class="font-mono text-fg">{{ $sidebarRepository->full_name }}</span></span>
+                            <a href="{{ $repoUrl('') }}" class="flex-shrink-0 rounded-control px-1.5 py-0.5 font-medium hover:bg-subtle hover:text-fg">Clear<span class="sr-only"> repository filter</span></a>
+                        </p>
+                    @endif
                     </section>
                 </x-slot:header>
 

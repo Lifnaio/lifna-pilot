@@ -136,11 +136,8 @@
                     <x-lifna::input id="monthly_ai_budget" name="monthly_ai_budget" type="number" min="1" step="0.01" :value="old('monthly_ai_budget', $organisation->monthly_ai_budget)" placeholder="No limit" :invalid="$errors->has('monthly_ai_budget')" />
                     <x-lifna::field-error :messages="$errors->get('monthly_ai_budget')" />
                 </div>
-                <label class="inline-flex items-start gap-2 text-sm text-fg-muted">
-                    <input type="hidden" name="pause_at_budget" value="0">
-                    <input type="checkbox" name="pause_at_budget" value="1" @checked(old('pause_at_budget', $organisation->pause_at_budget)) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0">
-                    <span>Pause the agent when the budget is reached. New replies and builds wait until next month or until the budget is raised. Work already running finishes.</span>
-                </label>
+                <input type="hidden" name="pause_at_budget" value="0">
+                <x-lifna::checkbox name="pause_at_budget" value="1" :checked="old('pause_at_budget', $organisation->pause_at_budget)" label="Pause the agent when the budget is reached. New replies and builds wait until next month or until the budget is raised. Work already running finishes." />
                 <div><x-lifna::button>Save budget</x-lifna::button></div>
             </form>
 

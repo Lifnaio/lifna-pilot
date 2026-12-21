@@ -7,19 +7,18 @@
             <x-lifna::card :level="2" title="What Pilot knows about this repository"
                 subtitle="The agent reads these notes at the start of every task. Pilot updates them after each merged pull request, and everyone on the team can see them.">
                 @if ($canEdit && ! $editing)
-                    <x-slot:actions>
-                        <div class="flex gap-2">
-                            @if ($current && ! $current->isEmpty())
-                                <x-lifna::button variant="secondary" size="sm" icon="lucide:pencil" :href="route('projects.repositories.notes', [$project, $repository, 'edit' => 1])">Edit</x-lifna::button>
-                            @endif
-                            @if ($enabled)
-                                <form method="POST" action="{{ route('projects.repositories.notes.build', [$project, $repository]) }}">
-                                    @csrf
-                                    <x-lifna::button variant="secondary" size="sm" icon="lucide:sparkles">{{ $current && ! $current->isEmpty() ? 'Rebuild from the code' : 'Build notes' }}</x-lifna::button>
-                                </form>
-                            @endif
-                        </div>
-                    </x-slot:actions>
+                    {{-- Under the heading rather than beside it, so both buttons fit on a 320px phone. --}}
+                    <div class="mb-4 flex flex-wrap gap-2" data-notes-actions>
+                        @if ($current && ! $current->isEmpty())
+                            <x-lifna::button variant="secondary" size="sm" icon="lucide:pencil" :href="route('projects.repositories.notes', [$project, $repository, 'edit' => 1])">Edit</x-lifna::button>
+                        @endif
+                        @if ($enabled)
+                            <form method="POST" action="{{ route('projects.repositories.notes.build', [$project, $repository]) }}">
+                                @csrf
+                                <x-lifna::button variant="secondary" size="sm" icon="lucide:sparkles">{{ $current && ! $current->isEmpty() ? 'Rebuild from the code' : 'Build notes' }}</x-lifna::button>
+                            </form>
+                        @endif
+                    </div>
                 @endif
 
                 @if ($editing && $canEdit)

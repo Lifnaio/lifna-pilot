@@ -2784,3 +2784,16 @@ test('Stop shows in the composer only while Pilot writes, and only people on the
     // A second press finds nothing running.
     $this->post(route('projects.tasks.stop', [$project, $task]))->assertSessionHas('error');
 });
+
+test('the new task form asks for the description, repositories and workflow first, with the rest under Advanced options', function () {
+    [$user] = taskTeam();
+
+    $html = $this->actingAs($user)->get(route('tasks.create'))->assertOk()->getContent();
+
+    expect($html)->toMatch('/id="description"[\s\S]*data-start-repositories[\s\S]*data-workflow-choice[\s\S]*data-start-advanced[\s\S]*id="title"[\s\S]*name="overnight"/');
+    expect($html)->not->toMatch('/<details[^>]*data-lifna-disclosure\s+open[^>]*data-start-advanced/');
+
+    // A value or an error the form came back with opens the folded options, so nothing is hidden from the person.
+    $html = $this->withSession(['_old_input' => ['title' => 'Fix VAT']])->get(route('tasks.create'))->getContent();
+    expect($html)->toMatch('/<details[^>]*data-lifna-disclosure\s+open[^>]*data-start-advanced/');
+});

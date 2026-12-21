@@ -28,6 +28,7 @@ use App\Http\Controllers\JiraIssueController;
 use App\Http\Controllers\LifnaConnectionController;
 use App\Http\Controllers\LogSettingsController;
 use App\Http\Controllers\MemberController;
+use App\Http\Controllers\OnboardingWorkflowController;
 use App\Http\Controllers\OrganisationSwitchController;
 use App\Http\Controllers\PricingController;
 use App\Http\Controllers\ProjectController;
@@ -71,6 +72,7 @@ use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 use Laravel\Cashier\Http\Controllers\WebhookController as StripeWebhookController;
 use Laravel\Cashier\Http\Middleware\VerifyWebhookSignature;
+use Laravel\Fortify\Features;
 
 Route::get('/', HomeController::class)->name('home');
 Route::get('/pricing', PricingController::class)->name('pricing');
@@ -105,6 +107,11 @@ Route::middleware('throttle:30,1')->group(function () {
     Route::post('/invitations/{token}/register', [AcceptInvitationController::class, 'register'])->middleware('guest')->name('invitations.register');
 });
 
+// With sign-ups off, /register explains that instead of a bare 404, so a link from an old email or the marketing site still lands somewhere.
+if (! Features::enabled(Features::registration())) {
+    Route::view('/register', 'auth.registration-closed')->middleware('guest')->name('register.closed');
+}
+
 Route::middleware(['guest', 'throttle:10,1'])->group(function () {
     Route::post('/login/github', [GitHubSignInController::class, 'start'])->name('login.github');
     Route::get('/login/github/callback', [GitHubSignInController::class, 'callback'])->name('login.github.callback');
@@ -112,6 +119,7 @@ Route::middleware(['guest', 'throttle:10,1'])->group(function () {
 
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
+    Route::post('/onboarding/workflow', OnboardingWorkflowController::class)->name('onboarding.workflow');
     Route::get('/dashboard/tickets', DashboardTicketController::class)->name('dashboard.tickets');
     Route::post('/organisations/{organisation}/switch', OrganisationSwitchController::class)->name('organisations.switch');
     Route::get('/teams/create', [TeamController::class, 'create'])->name('teams.create');
@@ -281,6 +289,8 @@ Route::middleware('auth')->group(function () {
 
     // The super admin check runs before password confirmation so other people get a 404, not a password prompt.
     Route::middleware([EnsureSuperAdmin::class, 'password.confirm'])->prefix('admin')->name('admin.')->group(function () {
+        Route::get('/usage', [PlatformController::class, 'usage'])->name('usage');
+        Route::get('/billing', [PlatformController::class, 'billing'])->name('billing');
         Route::get('/', [PlatformController::class, 'overview'])->name('overview');
         Route::get('/teams', [PlatformController::class, 'teams'])->name('teams');
         Route::get('/teams/{organisation}', [PlatformController::class, 'team'])->withTrashed()->name('teams.show');

@@ -28,7 +28,7 @@
                 @endif
                 <div class="mt-3 space-y-2">
                     @foreach ($question['options'] as $j => $option)
-                        <label class="flex cursor-pointer items-start gap-3 rounded-control border border-line px-3 py-2.5 hover:bg-subtle has-[:checked]:border-accent has-[:checked]:bg-subtle">
+                        <label class="flex cursor-pointer items-start gap-3 rounded-control border border-line px-3 py-2.5 hover:bg-subtle has-[:checked]:border-fg">
                             <input type="radio" name="answers[{{ $i }}][choice]" value="{{ $j }}" class="peer sr-only" @checked(old("answers.{$i}.choice") === (string) $j)>
                             <span class="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-control bg-subtle text-[11px] font-semibold text-fg-muted peer-checked:bg-accent-solid peer-checked:text-accent-on">{{ $j + 1 }}</span>
                             <span class="min-w-0 flex-1">
@@ -45,7 +45,7 @@
                         </label>
                     @endforeach
                     {{-- The answer box sits under the option, not inside it, and only once it is picked, so the card stays calm. --}}
-                    <div class="group rounded-control border border-line has-[:checked]:border-accent has-[:checked]:bg-subtle">
+                    <div class="group rounded-control border border-line has-[:checked]:border-fg">
                         <label class="flex cursor-pointer items-start gap-3 rounded-control px-3 py-2.5 hover:bg-subtle group-has-[:checked]:hover:bg-transparent">
                             <input type="radio" name="answers[{{ $i }}][choice]" value="{{ \App\Services\Tasks\AgentQuestions::OTHER }}" class="peer sr-only" data-other-choice @checked(old("answers.{$i}.choice") === \App\Services\Tasks\AgentQuestions::OTHER)>
                             <span class="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-control bg-subtle text-fg-muted peer-checked:bg-accent-solid peer-checked:text-accent-on"><iconify-icon icon="lucide:pencil" class="text-[11px]"></iconify-icon></span>

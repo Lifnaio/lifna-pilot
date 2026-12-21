@@ -225,7 +225,8 @@ test('a personal workspace with projects stays in the switcher and is still wher
         ->assertOk()
         ->assertSee('Sam Personal')
         ->assertSee('Vintage Saga')
-        ->assertSee('Sam Personal · what needs your attention');
+        // The setup list is the owner's, so it shows only in the personal workspace: a developer in the team never gets it.
+        ->assertSee('Finish setting up Pilot');
 });
 
 test('without a personal workspace, a team the person is in comes first', function () {

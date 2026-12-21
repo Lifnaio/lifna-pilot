@@ -16,7 +16,7 @@ When it is on:
 - Email goes to an in-app outbox (**/demo/outbox**). Each person sees only the email sent to them.
 - Queued work runs in the request that asked for it (`QUEUE_CONNECTION=sync`), and background work Pilot does after a response (agent replies, writing a change, waiting for CI) is paced so it can be watched, then stops. Nothing polls, and nothing runs again on its own.
 - Every scheduled command is skipped, so a preview scaled to zero is never woken by Pilot.
-- Public registration is off unless `PILOT_DEMO_REGISTRATION=true`. Billing, GitHub sign-in, Composer and package downloads are off.
+- Public registration is off unless `PILOT_DEMO_REGISTRATION=true` (`PILOT_REGISTRATION` is ignored in demo mode). While it is off, **/register** shows a "Sign-ups are closed" page pointing to the test accounts, and the sign-in page has no "Create an account" link. Set `PILOT_DEMO_REGISTRATION=true` to try the sign-up and first-run journey. Billing, GitHub sign-in, Composer and package downloads are off.
 - Every response carries `X-Robots-Tag: noindex, nofollow, noarchive`.
 - Test accounts never show GitHub avatars: their GitHub ids are made up and would belong to real people.
 
@@ -64,6 +64,7 @@ Previews don't inherit variables, so the automation needs all of these. Cloud pr
 | `PILOT_DEMO` | `true` |
 | `PILOT_DEMO_PASSWORD` | A secret of at least 12 characters: the password of every test account. If unset, one is generated and printed once in the first deployment's log |
 | `PILOT_REGISTRATION` | `false` |
+| `PILOT_DEMO_REGISTRATION` | `false`, or `true` to test sign-up and onboarding |
 | `QUEUE_CONNECTION` | `sync` |
 | `CACHE_STORE` | `redis` |
 | `SESSION_DRIVER` | `redis` |

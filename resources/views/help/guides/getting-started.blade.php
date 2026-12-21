@@ -11,12 +11,15 @@
 <p>On the same page, <strong>Approvers</strong> sets which developers and reviewers may approve the agent's plans, alongside owners and admins. Agencies often invite client contacts as reviewers and tick them there, so they can approve work on their own repositories.</p>
 
 <h2>Set up a team</h2>
+<p>Until the team's first task, the Overview shows a <strong>Finish setting up Pilot</strong> list. Each step opens the page that does it, and the list remembers where you got to, so you can stop and come back.</p>
 <ol>
+    <li><strong>Connect GitHub or GitLab.</strong> See <a href="{{ route('help.show', 'github') }}">Link GitHub</a>.</li>
+    <li><strong>Add a repository.</strong> Open <strong>Repositories</strong> in the sidebar and choose <strong>Add repository</strong>.</li>
     <li><strong>Add a Claude API key.</strong> An owner or admin opens <strong>AI providers</strong>, pastes a key from the Claude Console and chooses <strong>Save and verify</strong>. Pilot stores it encrypted and never shows it again.</li>
-    <li><strong>Add a repository.</strong> Open <strong>Repositories</strong> in the sidebar and choose <strong>Add repository</strong>. The first time, Pilot asks you to connect GitHub. See <a href="{{ route('help.show', 'github') }}">Link GitHub</a>.</li>
-    <li><strong>Link Jira, if you use it.</strong> See <a href="{{ route('help.show', 'jira') }}">Link Jira</a>.</li>
+    <li><strong>Choose a workflow.</strong> Keep the {{ \App\Models\Workflow::DEFAULT_NAME }} workflow, or open <strong>Workflows</strong> to start from another template.</li>
+    <li><strong>Start your first task</strong>, as below.</li>
 </ol>
-<p>Until these are done, the Overview shows a <strong>Finish setting up Pilot</strong> card with the steps that are left.</p>
+<p>Linking Jira (see <a href="{{ route('help.show', 'jira') }}">Link Jira</a>) and inviting people are optional and listed apart. People who can't change integrations see a short note instead, saying whether Pilot is ready for them yet.</p>
 
 <h2>Your first task</h2>
 <ol>

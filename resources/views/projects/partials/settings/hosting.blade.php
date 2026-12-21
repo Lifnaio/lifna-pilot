@@ -86,8 +86,8 @@
                         <fieldset>
                             <legend class="sr-only">Site watching</legend>
                             <div class="flex flex-wrap gap-4 text-sm text-fg-muted">
-                                <label class="inline-flex items-center gap-2"><input type="radio" name="watch_site" value="1" @checked($watch === '1') class="text-accent-fg focus:ring-accent"> On</label>
-                                <label class="inline-flex items-center gap-2"><input type="radio" name="watch_site" value="0" @checked($watch === '0') class="text-accent-fg focus:ring-accent"> Off</label>
+                                <x-lifna::radio name="watch_site" value="1" :checked="$watch === '1'" label="On" />
+                                <x-lifna::radio name="watch_site" value="0" :checked="$watch === '0'" label="Off" />
                             </div>
                             @if ($mine)
                                 <x-lifna::field-error :messages="$errors->get('watch_site')" />

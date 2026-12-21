@@ -1,7 +1,12 @@
 <x-layouts.app title="Overview">
-    @php $canStart = $organisation && $dashboard && $dashboard['pickUp']; @endphp
-    <x-lifna::page-header title="Overview" :subtitle="$organisation ? $organisation->name.' · what needs your attention, what Pilot is doing, and what to pick up next' : null">
-        @if ($canStart && ! ($dashboard['setup'] !== [] && $dashboard['firstRun']))
+    @php
+        $canStart = $organisation && $dashboard && $dashboard['pickUp'];
+        // Before the team's first task the overview greets instead: the setup list for people who can do it, a short
+        // note on whether Pilot is ready for everyone else (an invited member or a non-admin).
+        $welcome = $organisation && $dashboard['firstRun'];
+    @endphp
+    <x-lifna::page-header :title="$welcome ? 'Welcome to Pilot, '.\Illuminate\Support\Str::before(auth()->user()->name, ' ') : 'Overview'" :subtitle="$organisation ? ($welcome ? $organisation->name : $organisation->name.' · what needs your attention, what Pilot is doing, and what to pick up next') : null">
+        @if ($canStart && ! $welcome)
             <x-slot:actions>
                 <x-lifna::button :href="route('tasks.create')" icon="lucide:plus" size="sm">New task</x-lifna::button>
             </x-slot:actions>
@@ -17,40 +22,94 @@
                 </x-slot:action>
             </x-lifna::empty-state>
         </x-lifna::card>
-    @elseif ($dashboard['setup'] !== [] && $dashboard['firstRun'])
+    @elseif ($welcome && $dashboard['setup'] !== [])
         {{-- First run: only the setup list, one step at a time, each opening the page that already does it. --}}
-        @php $current = collect($dashboard['setup'])->search(fn ($step) => ! $step['done']); @endphp
+        @php
+            $required = collect($dashboard['setup'])->reject->optional->values();
+            $optional = collect($dashboard['setup'])->filter->optional->values();
+            $current = $required->search(fn ($step) => ! $step['done']);
+        @endphp
         <div class="max-w-2xl space-y-6" data-first-run>
             <section aria-labelledby="setup-h" class="overflow-hidden rounded-card border border-line bg-surface shadow-surface">
                 <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
-                    <div>
+                    <div class="min-w-0 flex-[1_1_16rem]">
                         <h2 id="setup-h" class="text-sm font-semibold text-fg">Finish setting up Pilot</h2>
-                        <p class="mt-0.5 text-sm text-fg-muted">A few steps before Pilot can plan your first task.</p>
+                        <p class="mt-0.5 text-sm text-fg-muted">{{ $required->count() }} steps to your first task. Each opens the page that does it; stop and come back whenever you like.</p>
                     </div>
-                    <span class="font-mono text-xs tabular-nums text-fg-muted">{{ collect($dashboard['setup'])->where('done', true)->count() }} of {{ count($dashboard['setup']) }}</span>
+                    <span class="font-mono text-xs tabular-nums text-fg-muted" data-setup-count>{{ $required->where('done', true)->count() }} of {{ $required->count() }}</span>
                 </div>
                 <ol class="divide-y divide-line">
-                    @foreach ($dashboard['setup'] as $i => $step)
+                    @foreach ($required as $i => $step)
                         @php $state = $step['done'] ? 'done' : ($i === $current ? 'current' : 'todo'); @endphp
-                        <li @class(['flex items-start gap-3 px-5 py-4', 'bg-subtle' => $state === 'current']) data-setup-step="{{ $state }}">
+                        <li @class(['flex flex-wrap items-start gap-3 px-5 py-4 sm:flex-nowrap', 'bg-subtle' => $state === 'current']) data-setup-step="{{ $state }}" data-setup-key="{{ $step['key'] }}" @if ($state === 'current') aria-current="step" @endif>
                             @if ($state === 'done')
                                 <span class="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-success text-fg-inverse"><iconify-icon icon="lucide:check" class="text-xs" aria-hidden="true"></iconify-icon></span>
                             @else
                                 <span @class(['mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border font-mono text-[0.6875rem]', 'border-fg text-fg' => $state === 'current', 'border-line-strong text-fg-muted' => $state !== 'current'])>{{ $i + 1 }}</span>
                             @endif
-                            <div class="min-w-0 flex-1">
+                            <div class="min-w-0 flex-[1_1_14rem]">
                                 <h3 @class(['text-sm font-medium', 'text-fg-muted' => $state === 'done', 'text-fg' => $state !== 'done'])>{{ $step['label'] }}@if ($state === 'done')<span class="sr-only">, done</span>@endif</h3>
                                 <p class="mt-0.5 text-sm text-fg-muted">{{ $step['description'] }}</p>
                             </div>
                             @unless ($step['done'])
-                                <x-lifna::button :href="$step['url']" size="sm" :variant="$state === 'current' ? 'primary' : 'secondary'">{{ $step['action'] }}</x-lifna::button>
+                                <div class="ml-8 flex flex-shrink-0 flex-wrap gap-2 sm:ml-0">
+                                    @if (isset($step['form']) && $state === 'current')
+                                        <form method="POST" action="{{ $step['form'] }}" data-busy-on-submit>
+                                            @csrf
+                                            <x-lifna::button size="sm">Keep {{ \App\Models\Workflow::DEFAULT_NAME }}</x-lifna::button>
+                                        </form>
+                                        <x-lifna::button :href="$step['url']" size="sm" variant="secondary">{{ $step['action'] }}</x-lifna::button>
+                                    @else
+                                        <x-lifna::button :href="$step['url']" size="sm" :variant="$state === 'current' ? 'primary' : 'secondary'">{{ $step['action'] }}</x-lifna::button>
+                                    @endif
+                                </div>
                             @endunless
                         </li>
                     @endforeach
                 </ol>
+                @if ($optional->isNotEmpty())
+                    <div class="border-t border-line" data-setup-optional>
+                        <h3 class="px-5 pb-1 pt-4 text-xs font-medium text-fg-muted">Optional, whenever you like</h3>
+                        <ul class="divide-y divide-line">
+                            @foreach ($optional as $step)
+                                <li class="flex flex-wrap items-start gap-3 px-5 py-3 sm:flex-nowrap" data-setup-step="{{ $step['done'] ? 'done' : 'optional' }}" data-setup-key="{{ $step['key'] }}">
+                                    <iconify-icon icon="{{ $step['done'] ? 'lucide:circle-check' : 'lucide:circle-dashed' }}" @class(['mt-0.5 flex-shrink-0 text-xl', 'text-success-fg' => $step['done'], 'text-fg-subtle' => ! $step['done']]) aria-hidden="true"></iconify-icon>
+                                    <div class="min-w-0 flex-[1_1_14rem]">
+                                        <h4 @class(['text-sm font-medium', 'text-fg-muted' => $step['done'], 'text-fg' => ! $step['done']])>{{ $step['label'] }}@if ($step['done'])<span class="sr-only">, done</span>@endif</h4>
+                                        <p class="mt-0.5 text-sm text-fg-muted">{{ $step['description'] }}</p>
+                                    </div>
+                                    @unless ($step['done'])
+                                        <x-lifna::button :href="$step['url']" size="sm" variant="secondary" class="ml-8 sm:ml-0">{{ $step['action'] }}</x-lifna::button>
+                                    @endunless
+                                </li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
             </section>
             <x-lifna::empty-state icon="lucide:list-checks" title="No tasks yet"
-                description="Once these are done, start a task from a Jira ticket, a GitHub issue or your own words. Pilot plans first and waits for your approval before it writes anything." />
+                description="Tasks you start show up here, sorted by what needs you, what Pilot is doing and what is waiting on others." />
+        </div>
+    @elseif ($welcome)
+        {{-- First run for someone who can't connect integrations: say whether Pilot is ready, never show steps they can't do. --}}
+        <div class="max-w-2xl space-y-6" data-member-first-run="{{ $dashboard['ready'] ? 'ready' : 'waiting' }}">
+            <x-lifna::card>
+                @if ($dashboard['ready'])
+                    <h2 class="text-sm font-semibold text-fg">Pilot is ready for {{ $organisation->name }}</h2>
+                    <p class="mt-1 text-sm text-fg-muted">Start a task from a Jira ticket, a GitHub issue or your own words. Pilot plans first and waits for approval before it writes anything. You'll see tasks on repositories you can access on your Git provider.</p>
+                    @if ($canStart)
+                        <div class="mt-4"><x-lifna::button :href="route('tasks.create')" icon="lucide:plus" size="sm">New task</x-lifna::button></div>
+                    @endif
+                @else
+                    <h2 class="text-sm font-semibold text-fg">{{ $organisation->name }} is still being set up</h2>
+                    <p class="mt-1 text-sm text-fg-muted">An owner or admin is connecting the Git provider, repositories and an AI key. Once that's done you can start tasks here, and anything that needs you will show up on this page.</p>
+                @endif
+                <ul class="mt-4 space-y-1.5 border-t border-line pt-4 text-sm">
+                    <li><a href="{{ route('settings.account') }}" class="font-medium text-accent-fg hover:text-fg">Link your GitHub or GitLab account</a><span class="text-fg-muted"> so Pilot knows which repositories you can see</span></li>
+                    <li><a href="{{ route('settings.notifications') }}" class="font-medium text-accent-fg hover:text-fg">Choose your email notifications</a></li>
+                    <li><a href="{{ route('help.show', 'getting-started') }}" class="font-medium text-accent-fg hover:text-fg">Read how Pilot works</a></li>
+                </ul>
+            </x-lifna::card>
         </div>
     @else
         @php

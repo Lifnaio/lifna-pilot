@@ -206,7 +206,8 @@ test('expired, revoked, used and made-up links do not work', function () {
     $this->actingAs($invitee)->post($link.'/accept')->assertRedirect();
     $this->post($link.'/accept')->assertNotFound();
 
-    $this->get('/invitations/'.str_repeat('a', 64))->assertNotFound();
+    // A made-up link gets the same page as an expired one, so nobody can probe for real invitations.
+    $this->get('/invitations/'.str_repeat('a', 64))->assertNotFound()->assertSee("This invitation link doesn't work")->assertSee('data-invitation-invalid', false);
 
     Notification::fake();
     $invitation = $service->invite($team, $owner, 'riley@example.com', OrganisationRole::Viewer);

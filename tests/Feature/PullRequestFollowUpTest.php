@@ -1520,3 +1520,35 @@ test('the team sees which packages Composer changed, with any the plan didn\'t n
         ->toContain("Please check these:**\n- `nikic/php-parser` 5.9.0 → 5.10.0");
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], '`nikic/php-parser` 5.9.0 → 5.10.0'));
 });
+
+test('people who work on the task read a failed check\'s log in Pilot\'s log viewer, cleaned of colour codes and timestamps', function () {
+    [$user, $project, $task] = followUpTeam();
+    failingChecks();
+    $task->update(['checks_state' => Task::CHECKS_FAILING, 'checks_failing' => 'tests']);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee(route('projects.tasks.check-logs', [$project, $task, $task->project_repository_id]), false);
+
+    $this->get(route('projects.tasks.check-logs', [$project, $task, $task->project_repository_id]))
+        ->assertOk()
+        ->assertSee('data-lifna-log', false)
+        ->assertSee('data-check-log="tests"', false)
+        ->assertSee('1 test failed')
+        ->assertSee('Tests: 1 failed, 40 passed')
+        ->assertDontSee("\e[31m", false)
+        ->assertDontSee('2026-12-13T20:00:01', false)
+        ->assertSee('data-log-first-error', false);
+});
+
+test('CI logs are refused to viewers and to tasks in another repository', function () {
+    [$user, $project, $task] = followUpTeam(OrganisationRole::Viewer);
+    failingChecks();
+
+    $this->actingAs($user)->get(route('projects.tasks.check-logs', [$project, $task, $task->project_repository_id]))->assertForbidden();
+
+    [$sam, $otherProject] = followUpTeam();
+    $this->actingAs($sam)->get(route('projects.tasks.check-logs', [$otherProject, $task, $task->project_repository_id]))->assertNotFound();
+
+    $mine = Task::where('project_id', $otherProject->id)->sole();
+    $this->get(route('projects.tasks.check-logs', [$otherProject, $mine, $task->project_repository_id]))->assertNotFound();
+});

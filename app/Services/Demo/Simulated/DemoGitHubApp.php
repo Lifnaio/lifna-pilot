@@ -280,7 +280,7 @@ class DemoGitHubApp extends GitHubApp
         $finished = ! $commit || now()->timestamp - $commit['at'] >= $this->checkSeconds();
         $failing = $commit['failing'] ?? [];
 
-        return collect(DemoWorld::checks($fullName))->values()->map(fn (string $name, int $i) => [
+        $runs = collect(DemoWorld::checks($fullName))->values()->map(fn (string $name, int $i) => [
             'id' => (int) (hexdec(substr(sha1($sha.$name), 0, 7)) + $i),
             'name' => $name,
             'status' => $finished ? 'completed' : ($i === 0 ? 'in_progress' : 'queued'),
@@ -289,7 +289,14 @@ class DemoGitHubApp extends GitHubApp
             'title' => $finished && in_array($name, $failing, true) ? $this->failureTitle($name) : '',
             'summary' => $finished && in_array($name, $failing, true) ? $this->failureSummary($name, $commit) : '',
             'text' => '',
-        ])->all();
+        ]);
+
+        // Remembered so the job's log can be written when someone opens it in Pilot's log viewer.
+        foreach ($runs->where('conclusion', 'failure') as $run) {
+            $this->store->put("gh:job:{$run['id']}", ['name' => $run['name'], 'summary' => $run['summary'], 'sha' => $sha]);
+        }
+
+        return $runs->all();
     }
 
     public function checkRunAnnotations(int $installationId, string $fullName, int $checkRunId): array
@@ -297,9 +304,39 @@ class DemoGitHubApp extends GitHubApp
         return [];
     }
 
+    /** A short simulated job log for a failed check, shaped like a GitHub Actions log so the viewer shows real structure. */
     public function actionsJobLog(int $installationId, string $fullName, int $jobId): ?string
     {
-        return null;
+        $job = $this->store->get("gh:job:{$jobId}");
+
+        if (! $job) {
+            return null;
+        }
+
+        $at = now()->subMinutes(3);
+        $stamp = fn (int $seconds) => $at->copy()->addSeconds($seconds)->format('Y-m-d\TH:i:s.v\Z');
+        $command = match (true) {
+            str_contains($job['name'], 'Pint'), str_contains($job['name'], 'standards') => './vendor/bin/pint --test',
+            str_contains($job['name'], 'PHPStan') => './vendor/bin/phpstan analyse --no-progress',
+            str_contains($job['name'], 'Build') => 'npm run build',
+            default => './vendor/bin/pest --parallel',
+        };
+
+        $lines = [
+            $stamp(0).' Demo: simulated GitHub Actions log. Nothing ran.',
+            $stamp(1).' Run actions/checkout@v4',
+            $stamp(4).' HEAD is now at '.substr($job['sha'], 0, 7),
+            $stamp(5).' Run composer install --no-interaction --prefer-dist',
+            $stamp(31).' Generating optimized autoload files',
+            $stamp(32).' $ '.$command,
+            ...array_map(fn (string $line, int $i) => $stamp(40 + $i).' '.$line, explode('
+', $job['summary']), array_keys(explode('
+', $job['summary']))),
+            $stamp(58).' Error: Process completed with exit code 1.',
+        ];
+
+        return implode('
+', $lines);
     }
 
     public function commentOnPullRequest(int $installationId, string $fullName, int $number, string $body): void

@@ -49,6 +49,7 @@ use App\Http\Controllers\SiteWatchController;
 use App\Http\Controllers\SpendReportController;
 use App\Http\Controllers\SupportRequestController;
 use App\Http\Controllers\TaskArchiveController;
+use App\Http\Controllers\TaskCheckLogController;
 use App\Http\Controllers\TaskCollaboratorController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TaskDeployController;
@@ -191,6 +192,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/changes', [TaskPlanController::class, 'requestChanges'])->scopeBindings()->name('projects.tasks.plans.changes');
     Route::post('/projects/{project}/tasks/{task}/jira-comments/{jiraComment}', [JiraCommentController::class, 'post'])->scopeBindings()->name('projects.tasks.jira-comments.post');
     Route::get('/projects/{project}/tasks/{task}/deploys', [TaskDeployController::class, 'show'])->scopeBindings()->name('projects.tasks.deploys');
+    Route::get('/projects/{project}/tasks/{task}/checks/{repository}/logs', [TaskCheckLogController::class, 'show'])->scopeBindings()->whereNumber('repository')->name('projects.tasks.check-logs');
     Route::post('/projects/{project}/tasks/{task}/reply-now', [TaskMessageController::class, 'replyNow'])->scopeBindings()->name('projects.tasks.reply-now');
     Route::post('/projects/{project}/tasks/{task}/ticket-files', [JiraIssueController::class, 'refreshFiles'])->scopeBindings()->name('projects.tasks.ticket-files');
     Route::get('/projects/{project}/tasks/{task}/ticket-files/{attachment}', [JiraIssueController::class, 'attachment'])->scopeBindings()->middleware('throttle:60,1')->name('projects.tasks.ticket-files.show');

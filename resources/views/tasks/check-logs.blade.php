@@ -24,7 +24,7 @@
                     @if ($check['summary'] !== '')
                         <p class="whitespace-pre-line break-words text-sm text-fg-muted">{{ \Illuminate\Support\Str::limit($check['summary'], 1500) }}</p>
                     @endif
-                    <x-ui.log-viewer :log="$check['log']" :source="$check['name']" empty-message="GitHub kept no log for this check. Open it on GitHub for details." />
+                    <x-lifna::log-viewer :log="$check['log']" :source="$check['name']" empty-message="GitHub kept no log for this check. Open it on GitHub for details." />
                 </section>
             @endforeach
         @endif

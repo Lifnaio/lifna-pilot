@@ -47,7 +47,7 @@
                             @if ($deployment->logTruncated)
                                 <p class="mt-2 text-xs text-fg-muted">Showing the end of the log.</p>
                             @endif
-                            <x-ui.log-viewer class="mt-2" :log="$deployment->log" :source="'Deploy '.($deployment->startedAt?->format('j M H:i') ?? 'log')" max-height="max-h-96" />
+                            <x-lifna::log-viewer class="mt-2" :log="$deployment->log" :source="'Deploy '.($deployment->startedAt?->format('j M H:i') ?? 'log')" max-height="max-h-96" />
                         </details>
                     @endif
                 </x-lifna::card>

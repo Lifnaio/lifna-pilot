@@ -55,7 +55,7 @@
                             <div class="pilot-prose leading-6">{!! $markdown($part) !!}</div>
                         @endif
                     @else
-                        <x-ui.log-viewer class="my-3" :id="'github-log-'.$message->id.'-'.$loop->index" :log="$part" source="End of the log" filename="check.log" max-height="max-h-72" />
+                        <x-lifna::log-viewer class="my-3" :id="'github-log-'.$message->id.'-'.$loop->index" :log="$part" source="End of the log" filename="check.log" max-height="max-h-72" />
                     @endif
                 @endforeach
                 @if ($needsAction)
@@ -138,7 +138,7 @@
                             <div class="min-w-0 flex-1">
                                 <p class="font-medium"><span class="sr-only">Failed: </span>{{ $message->error }}</p>
                                 @if ($canSeeErrorDetail && filled($message->error_detail))
-                                    <x-ui.log-viewer class="mt-2" id="error-detail-{{ $message->id }}" :log="$message->error_detail" source="Error output" :filename="'pilot-error-'.$message->id.'.log'" max-height="max-h-48" :expandable="false" data-error-detail />
+                                    <x-lifna::log-viewer class="mt-2" id="error-detail-{{ $message->id }}" :log="$message->error_detail" source="Error output" :filename="'pilot-error-'.$message->id.'.log'" max-height="max-h-48" :expandable="false" data-error-detail />
                                 @endif
                                 @if (filled($message->body))
                                     {{-- The agent's own explanation of why it stopped, so the team can adjust the plan. --}}

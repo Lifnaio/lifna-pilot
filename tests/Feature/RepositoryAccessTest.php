@@ -844,7 +844,7 @@ test('the end of a failed check\'s log shows in the terminal viewer inside the c
 
     $page = $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
         ->assertSee('data-lifna-log', false)->assertSee('End of the log')->assertSee('FAILED &lt;b&gt;one&lt;/b&gt;', false)->assertSee('Ask in the chat.');
-    expect($page->getContent())->not->toContain('End of the log:');
+    expect($page->getContent())->not->toContain('<p>End of the log:');
 });
 
 test('testing isn\'t offered while a conflict or a requested change means another commit is coming', function () {

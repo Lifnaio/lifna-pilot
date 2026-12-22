@@ -38,7 +38,7 @@
                                                 @endif
                                             </div>
                                             {{-- On phones the hidden columns fold into one line under the name. --}}
-                                            <p class="truncate text-xs text-fg-muted sm:hidden">{{ trans_choice('{1} 1 member|[2,*] :count members', $team->members_count) }} · {{ trans_choice('{0} no repositories|{1} 1 repository|[2,*] :count repositories', $team->projects_count) }}<span class="min-[22em]:hidden"> · {{ trans_choice('{1} 1 task|[0,*] :count tasks', $team->tasks_count) }}</span></p>
+                                            <p class="truncate text-xs text-fg-muted sm:hidden">{{ trans_choice('{1} 1 member|[2,*] :count members', $team->members_count) }} · {{ trans_choice('{0} no repositories|{1} 1 repository|[2,*] :count repositories', $team->repositories_count) }}<span class="min-[22em]:hidden"> · {{ trans_choice('{1} 1 task|[0,*] :count tasks', $team->tasks_count) }}</span></p>
                                             @if ($personal && $team->members->isNotEmpty())
                                                 <p class="truncate text-xs text-fg-muted">{{ $team->members->first()->email }}</p>
                                             @endif
@@ -46,7 +46,7 @@
                                     </div>
                                 </td>
                                 <td class="max-sm:hidden whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-fg-muted">{{ number_format($team->members_count) }}</td>
-                                <td class="max-sm:hidden whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-fg-muted">{{ number_format($team->projects_count) }}</td>
+                                <td class="max-sm:hidden whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-fg-muted">{{ number_format($team->repositories_count) }}</td>
                                 <td class="max-[22em]:hidden whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-fg-muted">{{ number_format($team->tasks_count) }}</td>
                                 <td class="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-fg">{{ \App\Services\Reports\AiCurrency::format($team->spend_month) }}</td>
                                 <td class="max-sm:hidden whitespace-nowrap px-5 py-2.5 text-right text-fg-muted">{{ $team->created_at->format('j M Y') }}</td>

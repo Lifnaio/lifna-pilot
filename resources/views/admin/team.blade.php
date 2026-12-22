@@ -56,18 +56,14 @@
             </x-lifna::card>
 
             <x-lifna::card :level="2" padding="p-0" :title="'Repositories and tasks'">
-                @if ($team['projects']->isEmpty())
-                    <p class="px-5 pb-5 text-sm text-fg-muted">No repositories yet.</p>
-                @else
-                    <ul class="divide-y divide-line border-t border-line">
-                        @foreach ($team['projects'] as $project)
-                            <li class="flex items-center justify-between gap-3 px-5 py-2.5 text-sm">
-                                <span class="truncate text-fg">{{ $project->name }}</span>
-                                <span class="whitespace-nowrap text-fg-muted">{{ $project->tasks_count }} {{ str('task')->plural($project->tasks_count) }}</span>
-                            </li>
-                        @endforeach
-                    </ul>
-                @endif
+                <dl class="grid grid-cols-2 border-t border-line text-sm">
+                    @foreach (['Repositories' => $team['repositories'], 'Tasks' => $team['tasks']] as $label => $count)
+                        <div class="border-line px-5 py-3 last:border-l">
+                            <dt class="text-xs text-fg-muted">{{ $label }}</dt>
+                            <dd class="mt-0.5 font-mono font-medium tabular-nums text-fg" data-stat="{{ strtolower($label) }}">{{ number_format($count) }}</dd>
+                        </div>
+                    @endforeach
+                </dl>
             </x-lifna::card>
         </div>
     </div>

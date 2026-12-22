@@ -14,6 +14,15 @@
         </x-lifna::alert>
     @endif
 
+    {{-- Who sees what is decided at the foot of this page, so its answer sits up here with a way to it. --}}
+    @unless ($needsReview)
+        <p class="mb-4 text-sm text-fg-muted" data-access-summary>
+            <iconify-icon icon="lucide:{{ $followsProvider ? 'shield-check' : 'users' }}" class="mr-1 align-[-0.125em]" aria-hidden="true"></iconify-icon>
+            {{ $followsProvider ? 'Access follows GitHub and GitLab: people see only what their own account can read.' : 'Everyone in the team sees every repository and its tasks.' }}
+            <a href="#repository-access" class="font-medium text-fg underline underline-offset-2">{{ $canManageAccess ? 'Change who can see them' : 'How access works' }}</a>
+        </p>
+    @endunless
+
     @if ($needsReview)
         <x-lifna::alert tone="info" class="mb-4" title="Review who can see this team's repositories" data-access-review>
             New teams now follow GitHub and GitLab, so each person sees only what their own account can read there. This team was set up earlier and still shares every repository with all its members.
@@ -68,14 +77,14 @@
                         @else
                             <span class="inline-flex items-center gap-1.5 text-xs text-fg-muted"><span aria-hidden="true" class="inline-flex"><x-lifna::status-dot tone="success" size="sm" /></span>Ready</span>
                         @endif
-                        <a href="{{ route('tasks.index', ['scope' => 'all', 'repository' => $repository->id]) }}" class="w-28 text-right text-xs text-fg-muted hover:text-fg max-sm:text-left">{{ trans_choice('{0} No open tasks|{1} :count open task|[2,*] :count open tasks', $open) }}</a>
+                        <a href="{{ route('tasks.index', ['scope' => 'all', 'repository' => $repository->id]) }}" class="w-28 text-right text-xs text-fg-muted hover:text-fg max-sm:mr-auto max-sm:pl-[1.75rem] max-sm:text-left">{{ trans_choice('{0} No open tasks|{1} :count open task|[2,*] :count open tasks', $open) }}</a>
                         <x-lifna::dropdown :id="'repository-'.$repository->id" icon="lucide:ellipsis" :ariaLabel="'Actions for '.$repository->full_name" align="right" variant="ghost" size="sm">
                             @if ($canCreateTask)
                                 <x-lifna::dropdown-item :href="route('tasks.create', ['repository' => $repository->id])" icon="lucide:plus">New task here</x-lifna::dropdown-item>
                                 <x-lifna::dropdown-item :href="route('projects.tickets', $repository->project_id)" icon="lucide:ticket">Pick up a ticket</x-lifna::dropdown-item>
                             @endif
                             <x-lifna::dropdown-item :href="route('projects.repositories.notes', [$repository->project_id, $repository])" icon="lucide:notebook-pen">Repository notes</x-lifna::dropdown-item>
-                            <x-lifna::dropdown-item :href="route('projects.repositories.index', $repository->project_id)" icon="lucide:activity">Live site and health</x-lifna::dropdown-item>
+                            <x-lifna::dropdown-item :href="route('projects.repositories.index', ['project' => $repository->project_id, 'repository' => $repository->id]).'#repository-'.$repository->id" icon="lucide:activity">Site and health</x-lifna::dropdown-item>
                             @if ($canManage)
                                 <x-lifna::dropdown-item :href="route('projects.repositories.settings', [$repository->project_id, $repository])" icon="lucide:settings-2">Repository settings</x-lifna::dropdown-item>
                             @endif
@@ -123,7 +132,7 @@
         </section>
     @endif
 
-    <x-lifna::card :level="2" title="Who can see repositories and tasks" class="mt-8" id="repository-access" data-repository-access
+    <x-lifna::card :level="2" title="Who can see repositories and tasks" class="mt-8 scroll-mt-20" id="repository-access" data-repository-access
         subtitle="A task is shown only to people who can see every repository it works on.">
         @if ($canManageAccess)
             <form method="POST" action="{{ route('repositories.access') }}" class="space-y-3">
@@ -142,7 +151,7 @@
                         <input type="radio" name="repository_access" value="provider" @checked($followsProvider) class="mt-0.5 border-line-control text-accent focus:ring-accent">
                         <span class="min-w-0 text-sm">
                             <span class="block font-medium text-fg">Follow GitHub and GitLab</span>
-                            <span class="block text-fg-muted">Each person sees a repository only while their own account can read it there, and a task only when that is true of every repository it works on. GitHub is asked about the account a person linked, and GitLab with the token they connected, so someone who has done neither sees none. Nobody in Pilot can override this, owners and admins included.</span>
+                            <span class="block text-fg-muted">Each person sees a repository only while their own GitHub or GitLab account can read it. Someone who hasn't linked an account sees none. Nobody can override this in Pilot, owners and admins included.</span>
                         </span>
                     </label>
                 </fieldset>

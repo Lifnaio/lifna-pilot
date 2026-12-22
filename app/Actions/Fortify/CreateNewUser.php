@@ -30,6 +30,9 @@ class CreateNewUser implements CreatesNewUsers
             'account_type' => ['sometimes', Rule::in(['personal', 'team'])],
             'team_name' => ['exclude_unless:account_type,team', 'required', 'string', 'max:100'],
         ], [
+            'name.required' => 'Enter your name.',
+            'email.required' => 'Enter your email address.',
+            'password.required' => 'Choose a password.',
             'team_name.required' => "Enter your team's name.",
         ])->validate();
 

@@ -125,6 +125,7 @@ test('a team shares every repository until an owner chooses to follow GitHub, an
 
     $this->actingAs($alex)->get(route('repositories.index'))->assertSee('data-repository-access', false)->assertSee('Follow GitHub');
     $this->put(route('repositories.access'), ['repository_access' => 'provider'])->assertSessionHas('status');
+    $this->get(route('repositories.index'))->assertSee('data-access-summary', false)->assertSee('Access follows GitHub and GitLab');
 
     expect($organisation->fresh()->repository_access)->toBe('provider')
         ->and(AuditEvent::where('action', 'organisation.repository_access_changed')->sole()->metadata)->toMatchArray(['from' => 'team', 'to' => 'provider'])
@@ -803,3 +804,15 @@ test('a failing check shows in the conversation as a decision, with Fix with Pil
         // Nothing to test while a check fails.
         ->assertDontSee('data-testing-ready', false);
 });
+
+test('an error page never lists tasks the person can\'t see', function (string $address) {
+    [$alex, $sam, , , $project, $shop, $payments] = accessTeam(follow: true);
+    accessTask($project, $shop, $alex, 'Open to Sam');
+    $hidden = accessTask($project, $payments, $alex, 'Rotate the payment keys');
+
+    // Everyone's tasks in the sidebar, which is where a missing viewer would show.
+    $this->actingAs($sam)->get(route('tasks.index', ['scope' => 'all']))->assertOk()->assertSee('Open to Sam')->assertDontSee('Rotate the payment keys');
+    $this->get(str_replace('{hidden}', "/projects/{$project->id}/tasks/{$hidden->id}", $address))->assertNotFound()
+        ->assertSee('Open to Sam')
+        ->assertDontSee('Rotate the payment keys');
+})->with(['the admin area' => '/admin', 'a hidden task' => '{hidden}', 'an unknown address' => '/no-such-page']);

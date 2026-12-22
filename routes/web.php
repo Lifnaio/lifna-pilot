@@ -311,3 +311,7 @@ Route::middleware('auth')->group(function () {
 
 // The simulated Git host, Jira site, preview sites and outbox of a demonstration environment (decision A56). They answer 404 unless demo mode is on.
 require __DIR__.'/demo.php';
+
+// An unknown address still runs the web middleware this way, so the 404 page knows who is signed in and keeps the app
+// around it. Any method, and no token check: nothing is behind it, and a stray webhook should hear 404 rather than 405 or 419.
+Route::any('{unknown}', fn () => abort(404))->where('unknown', '.*')->withoutMiddleware([PreventRequestForgery::class])->fallback();

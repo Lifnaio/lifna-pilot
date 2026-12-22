@@ -4,6 +4,7 @@ namespace App\Services\Admin;
 
 use App\Models\Organisation;
 use App\Models\Project;
+use App\Models\ProjectRepository;
 use App\Models\SupportRequest;
 use App\Models\Task;
 use App\Models\User;
@@ -31,7 +32,6 @@ class PlatformOverview
             'workspaces' => Organisation::where('personal', true)->count(),
             'users' => User::count(),
             'new_users' => User::where('created_at', '>=', now()->subDays(30))->count(),
-            'projects' => Project::count(),
             'tasks' => Task::count(),
             'tasks_this_month' => Task::where('created_at', '>=', now()->startOfMonth())->count(),
             'merged' => Task::where('status', Task::STATUS_MERGED)->count(),
@@ -146,10 +146,13 @@ class PlatformOverview
         $spend = $this->spend->perOrganisation(now()->startOfMonth(), now());
 
         $teams = Organisation::query()
-            ->withCount(['members', 'projects'])
-            ->addSelect(['tasks_count' => Task::selectRaw('count(*)')
-                ->join('projects', 'projects.id', '=', 'tasks.project_id')
-                ->whereColumn('projects.organisation_id', 'organisations.id')])
+            ->withCount('members')
+            ->addSelect(['repositories_count' => ProjectRepository::selectRaw('count(*)')
+                ->join('projects', 'projects.id', '=', 'project_repositories.project_id')
+                ->whereColumn('projects.organisation_id', 'organisations.id'),
+                'tasks_count' => Task::selectRaw('count(*)')
+                    ->join('projects', 'projects.id', '=', 'tasks.project_id')
+                    ->whereColumn('projects.organisation_id', 'organisations.id')])
             ->where('personal', $personal)
             // Workspaces are named after their owner, so two people with the same name look alike without an email.
             ->when($personal, fn ($q) => $q->with('members:users.id,users.email'))
@@ -171,7 +174,9 @@ class PlatformOverview
 
         return [
             'members' => $organisation->members()->orderBy('name')->get(['users.id', 'users.name', 'users.email', 'users.github_user_id']),
-            'projects' => $organisation->projects()->withCount('tasks')->orderBy('name')->get(['id', 'organisation_id', 'name', 'created_at']),
+            // Counts, not names: a repository's name can say who a team's client is.
+            'repositories' => ProjectRepository::query()->whereRelation('project', 'organisation_id', $organisation->id)->count(),
+            'tasks' => Task::query()->whereRelation('project', 'organisation_id', $organisation->id)->count(),
             'spend_month' => $spend(now()->startOfMonth(), now()),
             'spend_30d' => $spend(now()->subDays(29)->startOfDay(), now()),
             'connections' => [

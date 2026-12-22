@@ -2,7 +2,7 @@
 
 <h2>Connect your Jira site</h2>
 <ol>
-    <li>An owner or admin opens <strong>Jira</strong> in the sidebar and chooses <strong>Connect Jira</strong>, then signs in with Atlassian. If they can open more than one Jira site, they choose the team's site.</li>
+    <li>An owner or admin opens <strong>Settings</strong>, <strong>Integrations</strong>, <strong>Jira</strong>, chooses <strong>Connect Jira</strong>, then signs in with Atlassian. If they can open more than one Jira site, they choose the team's site.</li>
     <li>Everyone else opens the same page and chooses <strong>Link my Atlassian account</strong>. Pilot searches Jira as you, so you only ever see tickets your own Jira account can see.</li>
 </ol>
 <p>Pilot stores the sign-in Atlassian gives it, encrypted, and never sees your Atlassian password. If you revoke Pilot in your Atlassian account, Pilot unlinks you and asks you to link again.</p>
@@ -31,4 +31,4 @@
 <p>A ticket from a Jira project set to triage support becomes a triage task. The agent investigates it against the repository and drafts a reply: what it found, the likely cause, what else it needs from the reporter, and a suggested next step. Nothing is posted until someone who can approve plans edits the draft if needed and chooses <strong>Post to Jira</strong>. It's posted as them, and as an internal note on service desk tickets. If the ticket needs a code change, start a separate task.</p>
 
 <h2>Files and links on tickets</h2>
-<p>A task picked up from Jira lists the ticket's attachments beside the chat. Pilot keeps only each file's name, type and size. While replying, the agent can open a listed text, PDF, Word or image file of up to 10 MB to read it.</p>
+<p>A task picked up from Jira lists the ticket's attachments under <strong>Files</strong> in Task details. Pilot keeps only each file's name, type and size. While replying, the agent can open a listed text, PDF, Word or image file of up to 10 MB to read it.</p>

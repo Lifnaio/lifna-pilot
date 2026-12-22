@@ -1,7 +1,7 @@
 @php($heading = $operator ? "Contact {$operator} support" : 'Contact support')
 <x-layouts.app :title="$heading">
     <x-lifna::page-header :title="$heading" :subtitle="$organisation?->name"
-        :breadcrumbs="[['label' => 'Help and support', 'url' => route('help.index')], ['label' => $heading]]" />
+        :breadcrumbs="[['label' => 'Help', 'url' => route('help.index')], ['label' => $heading]]" />
 
     <div class="max-w-2xl space-y-6">
         @if (! $available && $operator)

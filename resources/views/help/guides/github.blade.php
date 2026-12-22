@@ -10,18 +10,18 @@
 <p>To add repositories from another GitHub account, or to change which repositories Pilot can see, choose <strong>Connect another GitHub account or change repository access</strong> on the same page. Owners and admins manage repositories.</p>
 
 <h2>Repository settings</h2>
-<p>Each repository has its own settings. On <strong>Repositories</strong>, open the menu beside a repository and choose <strong>Settings</strong>, then <strong>Branches and workflow</strong>:</p>
+<p>Every repository follows the team's defaults under <strong>Settings</strong>, <strong>Repository defaults</strong>. To change one repository, open <strong>Repositories</strong>, choose <strong>Repository settings</strong> in its menu:</p>
 <dl>
     <div><dt>Branch name pattern</dt><dd>How Pilot names branches, using <code>{task}</code>, <code>{slug}</code>, <code>{issue}</code> or <code>{jira}</code>. For example, <code>feature/{jira}-{slug}</code>.</dd></div>
     <div><dt>Base branch</dt><dd>The branch pull requests target. Leave it empty to use the repository's default branch.</dd></div>
     <div><dt>Open pull requests as</dt><dd>Draft or ready for review. Either way, Pilot never merges: a person reviews and merges in GitHub.</dd></div>
     <div><dt>Pull request title format</dt><dd>For example <code>{jira}: {title}</code>.</dd></div>
-    <div><dt>Workflow</dt><dd>The team default or another of the team's workflows, set up under Team, Workflows. It says whether UAT happens before or after the merge, and what Pilot does on its own once a pull request is open.</dd></div>
+    <div><dt>Workflow</dt><dd>The team default or another of the team's workflows, set up under Settings, Workflows. It says whether testing happens before or after the merge, and what Pilot does on its own once a pull request is open.</dd></div>
     <div><dt>When a pull request is merged</dt><dd>Whether to close the GitHub issue the task came from.</dd></div>
 </dl>
 
 <h2>Repository health</h2>
-<p>Each repository has a health card. <strong>Scan now</strong> checks the repository's file list for good practice, such as a README, tests or a committed <code>.env</code> file, at no Claude cost. Choose <strong>Create task</strong> beside anything missing to have the agent add it.</p>
+<p>Choose <strong>Site and health</strong> in a repository's menu. <strong>Scan now</strong> checks the repository's file list for good practice, such as a README, tests or a committed <code>.env</code> file, at no Claude cost. Choose <strong>Create task</strong> beside anything missing to have the agent add it.</p>
 
 <h2>Link your own GitHub account</h2>
-<p>Under <strong>Your account</strong> (the menu at the bottom of the sidebar), choose <strong>Link GitHub account</strong>. Pilot keeps only your GitHub username and account number, and linking doesn't give Pilot access to any repositories. It lets Pilot show GitHub issues assigned to you, and, where the people running Pilot have turned it on, lets you sign in with GitHub.</p>
+<p>Under <strong>Settings</strong>, <strong>Account</strong>, choose <strong>Link GitHub account</strong>. Pilot keeps only your GitHub username and account number, and linking doesn't give Pilot access to any repositories. It lets Pilot show GitHub issues assigned to you, and, where the people running Pilot have turned it on, lets you sign in with GitHub.</p>

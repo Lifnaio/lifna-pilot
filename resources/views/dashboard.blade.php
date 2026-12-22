@@ -155,7 +155,7 @@
                     <ul class="{{ $list }}">
                         @foreach ($dashboard['waiting'] as $item)
                             @php $task = $item['task']; @endphp
-                            @php $failed = $item['state']['reason'] === 'failed'; @endphp
+                            @php $failed = in_array($item['state']['reason'], ['failed', 'checks'], true); @endphp
                             <li class="{{ $row }}">
                                 <x-lifna::status-dot :tone="$failed ? 'danger' : 'warning'" :label="$failed ? 'Failed' : 'Needs you'" />
                                 <div class="min-w-0 flex-[1_1_16rem]">

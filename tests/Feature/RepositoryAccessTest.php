@@ -25,6 +25,7 @@ use App\Services\Tasks\TaskLifecycle;
 use App\Services\Tasks\TaskService;
 use App\Services\Tasks\TaskTesting;
 use App\Services\Workflows\WorkflowService;
+use App\Services\Workflows\WorkflowSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
@@ -816,3 +817,21 @@ test('an error page never lists tasks the person can\'t see', function (string $
         ->assertSee('Open to Sam')
         ->assertDontSee('Rotate the payment keys');
 })->with(['the admin area' => '/admin', 'a hidden task' => '{hidden}', 'an unknown address' => '/no-such-page']);
+
+test('a failing check or requested change is a person\'s to act on only when the workflow leaves it to people', function (string $setting, array $task, string $waiting, string $yours) {
+    [$alex, , , $project, $subject] = testingTeam();
+    $subject->update($task);
+    expect(attentionFor($alex, $subject))->toMatchArray(['mine' => false])
+        ->and(attentionFor($alex, $subject)['state']['label'])->toBe($waiting);
+
+    $workflow = app(WorkflowService::class)->create($project->organisation, $alex, 'By hand');
+    $settings = $workflow->latestVersion()->first()->settings()->toArray();
+    app(WorkflowService::class)->update($workflow, $alex, 'By hand', WorkflowSettings::fromArray([...$settings, 'code_review' => [...$settings['code_review'], $setting => false]]));
+    $subject->update(['workflow_version_id' => $workflow->versions()->orderByDesc('version')->first()->id]);
+
+    $now = attentionFor($alex, $subject->fresh());
+    expect($now['mine'])->toBeTrue()->and($now['state']['label'])->toBe($yours);
+})->with([
+    'checks' => ['fix_failed_checks', ['checks_state' => Task::CHECKS_FAILING, 'checks_failing' => 'tests', 'checks_sha' => 'abc'], 'Checks failing', 'Checks failing, fix needed'],
+    'reviews' => ['answer_reviews', ['pull_request_reviews' => ['sam' => ['login' => 'sam', 'state' => Task::REVIEW_CHANGES_REQUESTED, 'at' => '2026-12-20T10:00:00Z']]], 'Changes requested on GitHub', 'Changes requested, reply needed'],
+]);

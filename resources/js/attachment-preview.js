@@ -5,7 +5,7 @@ export function initAttachmentPreview() {
     if (!dialog || typeof dialog.showModal !== 'function') return;
 
     const content = dialog.querySelector('[data-attachment-content]');
-    const title = dialog.querySelector('[data-attachment-title]');
+    const title = dialog.querySelector('h2');
     const jira = dialog.querySelector('[data-attachment-jira]');
     let current = null;
     let objectUrl = null;
@@ -33,7 +33,7 @@ export function initAttachmentPreview() {
 
         if (kind === 'pdf') {
             const frame = document.createElement('iframe');
-            frame.className = 'h-[80vh] w-full self-stretch';
+            frame.className = 'h-[70vh] w-full self-stretch';
             frame.title = title.textContent;
             frame.src = objectUrl;
             content.append(frame);
@@ -41,7 +41,7 @@ export function initAttachmentPreview() {
         }
 
         const img = document.createElement('img');
-        img.className = 'm-auto max-h-[75vh] max-w-full object-contain';
+        img.className = 'm-auto max-h-[70vh] max-w-full object-contain';
         img.alt = title.textContent;
         img.src = objectUrl;
         content.append(img);
@@ -57,7 +57,8 @@ export function initAttachmentPreview() {
         title.textContent = link.textContent.trim();
         jira.href = link.href;
         message('Loading the file from Jira…');
-        dialog.showModal();
+        // Through Lifna UI, so Escape puts focus back on the link.
+        window.lifnaOpenDialog(dialog.id, link);
         document.documentElement.classList.add('overflow-hidden');
 
         try {
@@ -73,7 +74,6 @@ export function initAttachmentPreview() {
         }
     });
 
-    dialog.querySelector('[data-attachment-close]')?.addEventListener('click', () => dialog.close());
     dialog.addEventListener('click', (event) => {
         if (event.target === dialog) dialog.close();
     });

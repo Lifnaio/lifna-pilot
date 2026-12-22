@@ -14,6 +14,9 @@
             <p class="truncate px-2.5 pb-1.5 text-xs text-fg-muted">{{ $me->email }}</p>
         </x-slot:header>
         <x-lifna::dropdown-item :href="route('settings.account')" icon="lucide:user-round">Your account</x-lifna::dropdown-item>
+        @if ($me->isSuperAdmin())
+            <x-lifna::dropdown-item :href="route('admin.overview')" icon="lucide:shield-check" data-super-admin-entry>Super admin</x-lifna::dropdown-item>
+        @endif
         <x-lifna::dropdown-item :href="route('help.index')" icon="lucide:life-buoy">Help</x-lifna::dropdown-item>
         <x-lifna::dropdown-item :href="route('privacy')" icon="lucide:shield">Privacy</x-lifna::dropdown-item>
         @if ($currentOrganisation)

@@ -25,23 +25,21 @@
 
         <x-lifna::card :level="2" title="Test accounts" subtitle="Every account uses the shared demonstration password set in the environment (PILOT_DEMO_PASSWORD).">
             {{-- Focusable, so keyboard users can scroll the table sideways on a phone. --}}
-            <div class="overflow-x-auto" tabindex="0" role="region" aria-label="Test accounts">
-                <table class="w-full text-left text-sm">
-                    <thead class="text-xs text-fg-muted">
-                        <tr><th scope="col" class="py-2 pr-4 font-medium">Person</th><th scope="col" class="py-2 pr-4 font-medium">Email</th><th scope="col" class="py-2 pr-4 font-medium">Role</th><th scope="col" class="py-2 font-medium">What to try</th></tr>
-                    </thead>
-                    <tbody class="divide-y divide-line">
-                        @foreach ($people as $key => $person)
-                            <tr @class(['bg-subtle' => $me === $key])>
-                                <td class="py-2 pr-4 font-medium text-fg">{{ $person['name'] }} @if ($me === $key)<span class="sr-only">(you)</span><x-lifna::badge tone="accent">You</x-lifna::badge>@endif</td>
-                                <td class="py-2 pr-4 font-mono text-xs">{{ $person['email'] }}</td>
-                                <td class="py-2 pr-4">{{ $person['super_admin'] ?? false ? 'Super admin' : ($person['role'] ? Str::headline($person['role']) : 'No team role') }}</td>
-                                <td class="py-2 text-fg-muted">{{ $person['about'] }}</td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
+            <x-lifna::table caption="Test accounts" :stack="false" class="!rounded-none !border-0 !shadow-none">
+                <thead class="text-left text-xs text-fg-muted">
+                    <tr><th scope="col" class="py-2 pr-4 font-medium">Person</th><th scope="col" class="py-2 pr-4 font-medium">Email</th><th scope="col" class="py-2 pr-4 font-medium">Role</th><th scope="col" class="py-2 font-medium">What to try</th></tr>
+                </thead>
+                <tbody class="divide-y divide-line">
+                    @foreach ($people as $key => $person)
+                        <tr @class(['bg-subtle' => $me === $key])>
+                            <td class="py-2 pr-4 font-medium text-fg">{{ $person['name'] }} @if ($me === $key)<span class="sr-only">(you)</span><x-lifna::badge tone="accent">You</x-lifna::badge>@endif</td>
+                            <td class="py-2 pr-4 font-mono text-xs">{{ $person['email'] }}</td>
+                            <td class="py-2 pr-4">{{ $person['super_admin'] ?? false ? 'Super admin' : ($person['role'] ? Str::headline($person['role']) : 'No team role') }}</td>
+                            <td class="py-2 text-fg-muted">{{ $person['about'] }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </x-lifna::table>
         </x-lifna::card>
 
         <x-lifna::card :level="2" title="Simulated services">

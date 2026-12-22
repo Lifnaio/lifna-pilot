@@ -94,6 +94,54 @@ test('the sidebar links to the area only for super admins', function () {
     $this->actingAs(superAdmin())->get(route('dashboard'))->assertSee('Super admin')->assertSee(route('admin.overview'));
 });
 
+test('a super admin in no team lands on a way into the area, not on links that lead nowhere', function () {
+    $admin = superAdmin();
+
+    $page = $this->actingAs($admin)->get(route('dashboard'))->assertOk()
+        ->assertSee('You look after this Pilot installation')
+        ->assertSee('Open Super admin')
+        ->assertSee('data-super-admin-entry', false)
+        ->assertDontSee("You're not in a team");
+
+    // Tasks, repositories and workflows belong to a team, so nothing on the page may point at them.
+    preg_match_all('/href="([^"#]+)"/', $page->getContent(), $links);
+    foreach (collect($links[1])->map(fn ($url) => html_entity_decode($url))->filter(fn ($url) => str_starts_with($url, url('/')) && ! preg_match('~/build/|\.(ico|svg|png|webmanifest)$~', $url))->unique() as $url) {
+        expect($this->get($url)->getStatusCode())->toBeLessThan(400, $url);
+    }
+});
+
+test('people outside the area are never offered it, in a team or not', function () {
+    [$owner] = adminTeam();
+
+    foreach ([$owner, User::factory()->create()] as $person) {
+        $this->actingAs($person)->get(route('dashboard'))->assertOk()
+            ->assertDontSee('data-super-admin-entry', false)->assertDontSee(route('admin.overview'));
+    }
+});
+
+test('the password check says it opens the area, and leads back into it', function () {
+    $admin = superAdmin();
+
+    $this->actingAs($admin)->get(route('admin.users'))->assertRedirect(route('password.confirm'));
+    $this->get(route('password.confirm'))->assertOk()->assertSee('Enter your password to open Super admin')->assertDontSee('change security settings');
+    $this->post(route('password.confirm.store'), ['password' => 'wrong'])->assertSessionHasErrors('password');
+    $this->get(route('admin.users'))->assertRedirect(route('password.confirm'));
+    $this->post(route('password.confirm.store'), ['password' => 'password'])->assertRedirect(route('admin.users'));
+    $this->get(route('admin.users'))->assertOk()->assertSee('Back to Pilot');
+});
+
+test('a password confirmed too long ago is asked for again, and nothing changes meanwhile', function () {
+    [$owner, $organisation] = adminTeam();
+    $admin = superAdmin();
+    $expired = ['auth.password_confirmed_at' => time() - config('auth.password_timeout') - 1];
+
+    $this->actingAs($admin)->withSession($expired)->get(route('admin.overview'))->assertRedirect(route('password.confirm'));
+    $this->withSession($expired)->post(route('admin.teams.free-plan', $organisation), ['reason' => 'Charity'])->assertRedirect(route('password.confirm'));
+    $this->withSession($expired)->post(route('admin.users.block', $owner), ['reason' => 'Test'])->assertRedirect(route('password.confirm'));
+
+    expect($organisation->fresh()->hasFreePlan())->toBeFalse()->and($owner->fresh()->isBlocked())->toBeFalse();
+});
+
 test('the overview totals teams, people, tasks and AI spend across every team', function () {
     [, $acme, $shop] = adminTeam('Acme Agency');
     [, $globex, $site] = adminTeam('Globex');

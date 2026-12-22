@@ -21,7 +21,7 @@
 <x-lifna::app-sidebar id="sidebar" label="Super admin" width="lg" data-admin-sidebar>
     <x-slot:header>
         <nav aria-label="Leave super admin" class="contents">
-            <x-lifna::nav-item :href="$navigation->tasksUrl(request())" icon="lucide:arrow-left" data-back-to-tasks>Back to tasks</x-lifna::nav-item>
+            <x-lifna::nav-item :href="$navigation->tasksUrl(request())" icon="lucide:arrow-left" data-back-to-tasks>{{ $currentOrganisation ? 'Back to tasks' : 'Back to Pilot' }}</x-lifna::nav-item>
         </nav>
     </x-slot:header>
 

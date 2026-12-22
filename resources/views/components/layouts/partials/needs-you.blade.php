@@ -36,7 +36,9 @@
         </ul>
     @endif
     <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5 text-sm">
-        <a href="{{ route('tasks.index', ['scope' => 'feedback']) }}" class="font-medium text-accent-fg hover:text-fg">Everything awaiting my feedback</a>
+        @if ($currentOrganisation)
+            <a href="{{ route('tasks.index', ['scope' => 'feedback']) }}" class="font-medium text-accent-fg hover:text-fg">Everything awaiting my feedback</a>
+        @endif
         <a href="{{ route('settings.notifications') }}" class="text-fg-muted hover:text-fg">Email settings</a>
     </div>
 </div>

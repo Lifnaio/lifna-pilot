@@ -60,6 +60,21 @@
             @elseif ($settings)
                 {{-- Settings takes the sidebar's place rather than sitting beside it, as in Cloud: one contextual navigation at a time. --}}
                 @include('components.layouts.partials.settings-sidebar', ['current' => $settings])
+            @elseif (! $currentOrganisation)
+                {{-- Without a team there are no tasks, repositories or workflows, so only the places that work are listed. --}}
+                <x-lifna::app-sidebar id="sidebar" label="Pilot" width="lg" data-no-team-sidebar>
+                    <nav aria-label="Workspace" class="space-y-px">
+                        <x-lifna::nav-item :href="route('dashboard')" icon="lucide:layout-dashboard" :active="request()->routeIs('dashboard')">Overview</x-lifna::nav-item>
+                        @if ($me->isSuperAdmin())
+                            <x-lifna::nav-item :href="route('admin.overview')" icon="lucide:shield-check">Super admin</x-lifna::nav-item>
+                        @endif
+                        <x-lifna::nav-item :href="route('teams.create')" icon="lucide:plus" :active="request()->routeIs('teams.create')">New team</x-lifna::nav-item>
+                        <x-lifna::nav-item :href="route('settings.index')" icon="lucide:settings">Settings</x-lifna::nav-item>
+                    </nav>
+                    <x-slot:footer class="!block !p-0">
+                        @include('components.layouts.partials.account')
+                    </x-slot:footer>
+                </x-lifna::app-sidebar>
             @else
             <x-lifna::app-sidebar id="sidebar" label="Tasks" width="lg" collapsible persist="pilot-sidebar">
                 <x-slot:header>

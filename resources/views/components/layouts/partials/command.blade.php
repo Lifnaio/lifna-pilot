@@ -13,14 +13,18 @@
         $commandItems[] = ['label' => 'New task', 'href' => route('tasks.create'), 'group' => 'Go to', 'icon' => 'lucide:plus'];
     }
     foreach ([
-        ['All tasks', route('tasks.index', ['scope' => 'all']), 'lucide:list-checks'],
-        ['Workflows', route('settings.workflows'), 'lucide:workflow'],
-        ['Repositories', route('repositories.index'), 'lucide:folder-git-2'],
+        // These belong to a team, and answer 404 to someone who is in none.
+        ...($currentOrganisation ? [
+            ['All tasks', route('tasks.index', ['scope' => 'all']), 'lucide:list-checks'],
+            ['Workflows', route('settings.workflows'), 'lucide:workflow'],
+            ['Repositories', route('repositories.index'), 'lucide:folder-git-2'],
+        ] : [['New team', route('teams.create'), 'lucide:plus']]),
         ['Overview', route('dashboard'), 'lucide:layout-dashboard'],
         ['Settings', route('settings.index'), 'lucide:settings'],
         ['Notifications', route('settings.notifications'), 'lucide:bell'],
         ['Your account', route('settings.account'), 'lucide:user-round'],
         ['Help', route('help.index'), 'lucide:life-buoy'],
+        ...($me->isSuperAdmin() ? [['Super admin', route('admin.overview'), 'lucide:shield-check']] : []),
     ] as [$label, $href, $icon]) {
         $commandItems[] = ['label' => $label, 'href' => $href, 'group' => 'Go to', 'icon' => $icon];
     }

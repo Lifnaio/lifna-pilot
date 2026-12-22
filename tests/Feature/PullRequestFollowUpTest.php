@@ -428,6 +428,19 @@ test('Pilot fixes failed checks on its own up to the workflow limit, then stops,
         ->assertSee('data-check-fix-pause', false)
         ->assertSee('Pilot has stopped fixing the checks on its own')
         ->assertSee('It tried 3 times in a row');
+    config()->set('services.github.app_id', '1');
+
+    // Nothing gets round the plan: not Fix and push, conflict resolution, a retry, another failed check, nor a build that
+    // was already queued for an earlier fix.
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['fix_and_push' => '1'])->assertSessionHas('composer_error');
+    $this->post(route('projects.tasks.resolve-conflicts', [$project, $task]));
+    $this->post(route('projects.tasks.retry', [$project, $task]));
+    $progress = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+    ImplementApprovedPlan::dispatchSync($task->plans()->where('version', 3)->sole(), $progress);
+    expect($progress->fresh()->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($task->refresh()->status)->toBe(Task::STATUS_PLAN_READY)
+        ->and($plan->fresh()->status)->toBe(TaskPlan::STATUS_PROPOSED);
+    Http::assertNotSent(fn ($r) => $r->method() !== 'GET' && str_contains($r->url(), '/repos/'));
 
     // A person approving starts the count again: they looked and chose to carry on.
     app(PlanService::class)->approve($plan, $user);

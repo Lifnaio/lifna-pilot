@@ -26,7 +26,14 @@ class DemoGitLabClient extends GitLabClient
 
     public function verify(string $host, #[\SensitiveParameter] string $token): array
     {
-        throw new GitLabTokenRejected('Connecting a real GitLab account is turned off in this demonstration environment.');
+        // Nothing checks this text, so a real token has no business here.
+        if (str_starts_with($token, 'glpat-')) {
+            throw new GitLabTokenRejected('That looks like a real GitLab token. GitLab is simulated here, so type any other text instead.');
+        }
+
+        $identity = DemoWorld::identityOf(auth()->user() ?? throw new SimulatedIntegrationRefused('Nobody is signed in to the simulated GitLab.'));
+
+        return ['id' => $identity['id'], 'username' => $identity['login'], 'scopes' => ['api'], 'expires_at' => null];
     }
 
     public function projects(GitLabConnection $connection): array
@@ -141,9 +148,12 @@ class DemoGitLabClient extends GitLabClient
 
     private function accessFor(GitLabConnection $connection, string $name): ?string
     {
-        $person = Str::before((string) $connection->user?->email, '@');
+        // Someone with repositories of their own on the simulated hosts isn't offered the newcomers' ones.
+        if ((DemoWorld::repositories()[$name]['newcomers'] ?? false) && (DemoWorld::people()[DemoWorld::personOf($connection->user) ?? '']['access'] ?? []) !== []) {
+            return null;
+        }
 
-        return DemoWorld::people()[$person]['access'][$name] ?? null;
+        return DemoWorld::accessOf($connection->user, $name);
     }
 
     /** @return array<string, array<string, mixed>> */

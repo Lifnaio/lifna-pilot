@@ -81,7 +81,8 @@ class DemoServiceProvider extends ServiceProvider
             'pilot.composer.enabled' => false,
             'pilot.package_sources.enabled' => false,
             'pilot.ai.helper_model' => '',
-            'pilot.email_verification' => false,
+            // With sign-up open, confirming an address is part of the journey; its email lands in the simulated outbox.
+            'pilot.email_verification' => (bool) config('pilot.demo.registration'),
             'pilot.hosting.providers' => [DemoLifnaProvider::class],
             'pilot.gitlab.hosts' => ['gitlab.com'],
             'services.github.app_slug' => 'lifna-pilot-demo',

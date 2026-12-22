@@ -27,7 +27,7 @@
             </form>
         </x-lifna::card>
 
-        <x-lifna::card :level="2" title="GitHub account" subtitle="Link your own GitHub account so Pilot knows which issues and pull requests are yours." data-github-account>
+        <x-lifna::card :level="2" title="GitHub account" id="github" class="scroll-mt-20" subtitle="Link your own GitHub account so Pilot knows which issues and pull requests are yours." data-github-account>
             <x-slot:actions><x-lifna::brand-logo :brand="'github'" size="lg" /></x-slot:actions>
             @if ($user->hasLinkedGitHub())
                 <div class="flex items-center gap-3 rounded-control border border-success-line bg-success-soft px-4 py-3">

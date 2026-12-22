@@ -9,6 +9,7 @@ use App\Models\TaskMessage;
 use App\Models\User;
 use App\Models\Workflow;
 use App\Services\GitHub\GitHubApp;
+use App\Services\Repositories\RepositoryAccess;
 use App\Services\Tasks\TaskAttention;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -74,7 +75,7 @@ class Dashboard
                 'budget' => $organisation->monthly_ai_budget ? (float) $organisation->monthly_ai_budget : null,
                 'repositories' => $spend['repositories']->take(5)->values(),
             ] : null,
-            'setup' => $user->can('manageIntegrations', $organisation) ? $this->setup($organisation, $projects) : [],
+            'setup' => $user->can('manageIntegrations', $organisation) ? $this->setup($organisation, $user, $projects) : [],
             'hasRepositories' => $projects->isNotEmpty() && Project::whereIn('id', $projectIds)->whereHas('repositories')->exists(),
             'pickUp' => $pickUp,
             // A brand-new team sees only the setup list; a team already using Pilot keeps its tasks in view.
@@ -117,10 +118,11 @@ class Dashboard
      *
      * @return list<array{key: string, label: string, description: string, done: bool, url: string, action: string, optional: bool, form?: string, more?: list<array{0: string, 1: string}>, needs?: list<string>}>
      */
-    private function setup(Organisation $organisation, Collection $projects): array
+    private function setup(Organisation $organisation, User $user, Collection $projects): array
     {
         $projectIds = $projects->pluck('id');
-        $repositories = $projectIds->isNotEmpty() && Project::whereIn('id', $projectIds)->whereHas('repositories')->exists();
+        // Counted for the team: one this person can't see yet is still added.
+        $repositories = RepositoryAccess::unrestricted(fn () => $projectIds->isNotEmpty() && Project::whereIn('id', $projectIds)->whereHas('repositories')->exists());
         $git = $organisation->githubInstallations()->exists() || $organisation->gitlabConnections()->exists();
         $key = $organisation->aiCredentials()->exists();
         $steps = [
@@ -133,6 +135,12 @@ class Dashboard
             ['key' => 'task', 'label' => 'Start your first task', 'description' => 'From a Jira ticket, a GitHub issue or your own words. Pilot plans first and waits for your approval before it writes anything.', 'done' => Task::query()->whereIn('project_id', $projectIds)->exists(), 'url' => route('tasks.create'), 'action' => 'New task', 'optional' => false, 'needs' => ['repository', 'ai']],
             ['key' => 'jira', 'label' => 'Connect Jira', 'description' => 'Lets Pilot pick up tickets and suggest updates to them.', 'done' => $organisation->hasJiraSite(), 'url' => route('settings.jira'), 'action' => 'Connect Jira', 'brand' => 'jira', 'optional' => true],
         ];
+
+        // A team that follows GitHub shows people only what their own account can read. Connecting GitHub links it, but not
+        // when someone else connected it, so without this step the repositories would stay hidden and the setup stuck.
+        if (! $user->hasLinkedGitHub() && $organisation->repository_access === RepositoryAccess::MODE_PROVIDER && $organisation->githubInstallations()->exists()) {
+            array_splice($steps, 1, 0, [['key' => 'account', 'label' => 'Link your own GitHub account', 'description' => 'This team follows GitHub\'s permissions, so you see the repositories your account can read.', 'done' => false, 'url' => route('settings.account').'#github', 'action' => 'Link account', 'brand' => 'github', 'optional' => false]]);
+        }
 
         // A personal workspace has no one to invite.
         if (! $organisation->personal) {

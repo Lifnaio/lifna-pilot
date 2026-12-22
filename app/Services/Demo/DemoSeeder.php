@@ -92,7 +92,7 @@ class DemoSeeder
     private array $added = [];
 
     /** Raised when fixtures are added or reshaped, so the report says which version a preview now holds. */
-    public const VERSION = 3;
+    public const VERSION = 4;
 
     /** Ledger in the demo store: fixture key => [id, version], plus the dataset version last applied. */
     public const LEDGER = 'fixtures';
@@ -200,6 +200,7 @@ class DemoSeeder
             if ($existing = User::query()->where('email', DemoWorld::email($key))->first()) {
                 $this->users[$key] = $existing;
                 $this->remember("person:{$key}", $existing->id, false);
+                $this->linkGitHub($existing, $person);
 
                 continue;
             }
@@ -220,6 +221,17 @@ class DemoSeeder
             $this->users[$key] = $user;
             $this->remember("person:{$key}", $user->id, true);
         }
+    }
+
+    /** An account seeded before it had a simulated GitHub account gets one, or it couldn't see the repositories it adds. */
+    private function linkGitHub(User $user, array $person): void
+    {
+        if ($person['github_id'] === null || $user->hasLinkedGitHub() || (int) $this->store->get(self::DATASET_VERSION, 1) >= self::VERSION) {
+            return;
+        }
+
+        $user->forceFill(['github_user_id' => $person['github_id'], 'github_username' => $person['github'], 'github_linked_at' => now()])->save();
+        $this->added[] = "{$user->name}'s simulated GitHub account";
     }
 
     private function teams(): void
@@ -273,7 +285,7 @@ class DemoSeeder
             ]);
         }
 
-        foreach (DemoWorld::installations() as $id => $installation) {
+        foreach (DemoWorld::installationsOf($this->users['chris']) as $id => $installation) {
             if (GitHubInstallation::query()->where('organisation_id', $this->team->id)->where('installation_id', $id)->exists()) {
                 continue;
             }
@@ -360,7 +372,7 @@ class DemoSeeder
         $add = app(ProjectRepositoryService::class);
         $installations = GitHubInstallation::query()->where('organisation_id', $this->team->id)->get()->keyBy('installation_id');
 
-        foreach (DemoWorld::repositories() as $name => $info) {
+        foreach (array_filter(DemoWorld::repositories(), fn (array $info) => ! ($info['newcomers'] ?? false)) as $name => $info) {
             $owner = Str::before($name, '/');
             $team = $info['provider'] === 'gitlab' ? $this->otherTeam : $this->team;
             $actor = $team->is($this->team) ? $this->users['chris'] : $this->users['riley'];

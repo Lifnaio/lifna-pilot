@@ -4,6 +4,9 @@
         @if (session('status') === 'verification-link-sent' || session('status'))
             <x-lifna::alert tone="success" :live="false">We've sent a new link.</x-lifna::alert>
         @endif
+        @if (\App\Services\Demo\DemoMode::active())
+            <x-lifna::button class="w-full !h-10" :href="route('demo.outbox')" icon="lucide:mail-open" data-demo-open-email>Open the simulated email</x-lifna::button>
+        @endif
         <form method="POST" action="{{ route('verification.send') }}" data-busy-on-submit>
             @csrf
             <x-lifna::button variant="secondary" class="w-full !h-10" icon="lucide:mail">Send the link again</x-lifna::button>

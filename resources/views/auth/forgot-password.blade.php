@@ -3,6 +3,9 @@
     <x-layouts.auth title="Check your email" heading="Check your email" subtitle="If that address has a Pilot account, a reset link is on its way">
         <div class="space-y-4 text-sm text-fg-muted" data-reset-link-sent>
             <p>The link works for {{ config('auth.passwords.users.expire', 60) }} minutes. It can take a minute to arrive, so check your spam folder too.</p>
+            @if (\App\Services\Demo\DemoMode::active())
+                <x-lifna::button class="w-full !h-10" :href="route('demo.sent')" icon="lucide:mail-open" data-demo-open-email>Open the simulated email</x-lifna::button>
+            @endif
             <x-lifna::button variant="secondary" class="w-full !h-10" :href="route('password.request')">Send it again</x-lifna::button>
         </div>
         <x-slot:after><x-lifna::link :href="route('login')">Back to sign in</x-lifna::link></x-slot:after>

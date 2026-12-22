@@ -3,15 +3,16 @@
 namespace App\Services\Accounts;
 
 use App\Models\User;
+use App\Services\Repositories\RepositoryAccess;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Links a Pilot user to the GitHub account they proved they own through OAuth.
- * Linking identifies the person only: it never signs anyone in and grants no repository access.
+ * Linking identifies the person only: it never signs anyone in, and what they see is still GitHub's answer about them.
  */
 class GitHubAccountLinks
 {
-    public function __construct(private readonly AccountAudit $audit) {}
+    public function __construct(private readonly AccountAudit $audit, private readonly RepositoryAccess $access) {}
 
     /** @throws GitHubAccountTaken when another Pilot user already linked that GitHub account */
     public function link(User $user, int $githubUserId, string $login): void
@@ -35,6 +36,9 @@ class GitHubAccountLinks
                 $this->audit->record($user, 'account.github_linked', ['github_login' => $login, 'github_user_id' => $githubUserId]);
             }
         });
+
+        // Outside the transaction: this asks GitHub, once per repository.
+        $this->access->identifiedOnGitHub($user);
     }
 
     public function unlink(User $user): void

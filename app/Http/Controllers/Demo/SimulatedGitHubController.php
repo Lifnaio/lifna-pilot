@@ -62,7 +62,7 @@ class SimulatedGitHubController extends Controller
         abort_if($pr['state'] !== 'open' && $action !== 'checks-pass' && $action !== 'checks-fail', 422, 'This pull request is closed.');
 
         $repositoryId = (int) DemoWorld::repositories()[$fullName]['id'];
-        $login = DemoWorld::people()[DemoWorld::personOf($request->user())]['github'] ?? 'someone';
+        $login = $request->user()->github_username ?? 'someone';
 
         $message = match ($action) {
             'merge' => $this->close($fullName, $number, $repositoryId, $login, merged: true),

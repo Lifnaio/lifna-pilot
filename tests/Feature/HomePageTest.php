@@ -24,30 +24,121 @@ function signUp(array $overrides = []): TestResponse
 test('signed-out visitors see the Pilot landing page', function () {
     $this->get('/')
         ->assertOk()
-        ->assertSee('Turn tickets into pull requests')
-        ->assertSee('How it works')
-        ->assertSee('Pick up Jira and GitHub tickets')
-        ->assertSee('Question cards')
-        ->assertSee('Pull request follow-up')
-        ->assertSee('AI spend you can see')
+        ->assertSee('From ticket to reviewed pull request, with your team deciding each step.')
+        ->assertSee('How a task moves')
+        ->assertSee('What works today, and what is next')
+        ->assertSee('Managed by Lifna, or self-hosted by you')
+        ->assertSee('href="https://lifna.io/managed-or-self-hosted/"', false)
         ->assertSee(route('register'), false)
         ->assertSee(route('login'), false);
+});
+
+// Self-hosting stays In development until the install is documented and verified.
+test('the landing page never sells self-hosting as ready', function () {
+    $this->get('/')
+        ->assertOk()
+        ->assertSee('Self-hosted by you')
+        ->assertSee('In development');
+});
+
+// Search engines cut titles at about 60 characters and descriptions at about 160.
+test('the marketing pages keep titles and descriptions within search result limits', function () {
+    config(['pilot.billing.enabled' => true]);
+
+    foreach (['/', '/pricing'] as $path) {
+        $html = $this->get($path)->assertOk()->getContent();
+
+        preg_match('/<title>(.*?)<\/title>/s', $html, $title);
+        preg_match('/<meta name="description" content="([^"]*)"/', $html, $description);
+
+        expect(mb_strlen(html_entity_decode($title[1])))->toBeLessThanOrEqual(60, $path)
+            ->and(mb_strlen(html_entity_decode($description[1])))->toBeLessThanOrEqual(160, $path)
+            ->and($html)->toContain('<meta name="twitter:card" content="summary">')
+            ->and($html)->toContain('<link rel="canonical"');
+    }
+});
+
+test('the landing page describes Pilot as free software to search engines', function () {
+    $this->get('/')
+        ->assertOk()
+        ->assertSee('"@type":"SoftwareApplication"', false)
+        ->assertSee('"offers":{"@type":"Offer","price":0,"priceCurrency":"GBP"}', false);
+});
+
+test('the pricing page names no hard-coded host and links Self-host to the landing page', function () {
+    config(['pilot.billing.enabled' => true]);
+
+    $this->get('/pricing')
+        ->assertOk()
+        ->assertDontSee('pilot.lifna.io/pricing')
+        ->assertSee('href="'.route('home').'#self-host"', false);
+});
+
+// Chris, 21 Dec 2026: say plainly how ready self-hosting is.
+test('the marketing pages say self-hosting is for evaluation until the install guide is ready', function () {
+    config(['pilot.billing.enabled' => true]);
+
+    $this->get('/')->assertOk()->assertSee('production install guide is in development');
+    $this->get('/pricing')->assertOk()->assertSee('we do not yet recommend self-hosting for production');
+});
+
+// Chris, 21 Dec 2026: the site needs prices, so the landing page shows the plans, not only the pricing page.
+test('with billing on, the landing page shows the plans and prices', function () {
+    config(['pilot.billing.enabled' => true]);
+
+    $this->get('/')
+        ->assertOk()
+        ->assertSee('Plans and prices')
+        ->assertSee('£15')
+        ->assertSee('3 active repositories')
+        ->assertSee('href="#plans"', false);
+});
+
+// The feature list must match what this release does (release readiness, 21 Dec 2026).
+test('the landing page describes multi-repository work, ticket suggestions and testing as shipped', function () {
+    $this->get('/')
+        ->assertOk()
+        ->assertSee('then a pull request in each repository that needs a change, in merge order')
+        ->assertDontSee('Changes in every repository come later')
+        ->assertSee('Testing in Pilot')
+        ->assertDontSee('optionally required before merge')
+        ->assertSee('when you ask, resolves merge conflicts on GitHub');
+});
+
+// Chris, 21 Dec 2026: official marks from lifna-ui's brand-logo component, never local copies.
+test('the landing page shows the official marks of the services it names', function () {
+    $html = $this->get('/')->assertOk()->getContent();
+
+    foreach (['github', 'gitlab', 'jira', 'drupal'] as $brand) {
+        expect($html)->toContain('data-brand-logo="'.$brand.'"');
+    }
 });
 
 test('signed-in people go straight to their dashboard', function () {
     $this->actingAs(User::factory()->create())->get('/')->assertRedirect(route('dashboard'));
 });
 
-test('the landing page shows the plans when billing is on', function () {
+test('the landing page links to pricing when billing is on', function () {
     config(['pilot.billing.enabled' => true]);
 
     $this->get('/')
         ->assertOk()
-        ->assertSee('id="pricing"', false)
+        ->assertSee('href="'.route('pricing').'"', false)
+        ->assertSee('Starter is free for 3 active repositories, 3 people and 25 tasks a month.');
+});
+
+test('the pricing page shows the plans from the billing config', function () {
+    config(['pilot.billing.enabled' => true, 'pilot.billing.seat_price.monthly' => 18, 'pilot.billing.starter.tasks_per_month' => 40, 'pilot.billing.starter.active_repositories' => 4]);
+
+    $this->get('/pricing')
+        ->assertOk()
         ->assertSee('Free')
-        ->assertSee('£15')
-        ->assertSee('£12 a seat a month, paid yearly')
-        ->assertSee('25 new tasks a month')
+        ->assertSee('£18')
+        ->assertSee('40 new tasks a month')
+        ->assertSee('4 active repositories')
+        ->assertSee('Workflow builder and automated security updates')
+        ->assertSee('Unlimited active repositories and tasks')
+        ->assertDontSee('repository group')
         ->assertSee('Reviewers and viewers are free')
         ->assertSee(route('register', ['account' => 'team']), false);
 });
@@ -57,9 +148,11 @@ test('a self-hosted install without billing shows no prices', function () {
 
     $this->get('/')
         ->assertOk()
-        ->assertDontSee('id="pricing"', false)
         ->assertDontSee('£15')
+        ->assertDontSee('/pricing', false)
         ->assertSee('Open source under the Apache-2.0 licence.');
+
+    $this->get('/pricing')->assertNotFound();
 });
 
 test('the sign-up form offers a personal account or a team, and the pricing link picks the team', function () {

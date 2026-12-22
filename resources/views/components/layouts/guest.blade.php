@@ -23,6 +23,8 @@
         <p class="mt-8 max-w-md text-center text-xs text-fg-muted">
             Open-source AI development with humans in control.
             <span aria-hidden="true">·</span>
+            <a href="{{ route('terms') }}" class="font-medium text-fg-muted underline-offset-2 hover:text-fg hover:underline">Terms</a>
+            <span aria-hidden="true">·</span>
             <a href="{{ route('privacy') }}" class="font-medium text-fg-muted underline-offset-2 hover:text-fg hover:underline">Privacy</a>
         </p>
     </main>

@@ -30,6 +30,7 @@ use App\Http\Controllers\LogSettingsController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\OnboardingWorkflowController;
 use App\Http\Controllers\OrganisationSwitchController;
+use App\Http\Controllers\PricingController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\ProjectGitLabController;
 use App\Http\Controllers\ProjectJiraController;
@@ -75,7 +76,9 @@ use Laravel\Cashier\Http\Middleware\VerifyWebhookSignature;
 use Laravel\Fortify\Features;
 
 Route::get('/', HomeController::class)->name('home');
+Route::get('/pricing', PricingController::class)->name('pricing');
 Route::view('/privacy', 'privacy')->name('privacy');
+Route::view('/terms', 'terms')->name('terms');
 
 // GitHub signs every delivery, so this needs neither a session nor a CSRF token.
 Route::post('/github/webhook', GitHubWebhookController::class)

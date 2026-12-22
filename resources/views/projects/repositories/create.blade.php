@@ -130,6 +130,9 @@
                                         @if (old('host') === $site['host'])
                                             <x-lifna::field-error :messages="$errors->get('token')" />
                                         @endif
+                                        @if (\App\Services\Demo\DemoMode::active())
+                                            <p class="mt-1 text-xs text-warning-fg" data-demo-hint>Demo: GitLab is simulated, so enter <span class="font-mono">demo-token</span>. A token that looks real (<span class="font-mono">glpat-…</span>) is refused.</p>
+                                        @endif
                                         <p class="mt-1 text-xs text-fg-muted">On {{ $site['host'] }}, go to Preferences, then Access tokens, and generate a legacy token with an expiry date. Tick the api scope so Pilot can open draft merge requests as you, or only read_api if Pilot should just read. Pilot stores the token encrypted and never shows it again.</p>
                                     </div>
                                     <x-lifna::button size="sm" icon="lucide:check">Save and verify</x-lifna::button>

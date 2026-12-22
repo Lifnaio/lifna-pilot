@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Fortify\CreateNewUser;
 use App\Models\Organisation;
 use App\Models\Task;
 use App\Models\TaskMessage;
@@ -34,6 +35,7 @@ use App\Services\Tasks\TaskTesting;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Features;
 
 /** Turns demo mode on for this test, as PILOT_DEMO=true on a preview would at boot. */
@@ -439,4 +441,74 @@ it('keeps the two demo teams apart', function () {
     expect($task->project->organisation_id)->toBe($westbrook->id)
         ->and(app(RepositoryAccess::class)->canSeeTask(demoUser('sam'), $task))->toBeFalse()
         ->and(app(RepositoryAccess::class)->canSeeTask(demoUser('riley'), $task))->toBeTrue();
+});
+
+it('lets a new team set itself up from start to finish, with GitHub simulated', function (string $person) {
+    seedDemo();
+    $user = demoUser($person);
+    $this->actingAs($user);
+
+    $install = $this->post(route('github.connect'))->headers->get('Location');
+    $page = $this->get($install)->assertOk()->assertSee('Install on northfield')->getContent();
+    preg_match('/href="([^"]*github\/setup[^"]*)"/', $page, $setup);
+    $authorize = $this->get(html_entity_decode($setup[1]))->headers->get('Location');
+    $page = $this->get($authorize)->assertOk()->assertSee('Authorise')->getContent();
+    preg_match('/href="([^"]*github\/callback\?code[^"]*)"/', $page, $callback);
+    $this->get(html_entity_decode($callback[1]))->assertRedirect(route('repositories.index'))->assertSessionHas('status');
+
+    $team = $user->organisations()->firstOrFail();
+    $this->get(route('repositories.add'));
+    $project = $team->projects()->firstOrFail();
+    $this->post(route('projects.repositories.store', $project), ['source' => 'github:'.$team->githubInstallations()->firstOrFail()->id.':83000001'])->assertSessionHasNoErrors()->assertRedirect(route('dashboard'));
+    $this->get(route('repositories.index'))->assertOk()->assertSee('storefront');
+
+    $this->put(route('settings.ai.update'), ['api_key' => 'sk-ant-api03-looks-real'])->assertSessionHasErrors('api_key');
+    $this->put(route('settings.ai.update'), ['api_key' => 'sk-ant-demo'])->assertSessionHasNoErrors()->assertRedirect(route('dashboard'));
+    $this->post(route('onboarding.workflow'));
+
+    expect($this->get(route('dashboard'))->assertOk()->getContent())->toMatch('/data-setup-step="current" data-setup-key="task"/');
+})->with(['blake', 'alex']);
+
+it('resumes Jamie at adding a repository, also on a preview seeded before', function () {
+    seedDemo();
+    demoUser('jamie')->forceFill(['github_user_id' => null, 'github_username' => null])->save();
+    app(DemoStore::class)->put(DemoSeeder::DATASET_VERSION, 3);
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful();
+
+    expect($this->actingAs(demoUser('jamie'))->get(route('dashboard'))->getContent())->toMatch('/data-setup-step="current" data-setup-key="repository"/');
+});
+
+it('keeps new addresses on the test domain, so the next deployment can still seed', function () {
+    config(['pilot.demo.registration' => true]);
+    seedDemo();
+    $details = ['name' => 'Nia New', 'password' => 'a-long-demo-password', 'password_confirmation' => 'a-long-demo-password'];
+
+    $this->actingAs(demoUser('morgan'))->post(route('member-invitations.store'), ['email' => 'real@example.com', 'role' => 'developer'])->assertSessionHasErrors('email');
+    $this->put('/user/profile-information', ['name' => 'Morgan', 'email' => 'real@example.com', 'current_password' => 'demo-password-for-tests'])->assertSessionHasErrorsIn('updateProfileInformation', 'email');
+
+    expect(fn () => app(CreateNewUser::class)->create([...$details, 'email' => 'real@example.com']))->toThrow(ValidationException::class);
+    app(CreateNewUser::class)->create([...$details, 'email' => 'nia@demo.lifna.test']);
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful();
+});
+
+it('shows a reset email to the browser that asked for it, but never one for a shared test account', function () {
+    seedDemo();
+    app(CreateNewUser::class)->create(['name' => 'Nia New', 'email' => 'nia@demo.lifna.test', 'password' => 'a-long-demo-password', 'password_confirmation' => 'a-long-demo-password']);
+
+    $this->post(route('password.email'), ['email' => 'chris@demo.lifna.test']);
+    $this->get(route('demo.sent'))->assertOk()->assertSee('Nothing to show')->assertDontSee('reset-password/');
+
+    $this->post(route('password.email'), ['email' => 'nia@demo.lifna.test']);
+    $this->get(route('demo.sent'))->assertOk()->assertSee('reset-password/');
+
+    $this->flushSession();
+    $this->get(route('demo.sent'))->assertOk()->assertDontSee('reset-password/');
+});
+
+it('shows an invitation to the person who sent it, so the link can be opened, and nobody\'s other email', function () {
+    seedDemo();
+    $this->actingAs(demoUser('morgan'))->post(route('member-invitations.store'), ['email' => 'nia@demo.lifna.test', 'role' => 'developer'])->assertSessionHasNoErrors();
+
+    $this->get(route('demo.outbox'))->assertOk()->assertSee('/invitations/')->assertSee('nia@demo.lifna.test');
+    $this->actingAs(demoUser('sam'))->get(route('demo.outbox'))->assertDontSee('nia@demo.lifna.test');
 });

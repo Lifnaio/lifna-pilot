@@ -6,14 +6,14 @@
         </div>
     @else
         <div class="space-y-5 p-6">
-            <div class="flex flex-wrap items-center gap-2 pr-10 text-xs text-fg-muted">
+            <div class="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
                 <x-lifna::brand-logo brand="jira" size="sm" />
                 <span class="font-mono">{{ $issue['key'] }}</span>
                 @if ($issue['type'] !== '') <span>· {{ $issue['type'] }}</span> @endif
                 <x-lifna::badge :tone="match ($issue['status_category']) { 'done' => 'success', 'indeterminate' => 'info', default => 'neutral' }">{{ $issue['status'] ?: 'Unknown' }}</x-lifna::badge>
             </div>
 
-            <h2 class="pr-10 text-lg font-semibold text-fg" data-jira-preview-title>{{ $issue['summary'] ?: $issue['key'] }}</h2>
+            <h3 class="text-lg font-semibold text-fg" data-jira-preview-title>{{ $issue['summary'] ?: $issue['key'] }}</h3>
 
             <dl class="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
                 <div><dt class="text-xs text-fg-muted">Assignee</dt><dd class="text-fg">{{ $issue['assignee'] ?? 'Unassigned' }}</dd></div>

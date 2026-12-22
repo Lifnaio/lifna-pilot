@@ -59,7 +59,7 @@
                                             <iconify-icon icon="lucide:star" class="text-base text-fg-muted" aria-hidden="true"></iconify-icon> Make default
                                         </button>
                                     </form>
-                                    <form method="POST" action="{{ route('settings.workflows.destroy', $workflow) }}">
+                                    <form method="POST" action="{{ route('settings.workflows.destroy', $workflow) }}" data-confirm="Remove {{ $workflow->name }}? Finished tasks keep their record of it.">
                                         @csrf
                                         @method('DELETE')
                                         <button type="submit" role="menuitem" data-lifna-item tabindex="-1" class="flex min-h-9 w-full items-center gap-2.5 rounded-control px-2.5 py-1.5 text-left text-sm text-danger-fg outline-none transition-colors hover:bg-danger-soft focus:bg-danger-soft [@media(pointer:coarse)]:min-h-11">
@@ -112,23 +112,21 @@
         @if ($allRepositories->isNotEmpty())
             <section class="space-y-2" data-repository-policies>
                 <h2 id="policies-heading" class="text-sm font-semibold text-fg">Repository defaults and required approvals</h2>
-                <div class="overflow-x-auto rounded-card border border-line bg-surface shadow-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40" tabindex="0" role="region" aria-labelledby="policies-heading">
-                    <table class="w-full min-w-[32rem] text-left text-sm">
-                        <thead class="border-b border-line text-xs text-fg-muted">
-                            <tr><th scope="col" class="px-4 py-2 font-medium">Repository</th><th scope="col" class="px-4 py-2 font-medium">Default workflow</th><th scope="col" class="px-4 py-2 font-medium">Plan approvals required</th></tr>
-                        </thead>
-                        <tbody class="divide-y divide-line">
-                            @foreach ($allRepositories as $row)
-                                @php($required = ($row['workflow']->latestVersion?->settings() ?? new \App\Services\Workflows\WorkflowSettings)->planApprovals)
-                                <tr>
-                                    <td class="px-4 py-2 font-mono text-xs text-fg">{{ $row['repository']->full_name }}</td>
-                                    <td class="px-4 py-2 text-fg">{{ $row['workflow']->is_default && $row['repository']->workflow_id === null ? 'Team default ('.$row['workflow']->name.')' : $row['workflow']->name }}</td>
-                                    <td class="px-4 py-2 text-fg">{{ $required === 1 ? 'One' : ($required === 2 ? 'Two, from different people' : 'Three, from different people') }}</td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
+                <x-lifna::table caption="Repository defaults and required approvals">
+                    <thead class="border-b border-line text-left text-xs text-fg-muted">
+                        <tr><th scope="col" class="px-4 py-2 font-medium">Repository</th><th scope="col" class="px-4 py-2 font-medium">Default workflow</th><th scope="col" class="px-4 py-2 font-medium">Plan approvals required</th></tr>
+                    </thead>
+                    <tbody class="divide-y divide-line">
+                        @foreach ($allRepositories as $row)
+                            @php($required = ($row['workflow']->latestVersion?->settings() ?? new \App\Services\Workflows\WorkflowSettings)->planApprovals)
+                            <tr>
+                                <td class="px-4 py-2 font-mono text-xs text-fg" data-label="Repository">{{ $row['repository']->full_name }}</td>
+                                <td class="px-4 py-2 text-fg" data-label="Default workflow">{{ $row['workflow']->is_default && $row['repository']->workflow_id === null ? 'Team default ('.$row['workflow']->name.')' : $row['workflow']->name }}</td>
+                                <td class="px-4 py-2 text-fg" data-label="Plan approvals required">{{ $required === 1 ? 'One' : ($required === 2 ? 'Two, from different people' : 'Three, from different people') }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </x-lifna::table>
                 <p class="text-xs text-fg-muted">A task that works on several repositories meets the strictest of them. Pilot checks this again on the server when the task starts.</p>
             </section>
         @endif

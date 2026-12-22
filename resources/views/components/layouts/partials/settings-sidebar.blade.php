@@ -16,7 +16,7 @@
     <x-slot:header>
         {{-- A landmark of its own, as the task sidebar's tools are, so screen reader users can jump straight back. --}}
         <nav aria-label="Leave settings" class="contents">
-            <x-lifna::nav-item :href="$navigation->tasksUrl(request())" icon="lucide:arrow-left" data-back-to-tasks>Back to tasks</x-lifna::nav-item>
+            <x-lifna::nav-item :href="$navigation->tasksUrl(request())" icon="lucide:arrow-left" data-back-to-tasks>{{ $currentOrganisation ? 'Back to tasks' : 'Back to Pilot' }}</x-lifna::nav-item>
         </nav>
     </x-slot:header>
 

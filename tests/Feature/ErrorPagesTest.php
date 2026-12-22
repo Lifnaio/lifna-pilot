@@ -53,3 +53,11 @@ test('the sign-ups closed page tells invited people and demo visitors what to do
     config(['pilot.demo.enabled' => true]);
     $this->view('auth.registration-closed')->assertSee('This demonstration uses test accounts only')->assertDontSee('Ask an owner or admin');
 });
+
+test('a refusal without a page of its own still looks like Pilot, not a bare status code', function (int $status) {
+    config(['app.debug' => false]);
+    Route::get('/_errors/other', fn () => abort($status, 'secret-thing'));
+
+    $this->get('/_errors/other')->assertStatus($status)->assertSee('data-error-page', false)
+        ->assertSee('That can&#039;t be done right now', false)->assertDontSee('secret-thing');
+})->with([405, 409, 422]);

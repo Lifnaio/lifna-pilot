@@ -215,10 +215,14 @@ class TaskProgress
             return $this->step('build', 'Building', self::CURRENT, $followUp ? 'Adding a commit to the pull request' : 'Writing the change and opening a pull request', $approved?->decided_at);
         }
 
-        // Approved but not building means the last attempt failed and can be retried.
+        // Approved but not building means the last attempt was stopped or failed, and can be retried.
         if ($task->status === Task::STATUS_APPROVED && $approved) {
             $failure = $task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->where('status', TaskMessage::STATUS_FAILED)
                 ->where('created_at', '>=', $approved->decided_at)->reorder('id', 'desc')->first();
+
+            if ($failure?->wasStoppedByPerson()) {
+                return $this->step('build', 'Building stopped', self::WAITING, $failure->error, $failure->updated_at);
+            }
 
             return $this->step('build', 'Building failed', self::FAILED, $failure?->error ?? 'The change was not written.', $failure?->updated_at);
         }

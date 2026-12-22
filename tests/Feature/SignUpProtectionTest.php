@@ -195,3 +195,16 @@ test('asking for a reset link never reveals whether an address has an account', 
         $response->assertSessionHasNoErrors()->assertSessionHas('status', trans(Password::RESET_LINK_SENT));
     }
 });
+
+test('an expired or altered confirmation link leads to sending a new one, not to a page about roles', function () {
+    $user = unverifiedOwner();
+    $expired = URL::temporarySignedRoute('verification.verify', now()->subMinute(), ['id' => $user->id, 'hash' => sha1($user->email)]);
+    $someoneElses = URL::temporarySignedRoute('verification.verify', now()->addHour(), ['id' => User::factory()->create()->id, 'hash' => 'x']);
+
+    foreach ([$expired, $someoneElses] as $url) {
+        $this->actingAs($user)->get($url)->assertRedirect(route('verification.notice'));
+        $this->get(route('verification.notice'))->assertSee('That link has expired or belongs to another account')->assertSee('Send the link again');
+    }
+
+    expect($user->fresh()->email_verified_at)->toBeNull();
+});

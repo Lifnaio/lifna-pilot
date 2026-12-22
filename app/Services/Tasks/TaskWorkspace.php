@@ -115,7 +115,7 @@ class TaskWorkspace
             ->when(filled($search), fn (Builder $query) => $query->where(fn (Builder $match) => $match
                 ->where('title', 'like', '%'.addcslashes((string) $search, '%_\\').'%')
                 ->orWhere('external_id', 'like', '%'.addcslashes((string) $search, '%_\\').'%')))
-            ->with('latestMessage:id,task_id,role,status', 'planReviewer:id,name', 'tester:id,name', 'creator:id,name', 'repository:id,project_id,full_name,provider', 'repositories:project_repositories.id,project_repositories.full_name')
+            ->with('latestMessage:id,task_id,role,status,error', 'planReviewer:id,name', 'tester:id,name', 'creator:id,name', 'repository:id,project_id,full_name,provider', 'repositories:project_repositories.id,project_repositories.full_name')
             ->withSharedCount()
             ->latest('updated_at')
             ->limit($limit)
@@ -214,8 +214,8 @@ class TaskWorkspace
             : $this->items($user, $organisation, self::FEEDBACK);
         $shown = $items->take(max(self::SIDEBAR_LIMIT, $items->where('mine', true)->count()));
 
-        if ($scope === self::COMPLETED) {
-            $groups = [['key' => 'done', 'title' => 'Completed', 'items' => $shown->values()]];
+        if (in_array($scope, [self::COMPLETED, self::ARCHIVED], true)) {
+            $groups = [['key' => 'done', 'title' => $scope === self::ARCHIVED ? 'Archived' : 'Completed', 'items' => $shown->values()]];
         } else {
             // Three holders, as designed: this person, Pilot, or anyone else (a teammate, a tester, a reviewer on GitHub).
             // Each row's own label says what it is waiting for, so the group heading doesn't have to.

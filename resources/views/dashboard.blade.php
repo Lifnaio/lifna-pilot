@@ -13,7 +13,18 @@
         @endif
     </x-lifna::page-header>
 
-    @if (! $organisation)
+    @if (! $organisation && auth()->user()->isSuperAdmin())
+        {{-- Someone who looks after the installation doesn't need a team, so their work leads and a team is optional. --}}
+        <x-lifna::card data-platform-admin-start>
+            <x-lifna::empty-state icon="lucide:shield-check" title="You look after this Pilot installation"
+                description="Super admin has every team and person here, with AI usage, billing and support in one place. Pilot asks for your password again before it opens. You don't need a team for this work.">
+                <x-slot:action>
+                    <x-lifna::button :href="route('admin.overview')" icon="lucide:shield-check">Open Super admin</x-lifna::button>
+                    <x-lifna::button :href="route('teams.create')" icon="lucide:plus" variant="secondary">New team</x-lifna::button>
+                </x-slot:action>
+            </x-lifna::empty-state>
+        </x-lifna::card>
+    @elseif (! $organisation)
         <x-lifna::card>
             <x-lifna::empty-state icon="lucide:users-round" title="You're not in a team"
                 description="Ask a team owner or admin to invite you again, or start a team of your own.">
@@ -125,7 +136,7 @@
     @else
         @php
             $money = fn (float $amount) => \App\Services\Reports\AiCurrency::format($amount);
-            $actions = ['plan' => 'Review plan', 'questions' => 'Answer', 'comment' => 'Review comment', 'testing' => 'Record result', 'test_ready' => 'Test', 'failed' => 'Open', 'merge' => 'Open'];
+            $actions = ['plan' => 'Review plan', 'questions' => 'Answer', 'comment' => 'Review comment', 'testing' => 'Record result', 'test_ready' => 'Test', 'failed' => 'Open', 'stopped' => 'Open', 'merge' => 'Open'];
             $row = 'flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3';
             $list = 'divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-surface';
         @endphp

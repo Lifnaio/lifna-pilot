@@ -7,6 +7,7 @@ use App\Models\Organisation;
 use App\Models\OrganisationInvitation;
 use App\Services\Billing\PlanLimitReached;
 use App\Services\CurrentOrganisation;
+use App\Services\Demo\DemoMode;
 use App\Services\InvitationEmailFailed;
 use App\Services\InvitationService;
 use Illuminate\Http\RedirectResponse;
@@ -26,9 +27,9 @@ class InvitationController extends Controller
         $organisation = $this->organisation($request);
 
         $data = $request->validate([
-            'email' => ['required', 'string', 'email', 'max:255'],
+            'email' => ['required', 'string', 'email', 'max:255', ...DemoMode::emailRules()],
             'role' => ['required', Rule::enum(OrganisationRole::class)],
-        ]);
+        ], ['email.ends_with' => DemoMode::emailMessage()]);
 
         try {
             $this->invitations->invite($organisation, $request->user(), $data['email'], OrganisationRole::from($data['role']));

@@ -26,7 +26,9 @@
         </div>
     </header>
 
-    <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-task-thread tabindex="0" role="region" aria-label="Conversation">
+    {{-- Relative, so text hidden for screen readers stays inside: otherwise it makes the page itself taller, and a link to a
+         plan or a question scrolls the header and the message box off the screen. --}}
+    <div class="relative min-h-0 flex-1 overflow-y-auto overscroll-contain" data-task-thread tabindex="0" role="region" aria-label="Conversation">
         <div class="mx-auto max-w-3xl space-y-5 px-4 py-5 md:px-8">
             @if ($task->isArchived())
                 <div class="flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface px-4 py-3" data-archived>

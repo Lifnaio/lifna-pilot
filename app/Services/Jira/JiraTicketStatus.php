@@ -49,7 +49,7 @@ class JiraTicketStatus
             'ticket_assignee_user_id' => $status['assignee'] ? $this->member($task, $status['assignee'])?->id : null,
             'ticket_checked_at' => now(),
         ])->saveQuietly();
-        $this->followThrough->reconcileSuggestions($task, $connection, $status['id']);
+        $this->followThrough->reconcileSuggestions($task, $connection, $status['id'], $status['category']);
 
         return $status;
     }

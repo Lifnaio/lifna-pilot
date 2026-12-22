@@ -18,20 +18,12 @@
         </ul>
         <p class="mt-3 text-xs text-fg-muted">The agent can open text files, PDFs, Word documents and images when it needs them. Images, PDFs and text files open here when you click them. Pilot reads files from Jira each time and never keeps a copy.</p>
         {{-- Filled by resources/js/attachment-preview.js; without JavaScript, file names still open Jira. --}}
-        <dialog data-attachment-dialog aria-labelledby="attachment-dialog-title"
-            class="w-full max-w-4xl overflow-hidden rounded-card border border-line bg-surface p-0 shadow-overlay backdrop:bg-black/40">
-            <div class="flex items-center gap-3 border-b border-line px-5 py-3">
-                <h2 id="attachment-dialog-title" data-attachment-title class="min-w-0 flex-1 truncate text-sm font-semibold text-fg"></h2>
-                <a data-attachment-jira href="#" target="_blank" rel="noopener noreferrer" class="inline-flex flex-shrink-0 items-center gap-1 text-sm font-medium text-accent-fg hover:underline">
-                    <iconify-icon icon="lucide:external-link"></iconify-icon> Open in Jira
-                </a>
-                <button type="button" data-attachment-close aria-label="Close"
-                    class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-control text-fg-subtle hover:bg-subtle hover:text-fg-muted">
-                    <iconify-icon icon="lucide:x" class="text-xl"></iconify-icon>
-                </button>
-            </div>
-            <div data-attachment-content class="flex max-h-[80vh] min-h-48 overflow-auto bg-subtle"></div>
-        </dialog>
+        <x-lifna::dialog id="attachment-dialog" title="File" size="lg" class="!max-w-4xl" data-attachment-dialog>
+            <div data-attachment-content class="-mx-5 -my-4 flex min-h-48 bg-subtle"></div>
+            <x-slot:footer>
+                <x-lifna::button variant="secondary" size="sm" icon="lucide:external-link" href="#" target="_blank" rel="noopener noreferrer" data-attachment-jira>Open in Jira</x-lifna::button>
+            </x-slot:footer>
+        </x-lifna::dialog>
     @endif
     {{-- In the body, not the summary row: a button inside <summary> is a control inside a control. --}}
     @if ($canStartTasks)

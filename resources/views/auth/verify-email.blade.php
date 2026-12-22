@@ -1,8 +1,14 @@
 <x-layouts.auth title="Confirm your email" heading="Confirm your email" :subtitle="'We sent a link to '.auth()->user()->email">
     <div class="space-y-4 text-sm text-fg-muted">
         <p>Open it to confirm the address. Until then you can look around, but not connect GitHub, Jira, GitLab, an AI key, hosting or logs.</p>
+        @if (session('error'))
+            <x-lifna::alert tone="danger" :live="false">{{ session('error') }}</x-lifna::alert>
+        @endif
         @if (session('status') === 'verification-link-sent' || session('status'))
             <x-lifna::alert tone="success" :live="false">We've sent a new link.</x-lifna::alert>
+        @endif
+        @if (\App\Services\Demo\DemoMode::active())
+            <x-lifna::button class="w-full !h-10" :href="route('demo.outbox')" icon="lucide:mail-open" data-demo-open-email>Open the simulated email</x-lifna::button>
         @endif
         <form method="POST" action="{{ route('verification.send') }}" data-busy-on-submit>
             @csrf

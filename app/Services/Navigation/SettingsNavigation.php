@@ -33,7 +33,7 @@ class SettingsNavigation
         }
 
         $items = [$this->item('members', 'Members', 'lucide:users', route('members.index'))];
-        if (Route::has('settings.defaults')) {
+        if (Route::has('settings.defaults') && $user->can('createProject', $team)) {
             $items[] = $this->item('defaults', 'Repository defaults', 'lucide:sliders-horizontal', route('settings.defaults'));
         }
         $items[] = $this->item('workflows', 'Workflows', 'lucide:workflow', route('settings.workflows'));

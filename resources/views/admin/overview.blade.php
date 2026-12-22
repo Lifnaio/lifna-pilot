@@ -8,7 +8,7 @@
             ['Teams', number_format($summary['teams']), number_format($summary['workspaces']).' personal workspaces, '.number_format($summary['active_teams']).' of '.number_format($summary['teams'] + $summary['workspaces']).' active this month', 'lucide:building-2'],
             ['People', number_format($summary['users']), number_format($summary['new_users']).' joined in the last 30 days', 'lucide:users'],
             ['Tasks', number_format($summary['tasks']), number_format($summary['tasks_this_month']).' this month, '.number_format($summary['merged_this_month']).' merged'.($summary['merge_rate'] === null ? '' : ', '.$summary['merge_rate'].'% of pull requests merged'), 'lucide:list-checks'],
-            ['AI spend this month', $money($summary['spend_month']), $money($summary['spend_last_month']).' last month', 'lucide:wallet'],
+            ['Estimated AI spend this month', $money($summary['spend_month']), $money($summary['spend_last_month']).' last month', 'lucide:wallet'],
         ] as [$label, $value, $detail, $icon])
             <div class="px-4 py-3.5">
                 <div class="flex items-center gap-1.5 text-xs text-fg-muted"><iconify-icon icon="{{ $icon }}" class="text-fg-subtle"></iconify-icon> {{ $label }}</div>

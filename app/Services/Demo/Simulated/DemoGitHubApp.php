@@ -2,6 +2,7 @@
 
 namespace App\Services\Demo\Simulated;
 
+use App\Models\User;
 use App\Services\Demo\DemoStore;
 use App\Services\Demo\DemoWorld;
 use App\Services\GitHub\GitHubApp;
@@ -27,32 +28,40 @@ class DemoGitHubApp extends GitHubApp
 
     public function installUrl(string $state): string
     {
-        return DemoWorld::link('demo.external', ['kind' => 'github-install']);
+        return route('demo.github.install', ['state' => $state]);
     }
 
     public function authorizeUrl(string $redirectUri, string $state, string $codeChallenge): string
     {
-        return DemoWorld::link('demo.external', ['kind' => 'github-sign-in']);
+        return route('demo.github.authorize', ['for' => $redirectUri === route('github.callback') ? 'team' : 'account', 'state' => $state]);
     }
 
+    /** The code from the simulated GitHub's own page. Nothing is exchanged: the person is whoever is signed in to Pilot. */
     public function exchangeCode(string $code, string $redirectUri, string $codeVerifier): string
     {
-        throw new SimulatedIntegrationRefused('Connecting a real GitHub account is turned off in this demonstration environment.');
+        return 'demo-simulated-token';
     }
 
     public function authenticatedUser(string $userToken): array
     {
-        throw new SimulatedIntegrationRefused('Connecting a real GitHub account is turned off in this demonstration environment.');
+        return DemoWorld::identityOf($this->person());
     }
 
     public function userInstallations(string $userToken): array
     {
-        return [];
+        return collect(DemoWorld::installationsOf($this->person()))
+            ->map(fn (array $account, int $id) => ['id' => $id, 'account_id' => $id, 'account_login' => $account['login'], 'account_type' => $account['type']])
+            ->values()->all();
     }
 
     public function userAdministers(string $userToken, array $installation): bool
     {
-        return false;
+        return isset(DemoWorld::installationsOf($this->person())[$installation['id']]);
+    }
+
+    private function person(): User
+    {
+        return auth()->user() ?? throw new SimulatedIntegrationRefused('Nobody is signed in to the simulated GitHub.');
     }
 
     public function installationRepositories(int $installationId): array
@@ -249,6 +258,11 @@ class DemoGitHubApp extends GitHubApp
 
     public function collaborators(int $installationId, string $fullName): array
     {
+        if (DemoWorld::repositories()[$fullName]['newcomers'] ?? false) {
+            return User::query()->whereNotNull('github_user_id')->get(['id', 'github_user_id', 'github_username'])
+                ->map(fn (User $user) => ['id' => $user->github_user_id, 'login' => $user->github_username, 'permission' => 'admin'])->all();
+        }
+
         return collect(DemoWorld::people())
             ->filter(fn (array $person) => $person['github'] !== null && isset($person['access'][$fullName]))
             ->map(fn (array $person) => ['id' => $person['github_id'], 'login' => $person['github'], 'permission' => $person['access'][$fullName]])

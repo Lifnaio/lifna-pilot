@@ -3,6 +3,7 @@
 namespace App\Services\Demo;
 
 use App\Models\User;
+use Illuminate\Support\Str;
 
 /**
  * The made-up world behind a demonstration environment: the people, the repositories on the
@@ -21,6 +22,9 @@ final class DemoWorld
     public const GITHUB_INSTALLATION = 91_000_001;
 
     public const CLIENT_INSTALLATION = 91_000_002;
+
+    /** Where someone with a new team or their own sign-up connects GitHub, so the whole first run can be done. */
+    public const NEWCOMER_INSTALLATION = 91_000_003;
 
     public const GITLAB_HOST = 'gitlab.com';
 
@@ -61,7 +65,7 @@ final class DemoWorld
                 'about' => 'Owner of a second team, Westbrook Studio, which Chris also belongs to. Shows team switching and that teams never see each other\'s work.'],
             'blake' => ['name' => 'Blake Morgan', 'role' => null, 'github' => null, 'github_id' => null, 'access' => [],
                 'about' => 'Owner of a brand-new team, Northfield Agency, with nothing connected yet: the first run for a team owner.'],
-            'jamie' => ['name' => 'Jamie Lowe', 'role' => null, 'github' => null, 'github_id' => null, 'access' => [],
+            'jamie' => ['name' => 'Jamie Lowe', 'role' => null, 'github' => 'jamie-lowe', 'github_id' => 70_000_009, 'access' => ['fernhill/fernhill-drupal' => 'admin'],
                 'about' => 'Owner of Fernhill Digital, part way through setting up: GitHub is connected, but no repository, AI key or workflow yet. The first run resumes at "Add a repository".'],
             'avery' => ['name' => 'Avery Quinn', 'role' => null, 'github' => null, 'github_id' => null, 'access' => [], 'super_admin' => true,
                 'about' => 'Platform super admin: the Super admin area across every team. Asks for the password again before it opens.'],
@@ -97,9 +101,39 @@ final class DemoWorld
     /** The access a test account has to a repository on the simulated hosts: admin, write, read or null. */
     public static function accessOf(?User $user, string $repository): ?string
     {
-        $person = self::personOf($user);
+        if (! $user) {
+            return null;
+        }
 
-        return $person ? (self::people()[$person]['access'][$repository] ?? null) : null;
+        // The newcomers' repositories belong to whoever connects them; each team still sees only what it added.
+        if (self::repositories()[$repository]['newcomers'] ?? false) {
+            return 'admin';
+        }
+
+        return self::people()[self::personOf($user) ?? '']['access'][$repository] ?? null;
+    }
+
+    /**
+     * The installations of the simulated GitHub App someone administers, which is what they can connect.
+     *
+     * @return array<int, array{login: string, type: string}>
+     */
+    public static function installationsOf(User $user): array
+    {
+        $own = array_filter(self::installations(), fn (int $id) => $id !== self::NEWCOMER_INSTALLATION
+            && collect(self::repositories())->contains(fn (array $repo, string $name) => ($repo['installation'] ?? null) === $id && self::accessOf($user, $name) === 'admin'), ARRAY_FILTER_USE_KEY);
+
+        return $own !== [] ? $own : [self::NEWCOMER_INSTALLATION => self::installations()[self::NEWCOMER_INSTALLATION]];
+    }
+
+    /** @return array{id: int, login: string} the account on the simulated GitHub and GitLab someone proves is theirs */
+    public static function identityOf(User $user): array
+    {
+        $person = self::people()[self::personOf($user) ?? ''] ?? null;
+
+        return ($person['github_id'] ?? null) !== null
+            ? ['id' => $person['github_id'], 'login' => $person['github']]
+            : ['id' => 70_100_000 + $user->id, 'login' => (Str::slug($user->name) ?: 'person').'-'.$user->id];
     }
 
     /** Someone invited who hasn't accepted yet, so the members page shows a pending invitation. */
@@ -109,7 +143,7 @@ final class DemoWorld
      * Repositories on the simulated hosts. The id is the host's own repository id.
      * Projects are no longer part of the product, so the seeder keeps one internal project per Git organisation, the way repositories are grouped on screen.
      *
-     * @return array<string, array{id: int, provider: string, installation?: int, default_branch: string, private: bool, description: string, stack: string, hosting?: array{site: string, name: string}, workflow?: string}>
+     * @return array<string, array{id: int, provider: string, installation?: int, default_branch: string, private: bool, description: string, stack: string, hosting?: array{site: string, name: string}, workflow?: string, newcomers?: bool}>
      */
     public static function repositories(): array
     {
@@ -128,6 +162,13 @@ final class DemoWorld
                 'description' => 'Fernhill Pottery\'s Drupal Commerce shop (a fictional client).', 'hosting' => ['site' => 'site-fernhill', 'name' => 'fernhill-pottery'], 'workflow' => 'security'],
             'westbrook/brochure-site' => ['id' => 77_000_001, 'provider' => 'gitlab', 'default_branch' => 'main', 'private' => true, 'stack' => 'drupal',
                 'description' => 'Westbrook Studio\'s brochure site on GitLab (a fictional client).'],
+            // Nobody's until a new team connects them, for the first run of a new account.
+            'northfield/storefront' => ['id' => 83_000_001, 'provider' => 'github', 'installation' => self::NEWCOMER_INSTALLATION, 'default_branch' => 'main', 'private' => true, 'stack' => 'laravel', 'newcomers' => true,
+                'description' => 'A fictional online shop, for trying Pilot with a new team.'],
+            'northfield/design-kit' => ['id' => 83_000_002, 'provider' => 'github', 'installation' => self::NEWCOMER_INSTALLATION, 'default_branch' => 'main', 'private' => false, 'stack' => 'blade', 'newcomers' => true,
+                'description' => 'A fictional component library, for trying Pilot with a new team.'],
+            'northfield/handbook' => ['id' => 78_000_001, 'provider' => 'gitlab', 'default_branch' => 'main', 'private' => true, 'stack' => 'laravel', 'newcomers' => true,
+                'description' => 'A fictional staff handbook on GitLab, for trying Pilot with a new team.'],
         ];
     }
 
@@ -137,6 +178,7 @@ final class DemoWorld
         return [
             self::GITHUB_INSTALLATION => ['login' => 'Lifnaio', 'type' => 'Organization'],
             self::CLIENT_INSTALLATION => ['login' => 'fernhill', 'type' => 'Organization'],
+            self::NEWCOMER_INSTALLATION => ['login' => 'northfield', 'type' => 'Organization'],
         ];
     }
 

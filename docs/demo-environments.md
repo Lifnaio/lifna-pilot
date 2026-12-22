@@ -13,10 +13,12 @@ When it is on:
 
 - GitHub, GitLab, Jira, Claude (chat and batch), the Lifna Cloud hosting provider and email are replaced by simulations. Their state is kept in the database (the `cache` table, under `demo:`), so it survives deployments and is removed with the database.
 - Laravel's HTTP client refuses every outbound request, as a last line of defence.
-- Email goes to an in-app outbox (**/demo/outbox**). Each person sees only the email sent to them.
+- Email goes to an in-app outbox (**/demo/outbox**). Each person sees only the email sent to them and the invitations they sent. After a password reset or sign-up, an **Open the simulated email** button on the page opens that message; a signed-out browser sees only the messages it caused, never a shared test account's.
+- Sign-up, invitations and email changes accept only `@demo.lifna.test` addresses, so nobody types a real one and the next deployment's seed isn't refused.
+- Connecting a service is simulated from start to finish: GitHub shows a page standing in for its install and authorise steps, the AI key is `sk-ant-demo`, and any text works as a GitLab token. Real-looking keys (`sk-ant-api…`, `glpat-…`) are refused, so none is stored in a preview.
 - Queued work runs in the request that asked for it (`QUEUE_CONNECTION=sync`), and background work Pilot does after a response (agent replies, writing a change, waiting for CI) is paced so it can be watched, then stops. Nothing polls, and nothing runs again on its own.
 - Every scheduled command is skipped, so a preview scaled to zero is never woken by Pilot.
-- Public registration is off unless `PILOT_DEMO_REGISTRATION=true` (`PILOT_REGISTRATION` is ignored in demo mode). While it is off, **/register** shows a "Sign-ups are closed" page pointing to the test accounts, and the sign-in page has no "Create an account" link. Set `PILOT_DEMO_REGISTRATION=true` to try the sign-up and first-run journey. Billing, GitHub sign-in, Composer and package downloads are off.
+- Public registration is off unless `PILOT_DEMO_REGISTRATION=true` (`PILOT_REGISTRATION` is ignored in demo mode). While it is off, **/register** shows a "Sign-ups are closed" page pointing to the test accounts, and the sign-in page has no "Create an account" link. Set `PILOT_DEMO_REGISTRATION=true` to try the sign-up and first-run journey: new accounts then confirm their address through the simulated email, as they would for real. Billing, GitHub sign-in, Composer and package downloads are off.
 - Every response carries `X-Robots-Tag: noindex, nofollow, noarchive`.
 - Test accounts never show GitHub avatars: their GitHub ids are made up and would belong to real people.
 
@@ -127,7 +129,7 @@ Every account uses `PILOT_DEMO_PASSWORD`. Emails are on `demo.lifna.test`, which
 | Alex Kim | `alex@demo.lifna.test` | Personal team only | The first-run experience |
 | Riley Chen | `riley@demo.lifna.test` | Owner of Westbrook Studio | A second team on GitLab, kept apart from Lifna |
 | Blake Morgan | `blake@demo.lifna.test` | Owner of a new, empty team | Setting a team up from the first step |
-| Jamie Lowe | `jamie@demo.lifna.test` | Owner of Fernhill Digital | Coming back to a half-finished setup (GitHub connected, nothing else) |
+| Jamie Lowe | `jamie@demo.lifna.test` | Owner of Fernhill Digital | Coming back to a half-finished setup: GitHub is connected, so it resumes at adding a repository |
 | Avery Quinn | `avery@demo.lifna.test` | Super admin | The super admin area |
 
 A pending invitation for `casey@demo.lifna.test` shows on the members page.
@@ -155,6 +157,10 @@ Everything a person does starts the same work Pilot would do, simulated:
 - Pull request links open a simulated GitHub page where you can mark it ready, approve or request changes, merge, close, or re-run the checks (with or without a failure). Merging a multi-repository task's last pull request finishes the task.
 - Ticket links open the simulated Jira, where you can move or assign tickets.
 - Preview links open a placeholder for the preview site.
+
+### Setting up from nothing
+
+Blake, Alex and Jamie can finish setting up without any real service. Simulated GitHub offers the `northfield` organisation (`storefront`, `design-kit`) and simulated GitLab offers `handbook`. Each step returns to Overview until the first task has started. To repeat it with a new account, turn registration on and sign up with any `@demo.lifna.test` address.
 
 ## Resetting
 

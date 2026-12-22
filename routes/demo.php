@@ -7,8 +7,13 @@ use App\Http\Middleware\EnsureDemoMode;
 use Illuminate\Support\Facades\Route;
 
 // Always defined, so route caching gives the same routes whether or not the build saw PILOT_DEMO; EnsureDemoMode answers 404 when it is off.
+// Reached signed out, from Forgot password.
+Route::get('/demo/sent-email', [DemoGuideController::class, 'sentHere'])->middleware(['web', EnsureDemoMode::class])->name('demo.sent');
+
 Route::middleware(['web', EnsureDemoMode::class, 'auth'])->prefix('demo')->name('demo.')->group(function () {
     Route::get('/', [DemoGuideController::class, 'guide'])->name('guide');
+    Route::get('/github/install', [DemoGuideController::class, 'install'])->name('github.install');
+    Route::get('/github/authorize', [DemoGuideController::class, 'authorizeApp'])->name('github.authorize');
     Route::get('/outbox', [DemoGuideController::class, 'outbox'])->name('outbox');
     Route::get('/preview/{site}/{environment}', [DemoGuideController::class, 'preview'])->name('preview');
     Route::get('/external/{kind}', [DemoGuideController::class, 'external'])->name('external');

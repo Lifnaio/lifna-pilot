@@ -63,6 +63,22 @@ final class DemoMode
     }
 
     /**
+     * Extra validation for any address added to a demonstration environment. A real one would make the next
+     * deployment refuse to seed (see refusals()), and nothing could be delivered to it anyway.
+     *
+     * @return list<string>
+     */
+    public static function emailRules(): array
+    {
+        return self::active() ? ['ends_with:@'.self::EMAIL_DOMAIN] : [];
+    }
+
+    public static function emailMessage(): string
+    {
+        return 'This is a demonstration, so use a made-up address ending @'.self::EMAIL_DOMAIN.'.';
+    }
+
+    /**
      * Why the demo commands can't use the database, or null when they can. A preview with no database attached falls
      * back to Laravel's default SQLite file, which doesn't exist on the server and wouldn't survive a deployment.
      */

@@ -86,7 +86,7 @@ test('adding a repository scans it straight away', function () {
     ]);
 
     $this->actingAs($owner)->post(route('projects.repositories.store', $project), ['source' => 'github:'.$installation->id.':555'])
-        ->assertRedirect(route('projects.repositories.index', $project));
+        ->assertRedirect(route('dashboard'));
 
     $repository = $project->repositories()->where('full_name', 'acme/blog')->sole();
     expect($repository->scanned_at)->not->toBeNull()

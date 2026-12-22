@@ -45,6 +45,10 @@
         @while ($pendingActivity->isNotEmpty() && $pendingActivity->first()['at']->lte($message->created_at))
             @include('tasks.partials.activity-line', ['line' => $pendingActivity->shift()])
         @endwhile
+        @if ($loop->last)
+            {{-- Whoever wrote it: links to the latest message come here. --}}
+            <span id="latest" class="sr-only scroll-mt-4"></span>
+        @endif
         @if ($message->isFromGitHub())
             {{-- Pull request activity from GitHub folds to a line; the newest one, and a conflict that needs someone, stay open. --}}
             @php($needsAction = $message->id === ($conflictMessageId ?? null))
@@ -105,7 +109,7 @@
                 @endif
             </x-task.message>
         @else
-            <x-task.message author="Lifna Pilot" pilot :time="$ago($message->created_at)" :id="$loop->last ? 'latest' : null" class="scroll-mt-4">
+            <x-task.message author="Lifna Pilot" pilot :time="$ago($message->created_at)">
                 @if ($message->isPending() && $task->status === \App\Models\Task::STATUS_IMPLEMENTING && ! str_starts_with((string) $message->external_id, ConflictResolver::PROGRESS_MARKER))
                     @include('tasks.partials.building')
                 @elseif ($message->isPending())
@@ -134,9 +138,9 @@
                          card's footer where decisions keep their actions. --}}
                     <div class="overflow-hidden rounded-card border border-line bg-surface" data-failed-reply>
                         <div class="flex items-start gap-2.5 px-4 py-3 text-sm text-fg">
-                            <iconify-icon icon="lucide:circle-x" class="mt-0.5 flex-shrink-0 text-base text-danger" aria-hidden="true"></iconify-icon>
+                            <iconify-icon icon="{{ $message->wasStoppedByPerson() ? 'lucide:circle-stop' : 'lucide:circle-x' }}" @class(['mt-0.5 flex-shrink-0 text-base', $message->wasStoppedByPerson() ? 'text-fg-muted' : 'text-danger']) aria-hidden="true"></iconify-icon>
                             <div class="min-w-0 flex-1">
-                                <p class="font-medium"><span class="sr-only">Failed: </span>{{ $message->error }}</p>
+                                <p class="font-medium">@unless ($message->wasStoppedByPerson())<span class="sr-only">Failed: </span>@endunless{{ $message->error }}</p>
                                 @if ($canSeeErrorDetail && filled($message->error_detail))
                                     <x-lifna::log-viewer class="mt-2" id="error-detail-{{ $message->id }}" :log="$message->error_detail" source="Error output" :filename="'pilot-error-'.$message->id.'.log'" max-height="max-h-48" :expandable="false" data-error-detail />
                                 @endif

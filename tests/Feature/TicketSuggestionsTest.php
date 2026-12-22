@@ -108,7 +108,10 @@ test('accepting sends the update as before and records who accepted', function (
         ->and(AuditEvent::query()->where('action', 'jira.status_moved')->exists())->toBeTrue();
 
     // Answered once: a second press, or a stale tab, sends nothing more.
-    $this->post(route('projects.tasks.ticket-suggestions.accept', [$project, $task, $suggestion]))->assertStatus(409);
+    $this->post(route('projects.tasks.ticket-suggestions.accept', [$project, $task, $suggestion]))
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]))->assertSessionHas('status', fn ($s) => str_contains($s, 'already been answered'));
+    $this->get(route('projects.tasks.ticket-suggestions.edit', [$project, $task, $suggestion]))
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]));
     expect(suggestMovesSent())->toBe(['t2']);
 });
 
@@ -212,3 +215,15 @@ test('a move the ticket has already made, or gone past, is no longer suggested, 
     $this->get($page)->assertDontSee('data-ticket-suggestion', false);
     expect($task->ticketSuggestions()->sole()->status)->toBe(TicketSuggestion::STATUS_REPLACED);
 });
+
+test('a ticket that is finished, or already in review, isn\'t offered a move back to the start', function (string $category, string $name) {
+    [$sam, , $project, $task] = suggestTeam(['status_moves' => ['picked_up' => '10002']]);
+    config()->set('services.github.app_id', null);
+    $task->update(['pull_request_url' => 'https://github.com/acme/shop/pull/9', 'pull_request_number' => 9]);
+    Http::fake([SUGGEST_API.'/issue/SHOP-12*' => Http::response(['key' => 'SHOP-12', 'fields' => ['status' => ['id' => '10009', 'name' => $name, 'statusCategory' => ['key' => $category]]]])]);
+    app(JiraFollowThrough::class)->reached($task, JiraProjectLink::STAGE_PICKED_UP);
+
+    $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('data-ticket-suggestion=', false);
+
+    expect($task->ticketSuggestions()->sole()->status)->toBe(TicketSuggestion::STATUS_REPLACED);
+})->with(['finished' => ['done', 'Done'], 'in review' => ['indeterminate', 'In Review']]);

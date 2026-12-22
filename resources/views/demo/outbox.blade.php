@@ -1,5 +1,5 @@
 <x-layouts.app title="Your email">
-    <x-lifna::page-header title="Your email" subtitle="In this demonstration environment nothing is emailed. Messages Pilot would have sent you land here." :breadcrumbs="[['label' => 'Demonstration guide', 'url' => route('demo.guide')], ['label' => 'Your email']]" />
+    <x-lifna::page-header title="Your email" subtitle="In this demonstration environment nothing is emailed. Messages Pilot would have sent you, and invitations you sent, land here." :breadcrumbs="[['label' => 'Demonstration guide', 'url' => route('demo.guide')], ['label' => 'Your email']]" />
 
     <div class="max-w-3xl space-y-3">
         @forelse ($messages as $message)
@@ -10,7 +10,7 @@
                 </summary>
                 <div class="border-t border-line px-4 py-3">
                     <p class="text-xs text-fg-muted">To {{ implode(', ', $message['to']) }}</p>
-                    <pre class="mt-3 whitespace-pre-wrap break-words font-sans text-sm text-fg">{{ $message['text'] }}</pre>
+                    @include('demo.partials.message-text', ['text' => $message['text']])
                 </div>
             </details>
         @empty

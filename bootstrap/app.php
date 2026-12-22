@@ -11,6 +11,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -34,6 +35,11 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions): void {
         // Keeps provider keys out of the session when a form fails validation.
         $exceptions->dontFlash(['api_key', 'credential', 'token']);
+
+        // An old confirmation link would otherwise get the page about roles and repository access, with no way to a new one.
+        $exceptions->render(fn (HttpExceptionInterface $e, Request $request) => $e->getStatusCode() === 403 && $request->routeIs('verification.verify') && $request->user()
+            ? redirect()->route('verification.notice')->with('error', 'That link has expired or belongs to another account. Send a new one to this address below.')
+            : null);
 
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),

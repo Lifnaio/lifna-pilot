@@ -81,8 +81,7 @@
                 <div class="min-w-0 space-y-6">
                     @foreach ($tables as [$title, $column, $rows])
                         <x-lifna::card :level="2" padding="p-0" :title="$title" data-spend-table="{{ \Illuminate\Support\Str::slug($title) }}">
-                            <table class="w-full text-sm">
-                                <caption class="sr-only">{{ $title }}, estimated spend</caption>
+                            <x-lifna::table :caption="$title.', estimated spend'" :stack="false" class="!rounded-none !border-0 !shadow-none">
                                 <thead class="border-y border-line bg-subtle text-left text-xs text-fg-muted">
                                     <tr>
                                         <th scope="col" class="w-full px-5 py-2 font-medium">{{ $column }}</th>
@@ -111,7 +110,7 @@
                                         <tr><td colspan="4" class="px-5 py-3 text-fg-muted">Nothing you can open in this period.</td></tr>
                                     @endforelse
                                 </tbody>
-                            </table>
+                            </x-lifna::table>
                             @if ($column === 'Repository' && count($rows) > 1)
                                 <p class="border-t border-line px-5 py-2.5 text-xs text-fg-muted">A task on several repositories counts once, under its main repository.</p>
                             @endif

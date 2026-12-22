@@ -321,4 +321,10 @@ test('the tester Pilot recorded is named everywhere, whoever holds the ticket in
     // The ticket card still reports what Jira says, as Jira's own answer.
     $page->assertSeeText('Assigned to Robin Jira');
     $this->get(route('tasks.index'))->assertSeeText('Priya Shah')->assertDontSee('Robin Jira');
+    // Overview and the sidebar, which are on every page, say the same to the owner and to the tester.
+    $this->get(route('dashboard'))->assertOk()->assertSeeText('Priya Shah')->assertDontSee('Robin Jira');
+    $this->actingAs($priya);
+    foreach ([route('dashboard'), route('tasks.index'), route('projects.tasks.show', [$project, $task])] as $url) {
+        $this->get($url)->assertOk()->assertSeeText('Gift wrap')->assertDontSee('In UAT with Robin Jira')->assertDontSee('Robin Jira has the ticket');
+    }
 });

@@ -300,6 +300,16 @@ class RepositoryAccess
         }
     }
 
+    /** The same once someone has linked a GitHub account, in every team of theirs that follows GitHub. */
+    public function identifiedOnGitHub(User $user): void
+    {
+        foreach ($user->organisations()->get()->filter(fn (Organisation $organisation) => $this->follows($organisation)) as $organisation) {
+            foreach ($this->repositories($organisation)->where('provider', ProjectRepository::PROVIDER_GITHUB) as $repository) {
+                $this->verify($user, $repository->setRelation('project', $repository->project->setRelation('organisation', $organisation)));
+            }
+        }
+    }
+
     /** Whether a task is closed to this person only because Pilot has no account of theirs to ask a host about. */
     public function lacksIdentity(User $user, Task $task): bool
     {

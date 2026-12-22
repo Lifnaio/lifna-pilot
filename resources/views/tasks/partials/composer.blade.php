@@ -2,7 +2,7 @@
 {{-- The shared composer (lifna-ui v0.3.0) draws the box, grows with the text and sends once. Pilot adds Enter to send,
      screenshots, mentions, the model choice and Fix and push. --}}
 <x-lifna::composer id="composer" :action="route('projects.tasks.messages.store', [$project, $task])" label="Message Pilot"
-    :placeholder="$openQuestions ? 'Or reply in your own words…' : 'Message Pilot…'" :value="old('body')" maxlength="20000"
+    :placeholder="$openQuestions ? 'Or write a reply…' : 'Message Pilot…'" :value="old('body')" maxlength="20000"
     submit-icon="lucide:send" :error="$composerError" :focus="(bool) $composerError"
     enctype="multipart/form-data" data-chat-composer data-max-images="{{ config('pilot.chat_images.per_message') }}" data-max-bytes="{{ config('pilot.chat_images.max_bytes') }}"
     :data-mention-people="json_encode($mentionPeople)"

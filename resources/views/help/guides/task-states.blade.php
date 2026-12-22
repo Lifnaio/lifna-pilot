@@ -5,7 +5,7 @@
     <div><dt>Planning</dt><dd>The agent is reading the request and the repository. It may ask you questions.</dd></div>
     <div><dt>Plan ready for review</dt><dd>A plan is waiting for someone to approve it or ask for changes.</dd></div>
     <div><dt>Writing the change</dt><dd>The plan is approved and Pilot is writing the files. Nobody needs to do anything, so its dot in the sidebar pulses.</dd></div>
-    <div><dt>Needs a retry</dt><dd>Writing the change failed. The chat says why; choose <strong>Try again</strong> when it's fixed.</dd></div>
+    <div><dt>Needs a retry</dt><dd>Writing the change failed, or someone pressed Stop. The chat says which and why; choose <strong>Try again</strong> when it's fixed.</dd></div>
     <div><dt>Pull request open</dt><dd>Pilot opened a pull request. Review it in GitHub.</dd></div>
     <div><dt>Changes requested</dt><dd>A reviewer asked for changes on GitHub. It stays this way until they review again, as on GitHub.</dd></div>
     <div><dt>Approved, test before merging</dt><dd>The pull request is approved, but the task's workflow tests before merging and no pass is recorded on the latest commit. Hand it to a tester from Task details.</dd></div>

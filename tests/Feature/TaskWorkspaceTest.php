@@ -426,3 +426,11 @@ test('once a plan is approved, the agent is told to open a materially different 
 
     expect((string) $sent[1]['request']->getBody())->toContain('What changed and why')->toContain('destructive or high-risk operation');
 });
+
+test('the conversation keeps its hidden text to itself, so a link into it can\'t scroll the message box away', function () {
+    [$sam, , $project, $shop] = workspaceTeam();
+    $task = workspaceTask($project, $shop, $sam, 'Basket idea');
+
+    $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertSeeHtmlInOrder(['class="relative min-h-0 flex-1 overflow-y-auto', 'data-task-thread']);
+});

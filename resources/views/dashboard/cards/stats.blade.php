@@ -18,7 +18,7 @@
     </div>
     @if ($spend)
         <a href="{{ route('reports.spend') }}" class="block px-4 py-3.5 transition-colors hover:bg-subtle">
-            <p class="text-xs text-fg-muted">AI spend this month</p>
+            <p class="text-xs text-fg-muted">Estimated AI spend this month</p>
             <p class="mt-1 font-mono text-lg font-medium tabular-nums tracking-tight text-fg" data-stat="spend">{{ $money($spend['month']) }}</p>
             @if ($spend['budget'])
                 <p class="mt-0.5 text-2xs text-fg-subtle">of {{ $money($spend['budget']) }} budget</p>

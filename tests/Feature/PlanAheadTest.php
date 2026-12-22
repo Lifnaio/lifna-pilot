@@ -39,7 +39,7 @@ function aheadTeam(array $link = [], OrganisationRole $role = OrganisationRole::
     $organisation->jiraConnections()->create(['user_id' => $user->id, 'access_token' => 'at-live', 'refresh_token' => 'rt-1', 'expires_at' => now()->addHour()]);
     $organisation->aiCredentials()->create(['provider' => AiCredential::ANTHROPIC, 'api_key' => 'sk-ant-test', 'key_hint' => 'test']);
     $project = Project::factory()->for($organisation)->create();
-    ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']);
+    changeWorkflow(ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']), $user, ['tickets' => ['updates' => 'automatic']]);
     $link = $project->jiraLinks()->create(['jira_project_key' => 'SHOP', 'purpose' => JiraProjectLink::PURPOSE_WORK, 'plan_ahead_by' => $user->id, ...$link]);
 
     return [$user, $organisation, $project, $link];
@@ -261,7 +261,7 @@ test('picking up a planned ticket hands its plan to that person, and only then c
     $this->actingAs($pat)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertSessionHas('error', 'Pick up this ticket first.');
     $this->actingAs($sam)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'hi'])->assertSessionHas('composer_error', 'Pick up this ticket first.');
     $this->post(route('projects.tasks.reply-now', [$project, $task]))->assertSessionHas('error', 'Pick up this ticket first.');
-    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Planned ahead overnight')->assertSee('Nobody yet')->assertDontSee('Reply to the agent');
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Planned ahead overnight')->assertSee('Nobody yet')->assertDontSee('Message Pilot');
 
     $this->post(route('projects.jira.store', $project), ['repository_id' => $task->project_repository_id, 'key' => 'SHOP-12'])
         ->assertRedirect(route('projects.tasks.show', [$project, $task]));
@@ -276,7 +276,7 @@ test('picking up a planned ticket hands its plan to that person, and only then c
         ->and(AuditEvent::where('action', 'task.picked_up')->sole()->actor_id)->toBe($sam->id);
     Bus::assertDispatched(MoveJiraTicket::class, fn ($job) => $job->stage === JiraProjectLink::STAGE_PICKED_UP);
 
-    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Sam Developer')->assertSee('Reply to the agent');
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Sam Developer')->assertSee('Message Pilot');
 });
 
 test('automatic pickup hands a planned ticket to the person who turned pickup on', function () {
@@ -301,11 +301,11 @@ test('waiting tasks stay out of the sidebar and the approval queue, and the Tick
     finishAheadReply($task, "<plan>\nRound VAT per line.\n</plan>");
 
     $dashboard = app(Dashboard::class)->for($organisation, $pat);
-    expect($dashboard['waiting'])->toBeEmpty()->and($dashboard['active'])->toBeEmpty();
+    expect($dashboard['waiting'])->toBeEmpty()->and($dashboard['working'])->toBeEmpty()->and($dashboard['withOthers'])->toBeEmpty();
 
     $this->actingAs($pat)->get(route('projects.tickets', [$project, 'source' => 'jira']))
         ->assertSee('Plan ready')->assertSee('data-planned-ahead', false)->assertSee('Pick up');
-    $this->get(route('projects.show', $project))->assertSee('Planned ahead')
+    $this->get(route('dashboard'))
         ->assertDontSee('title="'.e($task->title).' · ', false);
 });
 

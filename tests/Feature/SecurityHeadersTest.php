@@ -36,7 +36,7 @@ test('inline scripts carry the nonce from the policy, and a new request gets a n
 
     expect($nonce)->not->toBeEmpty()
         ->and($first->getContent())->toContain('<script type="speculationrules" nonce="'.$nonce[1].'">')
-        ->and($first->getContent())->toContain('<script nonce="'.$nonce[1].'">');
+        ->and($first->getContent())->toMatch('/<script\s+nonce="'.$nonce[1].'"\s*>/');
 
     $second = $this->get('/dashboard');
     expect(cspOf($second))->not->toContain($nonce[1]);

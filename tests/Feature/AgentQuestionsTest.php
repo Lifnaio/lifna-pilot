@@ -119,11 +119,11 @@ test('the task page shows the questions as an answer card and the Progress panel
     $this->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
         ->assertSee('data-question-card', false)
-        ->assertSee('The agent has 2 questions for you')
+        ->assertSee('Pilot has 2 questions for you')
         ->assertSeeInOrder(['Should QTYTYP be units or litres?', 'The supplier recommends counting bottles.', 'Units (UNS)', 'Recommended', 'One per bottle', 'Litres', 'Something else'])
         ->assertSeeInOrder(['Check other fields as well?', 'Yes', 'No', 'Something else'])
         ->assertSee('Send answers')
-        ->assertSee('The agent has 2 questions. Answer them to carry on.')
+        ->assertSee('Pilot has 2 questions. Answer them to carry on.')
         ->assertSee('href="#questions"', false);
 });
 
@@ -312,7 +312,7 @@ test('the dashboard lists tasks with open questions for people who can answer th
 
     $this->actingAs($user)->get(route('dashboard'))->assertSeeInOrder(['Needs you', 'Add QTYTYP', 'Questions to answer']);
     // Viewers can't answer, so it isn't theirs; they see it as waiting on a teammate.
-    $this->actingAs($viewer)->get(route('dashboard'))->assertSee('Nothing needs you right now.')->assertSeeInOrder(['Waiting on a teammate', 'Add QTYTYP', 'Questions to answer']);
+    $this->actingAs($viewer)->get(route('dashboard'))->assertSee('Nothing needs you right now.')->assertSeeInOrder(['Waiting on someone else', 'Add QTYTYP', 'Questions to answer']);
 
     $task->messages()->create(['user_id' => $user->id, 'role' => TaskMessage::ROLE_USER, 'body' => 'Units.']);
     $this->actingAs($user)->get(route('dashboard'))->assertDontSee('Questions to answer');

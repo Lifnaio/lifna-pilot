@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "58f1f420d99cf60d91679da31ad9db4a",
+    "content-hash": "19c7697fbbe49b6a36b2b890f1210c45",
     "packages": [
         {
             "name": "anthropic-ai/sdk",
@@ -2347,16 +2347,16 @@
         },
         {
             "name": "laravel/framework",
-            "version": "v13.47.0",
+            "version": "v13.48.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/laravel/framework.git",
-                "reference": "bc2c3c7b9b24767c9b70616a4071e4f007288797"
+                "reference": "f0d2a18ff7f856fc4b7a3a902af1829aa1b5c29f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/laravel/framework/zipball/bc2c3c7b9b24767c9b70616a4071e4f007288797",
-                "reference": "bc2c3c7b9b24767c9b70616a4071e4f007288797",
+                "url": "https://api.github.com/repos/laravel/framework/zipball/f0d2a18ff7f856fc4b7a3a902af1829aa1b5c29f",
+                "reference": "f0d2a18ff7f856fc4b7a3a902af1829aa1b5c29f",
                 "shasum": ""
             },
             "require": {
@@ -2576,7 +2576,7 @@
                 "issues": "https://github.com/laravel/framework/issues",
                 "source": "https://github.com/laravel/framework"
             },
-            "time": "2026-12-15T13:58:42+00:00"
+            "time": "2026-12-16T15:02:24+00:00"
         },
         {
             "name": "laravel/passkeys",
@@ -2835,16 +2835,16 @@
         },
         {
             "name": "league/commonmark",
-            "version": "2.10.15",
+            "version": "2.11.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/thephpleague/commonmark.git",
-                "reference": "6834fd5fd833f721fdfe2786b91a06516a47acd9"
+                "reference": "8e4f42619bc20a38add5d6b901420d5fea19b98d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/thephpleague/commonmark/zipball/6834fd5fd833f721fdfe2786b91a06516a47acd9",
-                "reference": "6834fd5fd833f721fdfe2786b91a06516a47acd9",
+                "url": "https://api.github.com/repos/thephpleague/commonmark/zipball/8e4f42619bc20a38add5d6b901420d5fea19b98d",
+                "reference": "8e4f42619bc20a38add5d6b901420d5fea19b98d",
                 "shasum": ""
             },
             "require": {
@@ -2881,7 +2881,7 @@
             "type": "library",
             "extra": {
                 "branch-alias": {
-                    "dev-main": "2.11-dev"
+                    "dev-main": "2.12-dev"
                 }
             },
             "autoload": {
@@ -2934,7 +2934,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-18T04:09:16+00:00"
+            "time": "2026-12-22T01:44:06+00:00"
         },
         {
             "name": "league/config",
@@ -3446,16 +3446,16 @@
         },
         {
             "name": "lifnaio/lifna-ui",
-            "version": "dev-main",
+            "version": "v0.3.1",
             "source": {
                 "type": "git",
-                "url": "git@github.com:Lifnaio/lifna-ui.git",
-                "reference": "f938abbc11cbcfa080e8f25343ed43e29e00f1d8"
+                "url": "https://github.com/Lifnaio/lifna-ui.git",
+                "reference": "0acceac2ff15716acce3cde95546cdcd97492d05"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Lifnaio/lifna-ui/zipball/f938abbc11cbcfa080e8f25343ed43e29e00f1d8",
-                "reference": "f938abbc11cbcfa080e8f25343ed43e29e00f1d8",
+                "url": "https://api.github.com/repos/Lifnaio/lifna-ui/zipball/0acceac2ff15716acce3cde95546cdcd97492d05",
+                "reference": "0acceac2ff15716acce3cde95546cdcd97492d05",
                 "shasum": ""
             },
             "require": {
@@ -3468,7 +3468,6 @@
                 "orchestra/testbench": "^9.0|^10.0|^11.0",
                 "pestphp/pest": "^3.0|^4.0"
             },
-            "default-branch": true,
             "type": "library",
             "extra": {
                 "laravel": {
@@ -3500,10 +3499,10 @@
             ],
             "description": "Lifna's shared Blade components",
             "support": {
-                "source": "https://github.com/Lifnaio/lifna-ui/tree/main",
+                "source": "https://github.com/Lifnaio/lifna-ui/tree/v0.3.1",
                 "issues": "https://github.com/Lifnaio/lifna-ui/issues"
             },
-            "time": "2026-12-15T15:17:00+00:00"
+            "time": "2026-12-22T19:44:54+00:00"
         },
         {
             "name": "marc-mabe/php-enum",
@@ -3835,16 +3834,16 @@
         },
         {
             "name": "nesbot/carbon",
-            "version": "3.16.0",
+            "version": "3.16.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/CarbonPHP/carbon.git",
-                "reference": "17cc63d03fd9ccef4e72e5c6f9bfe884f3d3467c"
+                "reference": "c4507bf22f272f3d632e77322a5e17a86f1de766"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/CarbonPHP/carbon/zipball/17cc63d03fd9ccef4e72e5c6f9bfe884f3d3467c",
-                "reference": "17cc63d03fd9ccef4e72e5c6f9bfe884f3d3467c",
+                "url": "https://api.github.com/repos/CarbonPHP/carbon/zipball/c4507bf22f272f3d632e77322a5e17a86f1de766",
+                "reference": "c4507bf22f272f3d632e77322a5e17a86f1de766",
                 "shasum": ""
             },
             "require": {
@@ -3933,7 +3932,7 @@
                     "type": "opencollective"
                 }
             ],
-            "time": "2026-12-17T21:43:21+00:00"
+            "time": "2026-12-21T21:25:25+00:00"
         },
         {
             "name": "nette/schema",
@@ -13128,14 +13127,12 @@
     ],
     "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": {
-        "lifnaio/lifna-ui": 20
-    },
+    "stability-flags": {},
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
         "php": "^8.3"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.6.0"
 }

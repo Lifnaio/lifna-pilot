@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 #[Fillable(['task_id', 'task_message_id', 'version', 'body', 'test_steps', 'test_steps_posted_at', 'status', 'decided_by', 'decided_at', 'decision_note'])]
 class TaskPlan extends Model
@@ -25,6 +26,16 @@ class TaskPlan extends Model
     protected function casts(): array
     {
         return ['decided_at' => 'datetime', 'test_steps_posted_at' => 'datetime', 'version' => 'integer'];
+    }
+
+    /**
+     * People who have approved this version so far, for workflows that ask for more than one (A47).
+     *
+     * @return BelongsToMany<User, $this>
+     */
+    public function approvers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'task_plan_approvals')->withPivot('created_at')->orderByPivot('id');
     }
 
     public function wasApprovedAutomatically(): bool

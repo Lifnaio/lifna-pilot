@@ -118,7 +118,7 @@ test('an installation the GitHub user can access is connected and audited', func
     [$user, $organisation] = adminOf();
     fakeGitHub([ghInstallation(42, 'acme')]);
 
-    connectInstallation($this, $user, 42)->assertRedirect(route('projects.index'));
+    connectInstallation($this, $user, 42)->assertRedirect(route('repositories.index'));
 
     $installation = GitHubInstallation::sole();
     expect($installation->organisation_id)->toBe($organisation->id)
@@ -191,7 +191,7 @@ test('an admin can add a repository the installation can see', function () {
         ->assertOk()->assertSee('acme/shop')->assertSee('acme/blog');
 
     $this->post(route('projects.repositories.store', $project), ['source' => 'github:'.$installation->id.':7'])
-        ->assertRedirect(route('projects.repositories.index', $project));
+        ->assertRedirect(route('dashboard'));
 
     $repo = ProjectRepository::sole();
     expect($repo->full_name)->toBe('acme/shop')
@@ -264,4 +264,73 @@ test('users only see installations from their own organisations', function () {
     GitHubInstallation::factory()->create(['account_login' => 'bob-co']);
 
     expect($aliceOrg->githubInstallations()->pluck('account_login')->all())->toBe(['alice-co']);
+});
+
+test('a repository is connected once per team, and Starter stops a fourth active repository before it is added', function () {
+    config(['pilot.billing.enabled' => true, 'pilot.billing.prices' => ['monthly' => 'price_monthly', 'yearly' => 'price_yearly']]);
+    [$user, $organisation] = adminOf(role: OrganisationRole::Owner);
+    $project = Project::factory()->for($organisation)->create();
+    $other = Project::factory()->for($organisation)->create();
+    $installation = GitHubInstallation::factory()->for($organisation)->create(['installation_id' => 42]);
+    fakeGitHub(repositories: [ghRepo(7, 'acme/shop'), ghRepo(8, 'acme/blog'), ghRepo(9, 'acme/api'), ghRepo(10, 'acme/docs')]);
+
+    $this->actingAs($user)->post(route('projects.repositories.store', $project), ['source' => 'github:'.$installation->id.':7'])->assertRedirect();
+    // The same repository in another internal group is refused rather than counted twice.
+    $this->post(route('projects.repositories.store', $other), ['source' => 'github:'.$installation->id.':7'])
+        ->assertSessionHasErrors(['repository_id' => 'That repository is already connected to this team.']);
+    $this->get(route('projects.repositories.create', $other))->assertDontSee('acme/shop');
+
+    $this->post(route('projects.repositories.store', $project), ['source' => 'github:'.$installation->id.':8']);
+    $this->post(route('projects.repositories.store', $other), ['source' => 'github:'.$installation->id.':9']);
+    expect(ProjectRepository::count())->toBe(3);
+
+    $this->get(route('projects.repositories.create', $project))->assertSee('This needs the Team plan')->assertSee('Starter includes 3 active repositories.');
+    $this->from(route('projects.repositories.create', $project))->post(route('projects.repositories.store', $project), ['source' => 'github:'.$installation->id.':10'])
+        ->assertSessionHas('plan_limit', true);
+    expect(ProjectRepository::count())->toBe(3);
+});
+
+test('connecting GitHub links the person who proved the account, so they see the first repository they add', function () {
+    [$user, $organisation] = adminOf(role: OrganisationRole::Owner);
+    $organisation->forceFill(['repository_access' => 'provider', 'repository_access_reviewed_at' => now()])->save();
+    $project = Project::factory()->for($organisation)->create();
+    Http::fake([
+        'api.github.com/repos/acme/shop/collaborators*' => Http::response([['id' => 1, 'login' => 'ada', 'role_name' => 'admin', 'permissions' => ['admin' => true, 'pull' => true]]]),
+        'api.github.com/repos/*' => Http::response([]),
+    ]);
+    fakeGitHub([ghInstallation(42, 'acme')], [ghRepo(7, 'acme/shop')]);
+
+    connectInstallation($this, $user, 42)->assertSessionHas('status', fn ($status) => str_contains($status, 'ada, is linked too'));
+    expect($user->fresh()->github_user_id)->toBe(1)
+        ->and(AuditEvent::where('action', 'account.github_linked')->exists())->toBeTrue();
+
+    $this->post(route('projects.repositories.store', $project), ['source' => 'github:'.GitHubInstallation::sole()->id.':7'])->assertSessionHasNoErrors();
+    $this->get(route('repositories.index'))->assertOk()->assertSee('data-repository="'.ProjectRepository::sole()->id.'"', false);
+});
+
+test('connecting GitHub leaves the account link alone when it is someone else\'s or already set', function () {
+    User::factory()->create(['github_user_id' => 1, 'github_username' => 'ada']);
+    [$user] = adminOf();
+    fakeGitHub([ghInstallation(42, 'acme')]);
+
+    connectInstallation($this, $user, 42)->assertSessionHas('status', 'Connected GitHub account acme.');
+    expect($user->fresh()->github_user_id)->toBeNull();
+
+    $user->forceFill(['github_user_id' => 5, 'github_username' => 'other'])->save();
+    connectInstallation($this, $user, 42)->assertSessionHas('status', 'Connected GitHub account acme.');
+    expect($user->fresh()->github_username)->toBe('other');
+});
+
+test('an owner whose GitHub account isn\'t linked is told to link it, and the setup never sticks', function () {
+    [$user, $organisation] = adminOf(role: OrganisationRole::Owner);
+    $organisation->forceFill(['repository_access' => 'provider', 'repository_access_reviewed_at' => now()])->save();
+    $installation = GitHubInstallation::factory()->for($organisation)->create();
+    ProjectRepository::factory()->for(Project::factory()->for($organisation))->create(['github_installation_id' => $installation->id]);
+
+    $page = $this->actingAs($user)->get(route('dashboard'))->assertOk()->assertSee('Link your own GitHub account')->getContent();
+    expect($page)->toMatch('/data-setup-step="current" data-setup-key="account"/')
+        ->and($page)->toMatch('/data-setup-step="done" data-setup-key="repository"/');
+
+    $user->forceFill(['github_user_id' => 5, 'github_username' => 'ada'])->save();
+    $this->get(route('dashboard'))->assertDontSee('Link your own GitHub account');
 });

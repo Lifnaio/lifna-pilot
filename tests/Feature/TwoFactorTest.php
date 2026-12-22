@@ -47,9 +47,9 @@ test('signing in with a password asks for the code when two-factor authenticatio
     $this->assertGuest();
 
     // One plain `code` field that the bundled script splits into boxes, so it still posts without JavaScript.
-    $this->get(route('two-factor.login'))->assertOk()->assertSee('Two-factor authentication')->assertSee('Authentication code')
-        ->assertSee('Verify')->assertSee('Lost your phone? Use a recovery code')->assertSee('Use recovery code')->assertSee('Back to sign in')
-        ->assertSee('data-code-input', false)->assertSee('name="code"', false)->assertSee('data-code-value', false)
+    $this->get(route('two-factor.login'))->assertOk()->assertSee('Enter your code')->assertSee('6-digit code')
+        ->assertSee('Verify')->assertSee('Lost your phone? Use a recovery code')->assertSee('Back to sign in')
+        ->assertSee('data-lifna-code-input', false)->assertSee('name="code"', false)->assertSee('autocomplete="one-time-code"', false)
         ->assertSee('autocomplete="one-time-code"', false);
 
     $this->post(route('two-factor.login.store'), ['code' => '000000'])->assertSessionHasErrors('code');
@@ -115,14 +115,14 @@ test('setting it up asks for the password, then a scanned code, then shows recov
     $user = User::factory()->create(['password' => TFA_PASSWORD]);
     Organisation::factory()->create()->members()->attach($user->id, ['role' => OrganisationRole::Developer]);
 
-    $this->actingAs($user)->get(route('settings.account'))->assertOk()->assertSee('Off')->assertSee('Set up two-factor')
+    $this->actingAs($user)->get(route('settings.security'))->assertOk()->assertSee('Off')->assertSee('Set up two-factor')
         ->assertSee(route('settings.two-factor.setup'), false);
     $this->get(route('settings.two-factor.setup'))->assertRedirect(route('password.confirm'));
 
     $this->withSession(['auth.password_confirmed_at' => time()]);
     $this->get(route('settings.two-factor.setup'))->assertOk()
         ->assertSee('Set up two-factor authentication')->assertSee('Scan the QR code')->assertSee("Can't scan it?", false)
-        ->assertSee('data-two-factor-qr', false)->assertSee('<svg', false)->assertSee('data-code-input', false)->assertSee('Turn on two-factor');
+        ->assertSee('data-two-factor-qr', false)->assertSee('<svg', false)->assertSee('data-lifna-code-input', false)->assertSee('Turn on two-factor');
 
     $user->refresh();
     $secret = Fortify::currentEncrypter()->decrypt($user->two_factor_secret);
@@ -148,9 +148,9 @@ test('setting it up asks for the password, then a scanned code, then shows recov
         ->and(AuditEvent::where('action', 'account.two_factor_enabled')->count())->toBe(1);
 
     // Shown once: coming back later goes to the account page, which only counts them.
-    $this->get(route('settings.two-factor.recovery-codes'))->assertRedirect(route('settings.account'));
-    $this->get(route('settings.account'))->assertDontSee($codes[0])->assertSee('8 recovery codes left')->assertSee('On');
-    $this->get(route('settings.two-factor.setup'))->assertRedirect(route('settings.account'));
+    $this->get(route('settings.two-factor.recovery-codes'))->assertRedirect(route('settings.security'));
+    $this->get(route('settings.security'))->assertDontSee($codes[0])->assertSee('8 recovery codes left')->assertSee('On');
+    $this->get(route('settings.two-factor.setup'))->assertRedirect(route('settings.security'));
     $this->get(route('settings.two-factor.continue'))->assertRedirect(route('dashboard'));
 });
 
@@ -182,13 +182,13 @@ test('turning it off needs the current password and is audited', function () {
     [$user] = twoFactorUser();
     Organisation::factory()->create()->members()->attach($user->id, ['role' => OrganisationRole::Developer]);
 
-    $this->actingAs($user)->get(route('settings.account'))->assertSee('Turn off')->assertDontSee('Move to a new phone');
+    $this->actingAs($user)->get(route('settings.security'))->assertSee('Turn off')->assertDontSee('Move to a new phone');
 
     $this->delete(route('settings.two-factor.destroy'), ['current_password' => 'wrong'])->assertSessionHasErrors('current_password', null, 'twoFactor');
     expect($user->fresh()->hasEnabledTwoFactorAuthentication())->toBeTrue();
 
     $this->delete(route('settings.two-factor.destroy'), ['current_password' => TFA_PASSWORD])
-        ->assertRedirect(route('settings.account'))
+        ->assertRedirect(route('settings.security'))
         ->assertSessionHas('status', 'Two-factor authentication is off.');
 
     expect($user->fresh()->hasEnabledTwoFactorAuthentication())->toBeFalse()
@@ -207,7 +207,7 @@ test('Fortify\'s own routes land on the same pages', function () {
     $this->post(route('two-factor.confirm'), ['code' => currentCode($secret)])->assertRedirect(route('settings.two-factor.recovery-codes'));
     $this->get(route('settings.two-factor.recovery-codes'))->assertOk()->assertSee($user->fresh()->recoveryCodes()[0]);
 
-    $this->delete(route('two-factor.disable'))->assertRedirect(route('settings.account'));
+    $this->delete(route('two-factor.disable'))->assertRedirect(route('settings.security'));
     expect($user->fresh()->hasEnabledTwoFactorAuthentication())->toBeFalse();
 });
 
@@ -256,16 +256,16 @@ test('members without it are kept to Your account until they turn it on, in ever
     $this->actingAs($member)->get(route('dashboard'))
         ->assertRedirect(route('settings.two-factor.setup'))
         ->assertSessionHas('error', 'Acme asks everyone to use two-factor authentication. Set it up to carry on.');
-    $this->get(route('projects.show', $project))->assertRedirect(route('settings.two-factor.setup'));
-    $this->get(route('settings.account'))->assertOk()->assertSee('Acme requires two-factor authentication');
+    $this->get(route('dashboard'))->assertRedirect(route('settings.two-factor.setup'));
+    $this->get(route('settings.security'))->assertOk()->assertSee('Acme requires two-factor authentication');
 
     // Once it is on, they go back to the page they first asked for.
     $this->withSession(['auth.password_confirmed_at' => time()]);
     $this->get(route('settings.two-factor.setup'))->assertOk()->assertSee('Acme needs a code from your phone')->assertSee('Sign out');
     $secret = Fortify::currentEncrypter()->decrypt($member->fresh()->two_factor_secret);
     $this->post(route('settings.two-factor.confirm'), ['code' => currentCode($secret)]);
-    $this->get(route('settings.two-factor.continue'))->assertRedirect(route('projects.show', $project));
-    $this->get(route('projects.show', $project))->assertOk();
+    $this->get(route('settings.two-factor.continue'))->assertRedirect(route('dashboard'));
+    $this->get(route('dashboard'))->assertOk();
 
     $this->post('/logout')->assertRedirect();
 });
@@ -274,7 +274,7 @@ test('where a team requires it, people can move it to a new phone but not turn i
     [$owner, $team] = teamOwner();
     $team->forceFill(['two_factor_required_at' => now()])->save();
 
-    $this->actingAs($owner)->get(route('settings.account'))->assertSee('Move to a new phone')->assertDontSee('Turn off');
+    $this->actingAs($owner)->get(route('settings.security'))->assertSee('Move to a new phone')->assertDontSee('Turn off');
 
     $this->delete(route('settings.two-factor.destroy'), ['current_password' => TFA_PASSWORD])
         ->assertRedirect(route('settings.two-factor.setup'))
@@ -303,7 +303,7 @@ test('owners and admins see who hasn\'t turned it on; one team\'s setting doesn\
     $other = Organisation::factory()->create();
     $other->forceFill(['two_factor_required_at' => now()])->save();
 
-    $this->actingAs($owner)->get(route('members.index'))->assertSee('Two-factor off');
+    $this->actingAs($owner)->get(route('members.index'))->assertSee('data-no-two-factor', false);
     $this->flushSession();
     $this->actingAs($member)->get(route('dashboard'))->assertOk();
 });

@@ -30,7 +30,8 @@ class MemberController extends Controller
             'members' => $organisation->members()->orderBy('name')->get(),
             'myRole' => $organisation->roleOf($request->user()),
             'roles' => OrganisationRole::cases(),
-            'invitations' => $organisation->invitations()->pending()->with('inviter')->latest()->get(),
+            // An expired one stays listed, so it can be sent again rather than quietly disappearing.
+            'invitations' => $organisation->invitations()->whereNull('accepted_at')->with('inviter')->latest()->get(),
         ]);
     }
 

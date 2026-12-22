@@ -6,6 +6,7 @@ use App\Models\JiraComment;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
+use App\Models\TaskTestRun;
 use App\Models\User;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Support\Carbon;
@@ -41,7 +42,10 @@ class TaskProgress
         $plans = $task->plans()->with('decider:id,name')->get();
         $latest = $plans->last();
         $approved = $latest?->status === TaskPlan::STATUS_APPROVED ? $latest : null;
-        $revising = $task->status === Task::STATUS_PLANNING && $latest?->status === TaskPlan::STATUS_CHANGES_REQUESTED;
+        // Once Pilot has answered the change request without a new version, the task waits on the person, as its header says.
+        $replied = $task->messages()->reorder('id', 'desc')->first();
+        $revising = $task->status === Task::STATUS_PLANNING && $latest?->status === TaskPlan::STATUS_CHANGES_REQUESTED
+            && ! ($replied?->role === TaskMessage::ROLE_ASSISTANT && $replied->status === TaskMessage::STATUS_COMPLETE);
 
         $overnight = $task->messages()->where('status', TaskMessage::STATUS_QUEUED)->exists();
         $steps = [];
@@ -49,9 +53,10 @@ class TaskProgress
         $steps[] = match (true) {
             $overnight => $this->step('planning', $latest ? 'Revising overnight' : 'Planning overnight', self::CURRENT, 'Queued at half price, usually ready within a few hours', $task->updated_at),
             $revising => $this->step('planning', 'Revising the plan', self::CURRENT, "Changes requested on v{$latest->version}", $latest->decided_at),
+            $task->status === Task::STATUS_PLANNING && $latest?->status === TaskPlan::STATUS_CHANGES_REQUESTED => $this->step('planning', 'Waiting on you', self::WAITING, $this->waitingDetail($task), $replied?->created_at),
             $latest !== null => $this->step('planning', 'Planning', self::DONE, $plans->count() > 1 ? $plans->count().' versions' : null, $task->created_at),
             ($answered = $this->answeredAt($task)) !== null => $this->step('planning', 'Waiting on you', self::WAITING, $this->waitingDetail($task), $answered),
-            default => $this->step('planning', 'Planning', self::CURRENT, 'The agent is clarifying the request', $task->created_at),
+            default => $this->step('planning', 'Planning', self::CURRENT, 'Pilot is clarifying the request', $task->created_at),
         };
 
         $steps[] = match (true) {
@@ -60,30 +65,64 @@ class TaskProgress
             default => $this->step('review', 'Plan review', self::UPCOMING, null, null),
         };
 
+        // Investigation only: the approved findings are the outcome, so there is no build, pull request or merge to show.
+        if (! $this->workflows->settingsFor($task)->build && ! $task->hasOpenPullRequest()) {
+            $steps[] = $task->status === Task::STATUS_INVESTIGATED
+                ? $this->step('done', 'Findings delivered', self::DONE, 'Investigation only: no code was changed', $approved?->decided_at)
+                : $this->step('done', 'Findings delivered', self::UPCOMING, 'Investigation only: approving the findings finishes the task', null);
+
+            return $steps;
+        }
+
         $steps[] = $this->buildStep($task, $approved);
 
         $gitlab = $task->repository?->isGitLab() ?? false;
         $kind = $gitlab ? 'Merge request' : 'Pull request';
         $number = ($gitlab ? '!' : '#').$task->pull_request_number;
+        $checks = $task->checks_state;
+        $failing = $task->checks_failing;
+        $mergeNext = '';
+
+        // With several repositories this one step stands for all of their pull requests: what is merged, what is failing and which to merge next.
+        if ($task->leg === null && ($legs = $task->legs())->count() > 1 && ($opened = $legs->filter(fn (Task $leg) => $leg->pull_request_number !== null))->isNotEmpty()) {
+            $open = $opened->filter(fn (Task $leg) => $leg->hasOpenPullRequest())->values();
+            $broken = $open->filter(fn (Task $leg) => $leg->checks_state === Task::CHECKS_FAILING);
+            $kind = 'Pull requests';
+            $number = $opened->count() - $open->count().' of '.$opened->count().' merged';
+            $failing = $broken->map(fn (Task $leg) => $leg->repository->full_name)->implode(', ');
+            $checks = match (true) {
+                $broken->isNotEmpty() => Task::CHECKS_FAILING,
+                $open->contains(fn (Task $leg) => $leg->checks_state === Task::CHECKS_PENDING) => Task::CHECKS_PENDING,
+                default => null,
+            };
+            $mergeNext = $open->isNotEmpty() ? " Merge {$open->first()->repository->full_name} first." : '';
+        }
 
         // A ticket someone else holds in Jira, such as a tester in UAT, is theirs to move on, so merging doesn't wait on this person.
         $holder = $viewer ? $task->ticketHolder($viewer) : null;
 
+        $readiness = app(MergeReadiness::class)->of($task);
+
         $steps[] = match (true) {
+            $readiness === MergeReadiness::CONFLICTS => $this->step('pull_request', 'Merge conflicts', self::FAILED,
+                "{$number} has merge conflicts with its base branch. Resolve them on GitHub, or ask Pilot to from the chat.", null),
+            // Approved but the workflow tests first: not ready to merge until a pass on the latest commit.
+            $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_APPROVED && in_array($readiness, [MergeReadiness::NEEDS_TESTING, MergeReadiness::TESTING], true) => $this->step('pull_request', 'Approved', self::DONE,
+                "{$number}, approved by ".$this->logins($task->reviewers(Task::REVIEW_APPROVED)).'. Testing has to pass on the latest commit before it is merged.', $this->reviewedAt($task)),
             $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_APPROVED && $holder !== null => $this->step('pull_request', 'Approved', self::CURRENT,
                 "{$number}, approved by ".$this->logins($task->reviewers(Task::REVIEW_APPROVED)).". {$holder} has the ticket in Jira.", $this->reviewedAt($task)),
-            $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_APPROVED => $this->step('pull_request', 'Approved, ready to merge', self::WAITING,
-                "#{$task->pull_request_number}, approved by ".$this->logins($task->reviewers(Task::REVIEW_APPROVED)).'. Merge it on GitHub when you\'re happy.', $this->reviewedAt($task)),
+            $task->status === Task::STATUS_PR_OPEN && $readiness === MergeReadiness::READY => $this->step('pull_request', 'Approved, ready to merge', self::WAITING,
+                "{$number}, approved by ".$this->logins($task->reviewers(Task::REVIEW_APPROVED)).($mergeNext === '' ? '. Merge it on GitHub when you\'re happy.' : '. Merge on GitHub when you\'re happy.'.$mergeNext), $this->reviewedAt($task)),
             $task->status === Task::STATUS_PR_OPEN && $task->reviewState() === Task::REVIEW_CHANGES_REQUESTED => $this->step('pull_request', 'Changes requested', self::CURRENT,
-                "#{$task->pull_request_number}, ".$this->logins($task->reviewers(Task::REVIEW_CHANGES_REQUESTED)).' asked for changes on GitHub', $this->reviewedAt($task)),
+                "{$number}, ".$this->logins($task->reviewers(Task::REVIEW_CHANGES_REQUESTED)).' asked for changes on GitHub', $this->reviewedAt($task)),
             // A follow-up plan moves the task's status on, but the pull request is still open.
             $task->hasOpenPullRequest() => $this->step('pull_request', "{$kind} open", self::CURRENT, "{$number}, ".match ($task->status) {
                 Task::STATUS_PLANNING => 'the agent is looking at the latest activity',
                 Task::STATUS_PLAN_READY => 'a follow-up plan is waiting for approval',
                 Task::STATUS_IMPLEMENTING => 'Pilot is adding a commit',
                 Task::STATUS_APPROVED => 'the follow-up commit needs a retry',
-                default => match ($task->checks_state) {
-                    Task::CHECKS_FAILING => 'checks failing: '.$task->checks_failing,
+                default => match ($checks) {
+                    Task::CHECKS_FAILING => 'checks failing: '.$failing,
                     Task::CHECKS_PENDING => 'checks running',
                     Task::CHECKS_UNREADABLE => "Pilot can't read its checks. The GitHub App needs read-only Checks access",
                     default => $gitlab ? 'waiting for review in GitLab' : 'waiting for review in GitHub',
@@ -95,9 +134,7 @@ class TaskProgress
         };
 
         $workflow = $this->workflows->settingsFor($task);
-        $uat = $task->ticket_in_uat && $task->status !== Task::STATUS_PR_CLOSED
-            ? $this->step('uat', 'In UAT', self::CURRENT, $this->uatDetail($task), null)
-            : $this->step('uat', 'UAT sign-off', self::UPCOMING, 'Coming soon to Pilot', null);
+        $uat = $this->testingStep($task, $workflow->uatBeforeMerge);
         $merge = $task->status === Task::STATUS_MERGED
             ? $this->step('done', 'Merged', self::DONE, 'Done', $task->merged_at)
             : $this->step('done', 'Merged', self::UPCOMING, 'Merging stays with people in GitHub', null);
@@ -159,9 +196,9 @@ class TaskProgress
 
         return match ($count) {
             // Overnight replies ask in their text; anything else is an update, not a question.
-            0 => preg_match('/\?(\s|$)/', (string) $last?->body) ? 'The agent has questions. Reply to carry on.' : 'The agent has replied. Reply to carry on.',
-            1 => 'The agent has a question. Answer it to carry on.',
-            default => "The agent has {$count} questions. Answer them to carry on.",
+            0 => preg_match('/\?(\s|$)/', (string) $last?->body) ? 'Pilot has questions. Reply to carry on.' : 'Pilot has replied. Reply to carry on.',
+            1 => 'Pilot has a question. Answer it to carry on.',
+            default => "Pilot has {$count} questions. Answer them to carry on.",
         };
     }
 
@@ -178,15 +215,39 @@ class TaskProgress
             return $this->step('build', 'Building', self::CURRENT, $followUp ? 'Adding a commit to the pull request' : 'Writing the change and opening a pull request', $approved?->decided_at);
         }
 
-        // Approved but not building means the last attempt failed and can be retried.
+        // Approved but not building means the last attempt was stopped or failed, and can be retried.
         if ($task->status === Task::STATUS_APPROVED && $approved) {
             $failure = $task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->where('status', TaskMessage::STATUS_FAILED)
                 ->where('created_at', '>=', $approved->decided_at)->reorder('id', 'desc')->first();
+
+            if ($failure?->wasStoppedByPerson()) {
+                return $this->step('build', 'Building stopped', self::WAITING, $failure->error, $failure->updated_at);
+            }
 
             return $this->step('build', 'Building failed', self::FAILED, $failure?->error ?? 'The change was not written.', $failure?->updated_at);
         }
 
         return $this->step('build', 'Building', self::UPCOMING, null, null);
+    }
+
+    /** Testing inside Pilot when someone has been asked, else the Jira UAT status the team follows, else what comes next. */
+    private function testingStep(Task $task, bool $beforeMerge): array
+    {
+        $run = $task->relationLoaded('testRuns') ? $task->testRuns->first() : $task->testRuns()->with('tester:id,name')->first();
+        $label = 'Testing';
+
+        return match (true) {
+            $task->tester_id !== null && $run?->status === TaskTestRun::STATUS_REQUESTED => $this->step('uat', $label, self::CURRENT, 'With '.($run->tester?->name ?? 'a tester').' on '.$run->commitLabel(), $run->created_at),
+            // A pass before merging stops counting once Pilot pushes again, so the step asks for a retest rather than staying ticked.
+            $task->testing_passed_at !== null && $run?->status === TaskTestRun::STATUS_PASSED && $beforeMerge && $task->status === Task::STATUS_PR_OPEN && ! $task->isTestedOnLatest($run) => $this->step('uat', $label, self::CURRENT, 'Passed by '.($run->tester?->name ?? 'a tester').' on '.$run->commitLabel().'. Pilot has pushed since, so test again on the latest commit', $run->recorded_at),
+            $task->testing_passed_at !== null && $run?->status === TaskTestRun::STATUS_PASSED => $this->step('uat', $label, self::DONE, 'Passed by '.($run->tester?->name ?? 'a tester').' on '.$run->commitLabel(), $run->recorded_at),
+            $run?->status === TaskTestRun::STATUS_FAILED && $task->status !== Task::STATUS_MERGED || $run?->status === TaskTestRun::STATUS_FAILED && $task->awaitsTestingAfterMerge() => $this->step('uat', $label, self::CURRENT, 'Failed for '.($run->tester?->name ?? 'a tester').'. Back with Pilot to fix', $run->recorded_at),
+            $task->ticket_in_uat && $task->status !== Task::STATUS_PR_CLOSED => $this->step('uat', 'In UAT', self::CURRENT, $this->uatDetail($task), null),
+            $task->awaitsTestingAfterMerge() => $this->step('uat', $label, self::WAITING, $task->merged_before_testing_at ? 'Merged before testing passed, so it still needs a test' : 'Merged. Ready for testing', null),
+            $beforeMerge && app(TaskTesting::class)->readiness($task) !== null => $this->step('uat', $label, self::CURRENT, 'Ready for testing', null),
+            $beforeMerge && $task->status === Task::STATUS_MERGED => $this->step('uat', $label, self::DONE, 'Merged without a test recorded in Pilot', null),
+            default => $this->step('uat', $label, self::UPCOMING, $beforeMerge ? 'Before merging' : 'After merging', null),
+        };
     }
 
     private function uatDetail(Task $task): string

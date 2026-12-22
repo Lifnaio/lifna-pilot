@@ -127,7 +127,7 @@ class TicketCreator
     private function createInJira(Task $task, User $actor, string $projectKey, string $title, string $body): array
     {
         $organisation = $task->project->organisation;
-        $key = $this->jira->createIssue($this->jiraConnections->connectionFor($organisation, $actor), $organisation->jira_cloud_id, $projectKey, $title, $body);
+        $key = $this->jira->createIssue($this->jiraConnections->connectionFor($organisation, $actor), $organisation->jira_cloud_id, ['project' => $projectKey, 'summary' => $title, 'description' => $body]);
 
         if (! preg_match(JiraIssueImporter::KEY_PATTERN, $key)) {
             throw new RuntimeException('Jira created the ticket but didn\'t say which it was. Check the project in Jira.');

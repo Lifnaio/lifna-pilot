@@ -20,6 +20,7 @@ use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 
 /** A team with a Jira site, a linked SHOP project and a task picked up from SHOP-12 by Sam. */
 function planCommentsTeam(array $link = [], bool $uatBeforeMerge = true, bool $uat = true): array
@@ -30,7 +31,7 @@ function planCommentsTeam(array $link = [], bool $uatBeforeMerge = true, bool $u
     $organisation->jiraConnections()->create(['user_id' => $user->id, 'access_token' => 'at-live', 'refresh_token' => 'rt-1', 'expires_at' => now()->addHour()]);
     $project = Project::factory()->for($organisation)->create();
     $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop', 'github_repository_id' => 555]);
-    changeWorkflow($repository, $user, ['uat' => ['enabled' => $uat, 'before_merge' => $uatBeforeMerge]]);
+    changeWorkflow($repository, $user, ['uat' => ['enabled' => $uat, 'before_merge' => $uatBeforeMerge], 'tickets' => ['updates' => 'automatic']]);
     $link = $project->jiraLinks()->create(['jira_project_key' => 'SHOP', 'purpose' => JiraProjectLink::PURPOSE_WORK, ...$link]);
     $task = Task::factory()->for($project)->create([
         'project_repository_id' => $repository->id, 'created_by' => $user->id, 'title' => 'Fix VAT',
@@ -115,7 +116,7 @@ test('the agent\'s test steps are kept apart from the plan and shown with it for
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
-        ->assertSee('How to test it')
+        ->assertSee('Test steps for a tester')
         ->assertSee('Check the VAT line shows 20%.');
 });
 
@@ -342,7 +343,7 @@ test('the task page says when Pilot won\'t change the ticket, and points owners 
 
     $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('data-jira-update="unlinked"', false)
-        ->assertSee('the SHOP Jira project isn\'t linked to this project', false);
+        ->assertSee('the SHOP Jira project isn\'t linked in your team\'s repository defaults', false);
 });
 
 test('the task page shows the last Jira update, or why it failed', function () {
@@ -388,7 +389,7 @@ test('a stage reached inside an after-response job, such as a plan approved by F
     // Stands in for the agent's reply or the build, which run after the response, when deferred callbacks have already run.
     app()->terminating(fn () => app(JiraFollowThrough::class)->reached($task, 'plan_approved'));
 
-    $this->actingAs($picker)->get(route('projects.show', $project));
+    $this->actingAs($picker)->get(route('dashboard'));
 
     expect(jiraCommentsSent())->toHaveCount(1)
         ->and(AuditEvent::where('action', 'jira.plan_commented')->count())->toBe(1);
@@ -499,4 +500,27 @@ test('an approved plan is posted to Jira formatted, not as raw markdown', functi
     $body = Http::recorded(fn (Request $request) => str_ends_with($request->url(), '/comment'))->first()[0]->data()['body'];
     expect(json_encode($body))->not->toContain('**')
         ->and(collect($body['content'])->pluck('type')->all())->toBe(['paragraph', 'paragraph', 'bulletList']);
+});
+
+test('handing testing to someone can move the ticket to UAT in the same step, and can skip the email', function () {
+    Notification::fake();
+    [$user, $organisation, $project, $task] = planCommentsTeam(['comment_test_steps' => true, 'status_moves' => ['uat' => '10003']]);
+    approvedPlan($task);
+    $task->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7', 'checks_state' => Task::CHECKS_PASSING, 'checks_sha' => str_repeat('a', 40)]);
+    $tester = User::factory()->create(['name' => 'Priya Tester']);
+    $organisation->members()->attach($tester->id, ['role' => OrganisationRole::Developer, 'approves_plans' => true]);
+    $organisation->members()->updateExistingPivot($user->id, ['approves_plans' => true]);
+    fakeUatTicket();
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Also email the tester')
+        ->assertSee('Move SHOP-12 to UAT in Jira');
+
+    $this->post(route('projects.tasks.testing.store', [$project, $task]), ['tester_id' => $tester->id, 'email' => '0', 'move_to_uat' => '1'])
+        ->assertSessionHas('status', 'Priya Tester has been asked to test it. They\'ll see it under Needs you. The ticket is on its way to UAT: the Jira updates line shows how it went.');
+
+    expect(uatMovesSent())->toBe(1)
+        ->and(AuditEvent::where('action', 'jira.uat_requested')->sole()->actor_id)->toBe($user->id)
+        ->and(AuditEvent::where('action', 'task.testing_requested')->sole()->metadata)->toMatchArray(['email' => false]);
+    Notification::assertNothingSent();
 });

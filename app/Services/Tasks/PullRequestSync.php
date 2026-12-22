@@ -42,11 +42,7 @@ class PullRequestSync
     public function closed(int $githubRepositoryId, int $number, bool $merged, ?string $mergedAt, ?string $by): int
     {
         // Any status short of finished: a follow-up plan may be in review or being written.
-        $tasks = Task::query()
-            ->whereNotIn('status', Task::FINISHED)
-            ->where('pull_request_number', $number)
-            ->whereHas('repository', fn ($q) => $q->where('github_repository_id', $githubRepositoryId))
-            ->get();
+        $tasks = Task::forGitHubPullRequest($githubRepositoryId, $number);
 
         foreach ($tasks as $task) {
             $this->finish($task, $merged, $mergedAt ? Carbon::parse($mergedAt) : now(), $by);
@@ -58,11 +54,7 @@ class PullRequestSync
     /** Called for a pull_request "ready_for_review" or "converted_to_draft" webhook. Returns the number of tasks updated. */
     public function draftChanged(int $githubRepositoryId, int $number, bool $draft): int
     {
-        return Task::query()
-            ->whereNotIn('status', Task::FINISHED)
-            ->where('pull_request_number', $number)
-            ->whereHas('repository', fn ($q) => $q->where('github_repository_id', $githubRepositoryId))
-            ->update(['pull_request_draft' => $draft]);
+        return Task::forGitHubPullRequest($githubRepositoryId, $number)->each(fn (Task $task) => $task->update(['pull_request_draft' => $draft]))->count();
     }
 
     /** Looks the pull request up on GitHub at most every couple of minutes per task. */
@@ -72,20 +64,38 @@ class PullRequestSync
      */
     public function postpone(Task $task): void
     {
-        Cache::put("pilot:pr-check:{$task->id}", true, now()->addSeconds(self::POSTPONE_SECONDS));
+        foreach ($task->legs() as $leg) {
+            Cache::put($this->checkKey($leg), true, now()->addSeconds(self::POSTPONE_SECONDS));
+        }
+    }
+
+    /** One check per pull request, so each repository of a task is looked up on its own. */
+    private function checkKey(Task $task): string
+    {
+        return "pilot:pr-check:{$task->id}".($task->leg ? ":{$task->leg->project_repository_id}" : '');
     }
 
     public function refresh(Task $task): void
     {
+        $legs = $task->legs();
+
+        if ($legs->count() > 1) {
+            $legs->each(fn (Task $leg) => $this->refresh($leg));
+
+            return;
+        }
+
+        $task = $legs->first();
+
         if (! $task->hasOpenPullRequest() || ! $task->repository || (! $task->repository->isGitLab() && ! $this->github->isConfigured())) {
             return;
         }
 
-        if (! Cache::add("pilot:pr-check:{$task->id}", true, now()->addMinutes(2))) {
+        if (! Cache::add($this->checkKey($task), true, now()->addMinutes(2))) {
             return;
         }
 
-        $repository = $task->repository()->with('installation')->first();
+        $repository = $task->repository->loadMissing('installation');
 
         if ($repository->isGitLab()) {
             $this->refreshMergeRequest($task, $repository);
@@ -134,7 +144,7 @@ class PullRequestSync
         } elseif ($pr['mergeable'] === null) {
             // GitHub is still working out whether it merges, and answers within seconds: look again
             // on the next visit rather than leaving conflicts unnoticed for the usual two minutes.
-            Cache::forget("pilot:pr-check:{$task->id}");
+            Cache::forget($this->checkKey($task));
         }
 
         // Checks are read here too, so the task shows failures even when no webhook arrives.
@@ -148,7 +158,8 @@ class PullRequestSync
     public function refreshOpen(): int
     {
         // A deleted project's pull requests are left alone, so conflicts there are never resolved and pushed.
-        $tasks = Task::query()->whereNotNull('pull_request_number')->whereNotNull('branch')->whereNotIn('status', Task::FINISHED)
+        $tasks = Task::query()->whereNotIn('status', Task::FINISHED)
+            ->where(fn ($query) => $query->where(fn ($own) => $own->whereNotNull('pull_request_number')->whereNotNull('branch'))->orWhere('open_pull_requests', '>', 0))
             ->whereHas('project')->get();
 
         $tasks->each(fn (Task $task) => $this->refresh($task));
@@ -188,18 +199,31 @@ class PullRequestSync
 
     private function finish(Task $task, bool $merged, Carbon $at, ?string $by): void
     {
-        $finished = DB::transaction(function () use ($task, $merged, $at, $by): bool {
-            $fresh = Task::query()->lockForUpdate()->find($task->id);
+        // Set when this was one repository's pull request and the task is still waiting for others.
+        $remaining = null;
 
-            if (! $fresh || $fresh->pull_request_number === null || in_array($fresh->status, Task::FINISHED, true)) {
+        $finished = DB::transaction(function () use ($task, $merged, $at, $by, &$remaining): bool {
+            $whole = Task::query()->lockForUpdate()->find($task->id);
+            $fresh = $task->leg ? $task->fresh() : $whole;
+
+            if (! $whole || ! $fresh || $fresh->pull_request_number === null || in_array($fresh->status, Task::FINISHED, true)) {
                 return false;
             }
 
+            // Nothing is left to do once merged, so it leaves the task list; it can still be restored. A workflow
+            // that tests after merging keeps the task open until its tester records a pass.
+            // Merged on GitHub before the testing its workflow required had passed on the latest commit: Pilot can't stop
+            // that, so it says so and keeps the task open until a pass, as if the workflow tested after merging.
+            $readiness = app(MergeReadiness::class);
+            $bypassed = $merged && $readiness->requiresTestingFirst($whole) && ! $readiness->passedOnLatest($whole);
+            $testsAfterMerge = $merged && (($whole->testsAfterMerge() && $whole->testing_passed_at === null) || $bypassed);
+            if ($bypassed) {
+                $whole->update(['merged_before_testing_at' => $whole->merged_before_testing_at ?? now(), 'testing_passed_at' => null]);
+            }
             $fresh->update([
                 'status' => $merged ? Task::STATUS_MERGED : Task::STATUS_PR_CLOSED,
                 'merged_at' => $merged ? $at : null,
-                // Nothing is left to do once merged, so it leaves the task list; it can still be restored.
-                'archived_at' => $merged ? ($fresh->archived_at ?? now()) : $fresh->archived_at,
+                'archived_at' => $merged && ! $testsAfterMerge ? ($whole->archived_at ?? now()) : $whole->archived_at,
             ]);
 
             $who = $by ? " by @{$by}" : '';
@@ -207,32 +231,66 @@ class PullRequestSync
             $name = $gitlab ? "Merge request !{$fresh->pull_request_number}" : "Pull request #{$fresh->pull_request_number}";
             $closesIssue = $merged && in_array($fresh->source, [Task::SOURCE_GITHUB_ISSUE, Task::SOURCE_GITLAB_ISSUE], true) && $fresh->repository?->close_issue_on_merge;
 
-            $fresh->messages()->create([
-                'role' => TaskMessage::ROLE_ASSISTANT,
-                'status' => TaskMessage::STATUS_COMPLETE,
-                'body' => $merged
-                    ? "{$name} was merged{$who}. This task is done, so Pilot has archived it. You can restore it from this page."
-                        .($closesIssue ? ($gitlab ? " GitLab closes {$fresh->external_id} because the merge request said so." : " GitHub closes {$fresh->external_id} because the pull request said so.") : '')
-                    : "{$name} was closed without merging{$who}. Reopen it on ".($gitlab ? 'GitLab' : 'GitHub').', or carry on in the chat to try a different approach.',
-            ]);
+            if ($task->leg) {
+                $whole->refresh();
+                $name .= " in {$fresh->repository->full_name}";
+                $done = in_array($whole->status, Task::FINISHED, true);
+                $remaining = $done ? null : $whole->openLegs()->map(fn (Task $leg) => $leg->repository->full_name)->all();
+                $next = $merged ? $whole->openLegs()->first() : null;
 
-            $this->audit->record($fresh->project->organisation, null, $merged ? 'task.merged' : 'task.pull_request_closed', $fresh, array_filter([
+                $body = match (true) {
+                    $merged && $done && $bypassed => "{$name} was merged{$who}. Every pull request for this task has now merged, but its workflow needed testing to pass on the latest commit first, and it hadn't. Pilot keeps the task open until someone tests it on the live site and records a pass. Hand it to a tester from Task details.",
+                    $merged && $done && $testsAfterMerge => "{$name} was merged{$who}. Every pull request for this task has now merged. Its workflow tests after merging, so the task stays open until someone records a pass. Hand it to a tester from Task details.",
+                    $merged && $done => "{$name} was merged{$who}. Every pull request for this task has now merged, so the task is done and Pilot has archived it. You can restore it from this page.",
+                    $merged && $remaining !== [] => "{$name} was merged{$who}. The task stays open until the rest have merged: ".implode(', ', $remaining).'.'
+                        .($next ? " Next in the merge order is {$next->repository->full_name}." : ''),
+                    $merged => "{$name} was merged{$who}. Another of this task's pull requests was closed without merging, so the task stays open. Reopen that one, or carry on in the chat.",
+                    default => "{$name} was closed without merging{$who}. The task can't finish without it. Reopen it on ".($gitlab ? 'GitLab' : 'GitHub').', or carry on in the chat to try a different approach.',
+                };
+                $archived = $merged && $done && ! $testsAfterMerge;
+            } else {
+                $done = true;
+                $archived = $merged && ! $testsAfterMerge;
+                $body = $merged
+                    ? ($bypassed
+                        ? "{$name} was merged{$who} before testing passed on the latest commit, which this task's workflow requires first. Pilot can't undo a merge, so it keeps the task open until someone tests it on the live site and records a pass. Hand it to a tester from Task details."
+                        : ($testsAfterMerge
+                        ? "{$name} was merged{$who}. This task's workflow tests after merging, so it stays open until someone records a pass. Hand it to a tester from Task details."
+                        : "{$name} was merged{$who}. This task is done, so Pilot has archived it. You can restore it from this page."))
+                        .($closesIssue ? ($gitlab ? " GitLab closes {$fresh->external_id} because the merge request said so." : " GitHub closes {$fresh->external_id} because the pull request said so.") : '')
+                    : "{$name} was closed without merging{$who}. Reopen it on ".($gitlab ? 'GitLab' : 'GitHub').', or carry on in the chat to try a different approach.';
+            }
+
+            $whole->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => $body]);
+
+            $this->audit->record($whole->project->organisation, null, $merged ? 'task.merged' : 'task.pull_request_closed', $whole, array_filter([
                 'pull_request' => $fresh->pull_request_number,
+                'repository' => $task->leg ? $fresh->repository->full_name : null,
                 'by' => $by,
+                'task_finished' => $task->leg ? ($done ? 'yes' : 'no') : null,
             ]));
 
-            if ($merged) {
-                $this->audit->record($fresh->project->organisation, null, 'task.archived', $fresh, ['title' => $fresh->title, 'automatic' => true]);
+            if ($archived) {
+                $this->audit->record($whole->project->organisation, null, 'task.archived', $whole, ['title' => $whole->title, 'automatic' => true]);
+            }
+            if ($bypassed && $done) {
+                $this->audit->record($whole->project->organisation, null, 'task.merged_before_testing', $whole, ['pull_request' => $fresh->pull_request_number, 'by' => $by]);
             }
 
             return true;
         });
+
+        // With several repositories the ticket moves on, and the task is learned from, only when the last one has merged.
+        if ($finished && $merged && $task->leg && Task::query()->whereKey($task->id)->value('status') !== Task::STATUS_MERGED) {
+            return;
+        }
 
         if ($finished && $merged) {
             $this->followThrough->reached($task, JiraProjectLink::STAGE_MERGED);
             // Screenshots are kept only while the task is open. A pull request closed without merging can
             // still be picked up again in the chat, so those keep theirs.
             $this->images->removeFor($task);
+            app(ChatFiles::class)->removeFor($task);
 
             if (RepositoryNotes::enabled()) {
                 LearnFromMergedTask::dispatchAfterResponse($task);

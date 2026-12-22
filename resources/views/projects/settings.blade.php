@@ -1,78 +1,36 @@
-<x-layouts.app :title="'Settings · '.$project->name">
-    <x-lifna::page-header :title="$project->name" :subtitle="$project->description" icon="lucide:folder-git-2"
-        :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'Settings']]" />
-
-    @include('projects.partials.tabs', ['current' => 'settings'])
-
+<x-settings-page current="defaults" title="Repository defaults" subtitle="Every repository follows these unless its own settings say otherwise. Changing a default changes every repository that follows it.">
     @php
-        $sections = [
-            ['id' => 'jira', 'label' => 'Jira', 'icon' => 'lucide:ticket'],
-            ['id' => 'tickets', 'label' => 'Issues', 'icon' => 'lucide:circle-dot'],
-            ['id' => 'hosting', 'label' => 'Hosting', 'icon' => 'lucide:server'],
-            ['id' => 'logs', 'label' => 'Error logs', 'icon' => 'lucide:scroll-text'],
-            ['id' => 'repositories', 'label' => 'Branches', 'icon' => 'lucide:git-pull-request'],
-            ['id' => 'delete', 'label' => 'Delete project', 'icon' => 'lucide:trash-2'],
-        ];
+        $ownWorkflow = $repositories->filter(fn ($repository) => $repository->workflow_id !== null);
+        $workflowName = $defaultWorkflow?->name ?? 'Standard development';
     @endphp
+    {{-- One line per area, so the page reads at a glance; each opens where it is changed, and opens by itself after a refused save. --}}
+    <div class="overflow-hidden rounded-card border border-line bg-surface shadow-surface divide-y divide-line" data-repository-defaults>
+        <x-lifna::disclosure id="workflow" :level="2" :framed="false" title="Workflow" :summary="$workflowName.' for every repository'.($ownWorkflow->isNotEmpty() ? ' · '.$ownWorkflow->count().' with their own' : '')" data-default-workflow>
+            <div class="space-y-3 bg-canvas/60 px-4 py-4 text-sm sm:px-5">
+                <p class="text-fg-muted">New tasks use the team's default workflow unless their repository has its own.</p>
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <p class="text-fg">{{ $workflowName }} <span class="text-fg-muted">· team default</span></p>
+                    <x-lifna::button size="sm" variant="secondary" :href="route('settings.workflows')">Change in Workflows</x-lifna::button>
+                </div>
+                @if ($ownWorkflow->isNotEmpty())
+                    <p class="text-xs text-fg-muted">Own workflow: {{ $ownWorkflow->map(fn ($repository) => $repository->shortName().' ('.$repository->workflow->name.')')->join(', ') }}</p>
+                @endif
+            </div>
+        </x-lifna::disclosure>
 
-    <div class="grid gap-8 lg:grid-cols-[12rem_minmax(0,1fr)]">
-        <nav class="hidden lg:block" aria-label="Settings sections">
-            <ul class="sticky top-6 space-y-0.5 text-sm" data-settings-sections>
-                @foreach ($sections as $section)
-                    <li>
-                        <a href="#{{ $section['id'] }}" @class([
-                            'flex items-center gap-2 rounded-lg px-3 py-2 font-medium',
-                            'text-slate-600 hover:bg-slate-100 hover:text-slate-900' => $section['id'] !== 'delete',
-                            'text-red-700 hover:bg-red-50' => $section['id'] === 'delete',
-                        ])>
-                            <iconify-icon icon="{{ $section['icon'] }}" class="shrink-0"></iconify-icon>{{ $section['label'] }}
-                        </a>
-                    </li>
-                @endforeach
-            </ul>
-        </nav>
+        @include('projects.partials.settings.jira')
 
-        <div class="max-w-3xl min-w-0 space-y-10">
-            @include('projects.partials.settings.jira')
-
-            @if ($repositories->isEmpty())
-                <x-lifna::card title="No repositories yet" id="tickets">
-                    <p class="text-sm text-slate-600">Add a repository to choose which issues to pick up, link preview sites and let the agent search error logs.</p>
-                    <x-lifna::button icon="lucide:plus" class="mt-4" :href="route('projects.repositories.create', $project)">Add repository</x-lifna::button>
-                </x-lifna::card>
-            @else
-                @include('projects.partials.settings.tickets')
-                @include('projects.partials.settings.hosting')
-                @include('projects.partials.settings.logs')
-                @include('projects.partials.settings.repositories')
-            @endif
-
-            <section id="delete" class="scroll-mt-6">
-                <x-lifna::card tone="danger" title="Delete project" subtitle="Removes this project for everyone in the team.">
-                    <div class="space-y-3 text-sm text-slate-600">
-                        <p>
-                            Its {{ trans_choice('{0} tasks|{1} :count task|[2,*] :count tasks', $taskCount, ['count' => $taskCount]) }}
-                            and {{ trans_choice('{0} repositories|{1} :count repository|[2,*] :count repositories', $repositories->count(), ['count' => $repositories->count()]) }}
-                            go with it, and Pilot stops picking up Jira tickets, planning ahead and following up on pull requests here.
-                        </p>
-                        <p>
-                            Nothing changes on GitHub, GitLab, Jira or your hosting: open pull requests, branches, tickets and previews stay where they are.
-                            Pilot keeps a copy for the site operator, so ask them if you delete a project by mistake.
-                        </p>
-                    </div>
-
-                    <form method="POST" action="{{ route('projects.destroy', $project) }}" class="mt-5 space-y-3">
-                        @csrf
-                        @method('DELETE')
-                        <div>
-                            <x-lifna::label for="confirm_name">Type <span class="font-semibold text-slate-900">{{ $project->name }}</span> to confirm</x-lifna::label>
-                            <x-lifna::input id="confirm_name" name="confirm_name" required autocomplete="off" maxlength="100" :invalid="$errors->has('confirm_name')" />
-                            <x-lifna::field-error :messages="$errors->get('confirm_name')" />
-                        </div>
-                        <x-lifna::button variant="danger" icon="lucide:trash-2">Delete project</x-lifna::button>
-                    </form>
-                </x-lifna::card>
-            </section>
-        </div>
+        @if ($repositories->isEmpty())
+            <div class="px-4 py-4 sm:px-5" id="tickets">
+                <h2 class="text-sm font-semibold text-fg">No repositories yet</h2>
+                <p class="mt-1 text-sm text-fg-muted">Add a repository to choose which issues to pick up, link preview sites and let the agent search error logs.</p>
+                <x-lifna::button icon="lucide:plus" class="mt-4" :href="route('projects.repositories.create', $project)">Add repository</x-lifna::button>
+            </div>
+        @else
+            @include('projects.partials.settings.tickets')
+            @include('projects.partials.settings.hosting')
+            @include('projects.partials.settings.logs')
+            @include('projects.partials.settings.repositories')
+        @endif
     </div>
-</x-layouts.app>
+</x-settings-page>

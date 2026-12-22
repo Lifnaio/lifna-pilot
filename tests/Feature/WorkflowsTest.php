@@ -36,14 +36,14 @@ function workflowForm(array $overrides = []): array
     ];
 }
 
-test('every team starts with a default workflow that keeps today\'s behaviour', function () {
+test('every team starts with a default workflow: three automatic check fixes and suggested ticket updates', function () {
     [$user, $organisation] = workflowTeam(OrganisationRole::Developer);
 
     $this->actingAs($user)->get(route('settings.workflows'))
         ->assertOk()
         ->assertSee('Standard')
         ->assertSee('Team default')
-        ->assertSee('Used by acme/shop.')
+        ->assertSee('Used by acme/shop')
         ->assertSee('Owners and admins can change workflows.')
         ->assertDontSee('Add workflow');
 
@@ -51,9 +51,12 @@ test('every team starts with a default workflow that keeps today\'s behaviour', 
     expect($workflow->is_default)->toBeTrue()
         ->and($workflow->latestVersion->version)->toBe(1)
         ->and($workflow->latestVersion->settings()->toArray())->toBe([
-            'plan' => ['live_site' => false],
-            'code_review' => ['answer_reviews' => true, 'fix_failed_checks' => true, 'resolve_conflicts' => true],
+            'plan' => ['live_site' => false, 'approvals' => 1],
+            'build' => ['enabled' => true],
+            'code_review' => ['answer_reviews' => true, 'fix_failed_checks' => true, 'resolve_conflicts' => true, 'check_fix_limit' => 3],
             'uat' => ['enabled' => true, 'before_merge' => true],
+            'tickets' => ['updates' => 'suggest'],
+            'security' => ['tickets' => 'suggest', 'scan' => 'off', 'ticket_project' => '', 'ticket_type' => 'Task', 'ticket_labels' => 'security', 'ticket_priority' => '', 'ticket_assignee' => ''],
         ]);
 
     // Visiting again never makes a second default.
@@ -129,7 +132,7 @@ test('a repository can follow another of its team\'s workflows, and new tasks ke
     changeWorkflow($repository->fresh(), $user, ['uat' => ['enabled' => false]]);
     expect($service->settingsFor($task->fresh())->uat)->toBeTrue();
 
-    $this->get(route('settings.workflows'))->assertSee('Used by acme/shop.');
+    $this->get(route('settings.workflows'))->assertSee('Used by acme/shop');
 
     // Back to the team default.
     $this->put(route('projects.repositories.settings.update', [$project, $repository]), ['open_as_draft' => '1', 'workflow_id' => ''])->assertRedirect();
@@ -141,13 +144,13 @@ test('the progress steps follow the workflow\'s UAT setting', function () {
     $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'created_by' => $user->id]);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSeeInOrder(['Pull request', 'UAT sign-off', 'Merged']);
+        ->assertSeeInOrder(['Pull request', 'Testing', 'Before merging', 'Merged']);
 
     changeWorkflow($repository, $user, ['uat' => ['before_merge' => false]]);
-    $this->get(route('projects.tasks.show', [$project, $task]))->assertSeeInOrder(['Pull request', 'Merged', 'UAT sign-off']);
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSeeInOrder(['Pull request', 'Merged', 'Testing', 'After merging']);
 
     changeWorkflow($repository, $user, ['uat' => ['enabled' => false]]);
-    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Merged')->assertDontSee('UAT sign-off');
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Merged')->assertDontSee('Before merging')->assertDontSee('After merging');
 });
 
 test('a workflow can be made the default, and is only removed once nothing follows it', function () {
@@ -213,4 +216,30 @@ test('a ticket planned ahead overnight follows the workflow as it is when someon
 
     expect($task->fresh()->workflow_version_id)->not->toBe($before->id)
         ->and($service->settingsFor($task->fresh())->uat)->toBeFalse();
+});
+
+test('the workflows page leads with New workflow, summarises each workflow in a line and opens its steps on demand', function () {
+    [$user, $organisation] = workflowTeam();
+    app(WorkflowService::class)->createFromTemplate($organisation, $user, 'Look into it', 'investigation');
+
+    $page = $this->actingAs($user)->get(route('settings.workflows'))->assertOk();
+    $page->assertSee('data-new-workflow', false)
+        ->assertSee('data-lifna-open="new-workflow"', false)
+        ->assertSee('<dialog id="new-workflow"', false)
+        ->assertDontSee('data-open-on-load', false)
+        ->assertSeeInOrder(['Standard', 'One plan approval · Testing before merge · Up to 3 automatic check fixes'])
+        ->assertSee('Investigation only, no code · One plan approval')
+        ->assertSee('data-workflow-steps', false);
+
+    // A refused name reopens the dialog so the error is beside the field.
+    $this->from(route('settings.workflows'))->followingRedirects()->post(route('settings.workflows.store'), ['template' => 'standard', 'name' => ''])
+        ->assertSee('data-open-on-load', false);
+});
+
+test('people who can\'t change workflows get no New workflow action', function () {
+    [$user] = workflowTeam(OrganisationRole::Developer);
+
+    $this->actingAs($user)->get(route('settings.workflows'))->assertOk()
+        ->assertDontSee('data-new-workflow', false)
+        ->assertDontSee('<dialog id="new-workflow"', false);
 });

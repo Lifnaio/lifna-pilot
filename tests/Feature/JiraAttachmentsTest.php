@@ -319,10 +319,10 @@ test('the Progress panel says Waiting on you once the agent has asked its questi
     $view = fn () => $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]));
 
     $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
-    $view()->assertSee('The agent is clarifying the request')->assertDontSee('Waiting on you');
+    $view()->assertSee('Pilot is clarifying the request')->assertDontSee('Waiting on you');
 
     $task->messages()->latest('id')->first()->update(['status' => TaskMessage::STATUS_COMPLETE, 'body' => 'Which bottles count?']);
-    $view()->assertSee('Waiting on you')->assertSee('The agent has questions. Reply to carry on.')->assertDontSee('The agent is clarifying the request');
+    $view()->assertSee('Waiting on you')->assertSee('Pilot has questions. Reply to carry on.')->assertDontSee('Pilot is clarifying the request');
 
     // Once someone answers, the agent has the next move again.
     $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'user_id' => $user->id, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'Every bottle.']);

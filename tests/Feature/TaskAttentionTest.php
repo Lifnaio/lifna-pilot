@@ -7,6 +7,7 @@ use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
+use App\Models\TaskPlan;
 use App\Models\User;
 use App\Notifications\TaskNeedsYouNotification;
 use App\Services\Tasks\AttentionEmails;
@@ -148,7 +149,7 @@ test('reviews from outsiders and on other teams\' repositories leave the task al
         ->and($theirs->fresh()->reviewState())->toBe(Task::REVIEW_APPROVED);
 });
 
-test('the sidebar puts tasks that need me first, says why, and counts them on the project', function () {
+test('the sidebar puts tasks that need me first, says why, and counts them on the bell', function () {
     [$user, $project] = attentionTeam(OrganisationRole::Owner);
     attentionTask($project, $user, 'Speed up search', Task::STATUS_IMPLEMENTING);
     attentionPullRequest($project, $user, 'Gift wrap', ['pull_request_reviews' => ['chris' => ['state' => 'approved', 'at' => null]]]);
@@ -158,17 +159,18 @@ test('the sidebar puts tasks that need me first, says why, and counts them on th
     attentionPullRequest($project, $user, 'Tidy footer', ['pull_request_number' => 8]);
 
     $html = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $planned]))
-        ->assertSeeInOrder(['Needs you', 'Add VAT', 'Plan to review', 'Other tasks'])
-        ->assertSeeInOrder(['Needs you', 'Fix the basket', 'Questions to answer', 'Other tasks'])
-        ->assertSeeInOrder(['Needs you', 'Gift wrap', 'Approved, ready to merge', 'Other tasks'])
-        ->assertSeeInOrder(['Other tasks', 'Speed up search', 'Writing the change', 'Tidy footer', 'In review, #8'])
-        ->assertSee('title="3 tasks need you"', false)
+        ->assertSeeInOrder(['data-task-group="you"', 'Add VAT', 'Plan to review', 'data-task-group="pilot"'], false)
+        ->assertSeeInOrder(['data-task-group="you"', 'Fix the basket', 'Questions to answer', 'data-task-group="pilot"'], false)
+        ->assertSeeInOrder(['data-task-group="you"', 'Gift wrap', 'Approved, ready to merge', 'data-task-group="pilot"'], false)
+        ->assertSeeInOrder(['Pilot is working', 'Speed up search', 'Writing the change', 'With someone else', 'Tidy footer', 'In review, #8'])
+        ->assertSee('aria-label="3 tasks need you"', false)
         ->assertDontSee('Old work')
         ->getContent();
 
-    expect($html)->toMatch('/data-task-status="implementing"[^>]*>\s*<span[^>]*animate-ping/')
-        ->and($html)->not->toMatch('/data-task-status="plan_ready"[^>]*>\s*<span[^>]*animate-ping/')
-        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*>\s*<span[^>]*bg-amber-500/');
+    // The sidebar stays calm: a violet dot for work in progress, an amber one for what needs a person, and no motion.
+    expect($html)->toMatch('/data-task-status="implementing"[^>]*>(\s*<span[^>]*aria-hidden="true"><\/span>)?\s*<span[^>]*bg-accent/')
+        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*>(\s*<span[^>]*aria-hidden="true"><\/span>)?\s*<span[^>]*bg-warning/')
+        ->and($html)->not->toContain('animate-ping');
 });
 
 test('people who can\'t approve plans aren\'t told a plan needs them', function () {
@@ -177,14 +179,14 @@ test('people who can\'t approve plans aren\'t told a plan needs them', function 
     $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
     attentionTask($project, $owner, 'Add VAT', Task::STATUS_PLAN_READY);
 
-    $this->actingAs($viewer)->get(route('projects.show', $project))
+    $this->actingAs($viewer)->get(route('tasks.index', ['scope' => 'all']))
         ->assertSee('Plan to review')
         ->assertDontSee('data-needs-you-count', false)
-        ->assertDontSee('>Needs you<', false);
+        ->assertDontSee('data-task-group="you"', false);
 
     $this->actingAs($viewer)->get(route('dashboard'))
         ->assertSee('Nothing needs you right now.')
-        ->assertSeeInOrder(['In progress', 'Waiting on a teammate', 'Add VAT']);
+        ->assertSeeInOrder(['Waiting on someone else', 'Add VAT', 'Plan to review']);
 });
 
 test('the Overview lists everything that needs me and groups the rest', function () {
@@ -197,10 +199,10 @@ test('the Overview lists everything that needs me and groups the rest', function
 
     $this->actingAs($user)->get(route('dashboard'))
         ->assertOk()
-        ->assertSeeInOrder(['Needs you', 'Questions to answer', 'In progress'])
+        ->assertSeeInOrder(['Needs your attention', 'Questions to answer', 'Pilot is working'])
         ->assertSee('Build failed, try again')
         ->assertSee('Approved, ready to merge')
-        ->assertSeeInOrder(['In progress', 'Pilot is working', 'Speed up search', 'In review on GitHub', 'Tidy footer']);
+        ->assertSeeInOrder(['Pilot is working', 'Speed up search', 'Waiting on someone else', 'Tidy footer']);
 });
 
 test('another team\'s tasks never show in my sidebar or Overview', function () {
@@ -211,7 +213,7 @@ test('another team\'s tasks never show in my sidebar or Overview', function () {
     attentionTask($otherProject, $other, 'Their plan', Task::STATUS_PLAN_READY);
 
     $this->actingAs($user)->get(route('dashboard'))->assertSee('Mine')->assertDontSee('Their approved change')->assertDontSee('Their plan');
-    $this->actingAs($user)->get(route('projects.show', $project))->assertDontSee('Their plan')->assertDontSee('data-needs-you-count', false);
+    $this->actingAs($user)->get(route('dashboard'))->assertDontSee('Their plan')->assertDontSee('data-needs-you-count', false);
 });
 
 test('the person who picked a task up is emailed once it has been waiting on them for a while', function () {
@@ -285,16 +287,96 @@ test('work that was already waiting a day when Pilot first looks isn\'t emailed'
     expect($task->fresh()->updated_at->lt(now()->subDays(2)))->toBeTrue();
 });
 
-test('people can turn the emails off and on from their account page', function () {
+test('people choose each kind of email from their settings', function () {
     [$user] = attentionTeam();
 
-    $this->actingAs($user)->get(route('settings.account'))->assertSee('Email me when a task needs me')->assertSee('name="email_when_needed" value="1" checked', false);
+    $this->actingAs($user)->get(route('settings.notifications'))->assertOk()
+        ->assertSee('Tasks that need me')->assertSee('Review requests')->assertSee('Testing requests')->assertSee('Failures on my tasks')
+        ->assertSee('never the same news twice');
 
     $this->actingAs($user)->put(route('settings.account.emails'))->assertRedirect()->assertSessionHas('status', 'Pilot won\'t email you about tasks.');
-    expect($user->fresh()->email_when_needed)->toBeFalse();
+    expect($user->fresh()->only(User::EMAIL_PREFERENCES))->each->toBeFalse();
 
-    $this->actingAs($user)->put(route('settings.account.emails'), ['email_when_needed' => '1']);
-    expect($user->fresh()->email_when_needed)->toBeTrue();
+    $this->actingAs($user)->put(route('settings.account.emails'), ['email_when_needed' => '1', 'email_failures' => '1'])->assertSessionHas('status', 'Email settings saved.');
+    expect($user->fresh()->only(User::EMAIL_PREFERENCES))->toBe(['email_when_needed' => true, 'email_review_requests' => false, 'email_testing_requests' => false, 'email_failures' => true]);
+});
+
+/** Runs the attention emails twice, far enough apart for anything still waiting to be sent. */
+function attentionEmailsAfterDelay(): void
+{
+    $emails = app(AttentionEmails::class);
+    $emails->run();
+    test()->travel(AttentionEmails::DELAY_MINUTES + 1)->minutes();
+    $emails->run();
+}
+
+test('a failure is emailed only to whoever picked the task up, and only under failures', function () {
+    Notification::fake();
+    [$owner, $project] = attentionTeam();
+    $helper = User::factory()->create();
+    $project->organisation->members()->attach($helper->id, ['role' => OrganisationRole::Developer]);
+    $failed = attentionTask($project, $owner, 'Build broke', Task::STATUS_APPROVED);
+    $failed->collaborators()->attach($helper->id, ['added_by' => $owner->id]);
+
+    $quiet = User::factory()->create(['email_failures' => false]);
+    $project->organisation->members()->attach($quiet->id, ['role' => OrganisationRole::Developer]);
+    attentionTask($project, $quiet, 'Also broke', Task::STATUS_APPROVED);
+
+    attentionEmailsAfterDelay();
+
+    Notification::assertSentToTimes($owner, TaskNeedsYouNotification::class, 1);
+    Notification::assertNotSentTo($helper, TaskNeedsYouNotification::class);
+    // email_when_needed is still on for them: a failure only follows the failures switch.
+    Notification::assertNotSentTo($quiet, TaskNeedsYouNotification::class);
+});
+
+test('a build someone stopped says so, isn\'t called a failure anywhere, and nobody is emailed about it', function () {
+    Notification::fake();
+    [$user, $project] = attentionTeam(OrganisationRole::Owner);
+    $task = attentionTask($project, $user, 'Add VAT', Task::STATUS_IMPLEMENTING);
+    $task->plans()->create(['version' => 1, 'body' => 'Plan', 'status' => TaskPlan::STATUS_APPROVED, 'decided_by' => $user->id, 'decided_at' => now()->subMinute()]);
+    attentionReply($task, TaskMessage::STATUS_PENDING);
+
+    $this->actingAs($user)->post(route('projects.tasks.stop', [$project, $task]))->assertRedirect();
+
+    $this->get(route('dashboard'))->assertSee('Stopped, try again')->assertDontSee('Build failed');
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Building stopped')
+        ->assertSee('Stopped by Sam')
+        ->assertSee(route('projects.tasks.retry', [$project, $task]), false)
+        ->assertDontSee('Build failed')->assertDontSee('Building failed')->assertDontSee('Step failed');
+
+    attentionEmailsAfterDelay();
+    Notification::assertNothingSent();
+});
+
+test('checks still failing after Pilot\'s automatic fixes count as a failure on the owner\'s task', function () {
+    Notification::fake();
+    [$owner, $project] = attentionTeam();
+    attentionPullRequest($project, $owner, 'Red checks', ['status' => Task::STATUS_PLAN_READY, 'checks_state' => Task::CHECKS_FAILING]);
+    $muted = User::factory()->create(['email_failures' => false]);
+    $project->organisation->members()->attach($muted->id, ['role' => OrganisationRole::Developer]);
+    attentionPullRequest($project, $muted, 'Muted', ['status' => Task::STATUS_PLAN_READY, 'checks_state' => Task::CHECKS_FAILING, 'pull_request_number' => 8]);
+
+    attentionEmailsAfterDelay();
+
+    Notification::assertSentToTimes($owner, TaskNeedsYouNotification::class, 1);
+    Notification::assertNotSentTo($muted, TaskNeedsYouNotification::class);
+});
+
+test('a plan with a reviewer, or a task with a tester, isn\'t emailed again: they were asked directly', function () {
+    Notification::fake();
+    [$owner, $project] = attentionTeam();
+    $reviewer = User::factory()->create();
+    $project->organisation->members()->attach($reviewer->id, ['role' => OrganisationRole::Developer, 'approves_plans' => true]);
+    $reviewed = attentionTask($project, $owner, 'With a reviewer', Task::STATUS_PLAN_READY, ['plan_reviewer_id' => $reviewer->id]);
+    $reviewed->collaborators()->attach($reviewer->id, ['added_by' => $owner->id]);
+    $tested = attentionPullRequest($project, $owner, 'With a tester', ['tester_id' => $reviewer->id]);
+    $tested->collaborators()->attach($reviewer->id, ['added_by' => $owner->id]);
+
+    attentionEmailsAfterDelay();
+
+    Notification::assertNothingSent();
 });
 
 test('tickets planned ahead but not yet picked up never need anyone or send email', function () {
@@ -302,7 +384,7 @@ test('tickets planned ahead but not yet picked up never need anyone or send emai
     [$user, $project] = attentionTeam(OrganisationRole::Owner);
     attentionTask($project, $user, 'Planned overnight', Task::STATUS_PLAN_READY, ['planned_ahead_at' => now()]);
 
-    $this->actingAs($user)->get(route('projects.show', $project))->assertDontSee('data-needs-you-count', false);
+    $this->actingAs($user)->get(route('dashboard'))->assertDontSee('data-needs-you-count', false);
     $this->actingAs($user)->get(route('dashboard'))->assertSee('Nothing needs you right now.');
 
     app(AttentionEmails::class)->run();
@@ -326,9 +408,9 @@ test('people added to a task see it under Needs you and are emailed too, but not
     $other = attentionTask($project, $owner, 'Not shared', Task::STATUS_PLANNING);
     attentionReply($other);
 
-    $this->actingAs($client)->get(route('projects.show', $project))
-        ->assertSee('title="1 task needs you"', false)
-        ->assertSeeInOrder(['Needs you', 'Fix the basket', 'Questions to answer', 'Other tasks', 'Not shared'])
+    $this->actingAs($client)->get(route('tasks.index', ['scope' => 'all']))
+        ->assertSee('aria-label="1 task needs you"', false)
+        ->assertSeeInOrder(['data-task-group="you"', 'Fix the basket', 'Questions to answer', 'data-task-group="others"', 'Not shared'], false)
         ->assertSee('data-shared-task', false);
 
     $emails = app(AttentionEmails::class);
@@ -352,7 +434,7 @@ test('owners and admins nobody ticked as approvers are still told a plan needs t
     $task->collaborators()->attach($admin->id, ['added_by' => $owner->id]);
 
     foreach ([$owner, $admin, $otherOwner] as $person) {
-        $this->actingAs($person)->get(route('projects.show', $project))->assertSee('title="1 task needs you"', false);
+        $this->actingAs($person)->get(route('dashboard'))->assertSee('aria-label="1 task needs you"', false);
     }
 
     $emails = app(AttentionEmails::class);

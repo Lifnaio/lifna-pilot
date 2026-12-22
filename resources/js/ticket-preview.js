@@ -10,7 +10,7 @@ export function initTicketPreview() {
     const loading = (text) => {
         content.innerHTML = '';
         const p = document.createElement('p');
-        p.className = 'p-6 text-sm text-slate-500';
+        p.className = 'p-6 text-sm text-fg-muted';
         p.textContent = text;
         content.append(p);
     };
@@ -23,7 +23,8 @@ export function initTicketPreview() {
         const url = link.dataset.jiraPreview;
         current = url;
         loading('Loading the ticket from Jira…');
-        dialog.showModal();
+        // Through Lifna UI, so Escape puts focus back on the link.
+        window.lifnaOpenDialog(dialog.id, link);
         // Keep the list behind the dialog still while the preview scrolls.
         document.documentElement.classList.add('overflow-hidden');
 
@@ -38,7 +39,6 @@ export function initTicketPreview() {
         }
     });
 
-    dialog.querySelector('[data-jira-preview-close]')?.addEventListener('click', () => dialog.close());
     // A click on the backdrop lands on the dialog itself, outside its content box.
     dialog.addEventListener('click', (event) => {
         if (event.target === dialog) dialog.close();

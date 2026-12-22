@@ -9,6 +9,7 @@ use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use InvalidArgumentException;
 
 class GitHubIssueController extends Controller
 {
@@ -67,12 +68,16 @@ class GitHubIssueController extends Controller
             return back()->with('error', in_array($e->response->status(), [403, 404], true) ? self::PERMISSION_ERROR : 'GitHub could not be reached. Please try again.');
         } catch (ConnectionException) {
             return back()->with('error', 'GitHub could not be reached. Please try again.');
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
         }
 
         if (! $task) {
             return back()->with('error', "Issue #{$data['number']} wasn't found in {$repository->full_name}, or it's a pull request.");
         }
 
-        return redirect()->route('projects.tasks.show', [$project, $task]);
+        // Picking up a ticket that is already a task opens that task rather than making a second one; say so.
+        return redirect()->route('projects.tasks.show', [$project, $task])
+            ->with('status', $task->wasRecentlyCreated ? null : 'This ticket is already a task in Pilot, so here it is.'.($task->archived_at ? ' It is archived; restore it to carry on.' : ''));
     }
 }

@@ -1,25 +1,28 @@
-<section id="tickets" class="scroll-mt-6 space-y-4" aria-labelledby="tickets-heading">
-    <div>
-        <h2 id="tickets-heading" class="text-base font-semibold text-slate-900">Issues</h2>
-        <p class="mt-1 text-sm text-slate-600">Which GitHub and GitLab issues appear on the Tickets tab to pick up.</p>
-    </div>
+@php
+    $showing = $repositories->filter(fn ($r) => $r->show_issues);
+    $labelled = $showing->filter(fn ($r) => $r->issueLabels() !== []);
+    $ticketsSummary = 'Issues from '.$showing->count().' of '.$repositories->count().' '.\Illuminate\Support\Str::plural('repository', $repositories->count()).($labelled->isNotEmpty() ? ' · '.$labelled->count().' filtered by label' : '');
+@endphp
+<x-lifna::disclosure id="tickets" :level="2" :framed="false" title="Issues" :summary="$ticketsSummary" :open="str_starts_with((string) old('form'), 'tickets-')" data-defaults-section="tickets">
+    <div class="space-y-4 bg-canvas/60 px-4 py-4 sm:px-5">
+        <p class="text-sm text-fg-muted">Which GitHub and GitLab issues appear on the Tickets tab to pick up.</p>
 
     <x-lifna::card padding="p-0" data-ticket-settings>
         @foreach ($repositories as $repository)
             @php($mine = old('form') === 'tickets-'.$repository->id)
-            <form method="POST" action="{{ route('projects.repositories.tickets', [$project, $repository]) }}" class="space-y-4 border-t border-slate-100 px-5 py-5 first:border-t-0">
+            <form method="POST" action="{{ route('projects.repositories.tickets', [$project, $repository]) }}" class="space-y-4 border-t border-line px-5 py-5 first:border-t-0">
                 @csrf
                 @method('PUT')
                 <input type="hidden" name="form" value="tickets-{{ $repository->id }}">
-                <h3 class="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                    <iconify-icon icon="{{ $repository->isGitLab() ? 'lucide:gitlab' : 'lucide:github' }}" class="text-slate-400"></iconify-icon>{{ $repository->full_name }}
+                <h3 class="flex items-center gap-2 text-sm font-semibold text-fg">
+                    <x-lifna::brand-logo :brand="$repository->isGitLab() ? 'gitlab' : 'github'" size="sm" />{{ $repository->full_name }}
                 </h3>
                 @php($show = (string) ($mine ? old('show_issues') : (int) $repository->show_issues))
                 <fieldset>
                     <legend class="sr-only">{{ $repository->providerName() }} issues</legend>
-                    <div class="flex flex-wrap gap-4 text-sm text-slate-700">
-                        <label class="inline-flex items-center gap-2"><input type="radio" name="show_issues" value="1" @checked($show === '1') class="text-purple-700 focus:ring-purple-700"> Show open issues</label>
-                        <label class="inline-flex items-center gap-2"><input type="radio" name="show_issues" value="0" @checked($show === '0') class="text-purple-700 focus:ring-purple-700"> Don't show issues from this repository</label>
+                    <div class="flex flex-wrap gap-4 text-sm text-fg-muted">
+                        <x-lifna::radio name="show_issues" value="1" :checked="$show === '1'" label="Show open issues" />
+                        <x-lifna::radio name="show_issues" value="0" :checked="$show === '0'" label="Don't show issues from this repository" />
                     </div>
                 </fieldset>
                 <div>
@@ -28,10 +31,11 @@
                     @if ($mine)
                         <x-lifna::field-error :messages="$errors->get('issue_labels')" />
                     @endif
-                    <p class="mt-1 text-xs text-slate-500">Separate labels with commas. An issue must have all of them. Leave empty for every open issue.</p>
+                    <p class="mt-1 text-xs text-fg-muted">Separate labels with commas. An issue must have all of them. Leave empty for every open issue.</p>
                 </div>
                 <x-lifna::button variant="secondary" size="sm" icon="lucide:check">Save</x-lifna::button>
             </form>
         @endforeach
     </x-lifna::card>
-</section>
+    </div>
+</x-lifna::disclosure>

@@ -113,3 +113,5 @@ The draft appears in the task chat. Someone with approval rights can edit it and
 - Disconnecting the site removes every person's link for that team and turns off the Pilot app for it. Imported tasks stay.
 - The Pilot app's token is stored encrypted, one per Jira site, and is never shown or logged. Calls to `/integrations/jira/forge` are accepted only with a valid invocation token that Atlassian signed for this installation's app.
 - The Pilot app acts across the whole Jira site, up to whatever access Jira gives it. That's why only someone who is both a Pilot owner or admin and a Jira admin on the site can turn it on for a team.
+
+To try this safely with test accounts and short-lived credentials, see `docs/testing-integrations.md`.

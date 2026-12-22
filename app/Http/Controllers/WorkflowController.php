@@ -7,6 +7,7 @@ use App\Models\Workflow;
 use App\Services\CurrentOrganisation;
 use App\Services\Workflows\WorkflowService;
 use App\Services\Workflows\WorkflowSettings;
+use App\Services\Workflows\WorkflowTemplates;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -20,6 +21,7 @@ class WorkflowController extends Controller
         private readonly WorkflowService $workflows,
     ) {}
 
+    /** The workflow library: the team's workflows, and for people who manage them the templates to start another from. */
     public function index(Request $request): View
     {
         $organisation = $this->organisation($request);
@@ -32,6 +34,7 @@ class WorkflowController extends Controller
                 ->orderByDesc('is_default')->orderBy('name')->get(),
             'defaultRepositories' => $organisation->projects()->with('repositories')->get()
                 ->flatMap->repositories->whereNull('workflow_id')->values(),
+            'templates' => WorkflowTemplates::all(),
         ]);
     }
 
@@ -42,11 +45,35 @@ class WorkflowController extends Controller
 
         $data = $request->validateWithBag('newWorkflow', [
             'name' => ['required', 'string', 'max:80', Rule::unique('workflows')->where('organisation_id', $organisation->id)],
+            'template' => ['sometimes', 'string', Rule::in(array_keys(WorkflowTemplates::all()))],
         ]);
 
-        $workflow = $this->workflows->create($organisation, $request->user(), trim($data['name']));
+        $workflow = $this->workflows->createFromTemplate($organisation, $request->user(), trim($data['name']), $data['template'] ?? WorkflowTemplates::CUSTOM);
 
-        return redirect()->to(route('settings.workflows').'#workflow-'.$workflow->id)->with('status', "{$workflow->name} added. It starts as a copy of the team default.");
+        return redirect()->route('settings.workflows.show', $workflow)->with('status', isset($data['template']) && $data['template'] !== WorkflowTemplates::CUSTOM
+            ? "{$workflow->name} added from the ".WorkflowTemplates::all()[$data['template']]['name'].' template. Change any step, then point repositories at it.'
+            : "{$workflow->name} added. It starts as a copy of the team default.");
+    }
+
+    /** The builder. Everyone in the team can read a workflow; only owners and admins can change it. */
+    public function show(Request $request, Workflow $workflow): View
+    {
+        $organisation = $this->owned($request, $workflow);
+        $workflow->load(['latestVersion', 'repositories', 'draftAuthor']);
+        $published = $workflow->latestVersion->settings();
+
+        return view('settings.workflow', [
+            'organisation' => $organisation,
+            'workflow' => $workflow,
+            'published' => $published,
+            'settings' => $workflow->draft() ?? $published,
+            'isDraft' => $workflow->draft() !== null,
+            'canManage' => $request->user()->can('manageWorkflows', $organisation),
+            'versions' => $workflow->versions()->with('creator:id,name')->orderByDesc('version')->limit(10)->get(),
+            'repositories' => $workflow->is_default
+                ? $organisation->projects()->with('repositories')->get()->flatMap->repositories->filter(fn ($repository) => $repository->workflow_id === null || $repository->workflow_id === $workflow->id)->values()
+                : $workflow->repositories,
+        ]);
     }
 
     public function update(Request $request, Workflow $workflow): RedirectResponse
@@ -60,20 +87,82 @@ class WorkflowController extends Controller
             'answer_reviews' => ['boolean'],
             'fix_failed_checks' => ['boolean'],
             'resolve_conflicts' => ['boolean'],
+            'check_fix_limit' => ['sometimes', 'integer', 'min:1', 'max:'.WorkflowSettings::MAX_CHECK_FIX_LIMIT],
+            'ticket_updates' => ['sometimes', Rule::in([WorkflowSettings::TICKETS_SUGGEST, WorkflowSettings::TICKETS_AUTOMATIC])],
+            'plan_approvals' => ['sometimes', 'integer', 'min:1', 'max:'.WorkflowSettings::MAX_PLAN_APPROVALS],
+            'build' => ['sometimes', 'boolean'],
+            'security_tickets' => ['sometimes', Rule::in(array_keys(WorkflowSettings::SECURITY_TICKETS))],
+            'security_scan' => ['sometimes', Rule::in(array_keys(WorkflowSettings::SECURITY_SCANS))],
+            'security_ticket_project' => ['sometimes', 'nullable', 'string', 'max:20'],
+            'security_ticket_type' => ['sometimes', 'nullable', 'string', 'max:60'],
+            'security_ticket_labels' => ['sometimes', 'nullable', 'string', 'max:190'],
+            'security_ticket_priority' => ['sometimes', 'nullable', 'string', 'max:60'],
+            'security_ticket_assignee' => ['sometimes', 'nullable', 'string', 'max:128'],
+            'action' => ['sometimes', Rule::in(['draft', 'publish'])],
             'uat' => ['boolean'],
             'uat_before_merge' => ['required', 'boolean'],
         ]);
 
-        $this->workflows->update($workflow, $request->user(), trim($data['name']), new WorkflowSettings(
+        $current = $workflow->draft() ?? $workflow->latestVersion->settings();
+        $settings = new WorkflowSettings(
             answerReviews: $request->boolean('answer_reviews'),
             fixFailedChecks: $request->boolean('fix_failed_checks'),
             resolveConflicts: $request->boolean('resolve_conflicts'),
             uat: $request->boolean('uat'),
             uatBeforeMerge: $request->boolean('uat_before_merge'),
             liveSite: $request->boolean('live_site'),
-        ));
+            checkFixLimit: (int) ($data['check_fix_limit'] ?? $current->checkFixLimit),
+            ticketUpdates: $data['ticket_updates'] ?? $current->ticketUpdates,
+            planApprovals: (int) ($data['plan_approvals'] ?? $current->planApprovals),
+            build: $request->has('build') ? $request->boolean('build') : $current->build,
+            securityTickets: $data['security_tickets'] ?? $current->securityTickets,
+            securityScan: $data['security_scan'] ?? $current->securityScan,
+            securityTicketProject: array_key_exists('security_ticket_project', $data) ? strtoupper(trim((string) $data['security_ticket_project'])) : $current->securityTicketProject,
+            securityTicketType: array_key_exists('security_ticket_type', $data) ? (trim((string) $data['security_ticket_type']) ?: 'Task') : $current->securityTicketType,
+            securityTicketLabels: array_key_exists('security_ticket_labels', $data) ? trim((string) $data['security_ticket_labels']) : $current->securityTicketLabels,
+            securityTicketPriority: array_key_exists('security_ticket_priority', $data) ? trim((string) $data['security_ticket_priority']) : $current->securityTicketPriority,
+            securityTicketAssignee: array_key_exists('security_ticket_assignee', $data) ? trim((string) $data['security_ticket_assignee']) : $current->securityTicketAssignee,
+        );
+        $name = trim($data['name']);
+        $back = redirect()->route('settings.workflows.show', $workflow);
 
-        return redirect()->to(route('settings.workflows').'#workflow-'.$workflow->id)->with('status', "{$workflow->name} saved. New tasks follow it; tasks already under way keep the rules they started with.");
+        // Pressed with nothing changed: say so, rather than claim something was saved or published.
+        if (isset($data['action']) && $workflow->draft() === null && $name === $workflow->name && $settings->equals($workflow->latestVersion->settings())) {
+            return $back->with('status', "Nothing has changed, so version {$workflow->latestVersion->version} stays in use.");
+        }
+
+        // The builder saves a draft or publishes one; a plain save (no action) puts the change into effect at once.
+        if (($data['action'] ?? null) === 'draft') {
+            $workflow->update(['name' => $name]);
+            $this->workflows->saveDraft($workflow, $request->user(), $settings);
+
+            return $back->with('status', 'Draft saved. Nothing changes for tasks or repositories until you publish it.');
+        }
+
+        if ($problems = $settings->problems()) {
+            if (($data['action'] ?? null) === 'publish') {
+                $workflow->update(['name' => $name]);
+                $this->workflows->saveDraft($workflow, $request->user(), $settings);
+            }
+
+            return $back->withInput()->with('error', 'This workflow can\'t be published yet. '.implode(' ', $problems));
+        }
+
+        $this->workflows->update($workflow, $request->user(), $name, $settings);
+        $this->workflows->discardDraft($workflow, $request->user());
+
+        return (($data['action'] ?? null) === 'publish' ? $back : redirect()->to(route('settings.workflows').'#workflow-'.$workflow->id))
+            ->with('status', "{$workflow->name} saved. New tasks follow it; tasks already under way keep the rules they started with.");
+    }
+
+    public function discardDraft(Request $request, Workflow $workflow): RedirectResponse
+    {
+        $organisation = $this->owned($request, $workflow);
+        $this->authorize('manageWorkflows', $organisation);
+
+        $this->workflows->discardDraft($workflow, $request->user());
+
+        return redirect()->route('settings.workflows.show', $workflow)->with('status', 'Draft discarded. The workflow is as it was last published.');
     }
 
     public function makeDefault(Request $request, Workflow $workflow): RedirectResponse

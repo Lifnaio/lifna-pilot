@@ -524,6 +524,82 @@ class GitHubApp
     }
 
     /**
+     * Everyone GitHub lets into a repository, however they got there (direct, a team, or the
+     * organisation's base permission), with the most they may do. Needs only Metadata. Throws
+     * when GitHub can't be asked, so a caller never mistakes an outage for "nobody has access".
+     *
+     * @return list<array{id: int, login: string, permission: string}>
+     */
+    public function collaborators(int $installationId, string $fullName): array
+    {
+        $people = $this->paginate($this->repo($installationId)->withQueryParameters(['affiliation' => 'all']), "/repos/{$fullName}/collaborators", null);
+
+        return array_map(fn (array $person) => [
+            'id' => (int) $person['id'],
+            'login' => (string) $person['login'],
+            'permission' => match (true) {
+                (bool) ($person['permissions']['admin'] ?? false) => 'admin',
+                (bool) ($person['permissions']['maintain'] ?? false) => 'maintain',
+                (bool) ($person['permissions']['push'] ?? false) => 'write',
+                (bool) ($person['permissions']['triage'] ?? false) => 'triage',
+                (bool) ($person['permissions']['pull'] ?? false) => 'read',
+                default => 'none',
+            },
+        ], $people);
+    }
+
+    /**
+     * One person's access, with the account id GitHub holds for that login so a recycled username
+     * can't inherit someone else's access. Null when GitHub says they have none; throws when GitHub
+     * can't be asked, so an outage is never read as a refusal.
+     *
+     * @return array{id: int, permission: string}|null
+     */
+    public function collaboratorAccess(int $installationId, string $fullName, string $login): ?array
+    {
+        $response = $this->repo($installationId)->get("/repos/{$fullName}/collaborators/".rawurlencode($login).'/permission');
+
+        // GitHub answers 404 for someone who isn't a collaborator at all.
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        $response->throw();
+
+        if (! $response->json('user.id')) {
+            return null;
+        }
+
+        return ['id' => (int) $response->json('user.id'), 'permission' => (string) ($response->json('permission') ?: 'none')];
+    }
+
+    /**
+     * A repository's open Dependabot alerts, newest first, at most a hundred. Needs the App's
+     * "Dependabot alerts" read permission: throws a 403 RequestException without it, and a 404
+     * when alerts are turned off for the repository.
+     *
+     * @return list<array{number: int, advisory_id: string, cve_id: ?string, package: string, ecosystem: ?string, manifest_path: ?string, severity: string, summary: string, patched_version: ?string, vulnerable_range: ?string, url: string}>
+     */
+    public function dependabotAlerts(int $installationId, string $fullName): array
+    {
+        $alerts = $this->repo($installationId)->get("/repos/{$fullName}/dependabot/alerts", ['state' => 'open', 'per_page' => 100])->throw()->json() ?? [];
+
+        return array_values(array_filter(array_map(fn (array $alert) => [
+            'number' => (int) ($alert['number'] ?? 0),
+            'advisory_id' => (string) ($alert['security_advisory']['ghsa_id'] ?? ''),
+            'cve_id' => $alert['security_advisory']['cve_id'] ?? null,
+            'package' => (string) ($alert['dependency']['package']['name'] ?? ''),
+            'ecosystem' => $alert['dependency']['package']['ecosystem'] ?? null,
+            'manifest_path' => $alert['dependency']['manifest_path'] ?? null,
+            'severity' => (string) ($alert['security_advisory']['severity'] ?? 'unknown'),
+            'summary' => (string) ($alert['security_advisory']['summary'] ?? ''),
+            'patched_version' => $alert['security_vulnerability']['first_patched_version']['identifier'] ?? null,
+            'vulnerable_range' => $alert['security_vulnerability']['vulnerable_version_range'] ?? null,
+            'url' => (string) ($alert['html_url'] ?? ''),
+        ], $alerts), fn (array $alert) => $alert['advisory_id'] !== '' && $alert['package'] !== ''));
+    }
+
+    /**
      * Every check run on a commit (the latest run of each), with what each one reported. Throws
      * a 403 RequestException when the App can't read Checks.
      *
@@ -692,7 +768,7 @@ class GitHubApp
     }
 
     /** @return list<array<string, mixed>> */
-    private function paginate(PendingRequest $request, string $path, string $key): array
+    private function paginate(PendingRequest $request, string $path, ?string $key): array
     {
         $items = [];
 

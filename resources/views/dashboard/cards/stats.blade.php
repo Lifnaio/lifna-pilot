@@ -1,25 +1,27 @@
-<div class="grid grid-cols-2 gap-4" data-stats>
-    <x-lifna::card padding="p-5">
-        <p class="text-xs font-medium text-slate-500">Tasks in progress</p>
-        <p class="mt-1 text-2xl font-semibold text-slate-900" data-stat="active">{{ $stats['active'] }}</p>
+{{-- One panel split by hairlines, as <x-lifna::stats> does; kept local for the overnight note and the spend link.
+     Every figure is team-wide (tasks this person can open), and says so, unlike the personal lists above. --}}
+<div class="grid grid-cols-2 overflow-hidden rounded-card border border-line bg-surface shadow-surface [&>*:nth-child(even)]:border-l [&>*:nth-child(n+3)]:border-t [&>*]:border-line" data-stats>
+    <div class="px-4 py-3.5">
+        <p class="text-xs text-fg-muted">Team tasks in progress</p>
+        <p class="mt-1 font-mono text-lg font-medium tabular-nums tracking-tight text-fg" data-stat="active">{{ $stats['active'] }}</p>
         @if ($stats['overnight'])
-            <p class="mt-1 flex items-center gap-1 text-xs text-indigo-700"><iconify-icon icon="lucide:moon"></iconify-icon> {{ $stats['overnight'] }} planning overnight</p>
+            <p class="mt-0.5 flex items-center gap-1 text-2xs text-fg-subtle"><iconify-icon icon="lucide:moon"></iconify-icon> {{ $stats['overnight'] }} planning overnight</p>
         @endif
-    </x-lifna::card>
-    <x-lifna::card padding="p-5">
-        <p class="text-xs font-medium text-slate-500">Pull requests open</p>
-        <p class="mt-1 text-2xl font-semibold text-slate-900" data-stat="pull-requests">{{ $stats['pull_requests'] }}</p>
-    </x-lifna::card>
-    <x-lifna::card padding="p-5">
-        <p class="text-xs font-medium text-slate-500">Merged this month</p>
-        <p class="mt-1 text-2xl font-semibold text-slate-900" data-stat="merged">{{ $stats['merged'] }}</p>
-    </x-lifna::card>
+    </div>
+    <div class="px-4 py-3.5">
+        <p class="text-xs text-fg-muted">Team pull requests open</p>
+        <p class="mt-1 font-mono text-lg font-medium tabular-nums tracking-tight text-fg" data-stat="pull-requests">{{ $stats['pull_requests'] }}</p>
+    </div>
+    <div class="px-4 py-3.5">
+        <p class="text-xs text-fg-muted">Team merges this month</p>
+        <p class="mt-1 font-mono text-lg font-medium tabular-nums tracking-tight text-fg" data-stat="merged">{{ $stats['merged'] }}</p>
+    </div>
     @if ($spend)
-        <a href="{{ route('reports.spend') }}" class="block rounded-xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-200/50 hover:border-purple-200">
-            <p class="text-xs font-medium text-slate-500">AI spend this month</p>
-            <p class="mt-1 text-2xl font-semibold text-slate-900" data-stat="spend">{{ $money($spend['month']) }}</p>
+        <a href="{{ route('reports.spend') }}" class="block px-4 py-3.5 transition-colors hover:bg-subtle">
+            <p class="text-xs text-fg-muted">Estimated AI spend this month</p>
+            <p class="mt-1 font-mono text-lg font-medium tabular-nums tracking-tight text-fg" data-stat="spend">{{ $money($spend['month']) }}</p>
             @if ($spend['budget'])
-                <p class="mt-1 text-xs text-slate-500">of {{ $money($spend['budget']) }} budget</p>
+                <p class="mt-0.5 text-2xs text-fg-subtle">of {{ $money($spend['budget']) }} budget</p>
             @endif
         </a>
     @endif

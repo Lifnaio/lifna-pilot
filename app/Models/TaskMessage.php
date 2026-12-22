@@ -41,6 +41,20 @@ class TaskMessage extends Model
     /** Merging the base branch into an open pull request whose files conflict. */
     public const STAGE_CONFLICTS = 'conflicts';
 
+    /** Opens the note left when someone presses Stop: the reply ends there, but nothing went wrong. */
+    public const STOPPED_BY = 'Stopped by ';
+
+    public function wasStoppedByPerson(): bool
+    {
+        return $this->status === self::STATUS_FAILED && str_starts_with((string) $this->error, self::STOPPED_BY);
+    }
+
+    /** @return HasMany<ChatFile, $this> */
+    public function files(): HasMany
+    {
+        return $this->hasMany(ChatFile::class)->orderBy('id');
+    }
+
     /** @return HasMany<ChatImage, $this> */
     public function images(): HasMany
     {

@@ -59,6 +59,16 @@ class RepositoryTools
 
     private ?string $lock = null;
 
+    /**
+     * The repository and branch the tools read unless a call names another, and the task's other
+     * repositories it may name, each with the branch to read.
+     *
+     * @var array<string, array{0: ProjectRepository, 1: ?string}>
+     */
+    private array $readable = [];
+
+    private string $home = '';
+
     public function __construct(private readonly GitProviders $providers, private readonly PackageSources $packages) {}
 
     /**
@@ -75,12 +85,66 @@ class RepositoryTools
         $this->read = [];
         $this->searches = 0;
         $this->lock = null;
+        $this->home = $repository->full_name;
+        $this->readable = [$this->home => [$repository, $ref]];
 
         return $this;
     }
 
+    /**
+     * Lets this reply also read the task's other repositories: every tool then takes a `repository`
+     * to say which one. Only repositories of the task itself are ever passed here.
+     *
+     * @param  iterable<array{0: ProjectRepository, 1: ?string}>  $others  each with the branch to read, or null for its default
+     */
+    public function alongside(iterable $others): static
+    {
+        foreach ($others as [$repository, $ref]) {
+            $this->readable[$repository->full_name] ??= [$repository, $ref];
+        }
+
+        return $this;
+    }
+
+    /** Points the tools at the repository a call names, or back at the main one when it names none. */
+    private function lookIn(string $name): bool
+    {
+        $name = $name === '' ? $this->home : $name;
+
+        if (! isset($this->readable[$name])) {
+            return false;
+        }
+
+        if ($name !== $this->repository->full_name) {
+            [$this->repository, $this->ref] = $this->readable[$name];
+            $this->provider = $this->providers->for($this->repository);
+            $this->tree = null;
+            $this->lock = null;
+        }
+
+        return true;
+    }
+
     /** @return list<array<string, mixed>> */
     public function definitions(): array
+    {
+        $definitions = $this->ownDefinitions();
+
+        if (count($this->readable) > 1) {
+            foreach ($definitions as &$definition) {
+                $definition['inputSchema']['properties']['repository'] = [
+                    'type' => 'string',
+                    'enum' => array_keys($this->readable),
+                    'description' => "Which of the task's repositories to look in. Leave it out for {$this->home}.",
+                ];
+            }
+        }
+
+        return $definitions;
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function ownDefinitions(): array
     {
         return [
             [
@@ -168,6 +232,10 @@ class RepositoryTools
      */
     public function run(string $name, array $input): array
     {
+        if (! $this->lookIn((string) ($input['repository'] ?? ''))) {
+            return $this->error('This task doesn\'t work on a repository called '.$input['repository'].'. Choose one of: '.implode(', ', array_keys($this->readable)).'.');
+        }
+
         try {
             return match ($name) {
                 'list_directory' => $this->listDirectory((string) ($input['path'] ?? '')),

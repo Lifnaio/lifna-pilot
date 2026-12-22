@@ -97,7 +97,7 @@ class PullRequestFeedback
             default => "{$who} reviewed",
         };
 
-        $text = "**{$heading}** on [pull request #{$task->pull_request_number}]({$task->pull_request_url}).";
+        $text = "**{$heading}** on [pull request #{$task->pull_request_number}]({$task->pull_request_url})".$this->where($task).'.';
 
         if ($body !== '') {
             $text .= "\n\n".$this->quote($body);
@@ -293,7 +293,7 @@ class PullRequestFeedback
             return null;
         }
 
-        $text = '**Checks failed** on the latest commit (`'.substr($sha, 0, 7)."`) of [pull request #{$task->pull_request_number}]({$task->pull_request_url}).";
+        $text = '**Checks failed** on the latest commit (`'.substr($sha, 0, 7)."`) of [pull request #{$task->pull_request_number}]({$task->pull_request_url})".$this->where($task).'.';
 
         foreach ($failed->take(self::MAX_FAILED_CHECKS) as $run) {
             $text .= "\n\n".$this->checks->describe($installationId, $repository->full_name, $run);
@@ -348,7 +348,7 @@ class PullRequestFeedback
         $task->loadMissing('project.organisation');
         $automatic = $this->workflows->settingsFor($task)->resolveConflicts;
 
-        $notice = $this->record($task, 'conflicts:'.$headSha.($baseSha ? ':'.$baseSha : ''), "**Pull request #{$task->pull_request_number} has merge conflicts** with `{$base}`. ".($automatic
+        $notice = $this->record($task, 'conflicts:'.$headSha.($baseSha ? ':'.$baseSha : '').($task->leg ? '#'.$task->project_repository_id : ''), '**Pull request #'.$task->pull_request_number.$this->where($task)." has merge conflicts** with `{$base}`. ".($automatic
             ? 'Pilot brings the latest changes into the branch and resolves them, or you can resolve them on GitHub.'
             : 'Resolve them on GitHub, or ask Pilot to resolve them here.'), ask: false);
 
@@ -427,6 +427,12 @@ class PullRequestFeedback
             : $text."\n\n_This task's workflow doesn't let Pilot answer reviews and comments on its own. Ask in the chat if you want a follow-up._";
     }
 
+    /** Which repository a notice is about, said only when the task has more than one. */
+    private function where(Task $task): string
+    {
+        return $task->leg ? " in {$task->repository->full_name}" : '';
+    }
+
     public function busy(Task $task): bool
     {
         return $task->status === Task::STATUS_IMPLEMENTING
@@ -439,14 +445,10 @@ class PullRequestFeedback
      */
     private function openTask(int $githubRepositoryId, int $number, ?string $headRef = null): ?Task
     {
-        $task = Task::query()
-            ->where('pull_request_number', $number)
-            ->whereNotNull('branch')
-            ->whereNotIn('status', Task::FINISHED)
-            ->whereHas('repository', fn ($q) => $q->where('github_repository_id', $githubRepositoryId))
-            ->whereHas('project')
-            ->with('repository.installation', 'project.organisation')
-            ->first();
+        // One repository of a task that works on several is found here as that repository's leg.
+        $task = Task::forGitHubPullRequest($githubRepositoryId, $number)
+            ->first(fn (Task $task) => $task->branch !== null && $task->project !== null)
+            ?->loadMissing('repository.installation', 'project.organisation');
 
         if (! $task || ! $task->repository?->installation || ($headRef !== null && $headRef !== $task->branch)) {
             return null;
@@ -457,12 +459,7 @@ class PullRequestFeedback
 
     private function openTaskForBranch(int $githubRepositoryId, string $branch): ?Task
     {
-        $number = Task::query()
-            ->where('branch', $branch)
-            ->whereNotNull('pull_request_number')
-            ->whereNotIn('status', Task::FINISHED)
-            ->whereHas('repository', fn ($q) => $q->where('github_repository_id', $githubRepositoryId))
-            ->value('pull_request_number');
+        $number = Task::forGitHubBranch($githubRepositoryId, $branch)->first()?->pull_request_number;
 
         return $number ? $this->openTask($githubRepositoryId, (int) $number, $branch) : null;
     }

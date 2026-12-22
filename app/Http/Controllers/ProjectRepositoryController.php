@@ -4,10 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\Project;
 use App\Models\ProjectRepository;
+use App\Services\Billing\Billing;
 use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
 use App\Services\GitLab\GitLabConnectionService;
 use App\Services\ProjectRepositoryService;
+use App\Services\Reports\Dashboard;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
@@ -24,7 +26,7 @@ class ProjectRepositoryController extends Controller
 
         return view('projects.repositories.index', [
             'project' => $project,
-            'repositories' => $project->repositories()->orderBy('full_name')->with(['siteFindings' => fn ($query) => $query->open()->latest('opened_at')])->get(),
+            'repositories' => $project->repositories()->orderBy('full_name')->with(['siteFindings' => fn ($query) => $query->open()->latest('opened_at'), 'vulnerabilities' => fn ($query) => $query->open()->with('task:id,project_id,title,status'), 'workflow'])->get(),
             'canUpdate' => $request->user()->can('update', $project),
             'canCreateTask' => $request->user()->can('createTask', $project),
         ]);
@@ -68,6 +70,7 @@ class ProjectRepositoryController extends Controller
             'available' => $available,
             'githubConfigured' => $github->isConfigured(),
             'loadError' => $error,
+            'planLimit' => app(Billing::class)->repositoryBlockReason($project->organisation),
         ]);
     }
 
@@ -98,6 +101,10 @@ class ProjectRepositoryController extends Controller
             } catch (RequestException|ConnectionException) {
                 return back()->with('error', "{$connection->host} could not be reached. Please try again.");
             }
+        }
+
+        if (app(Dashboard::class)->settingUp($project->organisation, $request->user())) {
+            return redirect()->route('dashboard')->with('status', "Added {$repository->full_name}.");
         }
 
         return redirect()->route('projects.repositories.index', $project)->with('status', "Added {$repository->full_name}.");

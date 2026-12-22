@@ -4,16 +4,215 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Matches the Lifna Cloud sidebar surface. Gradients this specific don't read well as utility classes. */
-.pilot-sidebar {
-    background:
-        radial-gradient(circle at 50% 38%, rgba(236, 223, 255, 0.7), transparent 36%),
-        linear-gradient(135deg, #ffffff 0%, #f9f7ff 52%, #f4f2fb 100%);
-    border-color: #d8d8e4;
+/* The hidden attribute always wins over a display utility (Tailwind 4 does this in its base layer; 3 does not), so
+   a script can hide a flex row by setting hidden. Without it the plan's buttons stayed beside the Request changes form. */
+[hidden]:not([hidden='until-found']) {
+    display: none !important;
 }
 
-@media (min-width: 1024px) {
-    .pilot-sidebar {
-        box-shadow: 0 18px 42px rgba(35, 30, 63, 0.14);
+/* A workspace page (a task) fills the viewport under the header and scrolls inside itself, so the
+   message box and a plan's actions never leave the screen. --pilot-vh is the visible height while a
+   phone's keyboard is open (resources/js/task-workspace.js). */
+.pilot-workspace-main {
+    height: calc(var(--pilot-vh, 100dvh) - 3.5rem);
+}
+
+/* While someone types on a phone the header gives its row to the conversation, and pinned actions
+   let go so they can't cover what is being written. */
+html[data-keyboard] .pilot-workspace [data-lifna-app-header] {
+    display: none;
+}
+
+html[data-keyboard] .pilot-workspace-main {
+    height: var(--pilot-vh, 100dvh);
+}
+
+html[data-keyboard] .pilot-workspace-main .sticky {
+    position: static;
+}
+
+/* On a phone, pinned actions would sit on top of the plan or question they are about. There they come at the end of the
+   card instead, after what they decide on, and scroll with it. */
+@media (max-width: 40em) {
+    .pilot-workspace-main .sticky.bottom-0 {
+        position: static;
     }
+}
+
+@media (min-width: 64em) {
+    /* The details column scrolls inside itself beside the conversation, so the page never scrolls under the header. */
+    .pilot-workspace .pilot-details {
+        position: sticky;
+        top: 3.5rem;
+        height: calc(var(--pilot-vh, 100dvh) - 3.5rem);
+    }
+
+    /* The details column can be closed on wide screens; the choice is remembered in this browser. */
+    html[data-details-closed] .pilot-details {
+        display: none;
+    }
+}
+
+@media not all and (min-width: 64em) {
+    /* In the phone drawer the task list scrolls on its own, so the links and the account stay in reach. */
+    #sidebar[data-lifna-drawer] {
+        overflow: hidden;
+    }
+
+    #sidebar[data-lifna-drawer] > nav {
+        flex: 1 1 0;
+        min-height: 0;
+        overflow-y: auto;
+    }
+}
+
+@media not all and (min-width: 40em) {
+    /* Task details take the whole screen on a narrow phone: a sliver of conversation beside them helps nobody. */
+    #task-details[data-lifna-drawer] {
+        width: 100vw;
+    }
+
+    /* "Conversation" on the left replaces the close button, as in the approved phone design; the title moves right. */
+    #task-details > div:first-child > div {
+        display: contents;
+    }
+
+    #task-details [data-details-back] {
+        order: -1;
+        margin-right: auto;
+    }
+
+    /* The task actions menu stays at the far right, after the title. */
+    #task-details [data-task-actions] {
+        order: 1;
+        margin-left: -0.5rem;
+    }
+
+    #task-details [data-details-back] {
+        display: inline-flex;
+    }
+
+    #task-details > div:first-child [data-lifna-drawer-close]:not([data-details-back]) {
+        display: none;
+    }
+}
+
+/* Markdown the agent, GitHub or Jira wrote, set in the page's own type. One place, so plans, messages
+   and activity read the same. */
+@layer components {
+    .pilot-prose > :first-child { margin-top: 0; }
+    .pilot-prose > :last-child { margin-bottom: 0; }
+    .pilot-prose :where(p, ul, ol, pre, blockquote, table) { margin-block: 0.5rem; }
+    .pilot-prose :where(h1, h2, h3, h4) { margin-top: 1rem; margin-bottom: 0.25rem; font-weight: 600; color: rgb(var(--lifna-fg)); }
+    .pilot-prose :where(ul) { list-style: disc; padding-left: 1.25rem; }
+    .pilot-prose :where(ol) { list-style: decimal; padding-left: 1.25rem; }
+    .pilot-prose :where(li) { margin-block: 0.125rem; }
+    .pilot-prose :where(a) { color: rgb(var(--lifna-accent-fg)); text-decoration: underline; text-underline-offset: 2px; }
+    .pilot-prose :where(code) { border-radius: 4px; background: rgb(var(--lifna-subtle)); padding: 0.0625rem 0.25rem; font-family: theme('fontFamily.mono'); font-size: 0.8125em; overflow-wrap: anywhere; }
+    /* Code and output blocks in messages use the log viewer's dark terminal colours in both themes, so every piece of
+       raw output in Pilot reads the same way. */
+    .pilot-prose :where(pre) { max-height: 20rem; overflow: auto; border: 1px solid rgb(var(--lifna-terminal-line)); border-radius: var(--lifna-radius-control); background: rgb(var(--lifna-terminal)); color: rgb(var(--lifna-terminal-fg)); padding: 0.75rem; font-size: 0.75rem; line-height: 1.25rem; }
+    .pilot-prose :where(pre code) { background: transparent; padding: 0; overflow-wrap: normal; }
+    .pilot-prose :where(blockquote) { border-left: 2px solid rgb(var(--lifna-line-strong)); padding-left: 0.75rem; color: rgb(var(--lifna-fg-muted)); }
+    .pilot-prose :where(table) { display: block; overflow-x: auto; }
+    .pilot-prose :where(th, td) { border: 1px solid rgb(var(--lifna-line)); padding: 0.25rem 0.5rem; text-align: left; }
+}
+
+/* Send and Fix and push are 36px tall on phones, like the composer's other buttons, so they are easy to tap. The
+   shared composer keeps its compact size elsewhere. A candidate for lifna-ui's composer itself. */
+@layer components {
+    @media (max-width: 639.98px) {
+        form[data-chat-composer] :is([data-lifna-composer-send], [data-fix-and-push]) { height: 2.25rem; }
+        form[data-chat-composer] [data-lifna-composer-send] { padding-inline: 0.875rem; }
+    }
+}
+
+/* The approved design keeps the composer's tools and Send on one row: on a phone the model menu shrinks to its arrow
+   instead of pushing Send onto a second row, as the shared composer's wrapping would. */
+@layer components {
+    form[data-chat-composer] :is([data-lifna-composer-bar], [data-lifna-composer-tools]) { flex-wrap: nowrap; }
+}
+
+/* On a phone the message box is one row until someone uses it, so the conversation keeps the screen. chat-composer.js
+   sets data-idle; tapping the box brings back the tools, the model menu and Fix and push. */
+@layer components {
+    @media (max-width: 639.98px) {
+        form[data-chat-composer][data-idle] { display: flex; align-items: center; }
+        form[data-chat-composer][data-idle] textarea { flex: 1 1 0%; min-width: 0; min-height: 2.75rem; height: 2.75rem; padding-block: 0.625rem; }
+        form[data-chat-composer][data-idle] [data-lifna-composer-bar] { flex: none; padding: 0 0.375rem 0 0; }
+        form[data-chat-composer][data-idle] :is([data-lifna-composer-tools], [data-fix-and-push]) { display: none; }
+    }
+}
+
+/* Lifecycle labels in the narrow details panel stay whole words ("Implement", not "Impleme nt"); the segments give
+   up the width instead. */
+@layer components {
+    [data-lifecycle] > li { min-width: max-content; }
+}
+
+/* The tester picker opens from Delegate testing when scripts run; without them it shows, and the button that opens it doesn't. */
+html[data-js] [data-testing-picker]:not([data-open]) { display: none; }
+html:not([data-js]) [data-testing-delegate] { display: none; }
+/* With the picker closed and nothing else in the card body, the body's divider and padding go too. */
+html[data-js] [data-decision] > div:has(> [data-testing-picker]:only-child:not([data-open])) { display: none; }
+/* Fix and push is a third action on phones: the model menu keeps a readable width and the actions take their own row. */
+form[data-chat-composer] #chat-model-button { min-width: 4.75rem; }
+form[data-chat-composer]:has([data-fix-and-push]) [data-lifna-composer-bar] { flex-wrap: wrap; }
+
+/* New task: the chips under the repository field already list the choice, so the combobox's own summary is kept for screen readers only. */
+[data-start-repositories] [data-combobox-summary] {
+    @apply sr-only;
+}
+
+/* The collapsed task rail (64em and up). The task list itself is dropped there: a column of unlabelled
+   dots says nothing, so one link back to the list takes its place, with an amber mark when something needs you. */
+#sidebar:not([data-collapsed='true']) [data-sidebar-rail-only] {
+    display: none;
+}
+
+@media not all and (min-width: 64em) {
+    #sidebar [data-sidebar-rail-only] {
+        display: none;
+    }
+}
+
+@media (min-width: 64em) {
+    /* The header's two buttons sit inside a landmark wrapper, so lifna-ui's rail stacking doesn't reach them. */
+    #sidebar[data-collapsed='true'] [data-sidebar-tools] {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    #sidebar[data-collapsed='true'] [data-sidebar-tools] > * {
+        width: 100%;
+        flex: none;
+        justify-content: center;
+    }
+
+    #sidebar [data-rail-tasks][data-rail-alert]::after {
+        content: '';
+        position: absolute;
+        top: 0.375rem;
+        right: 0.5rem;
+        width: 0.5rem;
+        height: 0.5rem;
+        border-radius: 9999px;
+        background: rgb(var(--lifna-warning));
+        box-shadow: 0 0 0 2px rgb(var(--lifna-canvas));
+    }
+}
+
+/* Settings forms: a field only needs to be as wide as what goes in it. Text boxes and menus stop at
+   36rem, however wide the page; tables and inline filter rows are left alone. */
+[data-settings-page] form :is(input:not([type='checkbox'], [type='radio'], [type='hidden']), select, textarea):not(table *) {
+    max-width: 36rem;
+}
+
+/* Workflow builder below 80em: the chosen step's settings open under it, inside its lane. */
+[data-step-panels][data-inline] { margin-top: 0.5rem; }
+
+/* The log viewer's four buttons are wider than a 320px phone, and its frame clips what doesn't fit, so Download was cut
+   off. A candidate for lifna-ui's log viewer itself. */
+[data-lifna-log] > figcaption > span:last-child {
+    flex-wrap: wrap;
 }

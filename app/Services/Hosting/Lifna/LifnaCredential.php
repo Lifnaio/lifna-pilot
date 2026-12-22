@@ -23,7 +23,7 @@ final readonly class LifnaCredential
         $data = json_decode((string) $connection->credential, true);
 
         if (! is_array($data) || ! isset($data['base_url'], $data['token_endpoint'], $data['client_id'], $data['access_token'], $data['refresh_token'], $data['access_expires_at'])) {
-            throw new HostingUnavailable('This team\'s Lifna connection is incomplete. Connect Lifna again in team settings.');
+            throw new HostingUnavailable('This team\'s Lifna Cloud connection is incomplete. Connect Lifna Cloud again in team settings.');
         }
 
         return new self(

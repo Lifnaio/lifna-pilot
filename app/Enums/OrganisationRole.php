@@ -19,7 +19,7 @@ enum OrganisationRole: string
     {
         return match ($this) {
             self::Owner => 'Everything, including owners and billing',
-            self::Admin => 'Members, projects and integrations. Always approves plans',
+            self::Admin => 'Members, repositories and integrations. Always approves plans',
             self::Developer => 'Create tasks and chat with the agent. Approve plans and sign off UAT if chosen as an approver',
             self::Reviewer => 'Comment. Approve plans and sign off UAT if chosen as an approver',
             self::Viewer => 'Read only',

@@ -231,10 +231,36 @@ class JiraClient
     }
 
     /**
-     * Creates a ticket in the project, as whoever the connection belongs to, and returns its key. Uses the project's
-     * Task type when it has one, then Story, then its first type that isn't a sub-task, since each project names its own.
+     * Opens a ticket as the given person, or as the Pilot app, and returns its key. Only fields that were set are sent,
+     * so a project without priorities or with required custom fields answers with Jira's own error. Without an issue
+     * type it uses the project's Task type when it has one, then Story, then its first type that isn't a sub-task,
+     * since each project names its own.
+     *
+     * @param  array{project: string, issue_type?: ?string, summary: string, description: string, labels?: list<string>, priority?: ?string, assignee?: ?string}  $ticket
+     * @return string the new ticket's key
      */
-    public function createIssue(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $projectKey, string $summary, string $text): string
+    public function createIssue(JiraConnection|JiraAppInstallation $connection, string $cloudId, array $ticket): string
+    {
+        $issueType = filled($ticket['issue_type'] ?? null)
+            ? ['name' => $ticket['issue_type']]
+            : ['id' => $this->defaultIssueTypeId($connection, $cloudId, $ticket['project'])];
+
+        return (string) $this->site($connection, $cloudId)
+            ->post('/rest/api/3/issue', ['fields' => array_filter([
+                'project' => ['key' => $ticket['project']],
+                'issuetype' => $issueType,
+                'summary' => mb_substr($ticket['summary'], 0, 250),
+                'description' => $this->textToAdf($ticket['description']),
+                'labels' => array_values($ticket['labels'] ?? []),
+                'priority' => filled($ticket['priority'] ?? null) ? ['name' => $ticket['priority']] : null,
+                'assignee' => filled($ticket['assignee'] ?? null) ? ['accountId' => $ticket['assignee']] : null,
+            ], fn ($value) => $value !== null && $value !== [])])
+            ->throw()
+            ->json('key');
+    }
+
+    /** The project's Task type, then Story, then its first type that isn't a sub-task. */
+    private function defaultIssueTypeId(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $projectKey): string
     {
         $body = $this->site($connection, $cloudId)
             ->get('/rest/api/3/issue/createmeta/'.rawurlencode($projectKey).'/issuetypes', ['maxResults' => 50])
@@ -249,15 +275,7 @@ class JiraClient
             throw new RuntimeException("The {$projectKey} Jira project has no ticket type Pilot can create.");
         }
 
-        return (string) $this->site($connection, $cloudId)
-            ->post('/rest/api/3/issue', ['fields' => [
-                'project' => ['key' => $projectKey],
-                'issuetype' => ['id' => (string) $type['id']],
-                'summary' => $summary,
-                'description' => $this->textToAdf($text),
-            ]])
-            ->throw()
-            ->json('key');
+        return (string) $type['id'];
     }
 
     /**

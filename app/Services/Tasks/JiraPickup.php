@@ -84,7 +84,7 @@ class JiraPickup
         $user = $link->pickupUser;
         $connection = $this->app->actor($project->organisation, $user);
         // A ticket's labels can still send it elsewhere; see JiraIssueImporter::import().
-        $repository = $project->repositories()->orderByDesc('jira_default')->orderBy('id')->first();
+        $repository = $link->repositoryForTickets();
 
         try {
             return $this->pickFrom($link, $user, $connection, $repository);

@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\TaskPlan;
+use App\Models\User;
+use App\Services\Tasks\PlanReviewers;
 use App\Services\Tasks\PlanService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -12,7 +14,7 @@ use InvalidArgumentException;
 
 class TaskPlanController extends Controller
 {
-    public function __construct(private readonly PlanService $plans) {}
+    public function __construct(private readonly PlanService $plans, private readonly PlanReviewers $reviewers) {}
 
     public function approve(Request $request, Project $project, Task $task, TaskPlan $plan): RedirectResponse
     {
@@ -24,7 +26,12 @@ class TaskPlanController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
-        return redirect()->route('projects.tasks.show', [$project, $task])->with('status', "Plan v{$plan->version} approved.");
+        // A workflow can ask for more than one approver; say so rather than claim the plan is approved.
+        $approved = $plan->fresh()->status === TaskPlan::STATUS_APPROVED;
+
+        return redirect()->route('projects.tasks.show', [$project, $task])->with('status', $approved
+            ? "Plan v{$plan->version} approved."
+            : "Your approval of plan v{$plan->version} is recorded. It needs another approver before Pilot starts.");
     }
 
     public function requestChanges(Request $request, Project $project, Task $task, TaskPlan $plan): RedirectResponse
@@ -39,6 +46,26 @@ class TaskPlanController extends Controller
         }
 
         return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest');
+    }
+
+    /** Asks one teammate to review the plan; it shows under their Needs you and they get an email. */
+    public function reviewer(Request $request, Project $project, Task $task, TaskPlan $plan): RedirectResponse
+    {
+        $this->authorizePlan($project, $task, $plan);
+        $data = $request->validate(['reviewer_id' => ['required', 'integer']]);
+        $reviewer = User::find($data['reviewer_id']);
+
+        try {
+            if (! $reviewer) {
+                throw new InvalidArgumentException('That person can\'t approve plans on this team.');
+            }
+            $this->reviewers->ask($plan, $request->user(), $reviewer);
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->to(route('projects.tasks.show', [$project, $task]).'#plan-v'.$plan->version)
+            ->with('status', "{$reviewer->name} has been asked to review plan v{$plan->version}.".($reviewer->email_review_requests ? ' They\'ve been emailed.' : ' They\'ll see it under Needs you.'));
     }
 
     private function authorizePlan(Project $project, Task $task, TaskPlan $plan): void

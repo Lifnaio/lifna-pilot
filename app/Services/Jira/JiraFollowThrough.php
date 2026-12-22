@@ -10,13 +10,16 @@ use App\Models\JiraProjectLink;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
+use App\Models\TicketSuggestion;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Workflows\WorkflowService;
+use App\Services\Workflows\WorkflowSettings;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -57,6 +60,13 @@ class JiraFollowThrough
         $link = $this->linkFor($task);
 
         if ($link && ($link->statusFor($stage) !== null || $this->comments($task, $link, $stage) !== [])) {
+            // Most workflows only suggest ticket updates: a person accepts, changes or declines each one (A46).
+            if ($this->workflows->settingsFor($task)->ticketUpdates === WorkflowSettings::TICKETS_SUGGEST) {
+                $this->suggest($task, $link, $stage);
+
+                return;
+            }
+
             $move = fn () => MoveJiraTicket::dispatchSync($task, $stage);
 
             // Deferred callbacks run before after-response jobs, so the agent's work, which can take minutes and be
@@ -64,6 +74,130 @@ class JiraFollowThrough
             // Once the request or command is finishing, deferred callbacks have already run, so a stage reached inside
             // an after-response job (a pull request opening, a plan approved by Fix and push) moves the ticket now.
             $this->finishing ? $move() : defer($move, always: true);
+        }
+    }
+
+    /** Records what Pilot would send for this stage, replacing an unanswered suggestion for the same stage. */
+    private function suggest(Task $task, JiraProjectLink $link, string $stage): TicketSuggestion
+    {
+        $task->ticketSuggestions()->where('stage', $stage)->where('status', TicketSuggestion::STATUS_PENDING)
+            ->update(['status' => TicketSuggestion::STATUS_REPLACED]);
+
+        $suggestion = $task->ticketSuggestions()->create([
+            'stage' => $stage,
+            'target' => $link->statusFor($stage),
+            'comments' => $this->comments($task, $link, $stage) !== [],
+        ]);
+        $this->audit->record($task->project->organisation, null, 'ticket.update_suggested', $task, ['key' => $task->external_id, 'stage' => $stage]);
+
+        return $suggestion;
+    }
+
+    /**
+     * Keeps unanswered suggestions true to where the ticket is now: a move it has already made, or gone past, is
+     * dropped rather than offered, and a move still to make names the status people know from Jira.
+     */
+    public function reconcileSuggestions(Task $task, JiraConnection|JiraAppInstallation $connection, string $current, string $category = ''): void
+    {
+        $pending = $task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)->whereNotNull('target')->get();
+        $link = $pending->isEmpty() ? null : $this->linkFor($task);
+
+        if (! $link) {
+            return;
+        }
+
+        foreach ($pending as $suggestion) {
+            if ($suggestion->target === $current || $this->isFurtherOn($link, $suggestion->stage, $current) || $this->wouldGoBack($task, $suggestion, $category)) {
+                $suggestion->update($suggestion->comments ? ['target' => null, 'target_name' => null] : ['status' => TicketSuggestion::STATUS_REPLACED]);
+            } elseif ($suggestion->target_name === null) {
+                $suggestion->update(['target_name' => $this->statusName($task, $connection, $link, $suggestion->target)]);
+            }
+        }
+    }
+
+    /** Statuses Pilot wasn't told about still have a category: a finished ticket isn't reopened, nor one in review put back to started. */
+    private function wouldGoBack(Task $task, TicketSuggestion $suggestion, string $category): bool
+    {
+        return $category === 'done'
+            || ($suggestion->stage === JiraProjectLink::STAGE_PICKED_UP && $category === 'indeterminate' && $task->pull_request_url !== null);
+    }
+
+    private function statusName(Task $task, JiraConnection|JiraAppInstallation $connection, JiraProjectLink $link, string $id): ?string
+    {
+        $cloudId = $task->project->organisation->jira_cloud_id;
+
+        try {
+            $statuses = Cache::remember("pilot:jira-status-names:{$cloudId}:{$link->jira_project_key}", 600,
+                fn () => collect($this->jira->statuses($connection, $cloudId, $link->jira_project_key))->pluck('name', 'id')->all());
+        } catch (Throwable $e) {
+            // The suggestion still says which stage it is for.
+            Log::info('Jira status names could not be read', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+
+            return null;
+        }
+
+        return $statuses[$id] ?? null;
+    }
+
+    /**
+     * A person accepted a suggestion, perhaps choosing another status ($target) or none at all
+     * ($target === ''). The update is sent as it would have been automatically.
+     */
+    public function accept(TicketSuggestion $suggestion, User $actor, ?string $target = null): void
+    {
+        $task = $suggestion->task->fresh(['project.organisation', 'creator', 'repository']);
+        $link = $task ? $this->linkFor($task) : null;
+
+        $claimed = TicketSuggestion::query()->whereKey($suggestion->id)->where('status', TicketSuggestion::STATUS_PENDING)
+            ->update(['status' => TicketSuggestion::STATUS_ACCEPTED, 'decided_by' => $actor->id, 'decided_at' => now(), 'sent_target' => $target ?? $suggestion->target]);
+
+        // Two people pressing Accept, or a ticket whose Jira project was unlinked meanwhile, send nothing twice.
+        if (! $claimed || ! $link) {
+            return;
+        }
+
+        $send = $target === null ? $suggestion->target : ($target === '' ? null : $target);
+        $this->audit->record($task->project->organisation, $actor, 'ticket.suggestion_accepted', $task, [
+            'key' => $task->external_id, 'stage' => $suggestion->stage, 'suggested' => $suggestion->target, 'sent' => $send, 'changed' => $send !== $suggestion->target,
+        ]);
+        $this->send($task, $link, $suggestion->stage, $send, $this->comments($task, $link, $suggestion->stage));
+    }
+
+    public function decline(TicketSuggestion $suggestion, User $actor): void
+    {
+        $claimed = TicketSuggestion::query()->whereKey($suggestion->id)->where('status', TicketSuggestion::STATUS_PENDING)
+            ->update(['status' => TicketSuggestion::STATUS_DECLINED, 'decided_by' => $actor->id, 'decided_at' => now()]);
+
+        if ($claimed) {
+            $task = $suggestion->task;
+            $this->audit->record($task->project->organisation, $actor, 'ticket.suggestion_declined', $task, ['key' => $task->external_id, 'stage' => $suggestion->stage]);
+        }
+    }
+
+    /**
+     * The statuses Jira lets this ticket move to right now, for someone changing a suggestion.
+     * Empty when Jira can't be asked; the person can still accept or decline.
+     *
+     * @return list<array{id: string, name: string}>
+     */
+    public function statusChoices(Task $task, User $actor): array
+    {
+        $organisation = $task->project->organisation;
+
+        try {
+            $connection = $organisation->usesJiraApp() ? $this->app->actor($organisation, null) : $this->connections->connectionFor($organisation, $actor);
+
+            if (! $connection || ! $this->linkFor($task)) {
+                return [];
+            }
+
+            return collect($this->jira->transitions($connection, $organisation->jira_cloud_id, $task->external_id))
+                ->map(fn (array $transition) => ['id' => $transition['to'], 'name' => $transition['to_name'] ?: $transition['to']])
+                ->unique('id')->values()->all();
+        } catch (Throwable $e) {
+            report($e);
+
+            return [];
         }
     }
 

@@ -3,6 +3,7 @@
 namespace App\Services\Accounts;
 
 use App\Models\AuditEvent;
+use App\Models\ChatFile;
 use App\Models\ChatImage;
 use App\Models\GitLabConnection;
 use App\Models\JiraConnection;
@@ -29,6 +30,9 @@ class PersonalDataExport
                 'name' => $user->name,
                 'email' => $user->email,
                 'email_when_needed' => (bool) $user->email_when_needed,
+                'email_review_requests' => (bool) $user->email_review_requests,
+                'email_testing_requests' => (bool) $user->email_testing_requests,
+                'email_failures' => (bool) $user->email_failures,
                 'dashboard_layout' => $user->dashboard_layout,
                 'github_username' => $user->github_username,
                 'github_linked_at' => $date($user->github_linked_at),
@@ -71,6 +75,12 @@ class PersonalDataExport
                 'type' => $i->mime_type,
                 'size' => $i->size,
                 'sent_at' => $date($i->created_at),
+            ])->all(),
+            'chat_files' => ChatFile::with('task')->where('user_id', $user->id)->orderBy('id')->get()->map(fn ($f) => [
+                'task' => $f->task?->title,
+                'filename' => $f->filename,
+                'size' => $f->size,
+                'sent_at' => $date($f->created_at),
             ])->all(),
             'task_notes' => TaskNote::with('task')->where('user_id', $user->id)->orderBy('id')->get()->map(fn ($n) => [
                 'task' => $n->task?->title,

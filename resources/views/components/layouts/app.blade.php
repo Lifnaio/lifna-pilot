@@ -1,9 +1,13 @@
+@props(['title' => null, 'flush' => false, 'width' => 'max-w-5xl', 'settings' => null, 'admin' => null])
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $title ?? 'Dashboard' }} · Lifna Pilot</title>
+    <title>{{ $title ?? 'Dashboard' }} · Lifna Pilot{{ \App\Services\Demo\DemoMode::active() ? ' (demo)' : '' }}</title>
+    <x-lifna::theme-script />
+    {{-- Marks the page as scripted before it paints, so parts that open on a press (the tester picker) start closed. --}}
+    <script nonce="{{ Vite::cspNonce() }}">document.documentElement.setAttribute('data-js', '');</script>
     <x-favicon />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     {{-- Browsers that support it start loading a page while the pointer rests on its link, so the click
@@ -18,237 +22,176 @@
     @endverbatim
     </script>
 </head>
-<body class="min-h-screen bg-canvas font-sans text-slate-900 antialiased">
-    <div class="flex min-h-screen">
-        {{-- Mobile top bar --}}
-        <div class="fixed inset-x-0 top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 lg:hidden">
-            <a href="{{ route('dashboard') }}"><x-logo /></a>
-            <button type="button" data-sidebar-open class="rounded-lg p-2 text-slate-600 hover:bg-slate-100" aria-label="Open navigation" aria-controls="sidebar">
-                <iconify-icon icon="lucide:menu" class="text-xl"></iconify-icon>
-            </button>
-        </div>
-        <div data-sidebar-backdrop class="fixed inset-0 z-40 hidden bg-slate-900/40 lg:hidden"></div>
-
-        <aside id="sidebar" data-collapsed="false"
-            class="group/sidebar pilot-sidebar fixed inset-y-0 left-0 z-50 flex w-64 -translate-x-full flex-col overflow-hidden border-r border-slate-200 transition-[width,transform] duration-150 data-[open=true]:translate-x-0
-                lg:sticky lg:top-4 lg:my-4 lg:ml-3 lg:h-[calc(100vh-2rem)] lg:w-60 lg:translate-x-0 lg:rounded-xl lg:border lg:data-[collapsed=true]:w-16">
-            {{-- Brand and collapse --}}
-            <div class="flex items-center justify-between gap-1 px-3 pb-2 pt-3 group-data-[collapsed=true]/sidebar:flex-col group-data-[collapsed=true]/sidebar:px-2">
-                <a href="{{ route('dashboard') }}" class="flex min-w-0 items-center gap-2 rounded-lg">
-                    <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-purple-700 text-white">
-                        <iconify-icon icon="lucide:sparkles" class="text-base"></iconify-icon>
-                    </span>
-                    <span class="truncate text-lg font-bold tracking-tight text-slate-950 group-data-[collapsed=true]/sidebar:hidden">Pilot</span>
-                </a>
-                <button type="button" data-sidebar-collapse aria-controls="sidebar" aria-expanded="true" aria-label="Collapse sidebar"
-                    class="hidden h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white hover:text-slate-700 lg:flex">
-                    <iconify-icon icon="lucide:panel-left-close" class="text-xl group-data-[collapsed=true]/sidebar:hidden"></iconify-icon>
-                    <iconify-icon icon="lucide:panel-left-open" class="hidden text-xl group-data-[collapsed=true]/sidebar:inline-block"></iconify-icon>
-                </button>
-                <button type="button" data-sidebar-close aria-label="Close navigation" class="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-white lg:hidden">
-                    <iconify-icon icon="lucide:x" class="text-xl"></iconify-icon>
-                </button>
-            </div>
-
-            {{-- Organisation switcher --}}
-            @if ($currentOrganisation)
-                <div class="relative px-2" data-menu>
-                    <button type="button" data-menu-toggle aria-haspopup="menu" aria-expanded="false" title="{{ $currentOrganisation->name }}"
-                        class="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-2 py-2 text-left shadow-sm transition-colors hover:border-purple-200
-                            group-data-[collapsed=true]/sidebar:justify-center group-data-[collapsed=true]/sidebar:border-0 group-data-[collapsed=true]/sidebar:bg-transparent group-data-[collapsed=true]/sidebar:shadow-none">
-                        <span class="flex h-6 w-6 flex-shrink-0 items-center justify-center text-slate-500">
-                            <iconify-icon icon="{{ $currentOrganisation->personal ? 'lucide:user-round' : 'lucide:building-2' }}" class="text-base"></iconify-icon>
-                        </span>
-                        <span class="min-w-0 flex-1 truncate text-sm font-medium text-slate-800 group-data-[collapsed=true]/sidebar:hidden">{{ $currentOrganisation->name }}</span>
-                        <iconify-icon icon="lucide:chevrons-up-down" class="flex-shrink-0 text-slate-400 group-data-[collapsed=true]/sidebar:hidden"></iconify-icon>
-                    </button>
-                    <div data-menu-panel role="menu" class="absolute left-2 right-2 z-30 mt-2 hidden rounded-2xl border border-slate-200 bg-white p-1 shadow-xl shadow-slate-950/20 group-data-[collapsed=true]/sidebar:left-full group-data-[collapsed=true]/sidebar:right-auto group-data-[collapsed=true]/sidebar:top-0 group-data-[collapsed=true]/sidebar:ml-2 group-data-[collapsed=true]/sidebar:mt-0 group-data-[collapsed=true]/sidebar:w-56">
-                        @foreach ($organisations as $org)
-                            <form method="POST" action="{{ route('organisations.switch', $org) }}">
-                                @csrf
-                                <button type="submit" role="menuitem" @class([
-                                    'flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm transition-colors',
-                                    'bg-purple-50 font-semibold text-purple-800' => $org->is($currentOrganisation),
-                                    'text-slate-700 hover:bg-slate-50' => ! $org->is($currentOrganisation),
-                                ])>
-                                    <iconify-icon icon="{{ $org->personal ? 'lucide:user-round' : 'lucide:building-2' }}" class="flex-shrink-0 text-base text-slate-400"></iconify-icon>
-                                    <span class="min-w-0 flex-1 truncate">{{ $org->name }}</span>
-                                    @if ($org->is($currentOrganisation))
-                                        <iconify-icon icon="lucide:check" class="text-purple-700"></iconify-icon>
-                                    @endif
-                                </button>
-                            </form>
-                        @endforeach
-                        <div class="my-1 border-t border-slate-100"></div>
-                        <a href="{{ route('teams.create') }}" role="menuitem" class="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-50">
-                            <iconify-icon icon="lucide:plus" class="flex-shrink-0 text-base text-slate-400"></iconify-icon>
-                            <span>New team</span>
-                        </a>
-                    </div>
-                </div>
-            @endif
-
-            <nav class="flex-1 space-y-5 overflow-y-auto px-3 py-4 group-data-[collapsed=true]/sidebar:px-2" aria-label="Primary navigation">
-                <div class="space-y-1">
-                    <x-sidebar.link :href="route('dashboard')" icon="lucide:layout-dashboard" :active="request()->routeIs('dashboard')">Overview</x-sidebar.link>
-                    @if ($currentOrganisation && auth()->user()->can('createProject', $currentOrganisation))
-                        <x-sidebar.link :href="route('projects.create')" icon="lucide:square-pen" :active="request()->routeIs('projects.create')">New project</x-sidebar.link>
-                    @endif
-                </div>
-
-                <x-sidebar.section label="Projects">
-                    <x-slot:action>
-                        <a href="{{ route('projects.index') }}" class="text-xs font-medium text-slate-400 hover:text-purple-700">All</a>
-                    </x-slot:action>
-                    @forelse ($sidebarProjects as $sidebarProject)
-                        @php($isCurrent = $currentProject instanceof \App\Models\Project && $currentProject->is($sidebarProject))
-                        @php($needsYouCount = $sidebarNeedsYou[$sidebarProject->id] ?? 0)
-                        <x-sidebar.link :href="route('projects.show', $sidebarProject)" :icon="$isCurrent ? 'lucide:folder-open' : 'lucide:folder'" :active="$isCurrent && request()->routeIs('projects.show')">{{ $sidebarProject->name }}<x-slot:trailing>
-                            @if ($needsYouCount)
-                                <span class="ml-auto rounded-full bg-amber-100 px-1.5 text-xs font-semibold text-amber-800 group-data-[collapsed=true]/sidebar:hidden" data-needs-you-count title="{{ $needsYouCount === 1 ? '1 task needs you' : $needsYouCount.' tasks need you' }}">{{ $needsYouCount }}<span class="sr-only"> need you</span></span>
-                            @endif
-                        </x-slot:trailing></x-sidebar.link>
-                        @if ($isCurrent)
-                            <div class="space-y-0.5 pl-5 group-data-[collapsed=true]/sidebar:hidden">
-                                @forelse ($sidebarTasks as $item)
-                                    @php($startsGroup = $loop->first ? $item['mine'] : ($sidebarTasks[$loop->index - 1]['mine'] && ! $item['mine']))
-                                    @if ($startsGroup)
-                                        <p @class(['px-2 pb-1 text-[0.6875rem] font-medium text-slate-500', 'pt-1' => $loop->first, 'pt-3' => ! $loop->first])>{{ $item['mine'] ? 'Needs you' : 'Other tasks' }}</p>
-                                    @endif
-                                    <x-sidebar.task :item="$item" :project="$sidebarProject" />
-                                @empty
-                                    @if ($sidebarHeldTasks->isEmpty())
-                                        <p class="px-3 py-1 text-xs text-slate-400">No tasks yet</p>
-                                    @endif
-                                @endforelse
-                                @if ($sidebarMoreTasks)
-                                    <a href="{{ route('projects.show', $sidebarProject) }}" class="block rounded-lg px-2 py-1 text-xs text-slate-500 hover:bg-white/70 hover:text-purple-700">{{ $sidebarMoreTasks }} more</a>
-                                @endif
-                                @if ($sidebarHeldTasks->isNotEmpty())
-                                    {{-- Tickets someone else has in Jira, such as testers in UAT, fold away so a long UAT queue doesn't bury the tasks that need this person. --}}
-                                    <details class="group/held pt-2" data-held-tasks @if ($sidebarHeldTasks->contains(fn ($held) => request()->route('task') instanceof \App\Models\Task && request()->route('task')->is($held['task']))) open @endif>
-                                        <summary class="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:bg-white/70 [&::-webkit-details-marker]:hidden">
-                                            <iconify-icon icon="lucide:chevron-right" class="text-xs transition-transform group-open/held:rotate-90" aria-hidden="true"></iconify-icon>
-                                            <iconify-icon icon="lucide:flask-conical" class="text-cyan-700" aria-hidden="true"></iconify-icon>
-                                            <span class="min-w-0 leading-tight"><span class="block truncate">{{ $sidebarHeldTasks->every(fn ($held) => $held['task']->ticket_in_uat) ? 'In UAT' : 'With others' }}</span><span class="block truncate font-normal text-slate-400">No action needed</span></span>
-                                            <span class="ml-auto rounded-full bg-slate-200/70 px-1.5 text-[0.6875rem] font-semibold text-slate-600" data-held-count>{{ $sidebarHeldTasks->count() }}</span>
-                                        </summary>
-                                        <div class="mt-0.5 space-y-0.5">
-                                            @foreach ($sidebarHeldTasks as $item)
-                                                <x-sidebar.task :item="$item" :project="$sidebarProject" />
-                                            @endforeach
-                                        </div>
-                                    </details>
-                                @endif
-                                @can('createTask', $sidebarProject)
-                                    <a href="{{ route('projects.tasks.create', $sidebarProject) }}" class="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-slate-500 hover:bg-white/70 hover:text-purple-700">
-                                        <iconify-icon icon="lucide:plus"></iconify-icon> New task
-                                    </a>
-                                @endcan
-                            </div>
-                        @endif
-                    @empty
-                        <p class="px-3 text-xs text-slate-400 group-data-[collapsed=true]/sidebar:hidden">No projects yet</p>
-                    @endforelse
-                </x-sidebar.section>
-
-                @if ($currentOrganisation)
-                    <x-sidebar.section :label="$currentOrganisation->personal ? 'Workspace' : 'Team'">
-                        <x-sidebar.link :href="route('members.index')" icon="lucide:users" :active="request()->routeIs('members.*')">Members</x-sidebar.link>
-                        @can('viewReports', $currentOrganisation)
-                            <x-sidebar.link :href="route('reports.spend')" icon="lucide:chart-column" :active="request()->routeIs('reports.spend*')">Usage and spend</x-sidebar.link>
-                        @endcan
-                        <x-sidebar.link :href="route('settings.workflows')" icon="lucide:workflow" :active="request()->routeIs('settings.workflows*')">Workflows</x-sidebar.link>
-                        <x-sidebar.link :href="route('settings.jira')" icon="lucide:ticket" :active="request()->routeIs('settings.jira*')">Jira</x-sidebar.link>
-                        @can('manageIntegrations', $currentOrganisation)
-                            <x-sidebar.link :href="route('settings.ai')" icon="lucide:bot" :active="request()->routeIs('settings.ai*')">AI providers</x-sidebar.link>
-                            <x-sidebar.link :href="route('settings.hosting')" icon="lucide:server" :active="request()->routeIs('settings.hosting*')">Hosting</x-sidebar.link>
-                            <x-sidebar.link :href="route('settings.logs')" icon="lucide:scroll-text" :active="request()->routeIs('settings.logs*')">Logs</x-sidebar.link>
-                        @endcan
-                        @if (config('pilot.billing.enabled'))
-                            @can('manageBilling', $currentOrganisation)
-                                <x-sidebar.link :href="route('settings.billing')" icon="lucide:credit-card" :active="request()->routeIs('settings.billing*')">Billing</x-sidebar.link>
-                            @endcan
-                        @endif
-                    </x-sidebar.section>
-                @endif
-
-                @if (auth()->user()->isSuperAdmin())
-                    <x-sidebar.section label="Platform">
-                        <x-sidebar.link :href="route('admin.overview')" icon="lucide:shield-check" :active="request()->routeIs('admin.*')">Super admin</x-sidebar.link>
-                    </x-sidebar.section>
-                @endif
-
-                <div class="space-y-1">
-                    <x-sidebar.link :href="route('help.index')" icon="lucide:life-buoy" :active="request()->routeIs('help.*', 'support.*')">Help and support</x-sidebar.link>
-                </div>
-            </nav>
-
-            {{-- Account --}}
-            <div class="relative border-t border-slate-200/80 p-3 group-data-[collapsed=true]/sidebar:px-2" data-menu>
-                <div class="flex items-center gap-3 rounded-xl px-2 py-2 group-data-[collapsed=true]/sidebar:justify-center group-data-[collapsed=true]/sidebar:px-0">
-                    <button type="button" data-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Account options"
-                        class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-purple-100 text-sm font-semibold text-purple-700 ring-1 ring-purple-200">
-                        <x-avatar :user="auth()->user()" class="h-full w-full rounded-xl" />
-                    </button>
-                    <div class="min-w-0 flex-1 group-data-[collapsed=true]/sidebar:hidden">
-                        <p class="truncate text-sm font-semibold text-slate-900">{{ auth()->user()->name }}</p>
-                        <p class="truncate text-xs text-slate-500">{{ auth()->user()->email }}</p>
-                    </div>
-                    <button type="button" data-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Account options"
-                        class="rounded-md p-1 text-slate-700 transition-colors hover:bg-purple-100 hover:text-purple-700 group-data-[collapsed=true]/sidebar:hidden">
-                        <iconify-icon icon="lucide:ellipsis" class="text-xl"></iconify-icon>
-                    </button>
-                </div>
-                <div data-menu-panel role="menu" class="absolute bottom-[calc(100%+0.5rem)] right-3 z-40 hidden w-44 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/15 group-data-[collapsed=true]/sidebar:left-2 group-data-[collapsed=true]/sidebar:right-auto">
-                    <a href="{{ route('settings.account') }}" role="menuitem" class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-50">
-                        <iconify-icon icon="lucide:settings"></iconify-icon> Your account
+<body class="min-h-dvh bg-canvas font-sans text-fg antialiased">
+    @php
+        $me = auth()->user();
+        $routeTask = request()->route('task');
+        $currentTask = $routeTask instanceof \App\Models\Task ? $routeTask : null;
+        $canStartTask = $currentOrganisation && $currentOrganisation->roleOf($me)?->canCreateTasks();
+        $needsYouItems = $sidebar['waiting'];
+    @endphp
+    <x-lifna::app-shell @class(['pilot-workspace' => $flush])>
+        <x-slot:header>
+            <x-lifna::app-header label="Lifna Pilot">
+                <x-slot:start>
+                    <x-lifna::nav-toggle for="sidebar" label="Open menu" />
+                    <a href="{{ route('dashboard') }}" class="flex items-center rounded-control px-1" aria-label="Lifna Pilot, overview">
+                        <x-lifna-brand::logo product="pilot" />
                     </a>
-                    <form method="POST" action="{{ route('logout') }}">
-                        @csrf
-                        <button type="submit" role="menuitem" class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-red-600 hover:bg-red-50">
-                            <iconify-icon icon="lucide:log-out"></iconify-icon> Sign out
-                        </button>
-                    </form>
-                </div>
-                <p class="mt-1 px-2 text-[11px] font-medium text-slate-400 group-data-[collapsed=true]/sidebar:hidden">
-                    @if (filled(config('app.version')))
-                        Pilot {{ config('app.version') }} <span aria-hidden="true">·</span>
+                    @if (\App\Services\Demo\DemoMode::active())
+                        {{-- On every page of a demonstration environment, so nobody mistakes simulated work for real work. --}}
+                        <a href="{{ route('demo.guide') }}" class="rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" title="Demonstration environment: Git hosts, Jira, Claude, previews and email are simulated. Open the guide." data-demo-label>
+                            <x-lifna::badge tone="warning" icon="lucide:flask-conical"><span class="max-[22em]:sr-only">Demo<span class="max-sm:sr-only">: simulated services</span></span></x-lifna::badge>
+                        </a>
                     @endif
-                    <a href="{{ route('privacy') }}" class="hover:text-purple-700">Privacy</a>
-                </p>
-            </div>
-        </aside>
-        {{-- Runs before first paint so a collapsed sidebar doesn't flash open on every page load. --}}
-        <script nonce="{{ Vite::cspNonce() }}">
-            document.getElementById('sidebar').dataset.collapsed = localStorage.getItem('pilot-sidebar-collapsed') === 'true' ? 'true' : 'false';
-        </script>
+                </x-slot:start>
+                <x-slot:end>
+                    {{-- Search or jump to: tasks, places and teams in one list, as designed. ⌘K or Ctrl+K opens it anywhere. --}}
+                    <x-lifna::command-trigger for="pilot-command" class="!w-56 max-xl:hidden" />
+                    <x-lifna::command-trigger for="pilot-command" variant="icon" class="xl:hidden" />
+                    @include('components.layouts.partials.needs-you')
+                </x-slot:end>
+            </x-lifna::app-header>
+        </x-slot:header>
 
-        <main class="min-w-0 flex-1 px-4 pb-8 pt-20 sm:px-8 lg:pt-8">
-            <div class="mx-auto max-w-5xl">
-                @if (session('status'))
-                    <x-lifna::alert tone="success" class="mb-6">{{ session('status') }}</x-lifna::alert>
-                @endif
-                @if (auth()->user() && ! auth()->user()->hasVerifiedEmail())
-                    <x-lifna::alert tone="info" icon="lucide:mail" title="Confirm your email" class="mb-6" data-verify-email>
-                        Open the link we sent to {{ auth()->user()->email }}. Until then you can look around, but not connect GitHub, Jira, GitLab, an AI key, hosting or logs.
-                        <x-slot:actions>
-                            <form method="POST" action="{{ route('verification.send') }}">
-                                @csrf
-                                <x-lifna::button size="sm" variant="secondary">Send the link again</x-lifna::button>
-                            </form>
-                        </x-slot:actions>
-                    </x-lifna::alert>
-                @endif
-                @if (session('error') && session('plan_limit'))
-                    <x-plan-limit :message="session('error')" :organisation="$currentOrganisation" class="mb-6" />
-                @elseif (session('error'))
-                    <x-lifna::alert tone="danger" class="mb-6">{{ session('error') }}</x-lifna::alert>
-                @endif
+        <x-slot:sidebar>
+            @if ($admin)
+                @include('components.layouts.partials.admin-sidebar', ['current' => $admin])
+            @elseif ($settings)
+                {{-- Settings takes the sidebar's place rather than sitting beside it, as in Cloud: one contextual navigation at a time. --}}
+                @include('components.layouts.partials.settings-sidebar', ['current' => $settings])
+            @elseif (! $currentOrganisation)
+                {{-- Without a team there are no tasks, repositories or workflows, so only the places that work are listed. --}}
+                <x-lifna::app-sidebar id="sidebar" label="Pilot" width="lg" data-no-team-sidebar>
+                    <nav aria-label="Workspace" class="space-y-px">
+                        <x-lifna::nav-item :href="route('dashboard')" icon="lucide:layout-dashboard" :active="request()->routeIs('dashboard')">Overview</x-lifna::nav-item>
+                        @if ($me->isSuperAdmin())
+                            <x-lifna::nav-item :href="route('admin.overview')" icon="lucide:shield-check">Super admin</x-lifna::nav-item>
+                        @endif
+                        <x-lifna::nav-item :href="route('teams.create')" icon="lucide:plus" :active="request()->routeIs('teams.create')">New team</x-lifna::nav-item>
+                        <x-lifna::nav-item :href="route('settings.index')" icon="lucide:settings">Settings</x-lifna::nav-item>
+                    </nav>
+                    <x-slot:footer class="!block !p-0">
+                        @include('components.layouts.partials.account')
+                    </x-slot:footer>
+                </x-lifna::app-sidebar>
+            @else
+            <x-lifna::app-sidebar id="sidebar" label="Tasks" width="lg" collapsible persist="pilot-sidebar">
+                <x-slot:header>
+                    {{-- Landmarks, so screen reader users can jump to the task tools, the workspace links and the account controls. --}}
+                    <section aria-label="Task list tools" class="contents">
+                    <div class="flex items-center gap-2" data-sidebar-tools>
+                        @if ($canStartTask)
+                            <x-lifna::button :href="route('tasks.create')" icon="lucide:plus" size="sm" class="min-w-0 flex-1" data-new-task><span data-sidebar-label>New task</span></x-lifna::button>
+                        @else
+                            <p class="min-w-0 flex-1 truncate px-1 text-sm font-semibold text-fg" data-sidebar-label>Tasks</p>
+                        @endif
+                        <x-lifna::nav-toggle for="sidebar" action="collapse" />
+                    </div>
+                    <form method="GET" action="{{ route('tasks.index') }}" role="search" aria-label="Search tasks" data-sidebar-hide class="space-y-2">
+                        <x-lifna::search-input name="q" label="Search tasks" />
+                    </form>
+                    {{-- The list and the repository filter share one row; a chosen repository adds a line that says so and clears it. --}}
+                    <div class="flex items-center gap-2" data-sidebar-hide data-sidebar-filters>
+                        <form method="GET" action="{{ url()->current() }}" class="min-w-0 flex-1" data-task-scope>
+                            <label for="task-scope" class="sr-only">Show</label>
+                            <x-lifna::select id="task-scope" name="scope" data-submit-on-change>
+                                @foreach (\App\Services\Tasks\TaskWorkspace::SCOPES as $key => $label)
+                                    <option value="{{ $key }}" @selected($taskScope === $key)>{{ $label }}</option>
+                                @endforeach
+                            </x-lifna::select>
+                            <noscript><x-lifna::button size="sm" variant="secondary" class="mt-2 w-full">Show</x-lifna::button></noscript>
+                        </form>
+                        @if ($sidebarRepositories->count() > 1)
+                            @php($repoUrl = fn ($id) => url()->current().'?'.http_build_query(['scope' => $taskScope, 'repo' => $id]))
+                            <x-lifna::dropdown id="task-repository" icon="lucide:folder-git-2" size="md" align="right" width="lg" class="max-sm:[&_[data-lifna-menu-button]]:h-10 max-sm:[&_[data-lifna-menu-button]]:w-10"
+                                :ariaLabel="'Repository: '.($sidebarRepository?->full_name ?? 'every repository')" data-task-repository>
+                                <x-lifna::dropdown-item :href="$repoUrl('')" :checked="! $sidebarRepository">Every repository</x-lifna::dropdown-item>
+                                <x-lifna::dropdown-separator />
+                                @foreach ($sidebarRepositories as $option)
+                                    <x-lifna::dropdown-item :href="$repoUrl($option->id)" :checked="(bool) $sidebarRepository?->is($option)" class="font-mono text-xs">{{ $option->full_name }}</x-lifna::dropdown-item>
+                                @endforeach
+                            </x-lifna::dropdown>
+                        @endif
+                    </div>
+                    @if ($sidebarRepository)
+                        <p class="-mt-1 flex items-center gap-1.5 px-1 text-xs text-fg-muted" data-sidebar-hide data-repository-filtered>
+                            <span class="min-w-0 flex-1 truncate">Only <span class="font-mono text-fg">{{ $sidebarRepository->full_name }}</span></span>
+                            <a href="{{ $repoUrl('') }}" class="flex-shrink-0 rounded-control px-1.5 py-0.5 font-medium hover:bg-subtle hover:text-fg">Clear<span class="sr-only"> repository filter</span></a>
+                        </p>
+                    @endif
+                    </section>
+                </x-slot:header>
+
+                {{-- The rail can't show task names, so it gives one way back to the list, marked when something needs this person. --}}
+                <div data-sidebar-rail-only>
+                    <x-lifna::nav-item :href="route('tasks.index', ['scope' => $taskScope])" icon="lucide:inbox" :data-rail-alert="$sidebar['needsYou'] ? 'true' : null" data-rail-tasks>
+                        {{ \App\Services\Tasks\TaskWorkspace::SCOPES[$taskScope] ?? 'My tasks' }}@if ($sidebar['needsYou']): {{ $sidebar['needsYou'] }} {{ $sidebar['needsYou'] === 1 ? 'needs' : 'need' }} you @endif
+                    </x-lifna::nav-item>
+                </div>
+                <div data-sidebar-tasks data-sidebar-hide>
+                    @forelse ($sidebar['groups'] as $group)
+                        <x-lifna::task-group :title="$group['title']" :count="$group['items']->count()" :open="true"
+                            data-task-group="{{ $group['key'] }}">
+                            @foreach ($group['items'] as $item)
+                                <x-sidebar.task :item="$item" :current="$currentTask" />
+                            @endforeach
+                        </x-lifna::task-group>
+                    @empty
+                        <p class="px-2.5 py-3 text-sm text-fg-muted" data-sidebar-label data-sidebar-empty>
+                            @if ($sidebarRepository)
+                                Nothing in this list on {{ $sidebarRepository->full_name }}.
+                            @else
+                            @switch ($taskScope)
+                                @case ('feedback') Nothing is waiting on you. @break
+                                @case ('completed') No completed tasks yet. @break
+                                @case ('all') No open tasks. @break
+                                @default You have no open tasks.
+                            @endswitch
+                            @endif
+                        </p>
+                    @endforelse
+                    @if ($sidebar['more'])
+                        <a href="{{ route('tasks.index', array_filter(['scope' => $taskScope, 'repository' => $sidebarRepository?->id])) }}" data-sidebar-hide class="mt-1 block rounded-control px-2.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-subtle hover:text-fg">{{ $sidebar['more'] }} more</a>
+                    @endif
+                </div>
+
+                <x-slot:footer class="!block !p-0">
+                    <nav aria-label="Workspace" class="space-y-px px-3 py-2" data-sidebar-secondary>
+                        <x-lifna::nav-item :href="route('tasks.index', ['scope' => 'all'])" icon="lucide:list-checks" :active="request()->routeIs('tasks.index')">All tasks</x-lifna::nav-item>
+                        <x-lifna::nav-item :href="route('settings.workflows')" icon="lucide:workflow" :active="request()->routeIs('settings.workflows*')">Workflows</x-lifna::nav-item>
+                        <x-lifna::nav-item :href="route('repositories.index')" icon="lucide:folder-git-2" :active="request()->routeIs('repositories.*', 'projects.*') && ! $currentTask && ! request()->routeIs('projects.tasks.*')">Repositories</x-lifna::nav-item>
+                        <x-lifna::nav-item :href="route('settings.index')" icon="lucide:settings" :active="request()->routeIs('members.*', 'settings.*', 'reports.*') && ! request()->routeIs('settings.workflows*')">Settings</x-lifna::nav-item>
+                        @if ($me->isSuperAdmin())
+                            <x-lifna::nav-item :href="route('admin.overview')" icon="lucide:shield-check" :active="request()->routeIs('admin.*')">Super admin</x-lifna::nav-item>
+                        @endif
+                    </nav>
+                    @include('components.layouts.partials.account')
+                </x-slot:footer>
+            </x-lifna::app-sidebar>
+            @endif
+        </x-slot:sidebar>
+
+        @isset($aside)
+            <x-slot:aside>{{ $aside }}</x-slot:aside>
+        @endisset
+
+        @if ($flush)
+            {{-- A workspace page fills the viewport and scrolls inside itself, so its composer and actions stay in reach. --}}
+            <div class="pilot-workspace-main flex min-h-0 flex-col">
+                @include('components.layouts.partials.notices', ['class' => 'mx-4 mt-3 sm:mx-6'])
                 {{ $slot }}
             </div>
-        </main>
-    </div>
+        @else
+            <div class="px-4 pb-10 pt-6 sm:px-6 lg:px-8">
+                <div @class(['mx-auto', $width])>
+                    @include('components.layouts.partials.notices', ['class' => 'mb-6'])
+                    {{ $slot }}
+                </div>
+            </div>
+        @endif
+    </x-lifna::app-shell>
+    @include('components.layouts.partials.command')
     <x-form-errors />
 </body>
 </html>

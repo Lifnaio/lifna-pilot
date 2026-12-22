@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\RepositoryAccessScope;
 use Database\Factories\ProjectRepositoryFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -10,11 +11,16 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['project_id', 'provider', 'github_installation_id', 'github_repository_id', 'gitlab_connection_id', 'gitlab_host', 'gitlab_project_id', 'full_name', 'default_branch', 'branch_pattern', 'base_branch', 'open_as_draft', 'pr_title_format', 'close_issue_on_merge', 'show_issues', 'issue_labels', 'workflow_id', 'private', 'health_report', 'scanned_at', 'jira_labels', 'jira_default', 'hosting_provider', 'hosting_site_id', 'hosting_site_name', 'watch_site', 'watch_log_level', 'watch_sensitivity', 'watch_checked_at', 'watch_error', 'log_provider', 'log_scope', 'log_errors'])]
+#[Fillable(['project_id', 'provider', 'github_installation_id', 'github_repository_id', 'gitlab_connection_id', 'gitlab_host', 'gitlab_project_id', 'full_name', 'default_branch', 'branch_pattern', 'base_branch', 'open_as_draft', 'pr_title_format', 'close_issue_on_merge', 'show_issues', 'issue_labels', 'workflow_id', 'private', 'health_report', 'scanned_at', 'jira_labels', 'jira_default', 'hosting_provider', 'hosting_site_id', 'hosting_site_name', 'watch_site', 'watch_log_level', 'watch_sensitivity', 'watch_checked_at', 'watch_error', 'log_provider', 'log_scope', 'log_errors', 'security_scanned_at', 'security_scan_error'])]
 class ProjectRepository extends Model
 {
     /** @use HasFactory<ProjectRepositoryFactory> */
     use HasFactory;
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new RepositoryAccessScope);
+    }
 
     public const PROVIDER_GITHUB = 'github';
 
@@ -36,6 +42,7 @@ class ProjectRepository extends Model
             'jira_default' => 'boolean',
             'watch_site' => 'boolean',
             'watch_checked_at' => 'datetime',
+            'security_scanned_at' => 'datetime',
         ];
     }
 
@@ -60,6 +67,18 @@ class ProjectRepository extends Model
     public function isGitLab(): bool
     {
         return $this->provider === self::PROVIDER_GITLAB;
+    }
+
+    /** The GitHub or GitLab organisation, user or group the repository lives under: "acme" in "acme/shop". */
+    public function owner(): string
+    {
+        return str_contains($this->full_name, '/') ? substr($this->full_name, 0, (int) strrpos($this->full_name, '/')) : $this->full_name;
+    }
+
+    /** The repository's own name without its owner: "shop" in "acme/shop". */
+    public function shortName(): string
+    {
+        return str_contains($this->full_name, '/') ? substr($this->full_name, (int) strrpos($this->full_name, '/') + 1) : $this->full_name;
     }
 
     public function providerName(): string
@@ -89,6 +108,12 @@ class ProjectRepository extends Model
     public function siteFindings(): HasMany
     {
         return $this->hasMany(SiteFinding::class);
+    }
+
+    /** @return HasMany<RepositoryVulnerability, $this> */
+    public function vulnerabilities(): HasMany
+    {
+        return $this->hasMany(RepositoryVulnerability::class);
     }
 
     /** @return BelongsTo<Project, $this> */

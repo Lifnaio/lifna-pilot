@@ -41,7 +41,7 @@ test('guests are sent to sign in for help and support', function (string $url) {
 test('the help page lists every guide and links to contact support', function () {
     [$user] = supportMember();
 
-    $response = $this->actingAs($user)->get('/help')->assertOk()->assertSee('Help and support');
+    $response = $this->actingAs($user)->get('/help')->assertOk()->assertSee('Start here')->assertSee('Search the guides');
 
     foreach (app(HelpGuides::class)->all() as $slug => $guide) {
         $response->assertSee($guide['title'])->assertSee(route('help.show', $slug), false);
@@ -56,6 +56,31 @@ test('every guide opens', function (string $slug) {
         ->assertOk()
         ->assertSee('data-help-guide="'.$slug.'"', false)
         ->assertSee(app(HelpGuides::class)->find($slug)['title']);
+})->with(fn () => array_keys(app(HelpGuides::class)->all()));
+
+test('searching the guides looks in their text and says when nothing matches', function () {
+    [$user] = supportMember();
+
+    $this->actingAs($user)->get('/help?q=composer.lock')->assertOk()->assertSee('1 guide mentions')
+        ->assertSee(route('help.show', 'pull-requests'), false)->assertDontSee(route('help.show', 'jira'), false);
+    $this->actingAs($user)->get('/help?q='.urlencode('<b>zebra'))->assertOk()->assertSee('No guide mentions')
+        ->assertSee('&lt;b&gt;zebra', false)->assertDontSee('<b>zebra', false);
+});
+
+test('a guide lists its sections and the guides either side', function () {
+    [$user] = supportMember();
+
+    $this->actingAs($user)->get(route('help.show', 'testing'))->assertOk()
+        ->assertSee('href="#section-record-a-pass-or-a-fail"', false)->assertSee('id="section-record-a-pass-or-a-fail"', false)
+        ->assertSeeInOrder(['Previous', 'Pull requests and follow-ups', 'Next', 'Preview sites']);
+    $this->actingAs($user)->get(route('help.show', 'getting-started'))->assertDontSee('>Previous<', false)->assertSee('Next');
+});
+
+test('the guides never send people to places the app no longer has', function (string $slug) {
+    [$user] = supportMember();
+
+    $this->actingAs($user)->get(route('help.show', $slug))->assertDontSee('Repository groups')
+        ->assertDontSee('coming soon')->assertDontSee('Team →', false)->assertDontSee('Hosting</strong> in the sidebar', false);
 })->with(fn () => array_keys(app(HelpGuides::class)->all()));
 
 test('guides show live settings such as roles and the pickup label', function () {

@@ -3,8 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreTaskRequest;
+use App\Models\AiCredential;
 use App\Models\Project;
 use App\Models\Task;
+use App\Models\TaskMessage;
+use App\Models\TaskPlan;
+use App\Models\TaskRepository;
+use App\Models\TaskTestRun;
+use App\Models\TicketSuggestion;
 use App\Models\User;
 use App\Services\Billing\Billing;
 use App\Services\Hosting\PreviewFinder;
@@ -12,14 +18,24 @@ use App\Services\Jira\JiraFollowThrough;
 use App\Services\Jira\JiraTicketStatus;
 use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\OvernightPlanner;
+use App\Services\Tasks\PlanReviewers;
+use App\Services\Tasks\PlanService;
 use App\Services\Tasks\PullRequestSync;
+use App\Services\Tasks\TaskActivity;
+use App\Services\Tasks\TaskAttention;
 use App\Services\Tasks\TaskCollaborators;
+use App\Services\Tasks\TaskLifecycle;
 use App\Services\Tasks\TaskLiveSite;
 use App\Services\Tasks\TaskProgress;
+use App\Services\Tasks\TaskRepositories;
 use App\Services\Tasks\TaskService;
+use App\Services\Tasks\TaskTesting;
+use App\Services\Tasks\TestingPlace;
 use App\Services\Tasks\TicketCreator;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\View\View;
 
 class TaskController extends Controller
@@ -36,27 +52,18 @@ class TaskController extends Controller
         private readonly JiraFollowThrough $jira,
         private readonly TaskLiveSite $liveSite,
         private readonly JiraTicketStatus $tickets,
+        private readonly TaskAttention $attention,
+        private readonly TaskLifecycle $lifecycle,
         private readonly TicketCreator $ticketCreator,
     ) {}
 
-    public function create(Request $request, Project $project): View|RedirectResponse
+    /** The old per-project form; New task now starts from repositories (tasks.create). */
+    public function create(Request $request, Project $project): RedirectResponse
     {
         $this->authorize('view', $project);
         $this->authorize('createTask', $project);
 
-        $repositories = $project->repositories()->orderBy('full_name')->get();
-
-        // Most work arrives as a ticket, so New task starts there once a repository brings GitHub issues (and Jira, if linked).
-        if ($repositories->isNotEmpty() && ! $request->boolean('write')) {
-            return redirect()->route('projects.tickets', $project);
-        }
-
-        return view('tasks.create', [
-            'project' => $project,
-            'repositories' => $repositories,
-            'hasKey' => $project->organisation->aiCredentials()->exists(),
-            'planLimit' => $this->billing->taskBlockReason($project->organisation),
-        ]);
+        return redirect()->route('tasks.create');
     }
 
     public function store(StoreTaskRequest $request, Project $project): RedirectResponse
@@ -79,19 +86,25 @@ class TaskController extends Controller
         $this->authorize('view', $project);
 
         // Only on the full page: the chat partial is polled and shouldn't call the hosting platform.
-        $canShare = $this->collaborators->canShare($task, $request->user());
+        $data = $this->viewData($request, $project, $task);
+        $canShare = $data['canShare'];
 
         return view('tasks.show', [
-            ...$this->viewData($request, $project, $task),
+            ...$data,
             'preview' => $this->previews->for($task),
             'jiraUpdate' => $this->jira->lastUpdate($task),
             'canMoveToUat' => $this->jira->canMoveToUat($task),
             'collaborators' => $this->collaborators->current($task),
-            'canShare' => $canShare,
             'canArchive' => $request->user()->can('archive', $task),
             'ticketDestinations' => $request->user()->can('createTask', $project) ? $this->ticketCreator->destinations($task, $request->user()) : ['options' => [], 'link_jira' => false],
-            'shareCandidates' => $canShare ? $this->collaborators->candidates($task) : collect(),
+            'shareCandidates' => $candidates = $canShare ? $this->collaborators->candidates($task) : collect(),
+            'restrictedCandidates' => $candidates->reject(fn ($person) => $this->collaborators->canOpen($task, $person))->pluck('id'),
             'mentionPeople' => $this->mentionPeople($request, $task, $canShare),
+            // Changing the model changes what the task costs, so it stays with people who can start tasks.
+            'canChooseModel' => $data['canStartTasks'] && count(config('pilot.ai.chat_models')) > 1,
+            'chatModels' => config('pilot.ai.chat_models'),
+            // What Auto means today: the team's own choice in AI settings, named in the model menu.
+            'teamModel' => config('pilot.ai.chat_models')[$project->organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->first()?->chatModel() ?? array_key_first(config('pilot.ai.chat_models'))] ?? null,
         ]);
     }
 
@@ -119,6 +132,58 @@ class TaskController extends Controller
             ->all();
     }
 
+    /**
+     * Where the work stands in each repository of the task. The main repository's branch, pull request
+     * and checks live on the task; the others carry their own.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function repositoryRows(Task $task): Collection
+    {
+        $legs = $task->legs();
+
+        if ($legs->count() === 1) {
+            return $task->repositories->map(fn ($repository) => [
+                'repository' => $repository,
+                'primary' => true,
+                'branch' => $task->branch,
+                'number' => $task->pull_request_number,
+                'url' => $task->pull_request_url,
+                'checks' => $task->hasOpenPullRequest() ? $task->checks_state : null,
+                'failing' => $task->checks_failing,
+                'merged' => $task->status === Task::STATUS_MERGED,
+                'closed' => $task->status === Task::STATUS_PR_CLOSED,
+                'unchanged' => false,
+                'order' => null,
+            ])->values();
+        }
+
+        // Merging stays with people, so the order is advice: each repository names the one to merge before it.
+        $waiting = $legs->filter(fn (Task $leg) => $leg->leg->status === null || $leg->leg->status === Task::STATUS_PR_OPEN)->values();
+
+        return $legs->map(function (Task $leg) use ($waiting) {
+            $place = $waiting->search(fn (Task $other) => $other->leg->id === $leg->leg->id);
+
+            return [
+                'repository' => $leg->repository,
+                'primary' => $leg->leg->primary,
+                'branch' => $leg->branch,
+                'number' => $leg->pull_request_number,
+                'url' => $leg->pull_request_url,
+                'checks' => $leg->hasOpenPullRequest() ? $leg->checks_state : null,
+                'failing' => $leg->checks_failing,
+                'merged' => $leg->leg->status === Task::STATUS_MERGED,
+                'closed' => $leg->leg->status === Task::STATUS_PR_CLOSED,
+                'unchanged' => $leg->leg->status === TaskRepository::STATUS_UNCHANGED,
+                'order' => match (true) {
+                    $place === false || $waiting->count() < 2 => null,
+                    $place === 0 => 'Merge first',
+                    default => 'Merge after '.$waiting[$place - 1]->repository->full_name,
+                },
+            ];
+        })->values();
+    }
+
     /** @return array<string, mixed> */
     private function viewData(Request $request, Project $project, Task $task): array
     {
@@ -129,14 +194,38 @@ class TaskController extends Controller
         $task->refresh();
         $this->overnight->pollTask($task);
 
-        $messages = $task->messages()->with('user:id,name,github_user_id', 'images', 'helperRuns')->get();
+        $messages = $task->messages()->with('user:id,name,github_user_id', 'images', 'files', 'helperRuns')->get();
         $notes = $task->notes()->with('author:id,name,github_user_id')->get();
+
+        $task->load('creator:id,name,github_user_id', 'repository', 'repositories', 'latestMessage', 'workflowVersion.workflow:id,name', 'planReviewer:id,name', 'tester:id,name');
+        $task->setRelation('project', $project);
 
         return [
             'project' => $project,
-            'task' => $task->load('creator:id,name,github_user_id', 'repository'),
+            'task' => $task,
+            'attention' => $this->attention->forUser($request->user(), collect([$task]))->first(),
+            // Pilot stops fixing failed checks on its own at the workflow's limit and says so on the plan it is holding (A45).
+            'checkFixPause' => $task->status === Task::STATUS_PLAN_READY && $task->hasFailingChecks() ? app(PlanService::class)->checkFixPause($task) : null,
+            'ticketSuggestions' => $task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)->oldest('id')->get()->each->setRelation('task', $task),
+            'canAnswerSuggestions' => $request->user()->can('createTask', $project),
+            'planApprovalsNeeded' => app(WorkflowService::class)->settingsFor($task)->planApprovals,
+            'lifecycle' => $this->lifecycle->stages($task),
+            'lifecycleState' => $this->lifecycle->stateOf($task),
+            // A task from before workflows were pinned follows its repository's current workflow, so name that one.
+            'workflowName' => $task->workflowVersion?->workflow?->name
+                ?? ($task->repository ? app(WorkflowService::class)->currentVersionFor($task->repository)->workflow?->name : null),
+            'repositories' => $task->repositories,
+            'repositoryRows' => $this->repositoryRows($task),
+            'canAddRepository' => $canAdd = $request->user()->can('createTask', $project) && ! $task->isWaitingForPickup()
+                && ! in_array($task->status, [Task::STATUS_IMPLEMENTING, ...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE], true)
+                && $task->repositories->count() < TaskRepositories::LIMIT && $task->project_repository_id !== null,
+            // People can set which repository merges first until the first pull request says so.
+            'canOrderRepositories' => $canAdd && $task->pull_request_number === null && $task->open_pull_requests === 0,
+            'repositoryCandidates' => $canAdd ? app(TaskRepositories::class)->candidates($task) : collect(),
+            'canShare' => $this->collaborators->canShare($task, $request->user()),
             'messages' => $messages,
             'notes' => $notes,
+            'activity' => app(TaskActivity::class)->for($task, $request->user()),
             'noteNames' => User::whereIn('id', $notes->pluck('mentioned_user_ids')->flatten()->unique())->pluck('name', 'id')->all(),
             'pending' => $messages->contains(fn ($m) => $m->isPending()),
             'openQuestions' => $messages->last()?->hasOpenQuestions($messages) ? $messages->last() : null,
@@ -146,9 +235,17 @@ class TaskController extends Controller
             // Deploy logs and refreshing ticket files stay with people who can start tasks, not reviewers added to one.
             'canStartTasks' => ! $task->isWaitingForPickup() && $request->user()->can('createTask', $project),
             'canApprove' => ! $task->isWaitingForPickup() && $request->user()->can('approvePlan', $project),
+            // Stop is offered only while Pilot is writing a change, the one long run it can still give up before pushing.
+            'canStop' => $task->status === Task::STATUS_IMPLEMENTING && $request->user()->can('chat', $task)
+                && $task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->where('status', TaskMessage::STATUS_PENDING)->exists(),
             'canFixAndPush' => ! $task->isWaitingForPickup() && $request->user()->can('chat', $task) && $this->tasks->canFixAndPush($task, $request->user()),
             'plans' => $task->plans()->with('decider:id,name')->get()->keyBy('task_message_id'),
             'latestPlanId' => $task->latestPlan()?->id,
+            // Only shown while a plan waits for approval and nobody has been asked yet.
+            'reviewCandidates' => $task->status === Task::STATUS_PLAN_READY && $task->plan_reviewer_id === null && ! $task->isWaitingForPickup() && $request->user()->can('approvePlan', $project)
+                ? app(PlanReviewers::class)->candidates($task, $request->user()) : collect(),
+            // Testing inside Pilot: offered when the workflow's testing step is due, and the open test for the tester.
+            ...$this->testingData($task, $request->user()),
             'conflictMessageId' => $this->conflicts->openNotice($task, $messages),
             'jiraComments' => $task->jiraComments()->with('poster:id,name')->get()->keyBy('task_message_id'),
             'steps' => $this->progress->steps($task, $request->user()),
@@ -161,6 +258,25 @@ class TaskController extends Controller
             'liveSiteShortLabel' => $this->liveSite->shortLabel($task),
             'logsNotSetUp' => $this->liveSite->logsNotSetUp($task),
             'canSetUpLogs' => $request->user()->can('manageIntegrations', $project->organisation),
+        ];
+    }
+
+    /** @return array{testingReady: ?string, testCandidates: Collection, openTest: ?TaskTestRun, testingPlace: ?array<string, mixed>, testSteps: ?string} */
+    private function testingData(Task $task, User $user): array
+    {
+        $testing = app(TaskTesting::class);
+        $ready = $user->can('chat', $task) ? $testing->readiness($task) : null;
+        $open = $task->tester_id === $user->id ? $task->testRuns()->where('status', TaskTestRun::STATUS_REQUESTED)->with('requester:id,name')->first() : null;
+        $plan = $task->plans()->where('status', TaskPlan::STATUS_APPROVED)->reorder('version', 'desc')->first();
+
+        return [
+            'testingReady' => $ready,
+            'testCandidates' => $ready ? $testing->candidates($task) : collect(),
+            'openTest' => $open,
+            // The hosting platform is asked at most once a minute, and only while someone has something to test.
+            'testingPlace' => $ready || $open ? app(TestingPlace::class)->for($task) : null,
+            // The plan's own test steps for a tester, when it has them.
+            'testSteps' => filled($plan?->test_steps) ? $plan->test_steps : null,
         ];
     }
 }

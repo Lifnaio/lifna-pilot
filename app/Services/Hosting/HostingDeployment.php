@@ -2,6 +2,7 @@
 
 namespace App\Services\Hosting;
 
+use App\Services\Logs\LogRedactor;
 use Carbon\CarbonImmutable;
 
 final readonly class HostingDeployment
@@ -38,7 +39,8 @@ final readonly class HostingDeployment
             return [null, false];
         }
 
-        $lines = preg_split('/\r\n|\r|\n/', rtrim($log));
+        // Before cutting, so a cut can't separate a secret from the name that gives it away.
+        $lines = preg_split('/\r\n|\r|\n/', app(LogRedactor::class)->redactSecrets(rtrim($log)));
         $cut = count($lines) > self::MAX_LOG_LINES;
         $tail = implode("\n", array_slice($lines, -self::MAX_LOG_LINES));
 

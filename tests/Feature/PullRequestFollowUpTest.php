@@ -2,6 +2,7 @@
 
 use App\Enums\OrganisationRole;
 use App\Jobs\GenerateAgentReply;
+use App\Jobs\ImplementApprovedPlan;
 use App\Models\AiCredential;
 use App\Models\AuditEvent;
 use App\Models\Organisation;
@@ -195,7 +196,7 @@ test('a review on Pilot\'s pull request comes into the chat and the agent drafts
         ->and(AuditEvent::where('action', 'task.pull_request_feedback')->value('metadata'))->toMatchArray(['pull_request' => 7, 'kind' => 'review']);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSee('Follow-up plan ready')
+        ->assertSee('follow-up plan to review')
         ->assertSee('a follow-up plan is waiting for approval')
         ->assertSee('Approve and add to #7')
         ->assertSee('data-github-activity', false);
@@ -334,7 +335,7 @@ test('failed checks on the latest commit are fixed on the same pull request with
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], 'approved by Pilot, to fix failing checks'));
     Http::assertNotSent(fn ($r) => str_contains($r->url(), '/merge'));
 
-    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Approved by Pilot, to fix failing checks');
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('by Pilot, to fix failing checks');
 });
 
 test('when the workflow leaves reviews to people, Pilot shows them but doesn\'t answer', function () {
@@ -405,19 +406,61 @@ test('failed checks on an older commit are ignored', function () {
     expect($task->messages()->count())->toBe(0)->and($sent)->toHaveCount(0);
 });
 
-test('Pilot keeps fixing failed checks until they pass, however many rounds it takes', function () {
-    [, , $task] = followUpTeam();
-    foreach (range(1, 6) as $i) {
-        $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'source' => TaskMessage::SOURCE_GITHUB, 'external_id' => "checks:{$i}", 'body' => 'Checks failed']);
+test('Pilot fixes failed checks on its own up to the workflow limit, then stops, explains and asks', function () {
+    [$user, $project, $task] = followUpTeam();
+    // Three fixes Pilot already approved for itself, none of which got the checks to pass.
+    foreach (range(1, 3) as $version) {
+        $task->plans()->create(['version' => $version, 'body' => "Fix {$version}", 'status' => TaskPlan::STATUS_APPROVED, 'decided_at' => now(), 'decision_note' => TaskPlan::AUTOMATIC_CHECKS_NOTE]);
     }
-    $sent = followUpFakeClaude(followUpClaude("<plan>\nMention composer test.\n</plan>"));
+    followUpFakeClaude(followUpClaude("<plan>\nTry a fourth fix.\n</plan>"));
 
     failingChecks();
     followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
 
-    expect($task->messages()->where('external_id', 'checks:head456')->sole()->body)->not->toContain("won't fix them")
-        ->and(count($sent))->toBeGreaterThan(0)
-        ->and($task->plans()->count())->toBe(1);
+    $plan = $task->plans()->reorder('version', 'desc')->first();
+    expect($plan->status)->toBe(TaskPlan::STATUS_PROPOSED)
+        ->and($task->refresh()->status)->toBe(Task::STATUS_PLAN_READY)
+        ->and(AuditEvent::query()->where('action', 'task.check_fixes_paused')->sole()->metadata)->toMatchArray(['attempts' => 3]);
+
+    $task->update(['checks_state' => Task::CHECKS_FAILING]);
+    config()->set('services.github.app_id', null);
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('data-check-fix-pause', false)
+        ->assertSee('Pilot has stopped fixing the checks on its own')
+        ->assertSee('It tried 3 times in a row');
+    config()->set('services.github.app_id', '1');
+
+    // Nothing gets round the plan: not Fix and push, conflict resolution, a retry, another failed check, nor a build that
+    // was already queued for an earlier fix.
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['fix_and_push' => '1'])->assertSessionHas('composer_error');
+    $this->post(route('projects.tasks.resolve-conflicts', [$project, $task]));
+    $this->post(route('projects.tasks.retry', [$project, $task]));
+    $progress = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+    ImplementApprovedPlan::dispatchSync($task->plans()->where('version', 3)->sole(), $progress);
+    expect($progress->fresh()->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($task->refresh()->status)->toBe(Task::STATUS_PLAN_READY)
+        ->and($plan->fresh()->status)->toBe(TaskPlan::STATUS_PROPOSED);
+    Http::assertNotSent(fn ($r) => $r->method() !== 'GET' && str_contains($r->url(), '/repos/'));
+
+    // A person approving starts the count again: they looked and chose to carry on.
+    app(PlanService::class)->approve($plan, $user);
+    expect(app(PlanService::class)->automaticCheckFixes($task))->toBe(0)
+        ->and(app(PlanService::class)->checkFixPause($task))->toBeNull();
+});
+
+test('a workflow can raise the limit on automatic check fixes', function () {
+    [$user, , $task] = followUpTeam();
+    changeWorkflow($task->repository, $user, ['code_review' => ['check_fix_limit' => 5]]);
+    foreach (range(1, 3) as $version) {
+        $task->plans()->create(['version' => $version, 'body' => "Fix {$version}", 'status' => TaskPlan::STATUS_APPROVED, 'decided_at' => now(), 'decision_note' => TaskPlan::AUTOMATIC_CHECKS_NOTE]);
+    }
+    followUpFakeClaude(followUpClaude("<plan>\nTry a fourth fix.\n</plan>"), followUpClaude('Done.'));
+
+    failingChecks();
+    followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
+
+    expect($task->plans()->reorder('version', 'desc')->first()->wasApprovedAutomatically())->toBeTrue()
+        ->and(AuditEvent::query()->where('action', 'task.check_fixes_paused')->exists())->toBeFalse();
 });
 
 test('activity that arrives while the agent is replying is answered once it finishes', function () {
@@ -970,8 +1013,8 @@ test('the sidebar marks a task whose checks are failing', function () {
     $task->update(['checks_state' => Task::CHECKS_FAILING, 'checks_sha' => 'old', 'checks_failing' => 'tests']);
     config()->set('services.github.app_id', null);
 
-    $this->actingAs($user)->get(route('projects.show', $project))
-        ->assertSee('Docs · Checks failing');
+    $this->actingAs($user)->get(route('dashboard'))
+        ->assertSeeInOrder(['data-task-reason="checks"', 'Docs', 'Checks failing'], false);
 });
 
 test('Fix and push from an approver plans the change and pushes it to the pull request without waiting', function () {
@@ -999,7 +1042,7 @@ test('Fix and push from an approver plans the change and pushes it to the pull r
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], 'approved by Sam with Fix and push'));
     Http::assertNotSent(fn ($r) => str_contains($r->url(), '/merge'));
 
-    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-fix-and-push-message', false)->assertSee('Approved by Sam with Fix and push');
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-fix-and-push-message', false)->assertSee('by Sam with Fix and push');
 });
 
 test('a message that says push but is sent normally still needs the plan approved', function () {
@@ -1087,7 +1130,7 @@ test('a refused message comes back to the message box, not the top of the page',
         ->assertSee('Wait for the agent to finish replying first.');
 });
 
-test('the Fix and push button turns green when checks pass and red when they fail', function (?string $state, string $shown, ?string $colour) {
+test('the Fix and push button says whether checks passed or failed, without colouring the button', function (?string $state, string $shown, ?string $title) {
     [$user, $project, $task] = followUpTeam();
     $task->update(['checks_state' => $state]);
     // Without the GitHub App, opening the page can't refresh the checks from GitHub.
@@ -1096,10 +1139,12 @@ test('the Fix and push button turns green when checks pass and red when they fai
     $page = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('data-fix-and-push-checks="'.$shown.'"', false);
 
-    $colour ? $page->assertSee($colour, false) : $page->assertDontSee('!bg-emerald-600', false)->assertDontSee('Checks failed on pull request #7', false);
+    // Colour marks status, never a control (neutral cards and buttons); the title and the Task details panel carry the verdict.
+    $page->assertDontSee('!bg-success-solid', false)->assertDontSee('bg-danger-solid', false);
+    $title ? $page->assertSee($title, false) : $page->assertDontSee('Checks failed on pull request #7', false)->assertDontSee('Checks passed on pull request #7', false);
 })->with([
-    'passing' => [Task::CHECKS_PASSING, 'passing', '!bg-emerald-600'],
-    'failing' => [Task::CHECKS_FAILING, 'failing', 'bg-red-600'],
+    'passing' => [Task::CHECKS_PASSING, 'passing', 'Checks passed on pull request #7'],
+    'failing' => [Task::CHECKS_FAILING, 'failing', 'Checks failed on pull request #7'],
     'running' => [Task::CHECKS_PENDING, 'unknown', null],
     'unreadable' => [Task::CHECKS_UNREADABLE, 'unknown', null],
     'not yet known' => [null, 'unknown', null],
@@ -1489,3 +1534,99 @@ test('the team sees which packages Composer changed, with any the plan didn\'t n
         ->toContain("Please check these:**\n- `nikic/php-parser` 5.9.0 → 5.10.0");
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], '`nikic/php-parser` 5.9.0 → 5.10.0'));
 });
+
+test('people who work on the task read a failed check\'s log in Pilot\'s log viewer, cleaned of colour codes and timestamps', function () {
+    [$user, $project, $task] = followUpTeam();
+    failingChecks();
+    $task->update(['checks_state' => Task::CHECKS_FAILING, 'checks_failing' => 'tests']);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee(route('projects.tasks.check-logs', [$project, $task, $task->project_repository_id]), false);
+
+    $this->get(route('projects.tasks.check-logs', [$project, $task, $task->project_repository_id]))
+        ->assertOk()
+        ->assertSee('data-lifna-log', false)
+        ->assertSee('data-check-log="tests"', false)
+        ->assertSee('1 test failed')
+        ->assertSee('Tests: 1 failed, 40 passed')
+        ->assertDontSee("\e[31m", false)
+        ->assertDontSee('2026-12-13T20:00:01', false)
+        ->assertSee('data-log-first-error', false);
+});
+
+test('CI logs are refused to viewers and to tasks in another repository', function () {
+    [$user, $project, $task] = followUpTeam(OrganisationRole::Viewer);
+    failingChecks();
+
+    $this->actingAs($user)->get(route('projects.tasks.check-logs', [$project, $task, $task->project_repository_id]))->assertForbidden();
+
+    [$sam, $otherProject] = followUpTeam();
+    $this->actingAs($sam)->get(route('projects.tasks.check-logs', [$otherProject, $task, $task->project_repository_id]))->assertNotFound();
+
+    $mine = Task::where('project_id', $otherProject->id)->sole();
+    $this->get(route('projects.tasks.check-logs', [$otherProject, $mine, $task->project_repository_id]))->assertNotFound();
+});
+
+test('a plan waiting for approval can\'t be replaced by one that approves itself, by Fix and push or by failed checks', function () {
+    [$user, $project, $task] = followUpTeam();
+    $task->update(['status' => Task::STATUS_PLAN_READY, 'checks_state' => Task::CHECKS_FAILING, 'checks_failing' => 'tests']);
+    $waiting = $task->plans()->create(['version' => 2, 'body' => 'Change the billing table.', 'status' => TaskPlan::STATUS_PROPOSED]);
+
+    // The page points at the plan instead of offering another fix.
+    config()->set('services.github.app_id', null);
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertDontSee('data-fix-with-pilot', false)->assertDontSee('data-fix-and-push', false)
+        ->assertSee('data-review-plan', false);
+    config()->set('services.github.app_id', '1');
+
+    // A request sent by hand is refused before the agent is asked anything.
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['fix_and_push' => '1'])
+        ->assertSessionHas('composer_error', 'Plan v2 is waiting for approval. Approve it or ask for changes first.');
+    expect($task->messages()->count())->toBe(0);
+
+    // A go-ahead sent before the plan arrived doesn't approve the one that replaces it either.
+    $task->messages()->create(['user_id' => $user->id, 'role' => TaskMessage::ROLE_USER, 'body' => 'Fix it.', 'fix_and_push' => true]);
+    followUpFakeClaude(followUpClaude("<plan>\nChange the billing table and fix the test.\n</plan>"));
+    app(TaskService::class)->askAgent($task);
+    app()->terminate();
+    expect($waiting->fresh()->status)->toBe(TaskPlan::STATUS_SUPERSEDED)
+        ->and($task->latestPlan()->status)->toBe(TaskPlan::STATUS_PROPOSED)
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PLAN_READY);
+
+    // Nor does a failed check, which Pilot otherwise fixes without asking.
+    followUpFakeClaude(followUpClaude("<plan>\nChange the billing table, and fix lint.\n</plan>"));
+    failingChecks();
+    followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
+    expect($task->latestPlan()->version)->toBe(4)
+        ->and($task->latestPlan()->status)->toBe(TaskPlan::STATUS_PROPOSED);
+    Http::assertNotSent(fn ($r) => $r->method() === 'PATCH');
+});
+
+test('changes a person asked for are not carried out by an automatic check fix', function () {
+    [$user, , $task] = followUpTeam();
+    $task->plans()->create(['version' => 1, 'body' => 'Rename the column.', 'status' => TaskPlan::STATUS_CHANGES_REQUESTED, 'decided_by' => $user->id, 'decided_at' => now()]);
+    followUpFakeClaude(followUpClaude("<plan>\nRename the column another way and fix the test.\n</plan>"));
+
+    failingChecks();
+    followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
+
+    expect($task->latestPlan()->status)->toBe(TaskPlan::STATUS_PROPOSED);
+});
+
+test('a build started for a plan that isn\'t approved, or has been replaced, writes nothing', function (string $status, bool $replaced) {
+    [, , $task] = followUpTeam();
+    Http::fake();
+    $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+    $plan = $task->plans()->create(['version' => 1, 'body' => 'Change it.', 'status' => $status, 'decided_at' => now()]);
+    if ($replaced) {
+        $task->plans()->create(['version' => 2, 'body' => 'Change it differently.', 'status' => TaskPlan::STATUS_PROPOSED]);
+    }
+    $progress = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+
+    ImplementApprovedPlan::dispatchSync($plan, $progress);
+
+    expect($progress->fresh()->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($progress->fresh()->error)->toContain('isn\'t approved')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PLAN_READY);
+    Http::assertNothingSent();
+})->with(['waiting' => [TaskPlan::STATUS_PROPOSED, false], 'approved, then replaced' => [TaskPlan::STATUS_APPROVED, true]]);

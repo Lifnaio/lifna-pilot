@@ -3,6 +3,7 @@
 namespace App\Services\GitLab;
 
 use App\Models\GitLabConnection;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
@@ -349,6 +350,37 @@ class GitLabClient
             'merged_by' => $mergeRequest['merged_by']['username'] ?? $mergeRequest['merge_user']['username'] ?? null,
             'draft' => (bool) ($mergeRequest['draft'] ?? $mergeRequest['work_in_progress'] ?? false),
         ];
+    }
+
+    /**
+     * What GitLab lets the token's owner do in a project, asked as that person (A49): 'admin'
+     * (Maintainer or Owner), 'write' (Developer), 'read', or null when GitLab doesn't show them the
+     * project or they are a Guest of a private one, who can't read its code.
+     *
+     * @throws RequestException|ConnectionException when GitLab can't be asked, which is not a refusal
+     */
+    public function access(GitLabConnection $connection, int $projectId): ?string
+    {
+        $response = $this->for($connection)->get("/projects/{$projectId}");
+
+        // A revoked or expired token proves nothing about who is asking any more.
+        if (in_array($response->status(), [401, 403, 404], true)) {
+            return null;
+        }
+
+        $project = $response->throw()->json();
+        $level = max((int) ($project['permissions']['project_access']['access_level'] ?? 0), (int) ($project['permissions']['group_access']['access_level'] ?? 0));
+
+        if ($level >= 40) {
+            return 'admin';
+        }
+
+        if ($level >= 30) {
+            return 'write';
+        }
+
+        // Reporter and above read the code of a private project; anyone GitLab shows a public or internal one to can read it.
+        return $level >= 20 || ($project['visibility'] ?? 'private') !== 'private' ? 'read' : null;
     }
 
     /** @return array{number: int, title: string, url: string, author: string, labels: list<string>, assignees: list<string>, comments: int, updated_at: string} */

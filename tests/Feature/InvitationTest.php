@@ -104,7 +104,7 @@ test('an existing user with the invited email can accept and is switched into th
     $link = inviteLink('sam@example.com');
 
     $this->actingAs($invitee)->get($link)->assertOk()->assertSee('Accept and join');
-    $this->post($link.'/accept')->assertRedirect(route('projects.index'));
+    $this->post($link.'/accept')->assertRedirect(route('dashboard'));
 
     expect($team->roleOf($invitee))->toBe(OrganisationRole::Reviewer)
         ->and(OrganisationInvitation::sole()->accepted_at)->not->toBeNull()
@@ -130,7 +130,7 @@ test('an invitation cannot be accepted by someone signed in with another email',
     app(InvitationService::class)->invite($team, $owner, 'sam@example.com', OrganisationRole::Admin);
     $link = inviteLink('sam@example.com');
 
-    $this->actingAs($other)->get($link)->assertOk()->assertSee('this invitation is for sam@example.com');
+    $this->actingAs($other)->get($link)->assertOk()->assertSee('This invitation is for someone else')->assertSee('It was sent to sam@example.com');
     $this->post($link.'/accept')->assertForbidden();
 
     expect($team->roleOf($other))->toBeNull();
@@ -149,7 +149,7 @@ test('a new person can create an account from the invitation, with the invited e
         'email' => 'attacker@example.com',
         'password' => 'a-long-enough-password',
         'password_confirmation' => 'a-long-enough-password',
-    ])->assertRedirect(route('projects.index'));
+    ])->assertRedirect(route('dashboard'));
 
     $user = User::where('email', 'new@example.com')->sole();
     expect(User::where('email', 'attacker@example.com')->exists())->toBeFalse()
@@ -206,7 +206,8 @@ test('expired, revoked, used and made-up links do not work', function () {
     $this->actingAs($invitee)->post($link.'/accept')->assertRedirect();
     $this->post($link.'/accept')->assertNotFound();
 
-    $this->get('/invitations/'.str_repeat('a', 64))->assertNotFound();
+    // A made-up link gets the same page as an expired one, so nobody can probe for real invitations.
+    $this->get('/invitations/'.str_repeat('a', 64))->assertNotFound()->assertSee("This invitation link doesn't work")->assertSee('data-invitation-invalid', false);
 
     Notification::fake();
     $invitation = $service->invite($team, $owner, 'riley@example.com', OrganisationRole::Viewer);

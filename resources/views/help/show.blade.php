@@ -1,41 +1,45 @@
 <x-layouts.app :title="$guide['title']">
-    <x-lifna::page-header :title="$guide['title']" :subtitle="$guide['summary']" :icon="$guide['icon']"
-        :breadcrumbs="[['label' => 'Help and support', 'url' => route('help.index')], ['label' => $guide['title']]]" />
+    <div class="flex gap-10">
+        <article class="min-w-0 max-w-2xl flex-1">
+            <x-lifna::page-header :title="$guide['title']" :breadcrumbs="[['label' => 'Help', 'url' => route('help.index')], ['label' => $guide['title']]]" />
 
-    <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_14rem]">
-        <x-lifna::card padding="p-6 sm:p-8">
             {{-- Guides are plain HTML, so these variants style them without a typography plugin. --}}
-            <article data-help-guide="{{ $slug }}" class="space-y-4 text-sm leading-6 text-slate-700
-                [&_a]:font-medium [&_a]:text-purple-700 [&_a:hover]:underline
-                [&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[0.8125rem] [&_code]:text-slate-800
-                [&_dd]:mt-1 [&_dl]:space-y-3 [&_dt]:font-medium [&_dt]:text-slate-900
-                [&_h2]:pt-4 [&_h2]:text-base [&_h2]:font-semibold [&_h2]:text-slate-900 [&_h2:first-child]:pt-0
-                [&_ol]:list-decimal [&_ol]:space-y-1.5 [&_ol]:pl-5 [&_strong]:font-semibold [&_strong]:text-slate-900
+            <div data-help-guide="{{ $slug }}" class="space-y-4 break-words text-sm leading-6 text-fg
+                [&_a]:font-medium [&_a]:text-accent-fg [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:text-fg
+                [&_code]:rounded [&_code]:bg-subtle [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[0.8125rem] [&_code]:text-fg
+                [&_dd]:mt-1 [&_dd]:text-fg-muted [&_dl]:space-y-3 [&_dt]:font-medium [&_dt]:text-fg
+                [&_h2]:scroll-mt-20 [&_h2]:pt-2 [&_h2]:text-base [&_h2]:font-semibold [&_h2]:text-fg
+                [&_ol]:list-decimal [&_ol]:space-y-1.5 [&_ol]:pl-5 [&_strong]:font-semibold [&_strong]:text-fg
                 [&_ul]:list-disc [&_ul]:space-y-1.5 [&_ul]:pl-5">
-                @include('help.guides.'.$slug)
-            </article>
-        </x-lifna::card>
+                {!! $page['html'] !!}
+            </div>
 
-        <aside class="space-y-4">
-            <nav aria-label="Guides" class="rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
-                @foreach ($guides as $other => $item)
-                    <a href="{{ route('help.show', $other) }}" @if ($other === $slug) aria-current="page" @endif @class([
-                        'flex items-start gap-2 rounded-lg px-3 py-2 text-sm transition-colors',
-                        'bg-purple-50 font-medium text-purple-800' => $other === $slug,
-                        'text-slate-700 hover:bg-slate-50' => $other !== $slug,
-                    ])>
-                        <iconify-icon icon="{{ $item['icon'] }}" class="mt-0.5 flex-shrink-0 text-slate-400"></iconify-icon>
-                        <span class="min-w-0">{{ $item['title'] }}</span>
-                    </a>
+            <nav class="mt-10 flex justify-between gap-4 border-t border-line pt-4 text-sm" aria-label="More guides">
+                @foreach (['previous' => 'Previous', 'next' => 'Next'] as $side => $label)
+                    @if ($around[$side])
+                        <a href="{{ route('help.show', $around[$side]) }}" @class(['min-w-0 text-fg-muted hover:text-fg', 'ml-auto text-right' => $side === 'next'])>
+                            <span class="block text-xs">{{ $label }}</span><span class="font-medium text-fg">{{ $guides[$around[$side]]['title'] }}</span>
+                        </a>
+                    @endif
                 @endforeach
             </nav>
+
             @if ($supportAvailable)
-                <div class="rounded-xl border border-slate-200 bg-white p-4 text-sm shadow-sm">
-                    <p class="font-medium text-slate-900">Didn't find your answer?</p>
-                    <p class="mt-1 text-slate-600">{{ $supportOperator ? "Send the {$supportOperator} support team" : 'Send us' }} a message and we'll reply by email.</p>
-                    <x-lifna::button class="mt-3" size="sm" variant="secondary" :href="route('support.create', ['from' => url()->current()])" icon="lucide:mail">{{ $supportOperator ? "Contact {$supportOperator} support" : 'Contact support' }}</x-lifna::button>
-                </div>
+                <p class="mt-6 text-sm text-fg-muted">Didn't find your answer? <a href="{{ route('support.create', ['from' => url()->current()]) }}" class="font-medium text-accent-fg underline underline-offset-2 hover:text-fg">{{ $supportOperator ? "Contact {$supportOperator} support" : 'Contact support' }}</a></p>
             @endif
-        </aside>
+        </article>
+
+        @if ($page['sections'] !== [])
+            <nav aria-label="On this page" class="w-52 flex-shrink-0 max-lg:hidden">
+                <div class="sticky top-6">
+                    <p class="mb-2 text-xs font-medium text-fg-muted">On this page</p>
+                    <ul class="space-y-1.5 border-l border-line text-sm">
+                        @foreach ($page['sections'] as $id => $title)
+                            <li><a href="#{{ $id }}" class="block pl-3 text-fg-muted hover:text-fg">{{ $title }}</a></li>
+                        @endforeach
+                    </ul>
+                </div>
+            </nav>
+        @endif
     </div>
 </x-layouts.app>

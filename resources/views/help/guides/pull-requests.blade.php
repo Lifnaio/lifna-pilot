@@ -4,10 +4,11 @@
 <p>For now, Pilot writes the planned files through GitHub and doesn't run the repository's code, installs or tests itself. Your own checks in GitHub, such as GitHub Actions, run on the pull request as usual. If the agent decides nothing needs to change, the chat says why instead of opening an empty pull request.</p>
 
 <h2>Reviews and comments</h2>
-<p>While the pull request is open, Pilot follows it. When someone with write access to the repository leaves a review or comment, it appears in the task chat and the agent answers. If the comment asks for a change, the agent proposes a follow-up plan, and the task shows <strong>Follow-up plan ready</strong>. Approve it like any plan, and Pilot adds a new commit to the same pull request.</p>
+<p>While the pull request is open, Pilot follows it. When someone with write access to the repository leaves a review or comment, it appears in the task chat and the agent answers. If the comment asks for a change, the agent proposes a follow-up plan, and the task needs you again. Approve it like any plan, and Pilot adds a new commit to the same pull request.</p>
 
 <h2>Failed checks</h2>
-<p>If a check fails on the pull request's latest commit, the agent looks at why and fixes it without waiting for approval. If the checks fail again on the new commit, it tries again, and keeps going until they pass. Your team's AI budget and the task's token limit still apply, and an owner or admin can turn this off in the workflow.</p>
+<p>If a check fails on the pull request's latest commit, the agent looks at why and fixes it without waiting for approval. If the checks fail again on the new commit, it tries again, up to the limit in the task's workflow. After that it stops, and the task needs you: approve what it would try next, or say what to do instead. Your team's AI budget and the task's token limit still apply.</p>
+<p>An owner or admin can turn automatic fixes off in the workflow. The task then needs you as soon as a check fails, and <strong>Fix with Pilot</strong> in Task details asks for one fix. <strong>View logs</strong> shows the end of each failed check's log, with passwords and keys masked.</p>
 
 <h2>Merge conflicts</h2>
 <p>If the pull request falls behind its base branch and conflicts, Pilot can resolve the conflicts: it brings the latest changes into the pull request's branch and writes the resolved files as one commit. It does this by itself when it notices them, and tries again whenever either branch moves. You can also ask the agent in the chat to resolve them, and people who can approve plans can use <strong>Resolve conflicts</strong>. Renames, deleted files, workflow changes and conflicts across more than ten files are left to people.</p>

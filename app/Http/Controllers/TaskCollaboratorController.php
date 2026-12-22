@@ -32,7 +32,12 @@ class TaskCollaboratorController extends Controller
         // From the chat box, land back at the conversation rather than the top of the page.
         $to = $request->input('from') === 'chat' ? route('projects.tasks.show', [$project, $task]).'#latest' : url()->previous();
 
-        return redirect()->to($to)->with('status', "{$person->name} can now work on this task with you. They've been emailed.");
+        // Checked before they try: GitHub decides, so say plainly what they will and won't see.
+        if (! $this->collaborators->canOpen($task, $person)) {
+            return redirect()->to($to)->with('status', "{$person->name} is invited, but GitHub says they can't read every repository this task works on. Until they can, Pilot shows them only that you invited them, with a way to request access.");
+        }
+
+        return redirect()->to($to)->with('status', "{$person->name} can now work on this task with you.".($person->email_review_requests ? ' They\'ve been emailed.' : ''));
     }
 
     public function destroy(Request $request, Project $project, Task $task, User $collaborator): RedirectResponse
@@ -48,7 +53,7 @@ class TaskCollaboratorController extends Controller
         $leaving = $collaborator->is($request->user());
 
         return $leaving
-            ? redirect()->route('projects.show', $project)->with('status', 'You\'re no longer on that task.')
+            ? redirect()->route('tasks.index')->with('status', 'You\'re no longer on that task.')
             : back()->with('status', "{$collaborator->name} is no longer on this task.");
     }
 }

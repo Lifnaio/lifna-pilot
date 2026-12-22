@@ -3,6 +3,7 @@
 use App\Http\Controllers\AcceptInvitationController;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AccountGitHubController;
+use App\Http\Controllers\AccountGitLabController;
 use App\Http\Controllers\Admin\PersonController;
 use App\Http\Controllers\Admin\PlanController;
 use App\Http\Controllers\Admin\PlatformController;
@@ -10,7 +11,6 @@ use App\Http\Controllers\AiSettingsController;
 use App\Http\Controllers\ApprovalSettingsController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\DashboardLayoutController;
 use App\Http\Controllers\DashboardTicketController;
 use App\Http\Controllers\GitHubConnectionController;
 use App\Http\Controllers\GitHubIssueController;
@@ -28,31 +28,42 @@ use App\Http\Controllers\JiraIssueController;
 use App\Http\Controllers\LifnaConnectionController;
 use App\Http\Controllers\LogSettingsController;
 use App\Http\Controllers\MemberController;
+use App\Http\Controllers\OnboardingWorkflowController;
 use App\Http\Controllers\OrganisationSwitchController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\ProjectGitLabController;
 use App\Http\Controllers\ProjectJiraController;
 use App\Http\Controllers\ProjectRepositoryController;
 use App\Http\Controllers\PullRequestConflictController;
+use App\Http\Controllers\RepositoryAccessController;
 use App\Http\Controllers\RepositoryHealthController;
 use App\Http\Controllers\RepositoryHostingController;
+use App\Http\Controllers\RepositoryIndexController;
 use App\Http\Controllers\RepositoryLogsController;
 use App\Http\Controllers\RepositoryNotesController;
+use App\Http\Controllers\RepositorySecurityController;
 use App\Http\Controllers\RepositorySettingsController;
+use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SiteWatchController;
 use App\Http\Controllers\SpendReportController;
 use App\Http\Controllers\SupportRequestController;
 use App\Http\Controllers\TaskArchiveController;
+use App\Http\Controllers\TaskCheckLogController;
 use App\Http\Controllers\TaskCollaboratorController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TaskDeployController;
+use App\Http\Controllers\TaskIndexController;
 use App\Http\Controllers\TaskJiraController;
 use App\Http\Controllers\TaskLiveSiteController;
 use App\Http\Controllers\TaskMessageController;
 use App\Http\Controllers\TaskPlanController;
+use App\Http\Controllers\TaskRepositoryController;
+use App\Http\Controllers\TaskStartController;
+use App\Http\Controllers\TaskTestingController;
 use App\Http\Controllers\TaskTicketController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TicketController;
+use App\Http\Controllers\TicketSuggestionController;
 use App\Http\Controllers\TwoFactorController;
 use App\Http\Controllers\TwoFactorRequirementController;
 use App\Http\Controllers\WorkflowController;
@@ -61,6 +72,7 @@ use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 use Laravel\Cashier\Http\Controllers\WebhookController as StripeWebhookController;
 use Laravel\Cashier\Http\Middleware\VerifyWebhookSignature;
+use Laravel\Fortify\Features;
 
 Route::get('/', HomeController::class)->name('home');
 Route::view('/privacy', 'privacy')->name('privacy');
@@ -93,6 +105,11 @@ Route::middleware('throttle:30,1')->group(function () {
     Route::post('/invitations/{token}/register', [AcceptInvitationController::class, 'register'])->middleware('guest')->name('invitations.register');
 });
 
+// With sign-ups off, /register explains that instead of a bare 404, so a link from an old email or the marketing site still lands somewhere.
+if (! Features::enabled(Features::registration())) {
+    Route::view('/register', 'auth.registration-closed')->middleware('guest')->name('register.closed');
+}
+
 Route::middleware(['guest', 'throttle:10,1'])->group(function () {
     Route::post('/login/github', [GitHubSignInController::class, 'start'])->name('login.github');
     Route::get('/login/github/callback', [GitHubSignInController::class, 'callback'])->name('login.github.callback');
@@ -100,19 +117,24 @@ Route::middleware(['guest', 'throttle:10,1'])->group(function () {
 
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
+    Route::post('/onboarding/workflow', OnboardingWorkflowController::class)->name('onboarding.workflow');
     Route::get('/dashboard/tickets', DashboardTicketController::class)->name('dashboard.tickets');
-    Route::put('/dashboard/layout', [DashboardLayoutController::class, 'update'])->name('dashboard.layout');
-    Route::delete('/dashboard/layout', [DashboardLayoutController::class, 'destroy'])->name('dashboard.layout.reset');
     Route::post('/organisations/{organisation}/switch', OrganisationSwitchController::class)->name('organisations.switch');
     Route::get('/teams/create', [TeamController::class, 'create'])->name('teams.create');
     Route::post('/teams', [TeamController::class, 'store'])->name('teams.store');
 
     // Name, email and password are saved by Fortify's own routes; see FortifyServiceProvider.
+    Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
     Route::get('/settings/account', [AccountController::class, 'show'])->name('settings.account');
+    Route::get('/settings/security', [AccountController::class, 'security'])->name('settings.security');
+    Route::get('/settings/notifications', [AccountController::class, 'notifications'])->name('settings.notifications');
+    Route::get('/settings/integrations', [SettingsController::class, 'integrations'])->name('settings.integrations');
     Route::put('/settings/account/emails', [AccountController::class, 'updateEmails'])->name('settings.account.emails');
     Route::post('/settings/account/github', [AccountGitHubController::class, 'start'])->middleware('verified')->name('settings.account.github');
     Route::get('/settings/account/github/callback', [AccountGitHubController::class, 'callback'])->middleware('verified')->name('settings.account.github.callback');
     Route::delete('/settings/account/github', [AccountGitHubController::class, 'destroy'])->name('settings.account.github.destroy');
+    Route::put('/settings/account/gitlab', [AccountGitLabController::class, 'store'])->middleware(['verified', 'throttle:10,1'])->name('settings.account.gitlab');
+    Route::delete('/settings/account/gitlab', [AccountGitLabController::class, 'destroy'])->name('settings.account.gitlab.destroy');
 
     // Laid out as Lifna Cloud does it. Starting setup asks for the password, so a stolen session can't tie the
     // account to someone else's phone; the throttle slows guessing the code or the current password.
@@ -134,7 +156,18 @@ Route::middleware('auth')->group(function () {
     Route::post('/settings/invitations/{invitation}/resend', [InvitationController::class, 'resend'])->name('member-invitations.resend');
     Route::delete('/settings/invitations/{invitation}', [InvitationController::class, 'destroy'])->name('member-invitations.destroy');
 
-    Route::resource('projects', ProjectController::class)->only(['index', 'create', 'store', 'show', 'destroy']);
+    // Tasks and repositories are the two things people work from; neither sits under a project in the interface.
+    Route::get('/tasks', TaskIndexController::class)->name('tasks.index');
+    Route::get('/tasks/create', [TaskStartController::class, 'create'])->name('tasks.create');
+    Route::post('/tasks', [TaskStartController::class, 'store'])->name('tasks.store');
+    Route::get('/repositories', RepositoryIndexController::class)->name('repositories.index');
+    Route::put('/repositories/access', [RepositoryAccessController::class, 'update'])->name('repositories.access');
+    // "restricted", not "task": the task is hidden from the person asking, so it can't be route-bound.
+    Route::post('/tasks/{restricted}/request-access', [RepositoryAccessController::class, 'request'])->whereNumber('restricted')->middleware('throttle:10,1')->name('tasks.request-access');
+    Route::get('/repositories/add', [TaskStartController::class, 'addRepository'])->name('repositories.add');
+
+    Route::resource('projects', ProjectController::class)->only(['index', 'show']);
+    Route::get('/settings/repository-defaults', [ProjectController::class, 'defaults'])->name('settings.defaults');
     Route::get('/projects/{project}/settings', [ProjectController::class, 'settings'])->name('projects.settings');
     Route::put('/projects/{project}/jira', [ProjectJiraController::class, 'update'])->name('projects.jira');
     Route::resource('projects.tasks', TaskController::class)->only(['create', 'store', 'show'])->scoped();
@@ -143,16 +176,20 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/gitlab-issues', [GitLabIssueController::class, 'store'])->name('projects.gitlab-issues.store');
     Route::put('/projects/{project}/repositories/{repository}/tickets', [RepositorySettingsController::class, 'updateTickets'])->scopeBindings()->name('projects.repositories.tickets');
     Route::get('/projects/{project}/tickets', [TicketController::class, 'index'])->name('projects.tickets');
-    Route::get('/projects/{project}/tickets/next', [TicketController::class, 'next'])->name('projects.tickets.next');
     Route::put('/projects/{project}/tickets/github-username', [TicketController::class, 'updateGitHubUsername'])->name('projects.tickets.github-username');
     Route::get('/projects/{project}/tasks/{task}/messages', [TaskController::class, 'messages'])->scopeBindings()->name('projects.tasks.messages');
     Route::post('/projects/{project}/tasks/{task}/messages', [TaskMessageController::class, 'store'])->scopeBindings()->name('projects.tasks.messages.store');
     Route::get('/projects/{project}/tasks/{task}/images/{image}', [TaskMessageController::class, 'image'])->scopeBindings()->name('projects.tasks.images.show');
+    Route::get('/projects/{project}/tasks/{task}/files/{file}', [TaskMessageController::class, 'file'])->scopeBindings()->name('projects.tasks.files.show');
     Route::post('/projects/{project}/tasks/{task}/messages/{message}/answers', [TaskMessageController::class, 'answer'])->scopeBindings()->name('projects.tasks.messages.answer');
+    Route::post('/projects/{project}/tasks/{task}/repositories', [TaskRepositoryController::class, 'store'])->scopeBindings()->name('projects.tasks.repositories.store');
+    Route::post('/projects/{project}/tasks/{task}/repositories/order', [TaskRepositoryController::class, 'move'])->scopeBindings()->name('projects.tasks.repositories.move');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/approve', [TaskPlanController::class, 'approve'])->scopeBindings()->name('projects.tasks.plans.approve');
+    Route::post('/projects/{project}/tasks/{task}/plans/{plan}/reviewer', [TaskPlanController::class, 'reviewer'])->scopeBindings()->name('projects.tasks.plans.reviewer');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/changes', [TaskPlanController::class, 'requestChanges'])->scopeBindings()->name('projects.tasks.plans.changes');
     Route::post('/projects/{project}/tasks/{task}/jira-comments/{jiraComment}', [JiraCommentController::class, 'post'])->scopeBindings()->name('projects.tasks.jira-comments.post');
     Route::get('/projects/{project}/tasks/{task}/deploys', [TaskDeployController::class, 'show'])->scopeBindings()->name('projects.tasks.deploys');
+    Route::get('/projects/{project}/tasks/{task}/checks/{repository}/logs', [TaskCheckLogController::class, 'show'])->scopeBindings()->whereNumber('repository')->name('projects.tasks.check-logs');
     Route::post('/projects/{project}/tasks/{task}/reply-now', [TaskMessageController::class, 'replyNow'])->scopeBindings()->name('projects.tasks.reply-now');
     Route::post('/projects/{project}/tasks/{task}/ticket-files', [JiraIssueController::class, 'refreshFiles'])->scopeBindings()->name('projects.tasks.ticket-files');
     Route::get('/projects/{project}/tasks/{task}/ticket-files/{attachment}', [JiraIssueController::class, 'attachment'])->scopeBindings()->middleware('throttle:60,1')->name('projects.tasks.ticket-files.show');
@@ -162,10 +199,19 @@ Route::middleware('auth')->group(function () {
     Route::put('/projects/{project}/tasks/{task}/live-site', [TaskLiveSiteController::class, 'update'])->scopeBindings()->name('projects.tasks.live-site');
     Route::post('/projects/{project}/tasks/{task}/jira', [TaskJiraController::class, 'store'])->scopeBindings()->name('projects.tasks.jira');
     Route::post('/projects/{project}/tasks/{task}/jira/uat', [TaskJiraController::class, 'uat'])->scopeBindings()->name('projects.tasks.jira.uat');
+    Route::get('/projects/{project}/tasks/{task}/ticket-suggestions/{ticketSuggestion}', [TicketSuggestionController::class, 'edit'])->scopeBindings()->name('projects.tasks.ticket-suggestions.edit');
+    Route::post('/projects/{project}/tasks/{task}/ticket-suggestions/{ticketSuggestion}/accept', [TicketSuggestionController::class, 'accept'])->scopeBindings()->name('projects.tasks.ticket-suggestions.accept');
+    Route::post('/projects/{project}/tasks/{task}/ticket-suggestions/{ticketSuggestion}/decline', [TicketSuggestionController::class, 'decline'])->scopeBindings()->name('projects.tasks.ticket-suggestions.decline');
     Route::post('/projects/{project}/tasks/{task}/ticket', [TaskTicketController::class, 'store'])->scopeBindings()->middleware('throttle:10,1')->name('projects.tasks.ticket');
     Route::post('/projects/{project}/tasks/{task}/archive', [TaskArchiveController::class, 'store'])->scopeBindings()->name('projects.tasks.archive');
     Route::delete('/projects/{project}/tasks/{task}/archive', [TaskArchiveController::class, 'destroy'])->scopeBindings()->name('projects.tasks.restore');
     Route::post('/projects/{project}/tasks/{task}/retry', [TaskMessageController::class, 'retry'])->scopeBindings()->name('projects.tasks.retry');
+    Route::post('/projects/{project}/tasks/{task}/testing', [TaskTestingController::class, 'store'])->scopeBindings()->name('projects.tasks.testing.store');
+    Route::post('/projects/{project}/tasks/{task}/testing/{run}', [TaskTestingController::class, 'record'])->name('projects.tasks.testing.record');
+    Route::post('/projects/{project}/tasks/{task}/stop', [TaskMessageController::class, 'stop'])->scopeBindings()->name('projects.tasks.stop');
+    Route::post('/projects/{project}/repositories/{repository}/security/scan', [RepositorySecurityController::class, 'scan'])->middleware('throttle:12,1')->scopeBindings()->name('projects.repositories.security.scan');
+    Route::post('/projects/{project}/repositories/{repository}/security/{vulnerability}/task', [RepositorySecurityController::class, 'start'])->scopeBindings()->name('projects.repositories.security.task');
+    Route::post('/projects/{project}/repositories/{repository}/security/{vulnerability}/ticket', [RepositorySecurityController::class, 'ticket'])->scopeBindings()->name('projects.repositories.security.ticket');
     Route::post('/projects/{project}/repositories/{repository}/scan', [RepositoryHealthController::class, 'scan'])->scopeBindings()->name('projects.repositories.scan');
     Route::post('/projects/{project}/repositories/{repository}/suggestions/{check}', [RepositoryHealthController::class, 'createTask'])->scopeBindings()->name('projects.repositories.suggestions.task');
     Route::get('/projects/{project}/repositories/{repository}/notes', [RepositoryNotesController::class, 'show'])->scopeBindings()->name('projects.repositories.notes');
@@ -206,6 +252,8 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/settings/workflows', [WorkflowController::class, 'index'])->name('settings.workflows');
     Route::post('/settings/workflows', [WorkflowController::class, 'store'])->name('settings.workflows.store');
+    Route::get('/settings/workflows/{workflow}', [WorkflowController::class, 'show'])->name('settings.workflows.show');
+    Route::delete('/settings/workflows/{workflow}/draft', [WorkflowController::class, 'discardDraft'])->name('settings.workflows.draft.destroy');
     Route::put('/settings/workflows/{workflow}', [WorkflowController::class, 'update'])->name('settings.workflows.update');
     Route::post('/settings/workflows/{workflow}/default', [WorkflowController::class, 'makeDefault'])->name('settings.workflows.default');
     Route::delete('/settings/workflows/{workflow}', [WorkflowController::class, 'destroy'])->name('settings.workflows.destroy');
@@ -240,6 +288,8 @@ Route::middleware('auth')->group(function () {
 
     // The super admin check runs before password confirmation so other people get a 404, not a password prompt.
     Route::middleware([EnsureSuperAdmin::class, 'password.confirm'])->prefix('admin')->name('admin.')->group(function () {
+        Route::get('/usage', [PlatformController::class, 'usage'])->name('usage');
+        Route::get('/billing', [PlatformController::class, 'billing'])->name('billing');
         Route::get('/', [PlatformController::class, 'overview'])->name('overview');
         Route::get('/teams', [PlatformController::class, 'teams'])->name('teams');
         Route::get('/teams/{organisation}', [PlatformController::class, 'team'])->withTrashed()->name('teams.show');
@@ -258,3 +308,10 @@ Route::middleware('auth')->group(function () {
         Route::delete('/users/{user}', [PersonController::class, 'erase'])->name('users.erase');
     });
 });
+
+// The simulated Git host, Jira site, preview sites and outbox of a demonstration environment (decision A56). They answer 404 unless demo mode is on.
+require __DIR__.'/demo.php';
+
+// An unknown address still runs the web middleware this way, so the 404 page knows who is signed in and keeps the app
+// around it. Any method, and no token check: nothing is behind it, and a stray webhook should hear 404 rather than 405 or 419.
+Route::any('{unknown}', fn () => abort(404))->where('unknown', '.*')->withoutMiddleware([PreventRequestForgery::class])->fallback();

@@ -90,12 +90,12 @@ test('Needs you leads the Overview, with my own tasks first and tasks with someo
     ]);
 
     $html = $this->actingAs($sam)->get(route('dashboard'))->assertOk()
-        ->assertSeeInOrder(['Needs you', 'Sam questions', 'Questions to answer', 'Alex plan', 'started by Alex', 'Pick up next', 'In progress', 'Sam in UAT', 'In UAT with Tess Tester', 'Tasks in progress'])
+        ->assertSeeInOrder(['Needs your attention', 'Sam questions', 'Questions to answer', 'Alex plan', 'started by Alex', 'Waiting on someone else', 'Sam in UAT', 'In UAT with Tess Tester', 'Tickets to pick up', 'Recent activity and usage', 'Team tasks in progress'])
         ->getContent();
 
     expect($html)->toMatch('/data-needs-you-total[^>]*>\s*2\s*</');
 
-    preg_match('/data-needs-you.*?(?=data-pick-up-next)/s', $html, $needsYou);
+    preg_match('/\sdata-needs-you[\s>=].*?(?=data-working)/s', $html, $needsYou);
     expect($needsYou[0])->not->toContain('Sam in UAT')->not->toContain('started by Sam');
 });
 
@@ -114,7 +114,7 @@ test('Pick up next on the Overview gathers my tickets from every project, newest
 
     $html = $this->get(route('dashboard.tickets'))->assertOk()
         ->assertDontSee('<html', false)
-        ->assertSeeInOrder(['Add an RSS feed', 'Blog', 'Fix VAT rounding', 'Shop', 'Gift wrap option'])
+        ->assertSeeInOrder(['Add an RSS feed', 'Fix VAT rounding', 'Gift wrap option'])
         ->assertDontSee('Already picked up')
         ->assertSee(route('projects.jira.store', $blog), false)
         ->getContent();
@@ -129,7 +129,7 @@ test('only people who can start tasks get tickets to pick up on the Overview', f
     $viewer = User::factory()->create();
     $organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
 
-    $this->actingAs($viewer)->get(route('dashboard'))->assertOk()->assertDontSee('Pick up next');
+    $this->actingAs($viewer)->get(route('dashboard'))->assertOk()->assertDontSee('Tickets to pick up');
     $this->actingAs($viewer)->get(route('dashboard.tickets'))->assertOk()->assertDontSee('Fix VAT rounding');
 
     Http::assertNothingSent();
@@ -146,4 +146,25 @@ test('Pick up next on the Overview never searches another team\'s projects', fun
         ->assertDontSee('Secret');
 
     Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'cloud-2') || str_contains($r->url(), 'rival/secret') || str_contains((string) ($r['jql'] ?? ''), 'SECRET'));
+});
+
+test('Overview counts every task in a section, not just the eight shown, and links to the rest', function () {
+    [$sam, $organisation] = nextTeam(OrganisationRole::Owner);
+    $project = nextProject($organisation, 'Shop', 'acme/shop', 'SHOP');
+    $alex = User::factory()->create(['name' => 'Alex']);
+    $organisation->members()->attach($alex->id, ['role' => OrganisationRole::Developer]);
+    foreach (range(1, 10) as $n) {
+        nextTask($project, $sam, "Plan to review {$n}", Task::STATUS_PLAN_READY);
+        nextTask($project, $alex, "Alex building {$n}", Task::STATUS_IMPLEMENTING);
+    }
+
+    $html = $this->actingAs($sam)->get(route('dashboard'))->assertOk()
+        ->assertSee('See all 10')
+        ->assertSee('across the team')
+        ->assertSee('Team tasks in progress')
+        ->getContent();
+
+    expect($html)->toMatch('/data-needs-you-total[^>]*>\s*10\s*</')
+        ->toMatch('/data-working-total[^>]*>\s*10\s*</')
+        ->and(substr_count($html, 'Alex building'))->toBe(8);
 });

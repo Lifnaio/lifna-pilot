@@ -1,0 +1,18 @@
+<p>A workflow can ask for testing before a change is merged, after it, or not at all. When it does, a task isn't finished until someone records a pass. The task keeps the workflow it started with, even if someone changes that workflow later.</p>
+
+<h2>When testing starts</h2>
+<p>Before merging, testing is offered once the pull request is open and its checks have passed. It waits while checks are running or failing, while there are merge conflicts to resolve, and while a reviewer has asked for changes, because another commit is on its way. After merging, it is offered as soon as every pull request on the task is merged.</p>
+
+<h2>Ask someone to test</h2>
+<p>On the task, <strong>Test it on the preview</strong> shows where to test and the steps from the approved plan. Choose <strong>Delegate testing</strong> to ask a teammate, or <strong>I'll test it myself</strong>. A tester must be able to approve plans and open every repository on the task. People who can't are listed with the reason. The tester gets an email and the task moves to their <strong>Needs you</strong> list.</p>
+<p>When there's no preview yet, the task says so and lists the branch to check out for each repository instead.</p>
+
+<h2>Record a pass or a fail</h2>
+<ul>
+    <li><strong>Record a pass</strong> when the change does what it should. A note is optional.</li>
+    <li><strong>Record a fail</strong> with a note saying what went wrong. The note goes to Pilot, which works out a fix.</li>
+</ul>
+<p>The result belongs to the commit that was tested. If another commit is added, the change needs testing again.</p>
+
+<h2>Merging</h2>
+<p>Pilot never merges. Once testing has passed and a reviewer has approved the pull request, the task says it's ready, and a person merges it on GitHub or GitLab. If someone merges before the required testing has passed, the task stays open until a pass is recorded.</p>

@@ -28,7 +28,7 @@ class LifnaProvider implements HostingProvider, ProvidesDeployments, ProvidesPre
 
     public function name(): string
     {
-        return 'Lifna';
+        return 'Lifna Cloud';
     }
 
     /** Lifna site slugs. */
@@ -40,7 +40,7 @@ class LifnaProvider implements HostingProvider, ProvidesDeployments, ProvidesPre
     /** Lifna is connected by signing in, not with a pasted token. */
     public function verify(#[\SensitiveParameter] string $credential): void
     {
-        throw new CredentialRejected('Connect Lifna with the Connect button.');
+        throw new CredentialRejected('Connect Lifna Cloud with the Connect button.');
     }
 
     public function site(HostingConnection $connection, string $siteId): ?HostingSite

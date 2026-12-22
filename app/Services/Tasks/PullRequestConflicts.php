@@ -38,6 +38,7 @@ class PullRequestConflicts
     public function start(Task $task): ?static
     {
         $this->asked = null;
+        $task = $task->conflictedLeg();
 
         if (! $task->hasOpenPullRequest() || ! $task->repository?->installation || $task->repository->isGitLab() || ! $this->github->isConfigured()) {
             return null;

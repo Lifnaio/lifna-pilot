@@ -11,6 +11,7 @@ use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
+use App\Models\TaskRepository;
 use App\Services\AI\AnthropicChat;
 use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
@@ -28,6 +29,7 @@ use App\Services\Repositories\RepositoryPaths;
 use App\Services\Repositories\RepositoryUnavailable;
 use App\Services\Repositories\SitePhpVersion;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -122,6 +124,13 @@ class PlanImplementer
     /** Said to the team when Composer regenerated a lock during this run. */
     private string $lockNote = '';
 
+    /**
+     * Every repository's leg while a multi-repository task is being carried out, and null otherwise.
+     *
+     * @var Collection<int, Task>|null
+     */
+    private ?Collection $siblings = null;
+
     public function run(TaskPlan $plan, TaskMessage $progress): void
     {
         $task = $plan->task()->with('project.organisation', 'repository.installation')->first();
@@ -129,8 +138,15 @@ class PlanImplementer
 
         try {
             $this->lockNote = '';
-            $summary = $this->implement($task, $plan, $progress, $usage).$this->lockNote;
+            $this->siblings = null;
+            $legs = $task->legs();
+            $summary = $legs->count() === 1
+                ? $this->implement($task, $plan, $progress, $usage).$this->lockNote
+                : $this->implementEach($task, $legs, $plan, $progress, $usage);
             $progress->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => $summary, ...$usage])->save();
+        } catch (ImplementationStopped) {
+            // The stop has already written the message and moved the task; only the spend so far is added.
+            $progress->refresh()->fill($usage)->save();
         } catch (PlanImplementationFailed $e) {
             $progress->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => $e->getMessage(), 'body' => $e->explanation, ...$usage])->save();
             $task->update(['status' => Task::STATUS_APPROVED]);
@@ -143,11 +159,124 @@ class PlanImplementer
         $task->touch();
     }
 
+    private function stopIfAsked(TaskMessage $progress): void
+    {
+        if (TaskStopper::wasStopped($progress)) {
+            throw new ImplementationStopped('Stopped.');
+        }
+    }
+
+    /**
+     * One plan carried out in each of the task's repositories in merge order, each with its own branch
+     * and pull request. A repository the plan needs nothing in is left alone, and one that was
+     * already done before a failure elsewhere isn't done twice.
+     *
+     * @param  Collection<int, Task>  $legs
+     * @param  array<string, mixed>  $usage
+     */
+    private function implementEach(Task $task, Collection $legs, TaskPlan $plan, TaskMessage $progress, array &$usage): string
+    {
+        $this->siblings = $legs;
+        $parts = [];
+        $changed = 0;
+
+        foreach ($legs as $leg) {
+            $name = $leg->repository->full_name;
+
+            // A merged pull request is finished work: a later plan never opens a second one in that repository.
+            if ($leg->leg->status === Task::STATUS_MERGED) {
+                $parts[] = "**{$name}**\n\nAlready merged, so left as it is.";
+
+                continue;
+            }
+
+            if ($leg->leg->implemented_plan_id === $plan->id) {
+                $changed += $leg->leg->status === TaskRepository::STATUS_UNCHANGED ? 0 : 1;
+
+                continue;
+            }
+
+            $this->lockNote = '';
+
+            $leg->buildingAcross = true;
+
+            try {
+                $parts[] = "**{$name}**\n\n".$this->implement($leg, $plan, $progress, $usage).$this->lockNote;
+                $changed++;
+                $leg->leg->update(['implemented_plan_id' => $plan->id]);
+            } catch (NothingToChange $e) {
+                $leg->leg->update(['implemented_plan_id' => $plan->id, 'status' => $leg->leg->status ?? TaskRepository::STATUS_UNCHANGED]);
+                $parts[] = "**{$name}**\n\nNothing to change here for this plan.";
+            } catch (ImplementationStopped $e) {
+                throw $e;
+            } catch (PlanImplementationFailed $e) {
+                throw new PlanImplementationFailed("In {$name}: ".$e->getMessage().($changed > 0 ? ' The repositories before it are done, and trying again carries on from this one.' : ''), $e->explanation);
+            }
+        }
+
+        if ($changed === 0) {
+            // So a retry looks at every repository again instead of skipping them all.
+            TaskRepository::query()->where('task_id', $task->id)->where('implemented_plan_id', $plan->id)->update(['implemented_plan_id' => null]);
+
+            throw new PlanImplementationFailed('The agent made no file changes in any of the task\'s repositories. Reply in the chat to adjust the plan, or try again.');
+        }
+
+        // The task moves to review only once every repository has been written (see buildingAcross).
+        $fresh = $task->fresh();
+        if ($fresh->status === Task::STATUS_IMPLEMENTING && $legs->contains(fn (Task $leg) => $leg->leg->fresh()->isOpen())) {
+            $fresh->status = Task::STATUS_PR_OPEN;
+        }
+        $fresh->settle();
+
+        return implode("\n\n", $parts);
+    }
+
+    /** What the agent is told when it is working in one repository of several. */
+    private function acrossRepositories(Task $task): string
+    {
+        if ($this->siblings === null) {
+            return '';
+        }
+
+        $name = $task->repository->full_name;
+
+        return "\n\nThis task works across several repositories, in this merge order: ".$this->siblings->map(fn (Task $leg) => $leg->repository->full_name)->implode(', ').'. '
+            ."The plan covers all of them. You are now working in {$name} only, and Pilot carries out the other repositories separately. "
+            ."Make only the changes the plan gives for {$name}. If the plan needs no change in {$name}, call choose_files with nothing to write and say so in the note.";
+    }
+
+    /** Added to a pull request's description so a reviewer in one repository knows about the others. */
+    private function otherPullRequests(Task $task): string
+    {
+        if ($this->siblings === null) {
+            return '';
+        }
+
+        $lines = $this->siblings->map(function (Task $leg) use ($task) {
+            $name = $leg->repository->full_name;
+
+            return '- '.match (true) {
+                $leg->leg->id === $task->leg->id => "{$name} (this one)",
+                $leg->pull_request_url !== null => "{$name}: {$leg->pull_request_url}",
+                default => $name,
+            };
+        });
+
+        return "\n\nThis is one part of a change across several repositories. Merge in this order:\n".$lines->implode("\n");
+    }
+
+    /** The ticket hears about a pull request once, however many repositories open one. */
+    private function isFirstPullRequest(Task $task): bool
+    {
+        return $this->siblings === null
+            || $this->siblings->doesntContain(fn (Task $leg) => $leg->leg->id !== $task->leg->id && $leg->pull_request_number !== null);
+    }
+
     /** @param array<string, mixed> $usage */
     private function implement(Task $task, TaskPlan $plan, TaskMessage $progress, array &$usage): string
     {
         $repository = $task->repository ?? throw new PlanImplementationFailed('This task has no repository, so there is nowhere to open a pull request.');
-        $credential = $task->project->organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->first()
+        $credential = $task->project->organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->first()?->forTask($task)
             ?? throw new PlanImplementationFailed('Add a Claude API key under AI providers first.');
 
         if ($reason = $this->budget->blockReason($task->project->organisation)) {
@@ -162,6 +291,7 @@ class PlanImplementer
         ];
         $followUp = $task->hasOpenPullRequest();
         $planText = "Task: {$task->title}\n\n{$task->description}\n\nApproved plan (v{$plan->version}):\n{$plan->body}";
+        $planText .= $this->acrossRepositories($task);
         // A follow-up builds on the pull request's branch, which already holds the earlier work.
         $base = $followUp ? $task->branch : $repository->pullRequestBase();
 
@@ -208,7 +338,7 @@ class PlanImplementer
         }
 
         if ($write === [] && $locks === []) {
-            throw new PlanImplementationFailed('The agent did not name any files to change. Reply in the chat to adjust the plan, or try again.', $this->explanation($choice['note']));
+            throw new NothingToChange('The agent did not name any files to change. Reply in the chat to adjust the plan, or try again.', $this->explanation($choice['note']));
         }
 
         // Files the approved plan names are covered by its approval (A12) even when the lookup step
@@ -302,8 +432,11 @@ class PlanImplementer
         }
 
         if ($files === []) {
-            throw new PlanImplementationFailed('The agent made no file changes. Reply in the chat to adjust the plan, or try again.', $this->explanation((string) ($result['note'] ?? '')));
+            throw new NothingToChange('The agent made no file changes. Reply in the chat to adjust the plan, or try again.', $this->explanation((string) ($result['note'] ?? '')));
         }
+
+        // The last moment a stop can be kept: after this, commits and pull requests are pushed.
+        $this->stopIfAsked($progress);
 
         // GitLab has to be told which files are new, including any the plan named that weren't read above.
         $missing = array_values(array_filter(array_keys($files), fn ($path) => $original($path) === null));
@@ -323,6 +456,7 @@ class PlanImplementer
         $approver = $plan->decider?->name ?? 'a team member';
         $body = trim((string) $result['pull_request_body'])
             .$this->issueReference($task, $repository)
+            .$this->otherPullRequests($task)
             ."\n\n---\nOpened by Lifna Pilot for the task \"{$task->title}\". Plan v{$plan->version} was approved by {$approver}. "
             .'Pilot wrote these files without running any code or tests, so please review and test before merging.';
 
@@ -338,10 +472,13 @@ class PlanImplementer
             throw $e;
         }
 
+        $first = $this->isFirstPullRequest($task);
         $task->update(['status' => Task::STATUS_PR_OPEN, 'branch' => $branch, 'pull_request_number' => $pr['number'], 'pull_request_url' => $pr['url'], 'pull_request_draft' => $pr['draft'],
             // Ticket comments from now on are feedback on this pull request.
             'jira_comments_since' => $task->source === Task::SOURCE_JIRA ? now() : null]);
-        $this->followThrough->reached($task, JiraProjectLink::STAGE_PR_OPENED);
+        if ($first) {
+            $this->followThrough->reached($task, JiraProjectLink::STAGE_PR_OPENED);
+        }
 
         return "I've opened [pull request #{$pr['number']}]({$pr['url']}) on `{$branch}` with these changes:\n\n"
             .collect(array_keys($files))->map(fn ($p) => "- `{$p}`")->implode("\n")
@@ -430,6 +567,7 @@ class PlanImplementer
         // Drupal.org's AI policy asks for AI-written work to be disclosed, so every merge request says so.
         $body = trim((string) $result['pull_request_body'])
             .$this->issueReference($task, $repository)
+            .$this->otherPullRequests($task)
             ."\n\n---\nAI-assisted: Lifna Pilot used Claude to write these changes for the task \"{$task->title}\", following plan v{$plan->version}, which {$approver} approved. "
             .'No code or tests were run, so please review and test before merging.';
         $message = Str::limit(trim((string) $result['commit_message']) ?: $title, 200);
@@ -442,8 +580,11 @@ class PlanImplementer
             throw $this->gitlabRefusal($e, $connection) ?? $e;
         }
 
+        $first = $this->isFirstPullRequest($task);
         $task->update(['status' => Task::STATUS_PR_OPEN, 'branch' => $branch, 'pull_request_number' => $mergeRequest['number'], 'pull_request_url' => $mergeRequest['url'], 'pull_request_draft' => $mergeRequest['draft']]);
-        $this->followThrough->reached($task, JiraProjectLink::STAGE_PR_OPENED);
+        if ($first) {
+            $this->followThrough->reached($task, JiraProjectLink::STAGE_PR_OPENED);
+        }
 
         return "I've opened [merge request !{$mergeRequest['number']}]({$mergeRequest['url']}) on `{$branch}` as {$connection->gitlab_username}, with these changes:\n\n"
             .collect(array_keys($files))->map(fn ($p) => "- `{$p}`")->implode("\n")

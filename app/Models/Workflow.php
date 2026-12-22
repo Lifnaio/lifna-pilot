@@ -2,26 +2,39 @@
 
 namespace App\Models;
 
+use App\Services\Workflows\WorkflowSettings;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
-#[Fillable(['organisation_id', 'name', 'is_default'])]
+#[Fillable(['organisation_id', 'name', 'template', 'is_default', 'draft_settings', 'draft_by', 'draft_at'])]
 class Workflow extends Model
 {
     public const DEFAULT_NAME = 'Standard';
 
     protected function casts(): array
     {
-        return ['is_default' => 'boolean'];
+        return ['is_default' => 'boolean', 'draft_settings' => 'array', 'draft_at' => 'datetime'];
     }
 
     /** @return BelongsTo<Organisation, $this> */
     public function organisation(): BelongsTo
     {
         return $this->belongsTo(Organisation::class);
+    }
+
+    /** Unpublished changes, or null when the workflow is as published. */
+    public function draft(): ?WorkflowSettings
+    {
+        return is_array($this->draft_settings) ? WorkflowSettings::fromArray($this->draft_settings) : null;
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function draftAuthor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'draft_by');
     }
 
     /** @return HasMany<WorkflowVersion, $this> */

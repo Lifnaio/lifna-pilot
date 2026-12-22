@@ -4,6 +4,7 @@ use App\Enums\OrganisationRole;
 use App\Models\AuditEvent;
 use App\Models\Organisation;
 use App\Models\Project;
+use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\User;
@@ -93,6 +94,54 @@ test('the sidebar links to the area only for super admins', function () {
     $this->actingAs(superAdmin())->get(route('dashboard'))->assertSee('Super admin')->assertSee(route('admin.overview'));
 });
 
+test('a super admin in no team lands on a way into the area, not on links that lead nowhere', function () {
+    $admin = superAdmin();
+
+    $page = $this->actingAs($admin)->get(route('dashboard'))->assertOk()
+        ->assertSee('You look after this Pilot installation')
+        ->assertSee('Open Super admin')
+        ->assertSee('data-super-admin-entry', false)
+        ->assertDontSee("You're not in a team");
+
+    // Tasks, repositories and workflows belong to a team, so nothing on the page may point at them.
+    preg_match_all('/href="([^"#]+)"/', $page->getContent(), $links);
+    foreach (collect($links[1])->map(fn ($url) => html_entity_decode($url))->filter(fn ($url) => str_starts_with($url, url('/')) && ! preg_match('~/build/|\.(ico|svg|png|webmanifest)$~', $url))->unique() as $url) {
+        expect($this->get($url)->getStatusCode())->toBeLessThan(400, $url);
+    }
+});
+
+test('people outside the area are never offered it, in a team or not', function () {
+    [$owner] = adminTeam();
+
+    foreach ([$owner, User::factory()->create()] as $person) {
+        $this->actingAs($person)->get(route('dashboard'))->assertOk()
+            ->assertDontSee('data-super-admin-entry', false)->assertDontSee(route('admin.overview'));
+    }
+});
+
+test('the password check says it opens the area, and leads back into it', function () {
+    $admin = superAdmin();
+
+    $this->actingAs($admin)->get(route('admin.users'))->assertRedirect(route('password.confirm'));
+    $this->get(route('password.confirm'))->assertOk()->assertSee('Enter your password to open Super admin')->assertDontSee('change security settings');
+    $this->post(route('password.confirm.store'), ['password' => 'wrong'])->assertSessionHasErrors('password');
+    $this->get(route('admin.users'))->assertRedirect(route('password.confirm'));
+    $this->post(route('password.confirm.store'), ['password' => 'password'])->assertRedirect(route('admin.users'));
+    $this->get(route('admin.users'))->assertOk()->assertSee('Back to Pilot');
+});
+
+test('a password confirmed too long ago is asked for again, and nothing changes meanwhile', function () {
+    [$owner, $organisation] = adminTeam();
+    $admin = superAdmin();
+    $expired = ['auth.password_confirmed_at' => time() - config('auth.password_timeout') - 1];
+
+    $this->actingAs($admin)->withSession($expired)->get(route('admin.overview'))->assertRedirect(route('password.confirm'));
+    $this->withSession($expired)->post(route('admin.teams.free-plan', $organisation), ['reason' => 'Charity'])->assertRedirect(route('password.confirm'));
+    $this->withSession($expired)->post(route('admin.users.block', $owner), ['reason' => 'Test'])->assertRedirect(route('password.confirm'));
+
+    expect($organisation->fresh()->hasFreePlan())->toBeFalse()->and($owner->fresh()->isBlocked())->toBeFalse();
+});
+
 test('the overview totals teams, people, tasks and AI spend across every team', function () {
     [, $acme, $shop] = adminTeam('Acme Agency');
     [, $globex, $site] = adminTeam('Globex');
@@ -110,9 +159,75 @@ test('the overview totals teams, people, tasks and AI spend across every team', 
         ->assertSee('data-stat="teams">2<', false)
         ->assertSee('data-stat="people">3<', false)
         ->assertSee('data-stat="tasks">2<', false)
-        ->assertSee('data-stat="ai-spend-this-month">$3.00<', false)
-        ->assertSee('Globex')
-        ->assertSee('Billing is off on this installation');
+        ->assertSee('data-stat="estimated-ai-spend-this-month">$3.00<', false)
+        ->assertSee('Globex');
+
+    $this->get(route('admin.billing'))->assertOk()->assertSee('Billing is off on this installation');
+});
+
+test('the super admin area replaces the task sidebar with its own sections', function () {
+    $this->actingAs(superAdmin())->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('admin.teams'))
+        ->assertOk()
+        ->assertSee('data-admin-sidebar', false)
+        ->assertSee('data-back-to-tasks', false)
+        ->assertSeeInOrder(['data-admin-link="overview"', 'data-admin-link="teams"', 'data-admin-link="workspaces"', 'data-admin-link="people"', 'data-admin-link="usage"', 'data-admin-link="billing"'], false)
+        ->assertSee('Personal workspaces')
+        ->assertDontSee('data-new-task', false);
+});
+
+test('AI usage lists each team by this month\'s estimated spend, highest first', function () {
+    [, , $shop] = adminTeam('Acme Agency');
+    [, , $site] = adminTeam('Globex');
+    adminTeam('Quiet Co');
+    foreach ([[$shop, 1_000_000], [$site, 2_000_000]] as [$project, $tokens]) {
+        Task::factory()->for($project)->create()->messages()->create([
+            'role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'Private reply text', 'model' => 'claude-sonnet-5-5',
+            'input_tokens' => $tokens, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0,
+        ]);
+    }
+
+    $this->actingAs(superAdmin())->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('admin.usage'))
+        ->assertOk()
+        ->assertSee('data-admin-usage', false)
+        ->assertSeeInOrder(['Globex', 'Acme Agency'])
+        ->assertDontSee('Quiet Co')
+        ->assertDontSee('Private reply text');
+});
+
+test('AI usage says so when nothing has been spent', function () {
+    $this->actingAs(superAdmin())->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('admin.usage'))
+        ->assertOk()
+        ->assertSee('No AI usage yet');
+});
+
+test('billing lists the free plans and discounts super admins granted', function () {
+    [, $acme] = adminTeam('Acme Agency');
+    [, $globex] = adminTeam('Globex');
+    adminTeam('Paying Co');
+    $acme->forceFill(['free_plan_granted_at' => now()])->save();
+    $globex->forceFill(['discount_percent' => 20, 'discount_months' => 6])->save();
+
+    $this->actingAs(superAdmin())->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('admin.billing'))
+        ->assertOk()
+        ->assertSee('data-admin-grants', false)
+        ->assertSee('Acme Agency')
+        ->assertSee('20% off for 6 months')
+        ->assertDontSee('Paying Co');
+});
+
+test('usage and billing are hidden from everyone but super admins, and ask for the password again', function () {
+    [$owner] = adminTeam();
+
+    foreach (['admin.usage', 'admin.billing'] as $route) {
+        $this->actingAs($owner)->withSession(['auth.password_confirmed_at' => time()])->get(route($route))->assertNotFound();
+    }
+
+    $this->flushSession();
+    $this->actingAs(superAdmin())->get(route('admin.usage'))->assertRedirect(route('password.confirm'));
 });
 
 test('the teams list shows every team with its counts and spend, and searches by name', function () {
@@ -134,6 +249,7 @@ test('the teams list shows every team with its counts and spend, and searches by
 test('opening a team shows members and counts, never task content, and lands in its audit trail', function () {
     [$owner, $organisation, $project] = adminTeam();
     $task = Task::factory()->for($project)->create(['title' => 'Secret client redesign']);
+    ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/secret-client']);
     $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'The launch password is hunter2']);
     $admin = superAdmin();
 
@@ -142,8 +258,9 @@ test('opening a team shows members and counts, never task content, and lands in 
         ->assertOk()
         ->assertSee('Olive Owner')
         ->assertSee('olive@acme-agency.test')
-        ->assertSee('Shop')
-        ->assertSee('1 task')
+        ->assertSee('data-stat="tasks">1<', false)
+        ->assertSee('data-stat="repositories">1<', false)
+        ->assertDontSee('acme/secret-client')
         ->assertDontSee('Secret client redesign')
         ->assertDontSee('hunter2');
 

@@ -71,6 +71,11 @@ class InvitationService
     {
         $this->organisations->assertCanAssign($invitation->organisation, $actor, null, $invitation->role);
 
+        // An expired invitation gave its seat back, so sending it again needs a free one.
+        if ($invitation->expires_at->isPast()) {
+            $this->billing->assertCanAddSeat($invitation->organisation, $invitation->role);
+        }
+
         $token = $this->newToken();
         $invitation->update([
             'token_hash' => hash('sha256', $token),

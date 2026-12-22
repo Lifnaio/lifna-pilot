@@ -4,6 +4,7 @@ use App\Enums\OrganisationRole;
 use App\Models\AuditEvent;
 use App\Models\Organisation;
 use App\Models\Project;
+use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskHelperRun;
 use App\Models\TaskMessage;
@@ -52,16 +53,18 @@ test('the sidebar links to the dashboard only for people who can see it', functi
     $developer = User::factory()->create();
     $organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer]);
 
+    Task::factory()->for($organisation->projects()->first())->create(['created_by' => $owner->id]);
     $this->actingAs($owner)->get(route('dashboard'))->assertSee('Usage and spend');
     $this->actingAs($developer)->get(route('dashboard'))->assertDontSee('Usage and spend');
 });
 
 test('spend is totalled by model price and broken down by project, member, model and task', function () {
     [$user, $organisation, $project] = spendTeam();
-    $other = Project::factory()->for($organisation)->create(['name' => 'Blog']);
+    $shop = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']);
+    $blog = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/blog']);
     $starter = User::factory()->create(['name' => 'Robin']);
-    $checkout = Task::factory()->for($project)->create(['title' => 'Checkout', 'created_by' => $user->id]);
-    $theme = Task::factory()->for($other)->create(['title' => 'Theme', 'created_by' => $starter->id]);
+    $checkout = Task::factory()->for($project)->create(['title' => 'Checkout', 'created_by' => $user->id, 'project_repository_id' => $shop->id]);
+    $theme = Task::factory()->for($project)->create(['title' => 'Theme', 'created_by' => $starter->id, 'project_repository_id' => $blog->id]);
 
     // Opus: 1M input at $4 + 100k output at $20 = $6. Sonnet: 1M input at $2 = $2. Cache reads: 1M at $0.20.
     spendReply($checkout, 'claude-opus-5-5', 1_000_000, 100_000);
@@ -75,15 +78,12 @@ test('spend is totalled by model price and broken down by project, member, model
         ->and($report['total']['replies'])->toBe(3)
         ->and($report['total']['tokens'])->toBe(3_100_000)
         ->and($report['total']['cache_rate'])->toBe(0.333)
-        ->and($report['projects']->pluck('cost', 'label')->all())->toBe(['Shop' => 6.2, 'Blog' => 2.0])
+        ->and($report['repositories']->pluck('cost', 'label')->all())->toBe(['acme/shop' => 6.2, 'acme/blog' => 2.0])
         ->and($report['members']->pluck('cost', 'label')->all())->toBe(['Alex' => 6.2, 'Robin' => 2.0])
         ->and($report['models']->pluck('cost', 'label')->all())->toBe(['claude-opus-5-5' => 6.2, 'claude-sonnet-5-5' => 2.0])
         ->and($report['tasks']->first())->toMatchArray(['label' => 'Checkout', 'extra' => $project->id, 'cost' => 6.2])
         ->and(collect($report['daily'])->last())->toBe(['date' => now()->toDateString(), 'cost' => 8.2])
         ->and($report['daily'])->toHaveCount(30);
-
-    $filtered = app(SpendReport::class)->for($organisation, now()->subDays(29)->startOfDay(), now(), $other->id);
-    expect($filtered['total']['cost'])->toBe(2.0);
 
     $this->actingAs($user)->get(route('reports.spend', ['period' => '7d']))
         ->assertOk()
@@ -100,8 +100,8 @@ test('the period filter leaves out older replies', function () {
     spendReply($task, 'claude-sonnet-5-5', 1_000_000, 0);
     spendReply($task, 'claude-sonnet-5-5', 1_000_000, 0, at: now()->subDays(10));
 
-    $this->actingAs($user)->get(route('reports.spend', ['period' => '7d']))->assertSee('data-stat="estimated-spend">$2.00<', false);
-    $this->actingAs($user)->get(route('reports.spend', ['period' => '30d']))->assertSee('data-stat="estimated-spend">$4.00<', false);
+    $this->actingAs($user)->get(route('reports.spend', ['period' => '7d']))->assertSeeInOrder(['data-spend-stats', 'Estimated spend', '$2.00'], false);
+    $this->actingAs($user)->get(route('reports.spend', ['period' => '30d']))->assertSeeInOrder(['data-spend-stats', 'Estimated spend', '$4.00'], false);
 });
 
 test('spend per day is drawn as a bar chart with the total, highest day and period', function () {
@@ -115,9 +115,9 @@ test('spend per day is drawn as a bar chart with the total, highest day and peri
         ->assertOk()
         ->assertSee('data-chart="bar"', false)
         ->assertSee('data-chart-max>$4.00<', false)
-        ->assertSeeInOrder(['Spend per day', 'Highest day', '$4.00', 'Total', '$6.00'])
-        ->assertSee(now()->subDays(6)->format('j M').' to '.now()->format('j M'))
-        ->assertSee(now()->subDays(2)->format('D j M'))
+        ->assertSeeInOrder(['Estimated spend per day', 'Highest day', '$4.00', 'Total', '$6.00'])
+        ->assertSee(now()->subDays(6)->format(now()->subDays(6)->isSameYear(now()) ? 'j M' : 'j M Y').' to '.now()->format('j M Y'))
+        ->assertSee(now()->subDays(2)->format('j M'))
         ->assertSee('Estimated cost of agent replies, in US dollars');
 });
 
@@ -231,4 +231,49 @@ test('helpers the agent sent are priced as their own model, without counting as 
         ->and(app(SpendReport::class)->monthToDate($otherTeam))->toBe(20.0)
         ->and($task->tokensUsed())->toBe(3_000_000)
         ->and(round($task->estimatedCost(), 2))->toBe(4.6);
+});
+
+test('replies with no recorded cost get an explanation instead of an empty chart, and every figure is to the cent', function () {
+    [$user, , $project] = spendTeam();
+    $task = Task::factory()->for($project)->create(['created_by' => $user->id, 'title' => 'A task with a very long title that used to be cut short in the table']);
+    spendReply($task, 'claude-sonnet-5-5', 0, 0);
+
+    $html = $this->actingAs($user)->get(route('reports.spend'))->assertOk()
+        ->assertSee('data-spend-empty', false)
+        ->assertSee('No spend recorded in this period')
+        ->assertDontSee('data-chart="bar"', false)
+        ->assertDontSee('Highest day')
+        ->assertSee('A task with a very long title that used to be cut short in the table')
+        ->getContent();
+    expect($html)->not->toContain('max-w-0 truncate');
+
+    // A tiny cost reads "< $0.01", never four decimals beside two-decimal totals.
+    spendReply($task, 'claude-sonnet-5-5', 100, 0);
+    $this->get(route('reports.spend'))->assertSee('&lt; $0.01', false)->assertDontSee('$0.0003');
+});
+
+test('with no replies at all the chart says there was no usage', function () {
+    [$user] = spendTeam();
+
+    $this->actingAs($user)->get(route('reports.spend'))->assertOk()
+        ->assertSee('No AI usage in this period')->assertDontSee('Highest day');
+});
+
+test('days without data are kept apart from days without spend', function () {
+    [$user, $organisation, $project] = spendTeam();
+    $organisation->forceFill(['created_at' => now()->subDays(4)])->save();
+    $task = Task::factory()->for($project)->create(['created_by' => $user->id]);
+    spendReply($task, 'claude-sonnet-5-5', 1_000_000, 0);
+    // Answered, but the provider sent no token counts back.
+    spendReply($task, 'claude-sonnet-5-5', 0, 0, at: now()->subDays(2));
+
+    $report = app(SpendReport::class)->for($organisation, now()->subDays(6)->startOfDay(), now());
+
+    expect(array_column($report['daily'], 'cost'))->toBe([null, null, 0.0, 0.0, null, 0.0, 2.0])
+        ->and($report['unreported'])->toBe(1);
+
+    $this->actingAs($user)->get(route('reports.spend', ['period' => '7d']))
+        ->assertSee('data-chart-gap', false)
+        ->assertSee('No data for 3 days')
+        ->assertSee('1 without token counts');
 });

@@ -1,118 +1,272 @@
-<x-layouts.app title="Dashboard">
-    <x-lifna::page-header title="Dashboard" :subtitle="$organisation?->name">
-        @if ($canCreate || $dashboard)
+<x-layouts.app title="Overview">
+    @php
+        $canStart = $organisation && $dashboard && $dashboard['pickUp'];
+        // Before the team's first task the overview greets instead: the setup list for people who can do it, a short
+        // note on whether Pilot is ready for everyone else (an invited member or a non-admin).
+        $welcome = $organisation && $dashboard['firstRun'];
+    @endphp
+    <x-lifna::page-header :title="$welcome ? 'Welcome to Pilot, '.\Illuminate\Support\Str::before(auth()->user()->name, ' ') : 'Overview'" :subtitle="$organisation ? ($welcome ? ($organisation->personal ? 'Your personal workspace' : $organisation->name) : $organisation->name.' · what needs your attention, what Pilot is doing, and what to pick up next') : null">
+        @if ($canStart && ! $welcome)
             <x-slot:actions>
-                @if ($dashboard && $dashboard['projects']->isNotEmpty())
-                    <x-lifna::button variant="ghost" icon="lucide:layout-dashboard" data-dashboard-customise>Arrange</x-lifna::button>
-                @endif
-                @if ($canCreate)
-                    <x-lifna::button variant="secondary" :href="route('projects.create')" icon="lucide:plus">New project</x-lifna::button>
-                @endif
+                <x-lifna::button :href="route('tasks.create')" icon="lucide:plus" size="sm">New task</x-lifna::button>
             </x-slot:actions>
         @endif
     </x-lifna::page-header>
 
-    @if (! $organisation)
+    @if (! $organisation && auth()->user()->isSuperAdmin())
+        {{-- Someone who looks after the installation doesn't need a team, so their work leads and a team is optional. --}}
+        <x-lifna::card data-platform-admin-start>
+            <x-lifna::empty-state icon="lucide:shield-check" title="You look after this Pilot installation"
+                description="Super admin has every team and person here, with AI usage, billing and support in one place. Pilot asks for your password again before it opens. You don't need a team for this work.">
+                <x-slot:action>
+                    <x-lifna::button :href="route('admin.overview')" icon="lucide:shield-check">Open Super admin</x-lifna::button>
+                    <x-lifna::button :href="route('teams.create')" icon="lucide:plus" variant="secondary">New team</x-lifna::button>
+                </x-slot:action>
+            </x-lifna::empty-state>
+        </x-lifna::card>
+    @elseif (! $organisation)
         <x-lifna::card>
-            <x-lifna::empty-state
-                icon="lucide:users-round"
-                title="You're not in a team"
+            <x-lifna::empty-state icon="lucide:users-round" title="You're not in a team"
                 description="Ask a team owner or admin to invite you again, or start a team of your own.">
                 <x-slot:action>
                     <x-lifna::button :href="route('teams.create')" icon="lucide:plus">New team</x-lifna::button>
                 </x-slot:action>
             </x-lifna::empty-state>
         </x-lifna::card>
-    @elseif (! $dashboard || $dashboard['projects']->isEmpty())
-        <x-lifna::card>
-            <x-lifna::empty-state
-                icon="lucide:rocket"
-                title="Create your first project"
-                description="A project groups the repositories and tasks you'll hand to Pilot. You approve every plan and pull request.">
-                @if ($canCreate)
-                    <x-slot:action>
-                        <x-lifna::button :href="route('projects.create')" icon="lucide:plus">New project</x-lifna::button>
-                    </x-slot:action>
+    @elseif ($welcome && $dashboard['setup'] !== [])
+        {{-- First run: only the setup list, one step at a time, each opening the page that already does it. --}}
+        @php
+            $required = collect($dashboard['setup'])->reject->optional->values();
+            $optional = collect($dashboard['setup'])->filter->optional->values();
+            $current = $required->search(fn ($step) => ! $step['done']);
+        @endphp
+        <div class="max-w-2xl space-y-6" data-first-run>
+            <section aria-labelledby="setup-h" class="overflow-hidden rounded-card border border-line bg-surface shadow-surface">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+                    <div class="min-w-0 flex-[1_1_16rem]">
+                        <h2 id="setup-h" class="text-sm font-semibold text-fg">Finish setting up Pilot</h2>
+                        <p class="mt-0.5 text-sm text-fg-muted">{{ $required->count() }} steps to your first task. Each opens the page that does it; stop and come back whenever you like.</p>
+                    </div>
+                    <span class="font-mono text-xs tabular-nums text-fg-muted" data-setup-count>{{ $required->where('done', true)->count() }} of {{ $required->count() }}</span>
+                </div>
+                <ol class="divide-y divide-line">
+                    @foreach ($required as $i => $step)
+                        @php
+                            $state = $step['done'] ? 'done' : ($i === $current ? 'current' : 'todo');
+                            $waitingOn = collect($step['needs'] ?? [])->map(fn ($key) => $required->firstWhere('key', $key))->filter(fn ($need) => $need && ! $need['done'])->first();
+                        @endphp
+                        <li @class(['flex flex-wrap items-start gap-3 px-5 py-4 sm:flex-nowrap', 'bg-subtle' => $state === 'current']) data-setup-step="{{ $state }}" data-setup-key="{{ $step['key'] }}" @if ($state === 'current') aria-current="step" @endif>
+                            @if ($state === 'done')
+                                <span class="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-success text-fg-inverse"><iconify-icon icon="lucide:check" class="text-xs" aria-hidden="true"></iconify-icon></span>
+                            @else
+                                <span @class(['mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border font-mono text-[0.6875rem]', 'border-fg text-fg' => $state === 'current', 'border-line-strong text-fg-muted' => $state !== 'current'])>{{ $i + 1 }}</span>
+                            @endif
+                            <div class="min-w-0 flex-[1_1_14rem]">
+                                @if ($state === 'current')
+                                    <p class="text-xs font-medium text-fg-muted" data-setup-next>Next</p>
+                                @endif
+                                <h3 @class(['text-sm font-medium', 'text-fg-muted' => $state === 'done', 'text-fg' => $state !== 'done'])>{{ $step['label'] }}@if ($state === 'done')<span class="sr-only">, done</span>@endif</h3>
+                                <p class="mt-0.5 text-sm text-fg-muted">{{ $step['description'] }}</p>
+                            </div>
+                            @if (! $step['done'] && $waitingOn)
+                                <p class="ml-8 flex-shrink-0 text-xs text-fg-muted sm:ml-0 sm:max-w-[10rem] sm:text-right" data-setup-waiting>After “{{ $waitingOn['label'] }}”</p>
+                            @elseif (! $step['done'])
+                                <div class="ml-8 flex flex-shrink-0 flex-wrap gap-2 sm:ml-0">
+                                    @if (isset($step['form']) && $state === 'current')
+                                        <form method="POST" action="{{ $step['form'] }}" data-busy-on-submit>
+                                            @csrf
+                                            <x-lifna::button size="sm">Keep {{ \App\Models\Workflow::DEFAULT_NAME }}</x-lifna::button>
+                                        </form>
+                                        <x-lifna::button :href="$step['url']" size="sm" variant="secondary">{{ $step['action'] }}</x-lifna::button>
+                                    @else
+                                        <x-lifna::button :href="$step['url']" size="sm" :variant="$state === 'current' ? 'primary' : 'secondary'">@isset($step['brand'])<x-lifna::brand-logo :brand="$step['brand']" size="xs" :mono="$state === 'current'" class="-ml-0.5" />@endisset{{ $step['action'] }}</x-lifna::button>
+                                        @foreach ($step['more'] ?? [] as [$label, $url, $brand])
+                                            <x-lifna::button :href="$url" size="sm" variant="secondary"><x-lifna::brand-logo :brand="$brand" size="xs" class="-ml-0.5" />{{ $label }}</x-lifna::button>
+                                        @endforeach
+                                    @endif
+                                </div>
+                            @endif
+                        </li>
+                    @endforeach
+                </ol>
+                @if ($optional->isNotEmpty())
+                    <div class="border-t border-line" data-setup-optional>
+                        <h3 class="px-5 pb-1 pt-4 text-xs font-medium text-fg-muted">Optional, whenever you like</h3>
+                        <ul class="divide-y divide-line">
+                            @foreach ($optional as $step)
+                                <li class="flex flex-wrap items-start gap-3 px-5 py-3 sm:flex-nowrap" data-setup-step="{{ $step['done'] ? 'done' : 'optional' }}" data-setup-key="{{ $step['key'] }}">
+                                    <iconify-icon icon="{{ $step['done'] ? 'lucide:circle-check' : 'lucide:circle-dashed' }}" @class(['mt-0.5 flex-shrink-0 text-xl', 'text-success-fg' => $step['done'], 'text-fg-subtle' => ! $step['done']]) aria-hidden="true"></iconify-icon>
+                                    <div class="min-w-0 flex-[1_1_14rem]">
+                                        <h4 @class(['text-sm font-medium', 'text-fg-muted' => $step['done'], 'text-fg' => ! $step['done']])>{{ $step['label'] }}@if ($step['done'])<span class="sr-only">, done</span>@endif</h4>
+                                        <p class="mt-0.5 text-sm text-fg-muted">{{ $step['description'] }}</p>
+                                    </div>
+                                    @unless ($step['done'])
+                                        <x-lifna::button :href="$step['url']" size="sm" variant="secondary" class="ml-8 sm:ml-0">@isset($step['brand'])<x-lifna::brand-logo :brand="$step['brand']" size="xs" class="-ml-0.5" />@endisset{{ $step['action'] }}</x-lifna::button>
+                                    @endunless
+                                </li>
+                            @endforeach
+                        </ul>
+                    </div>
                 @endif
-            </x-lifna::empty-state>
-        </x-lifna::card>
+            </section>
+            <x-lifna::empty-state icon="lucide:list-checks" title="No tasks yet"
+                description="Tasks you start show up here, sorted by what needs you, what Pilot is doing and what is waiting on others." />
+        </div>
+    @elseif ($welcome)
+        {{-- First run for someone who can't connect integrations: say whether Pilot is ready, never show steps they can't do. --}}
+        <div class="max-w-2xl space-y-6" data-member-first-run="{{ $dashboard['ready'] ? 'ready' : 'waiting' }}">
+            <x-lifna::card>
+                @if ($dashboard['ready'])
+                    <h2 class="text-sm font-semibold text-fg">Pilot is ready for {{ $organisation->name }}</h2>
+                    <p class="mt-1 text-sm text-fg-muted">Start a task from a Jira ticket, a GitHub issue or your own words. Pilot plans first and waits for approval before it writes anything. You'll see tasks on repositories you can access on your Git provider.</p>
+                    @if ($canStart)
+                        <div class="mt-4"><x-lifna::button :href="route('tasks.create')" icon="lucide:plus" size="sm">New task</x-lifna::button></div>
+                    @endif
+                @else
+                    <h2 class="text-sm font-semibold text-fg">{{ $organisation->name }} is still being set up</h2>
+                    <p class="mt-1 text-sm text-fg-muted">An owner or admin is connecting the Git provider, repositories and an AI key. Once that's done you can start tasks here, and anything that needs you will show up on this page.</p>
+                @endif
+                <ul class="mt-4 space-y-1.5 border-t border-line pt-4 text-sm">
+                    <li><a href="{{ route('settings.account') }}" class="font-medium text-accent-fg hover:text-fg">Link your GitHub or GitLab account</a><span class="text-fg-muted"> so Pilot knows which repositories you can see</span></li>
+                    <li><a href="{{ route('settings.notifications') }}" class="font-medium text-accent-fg hover:text-fg">Choose your email notifications</a></li>
+                    <li><a href="{{ route('help.show', 'getting-started') }}" class="font-medium text-accent-fg hover:text-fg">Read how Pilot works</a></li>
+                </ul>
+            </x-lifna::card>
+        </div>
     @else
         @php
             $money = fn (float $amount) => \App\Services\Reports\AiCurrency::format($amount);
-            $stats = $dashboard['stats'];
-            $spend = $dashboard['spend'];
+            $actions = ['plan' => 'Review plan', 'questions' => 'Answer', 'comment' => 'Review comment', 'testing' => 'Record result', 'test_ready' => 'Test', 'failed' => 'Open', 'stopped' => 'Open', 'merge' => 'Open'];
+            $row = 'flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3';
+            $list = 'divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-surface';
         @endphp
 
-        <div class="space-y-6">
+        <div class="min-w-0 space-y-8">
             @if ($dashboard['setup'] !== [])
-                <x-lifna::card title="Finish setting up Pilot" subtitle="A few steps before the agent can plan and open pull requests." tone="accent">
-                    <ul class="grid gap-2 sm:grid-cols-2">
-                        @foreach ($dashboard['setup'] as $step)
-                            <li>
-                                <a href="{{ $step['url'] }}" class="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2.5 text-sm hover:border-purple-200 hover:bg-purple-50">
-                                    <iconify-icon icon="{{ $step['done'] ? 'lucide:circle-check' : 'lucide:circle' }}" @class(['text-lg', 'text-emerald-600' => $step['done'], 'text-slate-300' => ! $step['done']])></iconify-icon>
-                                    <span @class(['flex-1', 'text-slate-500 line-through' => $step['done'], 'font-medium text-slate-800' => ! $step['done']])>{{ $step['label'] }}</span>
-                                    @unless ($step['done'])
-                                        <iconify-icon icon="lucide:chevron-right" class="text-slate-300"></iconify-icon>
-                                    @endunless
-                                </a>
+                <section aria-labelledby="setup-h" class="rounded-card border border-line bg-surface px-4 py-3 shadow-surface" data-setup>
+                    <h2 id="setup-h" class="text-sm font-semibold text-fg">Finish setting up Pilot</h2>
+                    <ul class="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                        @foreach (collect($dashboard['setup'])->reject->done as $step)
+                            <li><a href="{{ $step['url'] }}" class="font-medium text-accent-fg hover:text-fg">{{ $step['label'] }}</a>@if ($step['optional'])<span class="text-fg-muted"> (optional)</span>@endif</li>
+                        @endforeach
+                    </ul>
+                </section>
+            @endif
+            <section aria-labelledby="ov-needs" data-needs-you>
+                <div class="mb-2 flex items-baseline justify-between gap-3">
+                    <h2 id="ov-needs" class="text-sm font-semibold text-fg">Needs your attention <span class="sr-only">(yours)</span><span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-needs-you-total>{{ $dashboard['waitingCount'] }}</span></h2>
+                    {{-- The same list as All tasks' "Awaiting my feedback" tab and the bell, so the three numbers always agree. --}}
+                    <a href="{{ route('tasks.index', ['scope' => 'feedback']) }}" class="whitespace-nowrap text-sm font-medium text-accent-fg hover:text-fg" data-needs-you-all>{{ $dashboard['waitingCount'] > $dashboard['waiting']->count() ? 'See all '.$dashboard['waitingCount'] : 'Open as a list' }}</a>
+                </div>
+                @if ($dashboard['waiting']->isEmpty())
+                    <p class="flex items-center gap-2 rounded-card border border-line bg-surface px-4 py-3 text-sm text-fg-muted shadow-surface">
+                        <iconify-icon icon="lucide:circle-check" class="text-base text-success-fg" aria-hidden="true"></iconify-icon> Nothing needs you right now.
+                    </p>
+                @else
+                    <ul class="{{ $list }}">
+                        @foreach ($dashboard['waiting'] as $item)
+                            @php $task = $item['task']; @endphp
+                            @php $failed = in_array($item['state']['reason'], ['failed', 'checks'], true); @endphp
+                            <li class="{{ $row }}">
+                                <x-lifna::status-dot :tone="$failed ? 'danger' : 'warning'" :label="$failed ? 'Failed' : 'Needs you'" />
+                                <div class="min-w-0 flex-[1_1_16rem]">
+                                    <a href="{{ route('projects.tasks.show', [$task->project_id, $task]) }}" class="text-sm font-medium text-fg hover:underline">{{ $task->title }}</a>
+                                    <p class="mt-0.5 text-xs text-fg-muted"><span @class(['text-danger-fg' => $failed, 'text-fg' => ! $failed])>{{ $item['state']['label'] }}</span>@if ($task->ticketRef()) · <span @class(['font-mono' => $task->source !== \App\Models\Task::SOURCE_SECURITY])>{{ $task->ticketRef() }}</span>@endif · {{ $task->repository?->shortName() }}@unless ($item['yours']) · started by {{ $task->creator?->name ?? 'someone else' }}@endunless @if ($task->shared_with_count) · shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}@endif · {{ $task->updated_at->diffForHumans(short: true) }}</p>
+                                </div>
+                                <x-lifna::button :href="route('projects.tasks.show', [$task->project_id, $task])" size="sm" variant="secondary">{{ $actions[$item['state']['reason']] ?? 'Open' }}</x-lifna::button>
                             </li>
                         @endforeach
                     </ul>
-                </x-lifna::card>
+                @endif
+            </section>
+
+            <section aria-labelledby="ov-working" data-working>
+                <div class="mb-2 flex items-baseline justify-between gap-3">
+                    <h2 id="ov-working" class="text-sm font-semibold text-fg">Pilot is working <span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-working-total>{{ $dashboard['workingCount'] }}</span> <span class="ml-1 text-xs font-normal text-fg-muted">across the team</span></h2>
+                    @if ($dashboard['workingCount'] > $dashboard['working']->count())
+                        <a href="{{ route('tasks.index', ['scope' => 'all', 'state' => \App\Services\Tasks\TaskAttention::WORKING]) }}" class="whitespace-nowrap text-sm font-medium text-accent-fg hover:text-fg">See all {{ $dashboard['workingCount'] }}</a>
+                    @endif
+                </div>
+                @if ($dashboard['working']->isEmpty())
+                    <p class="rounded-card border border-line bg-surface px-4 py-3 text-sm text-fg-muted shadow-surface">Pilot isn't working on anything right now.</p>
+                @else
+                    <ul class="{{ $list }}">
+                        @foreach ($dashboard['working'] as $item)
+                            @php $task = $item['task']; @endphp
+                            <li class="flex items-center gap-4 px-4 py-3">
+                                <x-lifna::status-dot tone="running" label="Working" />
+                                <div class="min-w-0 flex-1">
+                                    <a href="{{ route('projects.tasks.show', [$task->project_id, $task]) }}" class="text-sm font-medium text-fg hover:underline">{{ $task->title }}</a>
+                                    <p class="mt-0.5 text-xs text-fg-muted">{{ $item['state']['label'] }}@if ($task->ticketRef()) · <span @class(['font-mono' => $task->source !== \App\Models\Task::SOURCE_SECURITY])>{{ $task->ticketRef() }}</span>@endif · {{ $task->repository?->shortName() }}@if ($task->shared_with_count) · shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}@endif</p>
+                                </div>
+                                <span class="font-mono text-xs tabular-nums text-fg-muted">{{ $task->updated_at->diffForHumans(short: true, syntax: \Carbon\CarbonInterface::DIFF_ABSOLUTE) }}</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+            </section>
+
+            <section aria-labelledby="ov-others" data-with-others>
+                <div class="mb-2 flex items-baseline justify-between gap-3">
+                    <h2 id="ov-others" class="text-sm font-semibold text-fg">Waiting on someone else <span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-with-others-total>{{ $dashboard['withOthersCount'] }}</span> <span class="ml-1 text-xs font-normal text-fg-muted">across the team</span></h2>
+                    @if ($dashboard['withOthersCount'] > $dashboard['withOthers']->count())
+                        <a href="{{ route('tasks.index', ['scope' => 'all']) }}" class="whitespace-nowrap text-sm font-medium text-accent-fg hover:text-fg">See all {{ $dashboard['withOthersCount'] }}</a>
+                    @endif
+                </div>
+                @if ($dashboard['withOthers']->isEmpty())
+                    <p class="rounded-card border border-line bg-surface px-4 py-3 text-sm text-fg-muted shadow-surface">Nothing is waiting on a teammate or a review.</p>
+                @else
+                    <ul class="{{ $list }}">
+                        @foreach ($dashboard['withOthers'] as $item)
+                            @php $task = $item['task']; @endphp
+                            <li class="flex items-center gap-4 px-4 py-3">
+                                <x-lifna::status-dot tone="info" label="With someone else" />
+                                <div class="min-w-0 flex-1">
+                                    <a href="{{ route('projects.tasks.show', [$task->project_id, $task]) }}" class="text-sm font-medium text-fg hover:underline">{{ $task->title }}</a>
+                                    <p class="mt-0.5 text-xs text-fg-muted">{{ $item['state']['label'] }}@if ($task->ticketRef()) · <span @class(['font-mono' => $task->source !== \App\Models\Task::SOURCE_SECURITY])>{{ $task->ticketRef() }}</span>@endif · {{ $task->repository?->shortName() }}@if ($task->shared_with_count) · shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}@endif</p>
+                                </div>
+                                <span class="font-mono text-xs tabular-nums text-fg-muted">{{ $task->updated_at->diffForHumans(short: true, syntax: \Carbon\CarbonInterface::DIFF_ABSOLUTE) }}</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+            </section>
+
+            @if ($dashboard['pickUp'])
+                <section aria-labelledby="ov-next" data-pick-up-next>
+                    <div class="mb-2 flex items-baseline justify-between gap-3">
+                        <h2 id="ov-next" class="text-sm font-semibold text-fg">Tickets to pick up</h2>
+                    </div>
+                    <div class="overflow-hidden rounded-card border border-line bg-surface shadow-surface" data-lazy-fragment="{{ route('dashboard.tickets') }}" data-lazy-error="Your tickets could not be loaded. Try a repository's Tickets tab.">
+                        <p class="flex items-center gap-2 px-4 py-3 text-sm text-fg-muted" data-lazy-loading>
+                            <iconify-icon icon="lucide:loader-circle" class="animate-spin" aria-hidden="true"></iconify-icon> Looking for your tickets…
+                        </p>
+                    </div>
+                </section>
             @endif
 
-            @php($layout = $dashboard['layout'])
-            <div data-dashboard>
-                <x-lifna::card title="Arrange your Dashboard" subtitle="Drag cards by their handle or use the arrows. Only you see this layout." tone="accent" class="mb-6 hidden" data-dashboard-editor>
-                    <x-slot:actions>
-                        <form method="POST" action="{{ route('dashboard.layout.reset') }}">
-                            @csrf
-                            @method('DELETE')
-                            <x-lifna::button type="submit" variant="ghost" size="sm" icon="lucide:rotate-ccw">Reset to standard</x-lifna::button>
-                        </form>
-                        <x-lifna::button variant="secondary" size="sm" :href="route('dashboard')">Cancel</x-lifna::button>
-                        <form method="POST" action="{{ route('dashboard.layout') }}" data-dashboard-form>
-                            @csrf
-                            @method('PUT')
-                            <x-lifna::button type="submit" size="sm" icon="lucide:check">Save layout</x-lifna::button>
-                        </form>
-                    </x-slot:actions>
-                    <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Add a card</p>
-                    <ul class="grid gap-2 sm:grid-cols-2" data-dashboard-tray>
-                        @foreach ([...$layout['main'], ...$layout['side'], ...$layout['hidden']] as $card)
-                            @php($definition = \App\Services\Reports\DashboardLayout::CARDS[$card])
-                            <li @class(['hidden' => ! in_array($card, $layout['hidden'], true)]) data-dashboard-add="{{ $card }}">
-                                <button type="button" class="flex w-full items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-white px-3 py-2.5 text-left text-sm hover:border-purple-300 hover:bg-purple-50">
-                                    <iconify-icon icon="lucide:plus" class="text-lg text-purple-600"></iconify-icon>
-                                    <span class="min-w-0 flex-1">
-                                        <span class="block font-medium text-slate-800">{{ $definition['title'] }}</span>
-                                        <span class="block text-xs text-slate-500">{{ $definition['description'] }}</span>
-                                    </span>
-                                </button>
+            <section aria-labelledby="ov-recent" data-recent>
+                <div class="mb-2 flex items-baseline justify-between gap-3">
+                    <h2 id="ov-recent" class="text-sm font-semibold text-fg">Recent activity and usage</h2>
+                    @if ($dashboard['spend'])
+                        <a href="{{ route('reports.spend') }}" class="text-sm font-medium text-accent-fg hover:text-fg">Usage and spend</a>
+                    @endif
+                </div>
+                <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+                    <ul class="{{ $list }} self-start" data-recently-merged>
+                        @forelse ($dashboard['recent'] as $event)
+                            <li class="flex items-start gap-3 px-4 py-2.5">
+                                <iconify-icon icon="{{ $event['icon'] }}" class="mt-0.5 text-base text-fg-muted" aria-hidden="true"></iconify-icon>
+                                <p class="min-w-0 flex-1 text-sm text-fg">{{ $event['text'] }} <a href="{{ $event['url'] }}" class="font-medium hover:underline">{{ $event['title'] }}</a> <span class="text-xs text-fg-muted">· {{ $event['repository'] }}</span></p>
+                                <span class="font-mono text-xs tabular-nums text-fg-muted">{{ $event['at']->diffForHumans(short: true, syntax: \Carbon\CarbonInterface::DIFF_ABSOLUTE) }}</span>
                             </li>
-                        @endforeach
+                        @empty
+                            <li class="px-4 py-3 text-sm text-fg-muted">Merges and new pull requests from the last two weeks appear here.</li>
+                        @endforelse
                     </ul>
-                    <p @class(['text-sm text-slate-500', 'hidden' => $layout['hidden'] !== []]) data-dashboard-tray-empty>Every card is on your Dashboard. Hide one to see it here.</p>
-                </x-lifna::card>
-
-                <div class="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-                    @foreach ([\App\Services\Reports\DashboardLayout::MAIN, \App\Services\Reports\DashboardLayout::SIDE] as $column)
-                        <div class="space-y-6" data-dashboard-column="{{ $column }}">
-                            @foreach ($layout[$column] as $card)
-                                @include('dashboard.card', ['card' => $card, 'placeholder' => false])
-                            @endforeach
-                        </div>
-                    @endforeach
+                    @include('dashboard.cards.stats', ['stats' => $dashboard['stats'], 'spend' => $dashboard['spend']])
                 </div>
-
-                {{-- Cards that are hidden are only named here, so they cost nothing to load until someone adds them. --}}
-                <div class="hidden" data-dashboard-parked>
-                    @foreach ($layout['hidden'] as $card)
-                        @include('dashboard.card', ['card' => $card, 'placeholder' => true])
-                    @endforeach
-                </div>
-            </div>
+            </section>
         </div>
 
         @include('projects.partials.ticket-preview-dialog')

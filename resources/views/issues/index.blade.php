@@ -1,41 +1,41 @@
 <x-layouts.app title="Pick up a GitHub issue">
-    <x-lifna::page-header title="Pick up a GitHub issue" :subtitle="$project->name"
-        :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'GitHub issues']]" />
+    <x-lifna::page-header title="Pick up a GitHub issue"
+        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => 'GitHub issues']]" />
 
     @if (! $repository)
         <x-lifna::card class="max-w-4xl">
             <x-lifna::empty-state icon="lucide:github" title="No repositories yet"
-                description="Add a GitHub repository to this project first, then pick up its issues as tasks." />
+                description="Add a GitHub repository first, then pick up its issues as tasks." />
         </x-lifna::card>
     @else
         <div class="max-w-4xl space-y-4">
             @if ($repositories->count() > 1)
                 <form method="GET" action="{{ route('projects.issues.index', $project) }}" class="flex items-center gap-2">
                     <x-lifna::label for="repository" class="mb-0">Repository</x-lifna::label>
-                    <select id="repository" name="repository" data-auto-submit class="rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                    <x-lifna::select class="!w-auto" id="repository" name="repository" data-auto-submit>
                         @foreach ($repositories as $option)
                             <option value="{{ $option->id }}" @selected($option->id === $repository->id)>{{ $option->full_name }}</option>
                         @endforeach
-                    </select>
+                    </x-lifna::select>
                     <noscript><x-lifna::button size="sm" variant="secondary">Show</x-lifna::button></noscript>
                 </form>
             @endif
 
-            <x-lifna::card :title="'Open issues · '.$repository->full_name" subtitle="Picking up an issue starts a task with the issue as its first message. The agent then asks questions and proposes a plan for approval." padding="p-0">
+            <x-lifna::card :level="2" :title="'Open issues · '.$repository->full_name" subtitle="Picking up an issue starts a task with the issue as its first message. The agent then asks questions and proposes a plan for approval." padding="p-0">
                 @if ($error)
                     <div class="px-6 py-4"><x-lifna::alert tone="danger">{{ $error }}</x-lifna::alert></div>
                 @endif
 
                 @forelse ($issues as $issue)
-                    <div class="flex items-center gap-3 border-t border-slate-100 px-6 py-3 first:border-t-0">
-                        <iconify-icon icon="lucide:circle-dot" class="text-emerald-600"></iconify-icon>
+                    <div class="flex items-center gap-3 border-t border-line px-6 py-3 first:border-t-0">
+                        <iconify-icon icon="lucide:circle-dot" class="text-success-fg"></iconify-icon>
                         <div class="min-w-0 flex-1">
-                            <a href="{{ $issue['url'] }}" target="_blank" rel="noopener" class="block truncate text-sm font-medium text-slate-800 hover:text-purple-700">{{ $issue['title'] }}</a>
-                            <p class="text-xs text-slate-500">
+                            <a href="{{ $issue['url'] }}" target="_blank" rel="noopener" class="block truncate text-sm font-medium text-fg hover:text-fg">{{ $issue['title'] }}</a>
+                            <p class="text-xs text-fg-muted">
                                 #{{ $issue['number'] }} by {{ $issue['author'] }}
                                 @if ($issue['comments'] > 0) · {{ $issue['comments'] }} {{ \Illuminate\Support\Str::plural('comment', $issue['comments']) }} @endif
                                 @foreach (array_slice($issue['labels'], 0, 3) as $label)
-                                    · <span class="text-slate-600">{{ $label }}</span>
+                                    · <span class="text-fg-muted">{{ $label }}</span>
                                 @endforeach
                             </p>
                         </div>

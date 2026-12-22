@@ -1,17 +1,17 @@
 @if ($income === null)
-    <x-lifna::card class="mb-6" title="Income" subtitle="Team plan payments from teams.">
+    <x-lifna::card :level="2" class="mb-6" title="Income" subtitle="Team plan payments from teams.">
         <x-lifna::empty-state icon="lucide:receipt" title="Billing is off on this installation" description="Income appears here once billing is turned on and teams pay for the Team plan." />
     </x-lifna::card>
 @else
     @php($money = fn (float $v) => \Laravel\Cashier\Cashier::formatAmount((int) round($v * 100), $income['currency']))
     <x-lifna::chart-panel class="mb-6" title="Income" subtitle="Team plan payments, after VAT" icon="lucide:receipt">
-        <x-lifna::chart type="bar" title="Received this month" :value="$money($income['received'])"
+        <x-lifna::chart :level="2" type="bar" title="Received this month" :value="$money($income['received'])"
             :stats="[['label' => 'Expected by '.$income['month_end']->format('j F'), 'value' => $money($income['expected'])]]"
             :labels="array_column($income['monthly'], 'label')"
-            :series="[['label' => 'Received', 'values' => array_column($income['monthly'], 'amount'), 'tone' => 'emerald']]"
+            :series="[['label' => 'Received', 'values' => array_column($income['monthly'], 'amount'), 'tone' => 'ink']]"
             :format="$money" description="Income received in each of the last six months" data-income="received" />
 
-        <div class="bg-white px-4 py-3.5">
+        <div class="bg-surface px-4 py-3.5">
             <dl class="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
                 @foreach ([
                     ['Monthly recurring revenue', $money($income['mrr']), 'mrr'],
@@ -24,8 +24,8 @@
                     ['Teams with a discount', number_format($income['discounted_teams']), 'discounted-teams'],
                 ] as [$label, $value, $key])
                     <div>
-                        <dt class="text-slate-500">{{ $label }}</dt>
-                        <dd class="mt-0.5 text-lg font-medium tabular-nums text-slate-900" data-income="{{ $key }}">{{ $value }}</dd>
+                        <dt class="text-fg-muted">{{ $label }}</dt>
+                        <dd class="mt-0.5 text-lg font-medium tabular-nums text-fg" data-income="{{ $key }}">{{ $value }}</dd>
                     </div>
                 @endforeach
             </dl>

@@ -17,6 +17,7 @@ use App\Services\Repositories\ComposerLocks;
 use App\Services\Repositories\ComposerMerge;
 use App\Services\Repositories\GitProviders;
 use App\Services\Repositories\SitePhpVersion;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -61,8 +62,16 @@ class ConflictResolver
     /** A person at the team's approver role asked, or with no actor, Pilot noticed the conflicts itself. */
     public function start(Task $task, ?User $actor): void
     {
+        if (! app(WorkflowService::class)->settingsFor($task)->build) {
+            throw new InvalidArgumentException('This task follows an investigation-only workflow, so Pilot doesn\'t push changes to it.');
+        }
+
+        // With several repositories, the conflicts are in one of them.
+        $task = $task->conflictedLeg();
+
         $progress = DB::transaction(function () use ($task, $actor): TaskMessage {
             $fresh = Task::query()->lockForUpdate()->findOrFail($task->id);
+            $fresh = $task->leg ? $task->fresh() : $fresh;
 
             if (! $fresh->hasOpenPullRequest() || $fresh->status !== Task::STATUS_PR_OPEN) {
                 throw new InvalidArgumentException('Pilot can only resolve conflicts while the pull request is open and nothing else is running.');
@@ -132,7 +141,7 @@ class ConflictResolver
     private function resolve(Task $task, array &$usage): string
     {
         $repository = $task->repository;
-        $credential = $task->project->organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->first()
+        $credential = $task->project->organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->first()?->forTask($task)
             ?? throw new PlanImplementationFailed('Add a Claude API key under AI providers first.');
 
         if ($reason = $this->budget->blockReason($task->project->organisation)) {

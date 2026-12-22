@@ -18,6 +18,7 @@ use App\Services\Logs\LogRedactor;
 use App\Services\Tasks\AgentReplier;
 use App\Services\Tasks\RepositoryContext;
 use App\Services\Tasks\RepositoryTools;
+use App\Services\Tasks\TaskStopper;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -231,7 +232,7 @@ test('people outside the team cannot see or message a task', function () {
 
     // A task can't be reached through a project it doesn't belong to either.
     $this->get("/projects/{$theirProject->id}/tasks/{$task->id}")->assertNotFound();
-    $this->get(route('projects.show', $theirProject))->assertDontSee('Secret plan');
+    $this->get(route('tasks.index', ['scope' => 'all']))->assertDontSee('Secret plan');
 });
 
 test('a task cannot use a repository from another project', function () {
@@ -249,7 +250,7 @@ test('without a Claude key the task is created and says how to fix it', function
     [$user, $project, $repository] = taskTeam(withKey: false);
     $sent = fakeClaude();
 
-    $this->actingAs($user)->get(route('projects.tasks.create', [$project, 'write' => 1]))->assertSee("The agent can't reply yet");
+    $this->actingAs($user)->get(route('tasks.create'))->assertSee("Pilot can't reply yet");
     $this->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
 
     expect(TaskMessage::sole()->status)->toBe(TaskMessage::STATUS_FAILED)
@@ -304,9 +305,10 @@ test('the chat box sends on Enter through its Send button, and an empty message 
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
-        ->assertSee('data-submit-on-enter', false)
-        ->assertSee('data-send', false)
-        ->assertSee('Enter to send, Shift+Enter for a new line');
+        // lifna-ui's composer, which Pilot's script sends on Enter through its Send button.
+        ->assertSee('data-chat-composer', false)
+        ->assertSee('data-lifna-composer-send', false)
+        ->assertSee('lucide:send', false);
 
     $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => '   '])
         ->assertSessionHasErrors('body');
@@ -517,32 +519,32 @@ test('one team\'s plan detail does not change another team\'s plans', function (
         ->and($otherProject->organisation->fresh()->planDetail())->toBe(PlanDetail::Standard);
 });
 
-test('the project page and sidebar list tasks and offer a new one', function () {
+test('the sidebar lists tasks and offers a new one', function () {
     [$user, $project] = taskTeam();
     $task = Task::factory()->for($project)->create(['title' => 'Fix the basket']);
 
-    $this->actingAs($user)->get(route('projects.show', $project))
+    $this->actingAs($user)->get(route('dashboard'))
         ->assertSee('Fix the basket')
-        ->assertSee(route('projects.tasks.create', $project))
+        ->assertSee(route('tasks.create'))
         ->assertSee(route('projects.tasks.show', [$project, $task]));
 });
 
-test('the sidebar shows each task\'s state as an icon with a label', function () {
+test('the sidebar shows each task\'s state as a dot with a label', function () {
     [$user, $project] = taskTeam();
     $waiting = Task::factory()->for($project)->create(['title' => 'Fix the basket', 'status' => Task::STATUS_PLAN_READY]);
     Task::factory()->for($project)->create(['title' => 'Speed up search', 'status' => Task::STATUS_IMPLEMENTING]);
     Task::factory()->for($project)->create(['title' => 'Old work', 'status' => Task::STATUS_MERGED]);
 
-    $html = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $waiting]))
-        ->assertSee('title="Fix the basket · Plan to review"', false)
+    $html = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $waiting, 'scope' => 'all']))
+        ->assertSeeInOrder(['data-task-status="plan_ready"', 'Fix the basket', 'Plan to review'], false)
         ->assertSee('Writing the change')
         ->assertDontSee('data-task-status="merged"', false)
         ->getContent();
 
-    // Only the task the agent is writing pulses; the one waiting on a person is a still amber dot.
-    expect($html)->toMatch('/data-task-status="implementing"[^>]*>\s*<span[^>]*animate-ping/')
-        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*>\s*<span[^>]*bg-amber-500/')
-        ->and($html)->not->toMatch('/data-task-status="plan_ready"[^>]*>\s*<span[^>]*animate-ping/');
+    // The task the agent is writing has a violet dot; the one waiting on a person an amber one. Neither moves.
+    expect($html)->toMatch('/data-task-status="implementing"[^>]*>(\s*<span[^>]*aria-hidden="true"><\/span>)?\s*<span[^>]*bg-accent/')
+        ->and($html)->toMatch('/data-task-status="plan_ready"[^>]*>(\s*<span[^>]*aria-hidden="true"><\/span>)?\s*<span[^>]*bg-warning/')
+        ->and($html)->not->toContain('animate-ping');
 });
 
 function taskWithPlan(OrganisationRole $role = OrganisationRole::Developer): array
@@ -568,9 +570,9 @@ test('a tagged plan in a reply becomes plan v1 waiting for approval', function (
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('Plan v1')
-        ->assertSee('Waiting for approval')
+        ->assertSee('Awaiting approval')
         ->assertSee('Approve plan')
-        ->assertSee('Plan ready for review');
+        ->assertSee('plan to review');
 });
 
 test('approving a plan records who approved which version', function () {
@@ -677,7 +679,7 @@ test('owners and admins always approve, even with nobody chosen', function () {
     $this->actingAs($admin)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
 });
 
-test('the approvers list shows owners and admins ticked and locked, and saving leaves them as they were', function () {
+test('the members table shows owners and admins as always approving, and saving leaves them as they were', function () {
     [$dev, $project] = taskWithPlan();
     $organisation = $project->organisation;
     $owner = User::factory()->create(['name' => 'Olive']);
@@ -686,14 +688,15 @@ test('the approvers list shows owners and admins ticked and locked, and saving l
     $organisation->members()->attach($admin->id, ['role' => OrganisationRole::Admin]);
 
     $html = $this->actingAs($admin)->get('/settings/members')
-        ->assertSeeInOrder(['Approvers', 'Olive', 'Owner · always approves', 'Adam', 'Admin · always approves', 'Sam', 'Save approvers'])
+        ->assertSee('id="approvers-form"', false)
         ->getContent();
 
-    $card = str($html)->after('Choose approvers')->before('Save approvers');
-    expect(substr_count($card, 'checked disabled'))->toBe(2)
-        ->and((string) $card)->toContain('value="'.$dev->id.'"')
-        ->and((string) $card)->not->toContain('value="'.$owner->id.'"')
-        ->and((string) $card)->not->toContain('value="'.$admin->id.'"');
+    // Owners and admins say Always and have no switch; the developer's switch belongs to the approvers form.
+    expect(substr_count($html, 'data-always-approves'))->toBe(2)
+        ->and($html)->toContain('form="approvers-form" name="approvers[]" value="'.$dev->id.'"')
+        ->and($html)->toContain('value="'.$dev->id.'"')
+        ->and($html)->not->toContain('name="approvers[]" value="'.$owner->id.'"')
+        ->and($html)->not->toContain('name="approvers[]" value="'.$admin->id.'"');
 
     $this->actingAs($admin)->put(route('settings.approvals'), ['approvers' => [$dev->id]])->assertSessionHas('status');
 
@@ -706,8 +709,8 @@ test('a team of only owners and admins still lists them as approvers, with nothi
     [$owner] = taskTeam(OrganisationRole::Owner);
 
     $this->actingAs($owner)->get('/settings/members')
-        ->assertSeeInOrder(['Approvers', 'Sam', 'Owner · always approves', 'Developers and reviewers you invite can be chosen here too.'])
-        ->assertDontSee('Save approvers');
+        ->assertSeeInOrder(['Sam', 'Owner', 'Always'])
+        ->assertDontSee('name="approvers[]"', false);
 });
 
 test('another team\'s owners never show in my approvers list', function () {
@@ -716,7 +719,7 @@ test('another team\'s owners never show in my approvers list', function () {
     $other = Organisation::factory()->create();
     $other->members()->attach($outsider->id, ['role' => OrganisationRole::Owner]);
 
-    $this->actingAs($admin)->get('/settings/members')->assertSee('Admin · always approves')->assertDontSee('Ozzy Outsider');
+    $this->actingAs($admin)->get('/settings/members')->assertSee('data-always-approves', false)->assertDontSee('Ozzy Outsider');
 });
 
 test('only developers and reviewers in the team can be chosen as approvers', function () {
@@ -1133,7 +1136,8 @@ test('the progress panel follows a task from planning to an open pull request', 
     $task = Task::sole();
 
     $this->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSeeInOrder(['Progress', 'Waiting on you', 'The agent has questions. Reply to carry on.', 'Plan review', 'Building', 'Pull request', 'UAT sign-off', 'Merged']);
+        ->assertSeeInOrder(['id="task-progress"', 'data-lifecycle', 'Plan', 'Implement', 'Awaiting feedback', 'Done', 'data-workflow-steps', 'Plan review', 'Building', 'Pull request', 'Testing', 'Merged', 'data-outstanding', 'Pilot has questions. Reply to carry on.'], false)
+        ->assertSee('Waiting on you');
 });
 
 test('the progress panel shows a plan waiting for review, then the revision', function () {
@@ -1143,9 +1147,11 @@ test('the progress panel shows a plan waiting for review, then the revision', fu
 
     fakeClaude(claudeReply('Should AGENTS.md just point to CLAUDE.md?'));
     $this->post(route('projects.tasks.plans.changes', [$project, $task, $task->plans()->sole()]), ['note' => 'Also add AGENTS.md']);
+    // Pilot answered with a question rather than a new version, so the task waits on the person, as its header says.
     $this->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSee('Revising the plan')
-        ->assertSee('Changes requested on v1');
+        ->assertSee('Waiting on you')
+        ->assertSee('Pilot has questions. Reply to carry on.')
+        ->assertSee('Questions to answer');
 });
 
 test('after the pull request opens, the steps show who approved and the pull request', function () {
@@ -1174,7 +1180,7 @@ test('a change that stopped part way shows as failed with Try again, instead of 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('Building failed')
         ->assertSee('Pilot stopped before the change was finished. Try again.')
-        ->assertSee('Needs a retry');
+        ->assertSee('build failed, try again');
 
     expect($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
 
@@ -1688,7 +1694,7 @@ test('the progress panel only says the agent has questions when it asked some', 
     $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'I read the checkout code. See https://example.com/a?b=1 for the spec.']);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSee('Waiting on you')->assertSee('The agent has replied. Reply to carry on.')->assertDontSee('The agent has questions');
+        ->assertSee('Waiting on you')->assertSee('Pilot has replied. Reply to carry on.')->assertDontSee('Pilot has questions');
 });
 
 test('a failure part way through a lookup still records the tokens spent', function () {
@@ -2105,11 +2111,30 @@ test('a long build shows which file it is writing and is not mistaken for a stal
     TaskMessage::whereKey($progress->id)->update(['created_at' => now()->subMinutes(15), 'updated_at' => now()->subMinute(), 'body' => 'Writing app/Checkout.php (2 of 3)']);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSee('Writing app/Checkout.php (2 of 3)…')
+        ->assertSee('Implementing plan v1')
+        ->assertSeeInOrder(['In progress: ', 'Write the change', 'Writing app/Checkout.php (2 of 3)', 'Not started: ', 'Open a draft pull request'])
         ->assertDontSee('Building failed');
 
     expect($progress->fresh()->status)->toBe(TaskMessage::STATUS_PENDING)
         ->and($task->fresh()->status)->toBe(Task::STATUS_IMPLEMENTING);
+});
+
+test('while Pilot writes a change the conversation shows where it is, step by step', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $task->plans()->sole()->update(['status' => 'approved', 'decided_by' => $user->id, 'decided_at' => now()]);
+    $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+    $progress = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+
+    $page = fn () => $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]));
+
+    $page()->assertSee('data-building', false)->assertSeeInOrder(['In progress: ', 'Write the change', 'Not started: ', 'Open a draft pull request']);
+
+    $progress->update(['body' => 'Opening the pull request']);
+    $page()->assertSeeInOrder(['Done: ', 'Write the change', 'In progress: ', 'Open a draft pull request'])->assertDontSee('data-building-detail', false);
+
+    // A reply while Pilot is only thinking keeps the short line: there are no steps to show.
+    $task->update(['status' => Task::STATUS_PLANNING]);
+    $page()->assertDontSee('data-building', false)->assertSee('Thinking…');
 });
 
 test('existing teams keep the same approvers when role settings become ticks', function () {
@@ -2708,4 +2733,67 @@ test('the agent is told to look up Composer-installed code rather than give up',
         ->and($first['system'][0]['text'])->toContain('Don\'t give up or guess because such code is missing from the repository')
         ->and(toolResults($sent, 1)[0]['content'])->toContain('modules/order/commerce_order.permissions.yml:3: reassign commerce_order:')
         ->and(Task::sole()->messages()->sole()->body)->toContain('Searched the code once.');
+});
+
+test('stopping Pilot while it writes pushes nothing, says who stopped it, and Try again starts afresh', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    [$choose, $write] = implementationReplies();
+
+    // The stop arrives while the agent is still writing, as it would from another request.
+    $stack = HandlerStack::create(new MockHandler([$choose, function () use ($user, $task, $write) {
+        app(TaskStopper::class)->stop($task->fresh(), $user);
+
+        return $write;
+    }]));
+    app()->instance(AnthropicChat::class, new AnthropicChat(new Client(['handler' => $stack])));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]))->assertRedirect();
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($task->fresh()->status)->toBe(Task::STATUS_APPROVED)
+        ->and($task->fresh()->pull_request_number)->toBeNull()
+        ->and($last->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($last->error)->toContain('Stopped by '.$user->name)
+        // What the agent used before the stop is still counted.
+        ->and($last->input_tokens)->toBeGreaterThan(0)
+        ->and(AuditEvent::where('action', 'task.stopped')->where('subject_id', $task->id)->exists())->toBeTrue();
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/git/refs') || str_ends_with($r->url(), '/pulls'));
+
+    fakeClaude(...implementationReplies());
+    $this->post(route('projects.tasks.retry', [$project, $task]))->assertRedirect();
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
+});
+
+test('Stop shows in the composer only while Pilot writes, and only people on the task can press it', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-composer-stop', false);
+
+    $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-composer-stop', false)->assertSee(route('projects.tasks.stop', [$project, $task]), false);
+
+    $stranger = User::factory()->create();
+    $other = Organisation::factory()->create();
+    $other->members()->attach($stranger->id, ['role' => OrganisationRole::Owner]);
+    $this->actingAs($stranger)->post(route('projects.tasks.stop', [$project, $task]))->assertNotFound();
+    expect($task->fresh()->status)->toBe(Task::STATUS_IMPLEMENTING);
+
+    $this->actingAs($user)->post(route('projects.tasks.stop', [$project, $task]))->assertSessionHas('status');
+    expect($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
+    // A second press finds nothing running.
+    $this->post(route('projects.tasks.stop', [$project, $task]))->assertSessionHas('error');
+});
+
+test('the new task form asks for the description, repositories and workflow first, with the rest under Advanced options', function () {
+    [$user] = taskTeam();
+
+    $html = $this->actingAs($user)->get(route('tasks.create'))->assertOk()->getContent();
+
+    expect($html)->toMatch('/id="description"[\s\S]*data-start-repositories[\s\S]*data-workflow-choice[\s\S]*data-start-advanced[\s\S]*id="title"[\s\S]*name="overnight"/');
+    expect($html)->not->toMatch('/<details[^>]*data-lifna-disclosure\s+open[^>]*data-start-advanced/');
+
+    // A value or an error the form came back with opens the folded options, so nothing is hidden from the person.
+    $html = $this->withSession(['_old_input' => ['title' => 'Fix VAT']])->get(route('tasks.create'))->getContent();
+    expect($html)->toMatch('/<details[^>]*data-lifna-disclosure\s+open[^>]*data-start-advanced/');
 });

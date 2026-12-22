@@ -5,6 +5,7 @@ namespace App\Services\Tasks;
 use App\Models\Task;
 use App\Models\User;
 use App\Notifications\TaskNeedsYouNotification;
+use App\Services\Repositories\RepositoryAccess;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -18,18 +19,21 @@ class AttentionEmails
     /** How long a task must keep needing someone before Pilot emails about it. */
     public const DELAY_MINUTES = 10;
 
-    /** Approved pull requests are flagged in Pilot only; GitHub already emails about reviews. */
-    private const NOT_EMAILED = ['merge'];
+    /**
+     * Approved pull requests are flagged in Pilot only; GitHub already emails about reviews. A stop was
+     * somebody's own choice, so it isn't news either.
+     */
+    private const NOT_EMAILED = ['merge', 'stopped'];
 
-    public function __construct(private readonly TaskAttention $attention) {}
+    public function __construct(private readonly TaskAttention $attention, private readonly RepositoryAccess $access) {}
 
     public function run(): int
     {
         $sent = 0;
 
         Task::query()->pickedUp()->notArchived()
-            ->whereNotIn('status', [...Task::FINISHED, Task::STATUS_COMMENT_POSTED])
-            ->with('latestMessage:id,task_id,role,status', 'project.organisation', 'creator', 'collaborators')
+            ->openWork()
+            ->with('latestMessage:id,task_id,role,status,error', 'planReviewer:id,name', 'tester:id,name', 'project.organisation', 'creator', 'collaborators')
             ->chunkById(200, function ($tasks) use (&$sent) {
                 foreach ($tasks as $task) {
                     $sent += (int) $this->check($task);
@@ -63,10 +67,19 @@ class AttentionEmails
             return false;
         }
 
-        // Everyone on the task, except people who have left the team (involves() checks), turned these
-        // emails off, or can't act on this reason.
-        $people = collect([$task->creator, ...$task->collaborators])->filter()->unique('id')
-            ->filter(fn (User $person) => $person->email_when_needed && $task->involves($person) && $this->attention->canAct($person, $task, $state['reason']));
+        $preference = $this->preferenceFor($task, $state['reason']);
+        if ($preference === null) {
+            return false;
+        }
+
+        // Failures go to whoever picked the task up; the rest to everyone on it. Never people who have
+        // left the team (involves() checks), turned this kind of email off, or can't act on this reason.
+        $people = collect($preference === 'email_failures' ? [$task->creator] : [$task->creator, ...$task->collaborators])->filter()->unique('id')
+            ->filter(fn (User $person) => $person->{$preference} && $task->involves($person)
+                // A failure is news for the owner even when someone else has to approve the way forward.
+                && ($preference === 'email_failures' || $this->attention->canAct($person, $task, $state['reason']))
+                // The email names the task, so it only goes to people who can still see all its repositories.
+                && $this->access->canSeeTask($person, $task));
 
         $sent = false;
         foreach ($people as $person) {
@@ -79,6 +92,24 @@ class AttentionEmails
         }
 
         return $sent;
+    }
+
+    /**
+     * Which email switch covers this reason, or null when someone was already emailed about it
+     * directly, so nobody gets the same news twice: the reviewer and tester got their request the
+     * moment they were asked, and while the task is with them it isn't anyone else's to act on.
+     */
+    private function preferenceFor(Task $task, string $reason): ?string
+    {
+        return match (true) {
+            $reason === 'testing' => null,
+            $reason === 'plan' && $task->plan_reviewer_id !== null => null,
+            in_array($reason, ['failed', 'checks'], true) => 'email_failures',
+            // Pilot used up its automatic fixes for failing checks and is waiting with a plan (A45).
+            $reason === 'plan' && $task->hasOpenPullRequest() && $task->hasFailingChecks() => 'email_failures',
+            $reason === 'test_ready' => 'email_testing_requests',
+            default => 'email_when_needed',
+        };
     }
 
     /** @param array<string, mixed> $attributes */

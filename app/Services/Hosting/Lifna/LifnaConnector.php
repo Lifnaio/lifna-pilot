@@ -128,7 +128,7 @@ class LifnaConnector
         $local = app()->environment('local', 'testing') && $scheme === 'http' && ($host === 'localhost' || str_ends_with($host, '.ddev.site'));
 
         if (($scheme !== 'https' && ! $local) || $host === '' || isset($parts['user']) || isset($parts['query']) || isset($parts['fragment'])) {
-            throw $this->invalid('Enter your Lifna address starting with https://, like https://lifna.example.com.');
+            throw $this->invalid('Enter your Lifna Cloud address starting with https://, like https://lifna.example.com.');
         }
 
         if (! $local && ! $this->isPublicHost($host)) {

@@ -2,6 +2,9 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\WorksAcrossRepositories;
+use App\Models\Scopes\RepositoryAccessScope;
+use App\Services\Tasks\MergeReadiness;
 use Database\Factories\TaskFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -13,16 +16,32 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'title', 'description', 'source', 'mode', 'live_site', 'external_id', 'external_url', 'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since'])]
+#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'plan_reviewer_id', 'tester_id', 'title', 'description', 'source', 'mode', 'chat_model', 'live_site', 'external_id', 'external_url', 'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'open_pull_requests', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'testing_passed_at', 'merged_before_testing_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
-    use HasFactory, SoftDeletes;
+    use HasFactory, SoftDeletes, WorksAcrossRepositories;
 
     protected static function booted(): void
     {
+        static::addGlobalScope(new RepositoryAccessScope);
+
         // A deleted task is closed for good, so its screenshots go with it.
-        static::deleted(fn (Task $task) => $task->images()->get()->each->delete());
+        static::deleted(function (Task $task) {
+            $task->images()->get()->each->delete();
+            $task->files()->get()->each->delete();
+        });
+
+        // The main repository is always on the task's list of repositories, however the task was made.
+        static::saved(function (Task $task) {
+            if ($task->project_repository_id !== null && ($task->wasRecentlyCreated || $task->wasChanged('project_repository_id'))) {
+                TaskRepository::query()->where('task_id', $task->id)->update(['primary' => false]);
+                TaskRepository::query()->updateOrCreate(
+                    ['task_id' => $task->id, 'project_repository_id' => $task->project_repository_id],
+                    ['primary' => true],
+                );
+            }
+        });
     }
 
     public const SOURCE_MANUAL = 'manual';
@@ -32,6 +51,9 @@ class Task extends Model
     public const SOURCE_JIRA = 'jira';
 
     public const SOURCE_GITLAB_ISSUE = 'gitlab_issue';
+
+    /** Started from a vulnerable dependency GitHub reported (A48). */
+    public const SOURCE_SECURITY = 'security';
 
     public const MODE_CHANGE = 'change';
 
@@ -56,6 +78,12 @@ class Task extends Model
 
     public const STATUS_COMMENT_POSTED = 'comment_posted';
 
+    /** An investigation-only workflow ends here: the approved plan is the outcome and no code was written (A47). */
+    public const STATUS_INVESTIGATED = 'investigated';
+
+    /** Finished with nothing to merge. */
+    public const DONE_WITHOUT_CHANGE = [self::STATUS_COMMENT_POSTED, self::STATUS_INVESTIGATED];
+
     /** Finished tasks drop out of the sidebar but stay on the project page and in reports. */
     public const FINISHED = [self::STATUS_MERGED, self::STATUS_PR_CLOSED];
 
@@ -79,7 +107,12 @@ class Task extends Model
      */
     public function hasOpenPullRequest(): bool
     {
-        return $this->pull_request_number !== null && $this->branch !== null && ! in_array($this->status, self::FINISHED, true);
+        if (in_array($this->status, self::FINISHED, true)) {
+            return false;
+        }
+
+        // With several repositories, any one of them having an open pull request counts for the task as a whole.
+        return ($this->pull_request_number !== null && $this->branch !== null) || ($this->leg === null && $this->open_pull_requests > 0);
     }
 
     /** Planned overnight by the plan-ahead automation and not yet picked up by anyone. */
@@ -99,10 +132,85 @@ class Task extends Model
         $query->where(fn (Builder $query) => $query->whereNull('planned_ahead_at')->orWhereNotNull('picked_up_at'));
     }
 
+    /**
+     * Work that isn't over: not finished, or merged under a workflow that tests after merging and not yet passed.
+     * The second half keeps those tasks in the open lists until their tester records a pass.
+     *
+     * @param  Builder<Task>  $query
+     */
+    public function scopeOpenWork(Builder $query): void
+    {
+        $versions = self::afterMergeTestingVersionIds();
+        $query->where(fn (Builder $open) => $open->whereNotIn('status', [...self::FINISHED, ...self::DONE_WITHOUT_CHANGE])
+            ->when($versions !== [], fn (Builder $q) => $q->orWhere(fn (Builder $waiting) => $waiting->where('status', self::STATUS_MERGED)
+                ->whereNull('testing_passed_at')->whereIn('workflow_version_id', $versions)))
+            ->orWhere(fn (Builder $bypassed) => $bypassed->where('status', self::STATUS_MERGED)->whereNull('testing_passed_at')->whereNotNull('merged_before_testing_at')));
+    }
+
+    /** @param  Builder<Task>  $query */
+    public function scopeFinishedWork(Builder $query): void
+    {
+        $versions = self::afterMergeTestingVersionIds();
+        $query->whereIn('status', [...self::FINISHED, ...self::DONE_WITHOUT_CHANGE])
+            ->when($versions !== [], fn (Builder $q) => $q->whereNot(fn (Builder $waiting) => $waiting->where('status', self::STATUS_MERGED)
+                ->whereNull('testing_passed_at')->whereIn('workflow_version_id', $versions)))
+            ->whereNot(fn (Builder $bypassed) => $bypassed->where('status', self::STATUS_MERGED)->whereNull('testing_passed_at')->whereNotNull('merged_before_testing_at'));
+    }
+
+    /**
+     * Workflow versions that test after merging. Settings live in JSON, so they are read and filtered here
+     * rather than queried, which keeps the scopes the same on SQLite and MySQL.
+     *
+     * @return list<int>
+     */
+    public static function afterMergeTestingVersionIds(): array
+    {
+        return WorkflowVersion::query()->get(['id', 'settings'])
+            ->filter(fn (WorkflowVersion $version) => ($settings = $version->settings())->uat && ! $settings->uatBeforeMerge && $settings->build)
+            ->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
+    }
+
     /** Archived tasks are tidied out of lists, the sidebar and reminder emails, and can be restored. */
     public function scopeNotArchived(Builder $query): void
     {
         $query->whereNull('archived_at');
+    }
+
+    /**
+     * Tasks this person may open: in a team they belong to. Every list of tasks goes through here,
+     * so the rule lives in one place.
+     *
+     * @param  Builder<Task>  $query
+     */
+    public function scopeAccessibleTo(Builder $query, User $user): void
+    {
+        $query->whereIn('project_id', Project::query()->visibleTo($user)->select('id'));
+    }
+
+    /** @param  Builder<Task>  $query */
+    public function scopeOnRepository(Builder $query, int $repositoryId): void
+    {
+        $query->whereHas('repositories', fn (Builder $repositories) => $repositories->whereKey($repositoryId));
+    }
+
+    /**
+     * Every repository the task works on, the main one first.
+     *
+     * @return BelongsToMany<ProjectRepository, $this>
+     */
+    public function repositories(): BelongsToMany
+    {
+        return $this->belongsToMany(ProjectRepository::class, 'task_repositories')
+            ->using(TaskRepository::class)
+            ->withPivot('id', 'primary', 'merge_order', 'added_by', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'checks_state', 'checks_failing', 'merged_at')
+            ->withTimestamps()
+            ->orderByDesc('task_repositories.primary')
+            ->orderBy('project_repositories.full_name');
+    }
+
+    public function spansRepositories(): bool
+    {
+        return $this->repositories()->count() > 1;
     }
 
     public function isArchived(): bool
@@ -112,18 +220,23 @@ class Task extends Model
 
     /**
      * Who the ticket is assigned to in Jira, when that is someone other than this person, so they can tell a task
-     * that is open but not theirs to act on. Null when it is theirs, unassigned, or not a Jira ticket.
+     * that is open but not theirs to act on. Null when it is theirs, unassigned, or not a Jira ticket. Also null once
+     * Pilot has a tester for the task: who is testing is recorded here, and Jira's assignee may lag or differ.
      */
     public function ticketHolder(User $user): ?string
     {
-        return $this->ticket_assignee !== null && $this->ticket_assignee_user_id !== $user->id ? $this->ticket_assignee : null;
+        return $this->tester_id === null && $this->ticket_assignee !== null && $this->ticket_assignee_user_id !== $user->id ? $this->ticket_assignee : null;
     }
 
-    /** The ticket's short reference for tight spaces: the Jira key, or "#12" for an issue. */
+    /**
+     * The ticket's short reference for tight spaces: the Jira key, "#12" for an issue, or "Security alert" for a
+     * Dependabot task, whose stored id ("6:GHSA-...:drupal/core") is Pilot's own dedupe key and means nothing to people.
+     */
     public function ticketRef(): ?string
     {
         return match ($this->source) {
             self::SOURCE_JIRA => $this->external_id,
+            self::SOURCE_SECURITY => 'Security alert',
             self::SOURCE_GITHUB_ISSUE, self::SOURCE_GITLAB_ISSUE => str_contains((string) $this->external_id, '#') ? '#'.substr(strrchr($this->external_id, '#'), 1) : null,
             default => null,
         };
@@ -131,6 +244,11 @@ class Task extends Model
 
     public function hasFailingChecks(): bool
     {
+        // With several repositories, a failure in any of their open pull requests is the task's.
+        if ($this->leg === null && $this->open_pull_requests > 0) {
+            return $this->openLegs()->contains(fn (Task $leg) => $leg->checks_state === self::CHECKS_FAILING);
+        }
+
         return $this->hasOpenPullRequest() && $this->checks_state === self::CHECKS_FAILING;
     }
 
@@ -156,23 +274,52 @@ class Task extends Model
             // Approval moves straight to implementing, so resting here means the last attempt failed.
             self::STATUS_APPROVED => 'Needs a retry',
             self::STATUS_IMPLEMENTING => 'Writing the change',
-            self::STATUS_PR_OPEN => match ($this->reviewState()) {
-                self::REVIEW_APPROVED => 'Approved, ready to merge',
-                self::REVIEW_CHANGES_REQUESTED => 'Changes requested',
+            self::STATUS_PR_OPEN => match (app(MergeReadiness::class)->of($this)) {
+                MergeReadiness::READY => 'Approved, ready to merge',
+                MergeReadiness::CONFLICTS => 'Merge conflicts',
+                MergeReadiness::CHANGES => 'Changes requested',
+                MergeReadiness::TESTING => 'Being tested',
+                MergeReadiness::NEEDS_TESTING => $this->reviewState() === self::REVIEW_APPROVED ? 'Approved, test before merging' : 'Pull request open',
                 default => 'Pull request open',
             },
-            self::STATUS_MERGED => 'Merged',
+            self::STATUS_MERGED => $this->awaitsTestingAfterMerge() ? 'Merged, ready for testing' : 'Merged',
             self::STATUS_PR_CLOSED => 'Closed without merging',
             self::STATUS_COMMENT_READY => 'Comment ready',
             self::STATUS_COMMENT_POSTED => 'Comment posted',
+            self::STATUS_INVESTIGATED => 'Investigation complete',
             default => $this->isTriage() ? 'Triaging' : 'Planning',
         };
+    }
+
+    /**
+     * Fields Pilot refreshes while someone reads a task, or keeps for its own bookkeeping. Saving only these isn't
+     * activity: the task keeps its last updated time, and so its place in the lists.
+     */
+    private const BOOKKEEPING = [
+        'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'ticket_files', 'ticket_files_checked_at',
+        'pull_request_draft', 'open_pull_requests', 'jira_comments_since', 'attention_key', 'attention_since', 'attention_emailed_key',
+    ];
+
+    protected function performUpdate(Builder $query)
+    {
+        if (array_diff(array_keys($this->getDirty()), self::BOOKKEEPING) !== []) {
+            return parent::performUpdate($query);
+        }
+
+        $timestamps = $this->timestamps;
+        $this->timestamps = false;
+
+        try {
+            return parent::performUpdate($query);
+        } finally {
+            $this->timestamps = $timestamps;
+        }
     }
 
     protected function casts(): array
     {
         return [
-            'merged_at' => 'datetime', 'archived_at' => 'datetime', 'planned_ahead_at' => 'datetime', 'picked_up_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime',
+            'merged_at' => 'datetime', 'testing_passed_at' => 'datetime', 'merged_before_testing_at' => 'datetime', 'archived_at' => 'datetime', 'planned_ahead_at' => 'datetime', 'picked_up_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime',
             'pull_request_reviews' => 'array', 'attention_since' => 'datetime', 'jira_comments_since' => 'datetime',
             'ticket_in_uat' => 'boolean', 'ticket_checked_at' => 'datetime',
             'live_site' => 'boolean', 'pull_request_draft' => 'boolean',
@@ -185,6 +332,7 @@ class Task extends Model
             self::SOURCE_GITHUB_ISSUE => 'GitHub issue '.$this->external_id,
             self::SOURCE_GITLAB_ISSUE => 'GitLab issue '.$this->external_id,
             self::SOURCE_JIRA => 'Jira '.$this->external_id,
+            self::SOURCE_SECURITY => 'Security alert',
             default => 'Created in Pilot',
         };
     }
@@ -236,7 +384,7 @@ class Task extends Model
             self::STATUS_MERGED => 'neutral',
             self::STATUS_PR_CLOSED => 'neutral',
             self::STATUS_PLAN_READY, self::STATUS_COMMENT_READY => 'warning',
-            self::STATUS_COMMENT_POSTED => 'success',
+            self::STATUS_COMMENT_POSTED, self::STATUS_INVESTIGATED => 'success',
             self::STATUS_APPROVED => 'danger',
             default => 'purple',
         };
@@ -268,6 +416,55 @@ class Task extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** @return BelongsTo<User, $this> The teammate asked to review the plan waiting for approval, if anyone. */
+    public function planReviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'plan_reviewer_id');
+    }
+
+    /** Whoever is asked to test the task now, until they record a result. */
+    public function tester(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'tester_id');
+    }
+
+    public function testRuns(): HasMany
+    {
+        return $this->hasMany(TaskTestRun::class)->latest('id');
+    }
+
+    /**
+     * A workflow that tests after merging keeps the task open until testing passes. Tasks without a pinned
+     * workflow version started before workflows and test before merge, as the default does.
+     */
+    public function testsAfterMerge(): bool
+    {
+        if ($this->workflow_version_id === null || ! ($version = $this->workflowVersion)) {
+            return false;
+        }
+        $settings = $version->settings();
+
+        return $settings->uat && ! $settings->uatBeforeMerge && $settings->build;
+    }
+
+    /** @return array<string, ?string> each repository's latest commit, by its full name */
+    public function latestCommits(): array
+    {
+        return $this->fresh()->legs()->mapWithKeys(fn (Task $leg) => [(string) ($leg->repository?->full_name ?? $leg->project_repository_id) => $leg->checks_sha])->all();
+    }
+
+    /** Whether a test run was for the commits now on the task: a later push means its result no longer describes the preview. */
+    public function isTestedOnLatest(TaskTestRun $run): bool
+    {
+        return array_filter($run->commits ?? []) === array_filter($this->latestCommits());
+    }
+
+    /** Merged, but its workflow still wants testing to pass before the task is done, including a merge made before required testing passed. */
+    public function awaitsTestingAfterMerge(): bool
+    {
+        return $this->status === self::STATUS_MERGED && $this->testing_passed_at === null && ($this->testsAfterMerge() || $this->merged_before_testing_at !== null);
     }
 
     /**
@@ -310,6 +507,12 @@ class Task extends Model
         }
 
         return $this->created_by === $user->id || $this->collaborators()->whereKey($user->id)->exists();
+    }
+
+    /** @return HasMany<TicketSuggestion, $this> */
+    public function ticketSuggestions(): HasMany
+    {
+        return $this->hasMany(TicketSuggestion::class);
     }
 
     /** @return HasMany<TaskPlan, $this> */
@@ -364,6 +567,17 @@ class Task extends Model
     /** Anyone asking for changes outweighs any number of approvals. */
     public function reviewState(): ?string
     {
+        // Review is coordinated across repositories: the task is approved only when every open pull request is.
+        if ($this->leg === null && $this->open_pull_requests > 0) {
+            $states = $this->openLegs()->map(fn (Task $leg) => $leg->reviewState());
+
+            return match (true) {
+                $states->contains(self::REVIEW_CHANGES_REQUESTED) => self::REVIEW_CHANGES_REQUESTED,
+                $states->isNotEmpty() && $states->every(fn (?string $state) => $state === self::REVIEW_APPROVED) => self::REVIEW_APPROVED,
+                default => null,
+            };
+        }
+
         $states = array_column($this->pull_request_reviews ?? [], 'state');
 
         return match (true) {
@@ -376,6 +590,12 @@ class Task extends Model
     /** @return list<string> GitHub logins, sorted because MySQL doesn't keep a JSON object's key order */
     public function reviewers(string $state): array
     {
+        if ($this->leg === null && $this->open_pull_requests > 0) {
+            $logins = $this->openLegs()->flatMap(fn (Task $leg) => $leg->reviewers($state))->unique()->sort()->values()->all();
+
+            return $logins;
+        }
+
         $logins = array_keys(array_filter($this->pull_request_reviews ?? [], fn (array $review) => $review['state'] === $state));
         sort($logins);
 
@@ -392,6 +612,12 @@ class Task extends Model
     public function helperRuns(): HasMany
     {
         return $this->hasMany(TaskHelperRun::class);
+    }
+
+    /** @return HasMany<ChatFile, $this> */
+    public function files(): HasMany
+    {
+        return $this->hasMany(ChatFile::class)->orderBy('id');
     }
 
     /** @return HasMany<ChatImage, $this> */

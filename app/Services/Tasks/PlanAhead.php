@@ -101,7 +101,7 @@ class PlanAhead
         $project = $link->project;
         $user = $link->planAheadUser;
         $connection = $this->app->actor($project->organisation, $user);
-        $repository = $project->repositories()->orderByDesc('jira_default')->orderBy('id')->first();
+        $repository = $link->repositoryForTickets();
         $jql = JiraIssueImporter::jql([
             'scope' => 'all',
             'jira_project' => $link->jira_project_key,

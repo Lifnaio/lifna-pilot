@@ -28,7 +28,7 @@ function projectSettingsTeam(OrganisationRole $role = OrganisationRole::Admin, b
     return [$user, $organisation, $project, $shop, $site];
 }
 
-test('project settings bring the project\'s Jira, issues, hosting and logs together, with deleting last', function () {
+test('repository defaults bring the team\'s workflow, Jira, issues, hosting and logs together, with no delete', function () {
     [$user, $organisation, $project] = projectSettingsTeam();
     $organisation->hostingConnections()->create(['provider' => 'upsun', 'credential' => 'upsun-token-1234', 'credential_hint' => '1234', 'verified_at' => now()]);
     $organisation->logConnections()->create(['provider' => 'logzio', 'region' => 'eu', 'credential' => 'logzio-token-4321', 'credential_hint' => '4321', 'verified_at' => now()]);
@@ -37,14 +37,15 @@ test('project settings bring the project\'s Jira, issues, hosting and logs toget
     $this->actingAs($user)->get(route('projects.settings', $project))
         ->assertOk()
         ->assertSeeInOrder([
-            'Linked Jira projects on Acme', 'SHOP', 'Send tickets to a repository by label',
+            'Repository defaults', 'Workflow', 'Change in Workflows',
+            'Linked Jira projects on Acme', 'SHOP', 'Its tickets go to', 'Send tickets to a repository by label',
             'Issues', 'acme/shop', 'acme/site',
             'Preview sites', 'Upsun project ID',
             'Watch the live site',
             'Error logs on Logz.io', 'Which logs belong to this site',
             'Branches and workflow',
-            'Delete project',
         ])
+        ->assertDontSee('Delete group')
         ->assertSee('action="'.route('projects.jira', $project).'"', false)
         ->assertSee(route('settings.jira'))->assertSee(route('settings.hosting'))->assertSee(route('settings.logs'));
 });
@@ -67,7 +68,7 @@ test('a project with no repositories asks for one before repository settings', f
     $site->delete();
 
     $this->actingAs($user)->get(route('projects.settings', $project))
-        ->assertOk()->assertSee('No repositories yet')->assertDontSee('Watch the live site')->assertSee('Delete project');
+        ->assertOk()->assertSee('No repositories yet')->assertDontSee('Watch the live site')->assertDontSee('Delete group');
 });
 
 test('saving one repository\'s issue settings returns to that section and keeps errors on its own form', function () {
@@ -86,26 +87,26 @@ test('saving one repository\'s issue settings returns to that section and keeps 
         ->and($site->fresh()->issueLabels())->toBe([]);
 });
 
-test('the team Jira page lists each project and sends people to its settings', function () {
+test('the team Jira page lists the linked Jira projects and sends people to the repository defaults', function () {
     [$user, , $project] = projectSettingsTeam();
     JiraProjectLink::create(['project_id' => $project->id, 'jira_project_key' => 'SHOP', 'purpose' => 'work']);
 
     $this->actingAs($user)->get(route('settings.jira'))
         ->assertOk()
         ->assertSee('data-jira-project-list', false)
-        ->assertSeeInOrder(['Auctioneer', 'SHOP'])
-        ->assertSee(route('projects.settings', $project).'#jira')
+        ->assertSee('SHOP')
+        ->assertSee(route('settings.defaults').'#jira')
         ->assertDontSee('name="links[', false);
 });
 
-test('repository settings keep branches and point to project settings for integrations', function () {
+test('repository settings keep branches and point to the repository defaults for integrations', function () {
     [$user, , $project, $shop] = projectSettingsTeam();
 
     $this->actingAs($user)->get(route('projects.repositories.settings', [$project, $shop]))
         ->assertOk()
         ->assertSee('Branch name pattern')
         ->assertSee('data-integrations-moved', false)
-        ->assertSee(route('projects.settings', $project))
+        ->assertSee(route('settings.defaults'))
         ->assertDontSee('Watch the live site')
         ->assertDontSee('name="issue_labels"', false);
 });

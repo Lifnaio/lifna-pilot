@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\Demo\DemoMode;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -31,3 +32,16 @@ Schedule::command('pilot:watch-sites')->everyFifteenMinutes()->withoutOverlappin
 
 // Tasks whose ticket was finished outside Pilot are tidied away, and Jira tickets' status and assignee are refreshed for the sidebar. Polled, like Jira comments, so no new webhook events or Atlassian scopes are needed.
 Schedule::command('pilot:archive-finished-tickets')->everyTenMinutes()->withoutOverlapping();
+
+// Teams that follow GitHub's permissions: who can read each repository is asked again, so access removed on GitHub disappears from Pilot's lists. Opening a task asks GitHub directly.
+Schedule::command('pilot:refresh-repository-access')->everyFifteenMinutes()->withoutOverlapping();
+
+// Repositories whose workflow turned on the daily security scan (off unless a team opts in) have their Dependabot alerts read, and a few remediation tasks started.
+Schedule::command('pilot:scan-vulnerabilities')->dailyAt('03:30')->withoutOverlapping();
+
+// A demonstration environment runs nothing on a timer, so a preview scaled to zero stays asleep until someone opens it (decision A56). Its simulated work happens when a person acts.
+if (DemoMode::active()) {
+    foreach (Schedule::events() as $event) {
+        $event->skip(fn () => true);
+    }
+}

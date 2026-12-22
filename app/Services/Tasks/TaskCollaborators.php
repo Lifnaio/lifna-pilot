@@ -5,8 +5,10 @@ namespace App\Services\Tasks;
 use App\Enums\OrganisationRole;
 use App\Models\Task;
 use App\Models\User;
+use App\Notifications\TaskReviewRestrictedNotification;
 use App\Notifications\TaskSharedNotification;
 use App\Services\AuditLogger;
+use App\Services\Repositories\RepositoryAccess;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
@@ -19,7 +21,7 @@ use Throwable;
  */
 class TaskCollaborators
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(private readonly AuditLogger $audit, private readonly RepositoryAccess $access) {}
 
     /** The owner, anyone already on the task, and people who manage the team's projects can share it. */
     public function canShare(Task $task, User $actor): bool
@@ -63,6 +65,12 @@ class TaskCollaborators
             ->get();
     }
 
+    /** Whether this person can read every repository the task works on, by what GitHub last said. */
+    public function canOpen(Task $task, User $person): bool
+    {
+        return $this->access->canSeeTask($person, $task);
+    }
+
     public function add(Task $task, User $actor, User $person, ?string $note = null): void
     {
         $this->assertCanShare($task, $actor);
@@ -82,7 +90,7 @@ class TaskCollaborators
         }
 
         $task->collaborators()->attach($person->id, ['added_by' => $actor->id]);
-        $this->audit->record($task->project->organisation, $actor, 'task.collaborator_added', $task, ['user_id' => $person->id]);
+        $this->audit->record($task->project->organisation, $actor, 'task.collaborator_added', $task, array_filter(['user_id' => $person->id, 'restricted' => ! $this->access->canSeeTask($person, $task)]));
 
         $this->email($task, $actor, $person, $note, added: true);
     }
@@ -90,7 +98,19 @@ class TaskCollaborators
     /** Sharing or a note has happened either way, so a mail outage mustn't undo it or show an error. */
     public function email(Task $task, User $actor, User $person, ?string $note, bool $added): void
     {
+        // Being added or mentioned is someone asking for a look, so it follows the review requests switch.
+        if (! $person->email_review_requests) {
+            return;
+        }
+
         try {
+            // Someone who can't see every repository the task works on is told who invited them and nothing more.
+            if (! $this->access->canSeeTask($person, $task)) {
+                $person->notify(new TaskReviewRestrictedNotification($task, $actor));
+
+                return;
+            }
+
             $person->notify(new TaskSharedNotification($task, $actor, $note, $added));
         } catch (Throwable $e) {
             Log::warning('Could not email someone about a task', ['task_id' => $task->id, 'error' => $e->getMessage()]);

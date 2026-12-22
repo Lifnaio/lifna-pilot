@@ -3,6 +3,22 @@
 const TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const EMPTY = 'Write a message or attach a screenshot first.';
 
+// On a phone an empty message box rests as one row (app.css). It opens when someone moves into it and rests again when they
+// tap elsewhere, never while it holds text, files or an error. It rests on the click, not the press: resting earlier would
+// move the button being tapped.
+function initIdle(form, body) {
+    const holds = () => body.value.trim() !== '' || Boolean(form.querySelector('[data-lifna-composer-attachments] li, [role="alert"]'))
+        || [...form.querySelectorAll('input[type="file"]')].some((input) => input.files.length > 0);
+    const rest = () => form.toggleAttribute('data-idle', !holds() && !form.contains(document.activeElement));
+
+    form.addEventListener('focusin', () => form.removeAttribute('data-idle'));
+    form.addEventListener('input', () => form.removeAttribute('data-idle'));
+    form.addEventListener('change', () => form.removeAttribute('data-idle'));
+    form.addEventListener('focusout', (event) => { if (event.relatedTarget && !form.contains(event.relatedTarget)) rest(); });
+    document.addEventListener('click', (event) => { if (form.isConnected && !form.contains(event.target)) rest(); });
+    rest();
+}
+
 export function initChatComposer(root = document) {
     // Delegated because the chat, and its suggestions, are swapped out each time the poller refreshes it.
     if (root === document) {
@@ -15,18 +31,54 @@ export function initChatComposer(root = document) {
             body.focus();
             body.setSelectionRange(body.value.length, body.value.length);
         });
+
+        // The model menu sets the hidden field sent with the next message, and shows the choice in its button.
+        document.addEventListener('click', (event) => {
+            const option = event.target.closest('[data-chat-model-option]');
+            const form = option?.closest('form[data-chat-composer]');
+            if (!form) return;
+            form.querySelector('input[data-chat-model]').value = option.dataset.chatModelOption;
+            form.querySelector('[data-chat-model-name]').textContent = option.dataset.label;
+            option.parentElement.querySelectorAll('[data-chat-model-option]').forEach((item) => {
+                const on = item === option;
+                item.setAttribute('aria-checked', on ? 'true' : 'false');
+                item.querySelector('iconify-icon[icon="lucide:check"]')?.classList.toggle('invisible', !on);
+            });
+        });
     }
 
     root.querySelectorAll('form[data-chat-composer]').forEach((form) => {
         const input = form.querySelector('[data-chat-images]');
-        const previews = form.querySelector('[data-chat-image-previews]');
-        const error = form.querySelector('[data-chat-image-error]');
+        // The shared composer (lifna-ui) holds an attachments area that hides itself while empty, and shows a server
+        // error under the text. Previews and Pilot's own messages about screenshots go in the same places.
+        const slot = form.querySelector('[data-lifna-composer-attachments]');
+        const previews = document.createElement('ul');
+        previews.className = 'flex flex-wrap gap-2';
+        previews.dataset.chatImagePreviews = '';
+        let error = form.querySelector(`#${form.id}-error`);
         const body = form.querySelector('textarea[name="body"]');
         const maxImages = Number(form.dataset.maxImages);
         const maxBytes = Number(form.dataset.maxBytes);
         let files = [];
+        // Text files, such as a log, go in their own input; they show as named chips beside the screenshots.
+        const docInput = form.querySelector('[data-chat-files]');
+        initIdle(form, body);
+        const docTypes = (form.dataset.fileExtensions || '').split(',').filter(Boolean);
+        const maxDocs = Number(form.dataset.maxFiles);
+        const maxDocBytes = Number(form.dataset.maxFileBytes);
+        let docs = [];
+        const isDoc = (file) => docInput && docTypes.includes((file.name.split('.').pop() || '').toLowerCase()) && !file.type.startsWith('image/');
+        let syncSend = () => {};
 
         const say = (message) => {
+            if (!error && !message) return;
+            if (!error) {
+                error = document.createElement('p');
+                error.id = `${form.id}-error`;
+                error.className = 'px-3 pt-1 text-xs text-danger-fg';
+                error.setAttribute('role', 'alert');
+                form.querySelector('[data-lifna-composer-bar]').before(error);
+            }
             error.textContent = message;
             error.classList.toggle('hidden', !message);
         };
@@ -35,6 +87,11 @@ export function initChatComposer(root = document) {
             const transfer = new DataTransfer();
             files.forEach((file) => transfer.items.add(file));
             input.files = transfer.files;
+            if (docInput) {
+                const docTransfer = new DataTransfer();
+                docs.forEach((file) => docTransfer.items.add(file));
+                docInput.files = docTransfer.files;
+            }
 
             previews.querySelectorAll('img').forEach((img) => URL.revokeObjectURL(img.src));
             previews.replaceChildren(...files.map((file, index) => {
@@ -43,10 +100,10 @@ export function initChatComposer(root = document) {
                 const img = document.createElement('img');
                 img.src = URL.createObjectURL(file);
                 img.alt = file.name;
-                img.className = 'h-16 w-16 rounded-lg object-cover object-top ring-1 ring-slate-200';
+                img.className = 'h-16 w-16 rounded-control object-cover object-top ring-1 ring-line';
                 const remove = document.createElement('button');
                 remove.type = 'button';
-                remove.className = 'absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-slate-900 text-white';
+                remove.className = 'absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-fg text-fg-inverse';
                 remove.setAttribute('aria-label', `Remove ${file.name}`);
                 remove.innerHTML = '<iconify-icon icon="lucide:x" class="text-xs"></iconify-icon>';
                 remove.addEventListener('click', () => {
@@ -56,7 +113,30 @@ export function initChatComposer(root = document) {
                 });
                 item.append(img, remove);
                 return item;
+            }), ...docs.map((file, index) => {
+                const item = document.createElement('li');
+                item.className = 'inline-flex h-8 max-w-[16rem] items-center gap-1.5 rounded-control border border-line bg-surface pl-2 pr-1 font-mono text-xs text-fg-muted';
+                item.innerHTML = '<iconify-icon icon="lucide:paperclip" class="flex-shrink-0 text-xs" aria-hidden="true"></iconify-icon>';
+                const name = document.createElement('span');
+                name.className = 'truncate';
+                name.textContent = file.name;
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-control hover:bg-subtle hover:text-fg';
+                remove.setAttribute('aria-label', `Remove ${file.name}`);
+                remove.innerHTML = '<iconify-icon icon="lucide:x" class="text-xs"></iconify-icon>';
+                remove.addEventListener('click', () => {
+                    docs.splice(index, 1);
+                    say('');
+                    render();
+                });
+                item.append(name, remove);
+                return item;
             }));
+            // Kept out of the area while there is nothing to show, so it hides itself.
+            if (files.length || docs.length) slot.append(previews);
+            else previews.remove();
+            syncSend();
         };
 
         const add = (incoming) => {
@@ -66,7 +146,11 @@ export function initChatComposer(root = document) {
                 const file = original.name && original.name !== 'image.png'
                     ? original
                     : new File([original], `screenshot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${original.type.split('/')[1] || 'png'}`, { type: original.type });
-                if (file.type.startsWith('video/')) {
+                if (isDoc(file)) {
+                    if (file.size > maxDocBytes) problems.push(`${file.name} is larger than ${Math.round(maxDocBytes / 1024)} KB. Attach the part that matters.`);
+                    else if (docs.length >= maxDocs) problems.push(`Attach up to ${maxDocs} files to one message.`);
+                    else docs.push(file);
+                } else if (file.type.startsWith('video/')) {
                     problems.push(`${file.name} is a recording. Pilot takes screenshots only.`);
                 } else if (!TYPES.includes(file.type)) {
                     problems.push(`${file.name} is not a PNG, JPEG, GIF or WebP image.`);
@@ -86,6 +170,11 @@ export function initChatComposer(root = document) {
         input.addEventListener('change', () => {
             const picked = [...input.files];
             files = [];
+            add(picked);
+        });
+        docInput?.addEventListener('change', () => {
+            const picked = [...docInput.files];
+            docs = [];
             add(picked);
         });
 
@@ -114,29 +203,41 @@ export function initChatComposer(root = document) {
         });
 
         form.addEventListener('submit', (event) => {
-            if ('sending' in form.dataset) {
-                event.preventDefault();
-                return;
-            }
+            // The shared composer refuses a second send while the first is loading; just don't show it twice.
+            if ('sending' in form.dataset) return;
             // Fix and push needs no words: pressing it is the go-ahead, and the server fills in the message.
-            if (!event.submitter?.hasAttribute('data-fix-and-push') && !body.value.trim() && !files.length) {
+            if (!event.submitter?.hasAttribute('data-fix-and-push') && !body.value.trim() && !files.length && !docs.length) {
                 event.preventDefault();
                 say(EMPTY);
                 body.focus();
                 return;
             }
-            // A second Enter or click while the first send is still loading would post the message twice.
-            form.dataset.sending = '';
             showSending(form, body.value, files);
         });
 
+        // As designed, Send can't be pressed with nothing to send, and while Pilot writes a change an empty box offers
+        // Stop in Send's place. Without scripts both stay, and the server checks.
+        const send = form.querySelector('[data-lifna-composer-send]');
+        const stop = form.querySelector('[data-composer-stop]');
+        syncSend = () => {
+            const empty = !body.value.trim() && !files.length && !docs.length;
+            if (send && !('sending' in form.dataset)) send.disabled = empty;
+            if (stop && send) {
+                // A class, not the hidden attribute: the buttons' own display class would win over it.
+                stop.classList.toggle('hidden', !empty);
+                send.classList.toggle('hidden', empty);
+            }
+        };
+        syncSend();
+
         body.addEventListener('input', () => {
-            if (body.value.trim() && error.textContent === EMPTY) say('');
+            if (body.value.trim() && error?.textContent === EMPTY) say('');
+            syncSend();
         });
 
-        // Coming back with the browser's Back button restores the page as it was, mid-send.
+        // Coming back with the browser's Back button restores the page as it was, mid-send. The shared
+        // composer makes the form ready again; the message shown while sending goes.
         window.addEventListener('pageshow', () => {
-            delete form.dataset.sending;
             document.querySelectorAll('[data-sending-message]').forEach((message) => message.remove());
         });
     });
@@ -157,7 +258,7 @@ function showSending(form, text, files) {
         const img = document.createElement('img');
         img.src = URL.createObjectURL(file);
         img.alt = file.name;
-        img.className = 'h-32 w-auto max-w-[16rem] rounded-xl object-cover object-top ring-1 ring-slate-200';
+        img.className = 'h-32 w-auto max-w-[16rem] rounded-card object-cover object-top ring-1 ring-line';
         return img;
     }));
     chat.append(message);

@@ -4,7 +4,9 @@ namespace App\Services\Tasks;
 
 use App\Models\Task;
 use App\Services\GitHub\GitHubApp;
+use App\Services\Logs\LogRedactor;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -22,22 +24,33 @@ class PullRequestChecks
 
     private const MAX_LOG_CHARS = 6000;
 
+    /** People get more of the log than the agent does; the viewer draws only its last lines anyway. */
+    private const MAX_SHOWN_LOG_CHARS = 60000;
+
     private const MAX_FAILED_CHECKS = 5;
 
     private Task $task;
 
+    /** @var Collection<int, Task> one per repository whose pull request is open on GitHub */
+    private Collection $legs;
+
     private bool $read = false;
 
-    public function __construct(private readonly GitHubApp $github) {}
+    public function __construct(private readonly GitHubApp $github, private readonly LogRedactor $redactor) {}
 
     /** Starts a fresh reply, or returns null when the task has no open GitHub pull request. */
     public function start(Task $task): ?static
     {
-        if (! $task->hasOpenPullRequest() || ! $task->repository?->installation || $task->repository->isGitLab() || ! $this->github->isConfigured()) {
+        $legs = $this->github->isConfigured()
+            ? $task->openLegs()->filter(fn (Task $leg) => $leg->repository?->installation && ! $leg->repository->isGitLab())->values()
+            : new Collection;
+
+        if ($legs->isEmpty()) {
             return null;
         }
 
-        $this->task = $task;
+        $this->legs = $legs;
+        $this->task = $legs->first();
         $this->read = false;
 
         return $this;
@@ -46,6 +59,16 @@ class PullRequestChecks
     /** @return array<string, mixed> */
     public function definition(): array
     {
+        if ($this->legs->count() > 1) {
+            return [
+                'name' => self::TOOL,
+                'description' => 'Read the CI checks on the latest commit of this task\'s open pull requests: each check\'s result and, for failed ones, their annotations and the end of the log. Use it whenever checks fail or the team mentions CI, before working out the cause. Pass repository to read one pull request, or leave it out for all of them.',
+                'inputSchema' => ['type' => 'object', 'properties' => [
+                    'repository' => ['type' => 'string', 'enum' => $this->legs->map(fn (Task $leg) => $leg->repository->full_name)->all()],
+                ]],
+            ];
+        }
+
         return [
             'name' => self::TOOL,
             'description' => 'Read the CI checks on the latest commit of this task\'s open pull request: each check\'s result and, for failed ones, their annotations and the end of the log. Use it whenever checks fail or the team mentions CI, before working out the cause. Takes no input.',
@@ -53,10 +76,33 @@ class PullRequestChecks
         ];
     }
 
-    /** @return array{content: string, error: bool} */
-    public function run(): array
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array{content: string, error: bool}
+     */
+    public function run(array $input = []): array
     {
         $this->read = true;
+
+        if ($this->legs->count() === 1) {
+            return $this->checksOn();
+        }
+
+        $asked = $this->legs->filter(fn (Task $leg) => ! isset($input['repository']) || $leg->repository->full_name === $input['repository']);
+        $results = $asked->map(function (Task $leg) {
+            $this->task = $leg;
+
+            return ['repository' => $leg->repository->full_name, ...$this->checksOn()];
+        });
+
+        return $results->isEmpty()
+            ? ['content' => 'This task has no open pull request in that repository.', 'error' => true]
+            : ['content' => $results->map(fn (array $result) => "## {$result['repository']}\n{$result['content']}")->implode("\n\n"), 'error' => $results->every(fn (array $result) => $result['error'])];
+    }
+
+    /** @return array{content: string, error: bool} */
+    private function checksOn(): array
+    {
         $repository = $this->task->repository;
         $installationId = (int) $repository->installation->installation_id;
         $number = (int) $this->task->pull_request_number;
@@ -130,11 +176,46 @@ class PullRequestChecks
             $text .= "\n\n```\n".Str::limit(trim($run['text']), self::MAX_LOG_CHARS)."\n```";
         }
 
-        return $text;
+        // Goes into the conversation and to the AI provider, and a check can print whatever its author likes.
+        return $this->redactor->redactSecrets($text);
+    }
+
+    /**
+     * The failed checks on the latest commit of one leg's pull request, with the end of each log, for people to read in
+     * Pilot's log viewer. Logs are repository output, so they are shown as text and never interpreted.
+     *
+     * @return array{error: ?string, sha: ?string, checks: list<array{name: string, title: string, summary: string, log: ?string}>}
+     */
+    public function failedLogs(Task $leg): array
+    {
+        $repository = $leg->repository;
+
+        if (! $this->github->isConfigured() || ! $repository?->installation || $repository->isGitLab() || ! $leg->pull_request_number) {
+            return ['error' => 'Pilot can only show logs for GitHub pull requests it can read.', 'sha' => null, 'checks' => []];
+        }
+
+        $installationId = (int) $repository->installation->installation_id;
+
+        try {
+            $sha = $this->github->pullRequest($installationId, $repository->full_name, (int) $leg->pull_request_number)['head_sha'] ?? null;
+            $runs = $sha ? collect($this->github->checkRuns($installationId, $repository->full_name, $sha)) : collect();
+        } catch (Throwable) {
+            return ['error' => 'Pilot couldn\'t read the checks from GitHub just now. Try again in a minute.', 'sha' => null, 'checks' => []];
+        }
+
+        $checks = $runs->filter(fn ($run) => in_array($run['conclusion'], self::FAILED_CONCLUSIONS, true))->take(self::MAX_FAILED_CHECKS)
+            ->map(fn ($run) => [
+                'name' => $run['name'],
+                'title' => trim($run['title']),
+                'summary' => $this->redactor->redactSecrets(trim($run['summary'])),
+                'log' => $run['app'] === 'github-actions' ? $this->logTail($installationId, $repository->full_name, $run['id'], self::MAX_SHOWN_LOG_CHARS) : ($this->redactor->redactSecrets(trim($run['text'])) ?: null),
+            ])->values()->all();
+
+        return ['error' => null, 'sha' => $sha, 'checks' => $checks];
     }
 
     /** The end of a job's log, where the failure usually is, without timestamps or colour codes. */
-    private function logTail(int $installationId, string $fullName, int $jobId): ?string
+    private function logTail(int $installationId, string $fullName, int $jobId, int $limit = self::MAX_LOG_CHARS): ?string
     {
         try {
             $log = $this->github->actionsJobLog($installationId, $fullName, $jobId);
@@ -148,7 +229,15 @@ class PullRequestChecks
 
         $log = preg_replace('/\e\[[0-9;]*m/', '', $log);
         $log = preg_replace('/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/m', '', $log);
-        $tail = mb_substr(trim($log), -self::MAX_LOG_CHARS);
+        $log = trim($log);
+        $tail = mb_substr($log, -$limit);
+
+        // A cut can fall between a secret and the name that gives it away, so the broken first line goes.
+        if ($tail !== $log) {
+            $tail = Str::contains($tail, "\n") ? Str::after($tail, "\n") : '';
+        }
+
+        $tail = $this->redactor->redactSecrets($tail);
 
         return str_replace('```', "'''", $tail);
     }

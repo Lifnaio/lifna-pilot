@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['project_id', 'jira_project_key', 'purpose', 'pickup_by', 'pickup_overnight', 'filter_label', 'hidden_status_ids', 'pickup_trigger', 'pickup_status_ids', 'status_moves', 'comment_on_pull_request', 'comment_on_plan_approved', 'comment_test_steps', 'plan_ahead_by', 'plan_ahead_per_night', 'plan_ahead_comment'])]
+#[Fillable(['project_id', 'jira_project_key', 'default_repository_id', 'purpose', 'pickup_by', 'pickup_overnight', 'filter_label', 'hidden_status_ids', 'pickup_trigger', 'pickup_status_ids', 'status_moves', 'comment_on_pull_request', 'comment_on_plan_approved', 'comment_test_steps', 'plan_ahead_by', 'plan_ahead_per_night', 'plan_ahead_comment'])]
 class JiraProjectLink extends Model
 {
     public const PURPOSE_WORK = 'work';
@@ -26,6 +26,21 @@ class JiraProjectLink extends Model
     }
 
     /** @return BelongsTo<Project, $this> */
+    /** @return BelongsTo<ProjectRepository, $this> */
+    public function defaultRepository(): BelongsTo
+    {
+        return $this->belongsTo(ProjectRepository::class, 'default_repository_id');
+    }
+
+    /**
+     * Where this Jira project's tickets go unless their labels send them elsewhere: its own default
+     * repository when it has one (kept from the group it came from), otherwise the team's.
+     */
+    public function repositoryForTickets(): ?ProjectRepository
+    {
+        return $this->defaultRepository ?? $this->project->repositories()->orderByDesc('jira_default')->orderBy('id')->first();
+    }
+
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);

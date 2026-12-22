@@ -1,6 +1,6 @@
 <x-layouts.app title="Pick up a Jira ticket">
-    <x-lifna::page-header title="Pick up a Jira ticket" :subtitle="$project->name"
-        :breadcrumbs="[['label' => 'Projects', 'url' => route('projects.index')], ['label' => $project->name, 'url' => route('projects.show', $project)], ['label' => 'Jira']]" />
+    <x-lifna::page-header title="Pick up a Jira ticket"
+        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => 'Jira']]" />
 
     <div class="max-w-4xl space-y-4">
         @if (! $configured || ! $organisation->hasJiraSite() || ! $connection)
@@ -17,29 +17,29 @@
             </x-lifna::card>
         @elseif (! $repository)
             <x-lifna::card>
-                <x-lifna::empty-state icon="lucide:github" title="No repositories yet" description="Add a GitHub repository to this project first, then pick up Jira tickets as tasks." />
+                <x-lifna::empty-state icon="lucide:github" title="No repositories yet" description="Add a GitHub repository first, then pick up Jira tickets as tasks." />
             </x-lifna::card>
         @else
             <form method="GET" action="{{ route('projects.jira.index', $project) }}" class="flex flex-wrap items-end gap-3">
                 @if ($canSeeAll)
                     <div>
                         <x-lifna::label for="scope">Show</x-lifna::label>
-                        <select id="scope" name="scope" class="rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                        <x-lifna::select class="!w-auto" id="scope" name="scope">
                             @foreach (\App\Services\Tasks\JiraIssueImporter::SCOPES as $value => $label)
                                 <option value="{{ $value }}" @selected($filters['scope'] === $value)>{{ $label }}</option>
                             @endforeach
-                        </select>
+                        </x-lifna::select>
                     </div>
                 @endif
                 <div>
                     <x-lifna::label for="jira-project">Jira project</x-lifna::label>
                     @if ($jiraProjects !== [])
                         {{-- Submits straight away so the Status list below shows this project's own workflow. --}}
-                        <select id="jira-project" name="jira_project" data-auto-submit class="max-w-56 rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                        <x-lifna::select id="jira-project" name="jira_project" data-auto-submit class="max-w-56 !w-auto">
                             <option value="" @selected($filters['jira_project'] === '')>All projects</option>
                             @php($linked = collect($jiraProjects)->filter(fn ($option) => in_array($option['key'], $linkedKeys, true)))
                             @if ($linked->isNotEmpty())
-                                <optgroup label="Linked to {{ $project->name }}">
+                                <optgroup label="Linked Jira projects">
                                     @foreach ($linked as $option)
                                         <option value="{{ $option['key'] }}" @selected($filters['jira_project'] === $option['key'])>{{ $option['name'] }} ({{ $option['key'] }})</option>
                                     @endforeach
@@ -50,14 +50,14 @@
                                     <option value="{{ $option['key'] }}" @selected($filters['jira_project'] === $option['key'])>{{ $option['name'] }} ({{ $option['key'] }})</option>
                                 @endforeach
                             </optgroup>
-                        </select>
+                        </x-lifna::select>
                     @else
                         <x-lifna::input id="jira-project" name="jira_project" :value="$filters['jira_project']" placeholder="SHOP" maxlength="50" class="w-28 font-mono uppercase" />
                     @endif
                 </div>
                 <div>
                     <x-lifna::label for="status">Status</x-lifna::label>
-                    <select id="status" name="status" class="max-w-48 rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                    <x-lifna::select id="status" name="status" class="max-w-48 !w-auto">
                         @if ($statuses !== [])
                             <optgroup label="General">
                         @endif
@@ -72,7 +72,7 @@
                                 @endforeach
                             </optgroup>
                         @endif
-                    </select>
+                    </x-lifna::select>
                 </div>
                 <div class="min-w-40 flex-1">
                     <x-lifna::label for="text">Search</x-lifna::label>
@@ -82,34 +82,32 @@
                     <x-lifna::label for="label">Label</x-lifna::label>
                     <x-lifna::input id="label" name="label" type="search" :value="$filters['label']" placeholder="For example AUC" maxlength="100" class="w-40" />
                 </div>
-                <label class="mb-2 inline-flex items-center gap-2 text-sm text-slate-700">
-                    <input type="checkbox" name="sprint" value="1" @checked($filters['sprint']) class="rounded border-slate-300 text-purple-700 focus:ring-purple-700"> Current sprint
-                </label>
+                <x-lifna::checkbox name="sprint" value="1" :checked="$filters['sprint']" label="Current sprint" />
                 @include('jira.partials.saved-filters', ['statusNames' => collect($statuses)->pluck('name', 'id')->all(), 'on' => $filters['use_saved']])
                 @if ($repositories->count() > 1)
                     <div>
                         <x-lifna::label for="repository">{{ $repositories->contains(fn ($option) => $option->jiraLabels() !== []) ? 'Repository when no label matches' : 'Repository for new tasks' }}</x-lifna::label>
-                        <select id="repository" name="repository" class="rounded-lg border-slate-300 text-sm shadow-sm focus:border-purple-700 focus:ring-purple-700">
+                        <x-lifna::select class="!w-auto" id="repository" name="repository">
                             @foreach ($repositories as $option)
                                 <option value="{{ $option->id }}" @selected($option->id === $repository->id)>{{ $option->full_name }}</option>
                             @endforeach
-                        </select>
+                        </x-lifna::select>
                     </div>
                 @endif
                 <x-lifna::button variant="secondary" icon="lucide:search">Filter</x-lifna::button>
             </form>
 
-            <x-lifna::card :title="($filters['scope'] === 'all' ? 'Tickets' : 'Your tickets').' · '.$organisation->jira_site_name" subtitle="Picking up a ticket starts a task with the ticket as its first message. The agent then asks questions and proposes a plan for approval." padding="p-0">
+            <x-lifna::card :level="2" :title="($filters['scope'] === 'all' ? 'Tickets' : 'Your tickets').' · '.$organisation->jira_site_name" subtitle="Picking up a ticket starts a task with the ticket as its first message. The agent then asks questions and proposes a plan for approval." padding="p-0">
                 @if ($error)
                     <div class="px-6 py-4"><x-lifna::alert tone="danger">{{ $error }}</x-lifna::alert></div>
                 @endif
 
                 @forelse ($issues as $issue)
-                    <div class="flex items-center gap-3 border-t border-slate-100 px-6 py-3 first:border-t-0">
+                    <div class="flex items-center gap-3 border-t border-line px-6 py-3 first:border-t-0">
                         <x-lifna::badge :tone="match ($issue['status_category']) { 'done' => 'success', 'indeterminate' => 'info', default => 'neutral' }">{{ $issue['status'] ?: 'Unknown' }}</x-lifna::badge>
                         <div class="min-w-0 flex-1">
-                            <a href="{{ $organisation->jira_site_url }}/browse/{{ $issue['key'] }}" target="_blank" rel="noopener" class="block truncate text-sm font-medium text-slate-800 hover:text-purple-700">{{ $issue['summary'] ?: $issue['key'] }}</a>
-                            <p class="text-xs text-slate-500">
+                            <a href="{{ $organisation->jira_site_url }}/browse/{{ $issue['key'] }}" target="_blank" rel="noopener" class="block truncate text-sm font-medium text-fg hover:text-fg">{{ $issue['summary'] ?: $issue['key'] }}</a>
+                            <p class="text-xs text-fg-muted">
                                 <span class="font-mono">{{ $issue['key'] }}</span>
                                 @if ($issue['type']) · {{ $issue['type'] }} @endif
                                 @if ($filters['scope'] === 'all') · {{ $issue['assignee'] ?? 'Unassigned' }} @endif

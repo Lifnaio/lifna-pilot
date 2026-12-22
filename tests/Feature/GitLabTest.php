@@ -190,7 +190,7 @@ test('adding a GitLab project links it to the Pilot project and scans it', funct
     fakeGitLab();
 
     $this->actingAs($user)->post(route('projects.repositories.store', $project), ['source' => 'gitlab:git.drupalcode.org:77'])
-        ->assertRedirect(route('projects.repositories.index', $project));
+        ->assertRedirect(route('dashboard'));
 
     $repository = ProjectRepository::sole();
     expect($repository->isGitLab())->toBeTrue()
@@ -203,10 +203,10 @@ test('adding a GitLab project links it to the Pilot project and scans it', funct
         ->and($repository->fresh()->health_report['file_count'])->toBe(3)
         ->and(AuditEvent::where('action', 'project.repository.added')->value('metadata'))->toEqualCanonicalizing(['full_name' => 'project/pathauto_extra', 'host' => 'git.drupalcode.org']);
 
-    $this->get(route('projects.repositories.index', $project))->assertSee('project/pathauto_extra')->assertSee('lucide:gitlab', false);
+    $this->get(route('projects.repositories.index', $project))->assertSee('project/pathauto_extra')->assertSee('data-brand-logo="gitlab"', false);
 
     $this->post(route('projects.repositories.store', $project), ['source' => 'gitlab:git.drupalcode.org:77'])
-        ->assertSessionHasErrors(['gitlab_project_id' => 'That repository is already in this project.']);
+        ->assertSessionHasErrors(['gitlab_project_id' => 'That repository is already connected to this team.']);
 });
 
 test('a GitLab project your token cannot push to, or an issue fork, cannot be added', function (int $projectId) {
@@ -233,7 +233,7 @@ test('GitLab tokens belong to one person in one team', function () {
     $this->actingAs($user)->post(route('projects.repositories.store', $project), ['source' => 'gitlab:git.drupalcode.org:77'])->assertNotFound();
     $this->delete(route('projects.gitlab.disconnect', $project), ['host' => 'git.drupalcode.org'])->assertNotFound();
     $this->post(route('projects.repositories.store', $otherProject), ['source' => 'gitlab:git.drupalcode.org:77'])->assertForbidden();
-    $this->get(route('projects.repositories.create', $project))->assertDontSee('ending');
+    $this->get(route('projects.repositories.create', $project))->assertDontSee('token ending');
 
     expect(ProjectRepository::count())->toBe(0)
         ->and(GitLabConnection::count())->toBe(2);
@@ -404,7 +404,7 @@ test('the tickets tab lists a GitLab repository\'s open issues, read with the li
         ->assertOk()
         ->assertSee('Aliases break on save')
         ->assertSee('Add Drupal 11 support')
-        ->assertSee('lucide:gitlab', false)
+        ->assertSee('data-brand-logo="gitlab"', false)
         ->assertSee(route('projects.gitlab-issues.store', $project), false)
         ->assertDontSee('Your GitHub username');
 
@@ -457,7 +457,7 @@ test('a repository\'s ticket settings choose which issues appear', function () {
     $this->get(route('projects.tickets', [$project, 'scope' => 'all']))->assertDontSee('Aliases break on save');
     Http::assertNothingSent();
 
-    $this->get(route('projects.settings', $project))->assertSee('data-ticket-settings', false)->assertSee('lucide:gitlab', false)->assertSee($repository->full_name);
+    $this->get(route('projects.settings', $project))->assertSee('data-ticket-settings', false)->assertSee('data-brand-logo="gitlab"', false)->assertSee($repository->full_name);
 });
 
 test('ticket settings refuse labels Pilot cannot search for, and only managers can change them', function () {

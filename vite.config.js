@@ -12,6 +12,10 @@ export default defineConfig({
                 bunny('Inter', {
                     weights: [400, 500, 600, 700],
                 }),
+                // Lifna's second voice: hashes, branches, hosts and figures are set in mono.
+                bunny('JetBrains Mono', {
+                    weights: [400, 500],
+                }),
             ],
         }),
         lucideSubset({

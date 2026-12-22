@@ -1,14 +1,17 @@
 // "@" in the chat box suggests teammates. Picking one writes "@Full Name", which the server reads
 // as a mention: the message becomes a note to them and anyone new is added to the task.
 export function initMentions() {
-    document.querySelectorAll('[data-mention-people]').forEach((field) => {
-        const people = JSON.parse(field.dataset.mentionPeople || '[]');
+    document.querySelectorAll('[data-mention-people]').forEach((holder) => {
+        // The list sits on the composer's form; the field is its text box.
+        const field = holder.matches('textarea') ? holder : holder.querySelector('textarea[name="body"]');
+        if (!field) return;
+        const people = JSON.parse(holder.dataset.mentionPeople || '[]');
         if (!people.length) return;
 
         const list = document.createElement('ul');
         list.setAttribute('role', 'listbox');
         list.dataset.mentionList = '';
-        list.className = 'absolute bottom-full left-2 z-20 mb-2 hidden max-h-64 w-72 overflow-y-auto rounded-xl bg-white p-1 shadow-xl ring-1 ring-slate-200';
+        list.className = 'absolute bottom-full left-2 z-20 mb-2 hidden max-h-64 w-72 overflow-y-auto rounded-card bg-surface p-1 shadow-overlay ring-1 ring-line';
         field.parentElement.classList.add('relative');
         field.parentElement.appendChild(list);
 
@@ -27,17 +30,17 @@ export function initMentions() {
                 const item = document.createElement('li');
                 item.setAttribute('role', 'option');
                 item.setAttribute('aria-selected', index === active ? 'true' : 'false');
-                item.className = `flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm ${index === active ? 'bg-purple-50' : ''}`;
+                item.className = `flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm ${index === active ? 'bg-accent-soft' : ''}`;
                 const initial = document.createElement('span');
-                initial.className = 'flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-700';
+                initial.className = 'flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-subtle text-xs font-semibold text-fg-muted';
                 initial.textContent = person.name.charAt(0).toUpperCase();
                 const text = document.createElement('span');
                 text.className = 'min-w-0 flex-1';
                 const name = document.createElement('span');
-                name.className = 'block truncate text-slate-800';
+                name.className = 'block truncate text-fg';
                 name.textContent = person.name;
                 const hint = document.createElement('span');
-                hint.className = 'block text-xs text-slate-500';
+                hint.className = 'block text-xs text-fg-muted';
                 hint.textContent = person.hint;
                 text.append(name, hint);
                 item.append(initial, text);

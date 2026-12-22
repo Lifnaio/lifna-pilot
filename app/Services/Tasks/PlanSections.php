@@ -1,0 +1,130 @@
+<?php
+
+namespace App\Services\Tasks;
+
+use Illuminate\Support\Str;
+
+/**
+ * Splits a plan's Markdown into a summary and titled sections, so the task page can show the
+ * summary and fold the detail away. The text itself is never changed: joined back together it is
+ * the plan as the agent wrote it.
+ */
+class PlanSections
+{
+    /**
+     * @return array{summary: string, sections: list<array{title: string, body: string}>}
+     */
+    public static function split(string $markdown): array
+    {
+        $summary = [];
+        $sections = [];
+        $current = null;
+        $fenced = false;
+
+        foreach (preg_split('/\R/', $markdown) ?: [] as $line) {
+            // A "#" inside a code block is a comment, not a heading.
+            if (preg_match('/^\s*(```|~~~)/', $line)) {
+                $fenced = ! $fenced;
+            }
+
+            if (! $fenced && preg_match('/^#{1,3}\s+(.+?)\s*#*\s*$/', $line, $match)) {
+                $current = count($sections);
+                $sections[] = ['title' => trim($match[1], " \t*_:"), 'body' => ''];
+
+                continue;
+            }
+
+            if ($current === null) {
+                $summary[] = $line;
+            } else {
+                $sections[$current]['body'] .= $line."\n";
+            }
+        }
+
+        $summary = trim(implode("\n", $summary));
+
+        // Plans usually open with a "Summary" heading; that section is the summary.
+        if ($summary === '' && $sections !== [] && preg_match('/^(summary|overview|what|goal)/i', $sections[0]['title'])) {
+            $summary = trim(array_shift($sections)['body']);
+        }
+
+        return [
+            'summary' => $summary,
+            'sections' => array_values(array_filter(
+                array_map(fn (array $section) => ['title' => $section['title'], 'body' => trim($section['body'])], $sections),
+                fn (array $section) => $section['body'] !== '',
+            )),
+        ];
+    }
+
+    /**
+     * What the plan card shows at a glance, as designed: the summary, what changed in this version, four facts and
+     * a short count beside each fold. Everything is read from the plan text; nothing is invented.
+     *
+     * @param  list<string>  $repositories  the full names of the task's repositories
+     * @return array{summary: string, changed: ?string, facts: list<array{0: string, 1: string}>, sections: list<array{title: string, body: string, meta: ?string, repository: bool}>}
+     */
+    public static function present(string $markdown, array $repositories): array
+    {
+        $parts = self::split($markdown);
+        $changed = null;
+
+        // A revision opens with one "Changed:" line (AgentReplier asks for it); a material change has its own section.
+        if (preg_match('/^\s*\**Changed(?: in this version)?\**\s*:\**\s*(.+)$/mi', $parts['summary'], $match)) {
+            $changed = trim($match[1], ' *');
+            $parts['summary'] = trim(str_replace($match[0], '', $parts['summary']));
+        }
+        foreach ($parts['sections'] as $i => $section) {
+            if ($changed === null && preg_match('/^what changed/i', $section['title'])) {
+                $changed = Str::limit(Str::squish(strip_tags(Str::markdown($section['body']))), 240);
+            }
+        }
+
+        $paths = self::paths($markdown);
+        $migrations = count(array_filter($paths, fn (string $path) => str_contains($path, 'migrations/')));
+        $packages = array_values(array_filter($paths, fn (string $path) => in_array(basename($path), ['composer.json', 'package.json', 'composer.lock', 'package-lock.json', 'Gemfile', 'go.mod', 'requirements.txt', 'pyproject.toml'], true)));
+
+        $names = array_map('strtolower', $repositories);
+
+        return [
+            'summary' => $parts['summary'],
+            'changed' => $changed,
+            'facts' => [
+                ['Repositories', (string) max(1, count($repositories))],
+                ['Files', $paths === [] ? 'Not named' : (string) count($paths)],
+                ['Schema', $migrations === 0 ? 'No change' : ($migrations === 1 ? '1 migration' : "{$migrations} migrations")],
+                ['Dependencies', $packages === [] ? 'None new' : implode(', ', array_unique(array_map('basename', $packages)))],
+            ],
+            'sections' => array_map(function (array $section) use ($names): array {
+                $repository = in_array(strtolower(trim($section['title'], '` ')), $names, true);
+                preg_match_all('/^\s*\d+[.)]\s+/m', $section['body'], $numbered);
+                preg_match_all('/^\s*[-*+]\s+/m', $section['body'], $bullets);
+                $files = count(self::paths($section['body']));
+                $meta = match (true) {
+                    ($repository || preg_match('/\bfiles?\b/i', $section['title'])) && $files > 0 => $files === 1 ? '1 file' : "{$files} files",
+                    count($numbered[0]) > 0 => count($numbered[0]) === 1 ? '1 step' : count($numbered[0]).' steps',
+                    count($bullets[0]) > 0 => count($bullets[0]) === 1 ? '1 note' : count($bullets[0]).' notes',
+                    default => null,
+                };
+
+                return [...$section, 'meta' => $meta, 'repository' => $repository];
+            }, $parts['sections']),
+        ];
+    }
+
+    /**
+     * File paths a plan names, in backticks or bare, the way the implementer reads them.
+     *
+     * @return list<string>
+     */
+    public static function paths(string $text): array
+    {
+        preg_match_all('~`([^`\s]+)`~', $text, $quoted);
+        preg_match_all('~(?<![\w./:@-])((?:[\w.-]+/)+[\w.-]*\w\.[A-Za-z0-9]+)(?![\w/])~', $text, $bare);
+
+        return array_values(array_unique(array_filter(
+            array_map(fn (string $path) => ltrim(rtrim($path, '.,:;'), './'), [...$quoted[1], ...$bare[1]]),
+            fn (string $path) => preg_match('~^[\w.@+/-]+$~', $path) && preg_match('~/.*\.[A-Za-z0-9]+$|^[\w.-]+\.(json|lock|toml|txt|mod)$~', $path) && ! str_contains($path, '://'),
+        )));
+    }
+}

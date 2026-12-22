@@ -1,6 +1,6 @@
 # Deploying to Laravel Cloud
 
-How Lifna-managed Pilot is set up on Laravel Cloud. Self-hosters can ignore this page.
+How Lifna-managed Pilot is set up on Laravel Cloud. Self-hosters can ignore this page. Pull request previews with demonstration data are set up as in `docs/demo-environments.md`.
 
 ## Resources
 
@@ -47,7 +47,7 @@ php artisan migrate --force
 | `SESSION_DOMAIN` | leave unset | A domain would break the `__Host-` cookie and share it with `*.lifna.io` |
 | `PILOT_REGISTRATION` | `true` until your own account exists, then `false` | Stops strangers signing up while Pilot is private |
 | `PILOT_EMAIL_VERIFICATION` | leave unset (`true`) | New accounts confirm their email address before they can connect GitHub, Jira, GitLab, an AI key, hosting or logs (A42). Needs working mail |
-| `PILOT_SUPPORT_EMAIL` | `support@lifna.io` | Messages from **Help and support → Contact Lifna support** are emailed here, with the sender as reply-to. The form is hidden until this is set |
+| `PILOT_SUPPORT_EMAIL` | `support@lifna.io` | Messages from **Help → Contact Lifna support** are emailed here, with the sender as reply-to. The form is hidden until this is set |
 | `PILOT_OPERATOR_NAME` | `Lifna` | Names who runs this installation on the privacy page, and makes the Help page say "Contact Lifna support" instead of "Ask whoever runs this Pilot installation" |
 | `PILOT_AI_CURRENCY`, `PILOT_AI_USD_RATE` | `gbp` and what one US dollar buys in pounds, such as `0.79` | AI cost estimates and budgets are shown and entered in this currency. Anthropic charges in US dollars, so the rate is fixed here and never fetched; update it now and then. Budgets already set are read in the new currency, so check them after switching |
 | `PILOT_CHAT_IMAGES_DISK` | `chat-images`, the private bucket's disk name | Where screenshots attached in the task chat are kept. Must be private: Pilot serves them itself, only to the task's team |
@@ -69,6 +69,6 @@ Add `pilot.lifna.io` under Domains with wildcard off, then add the DNS record Cl
 
 ## First user
 
-With `PILOT_REGISTRATION=true`, open `https://pilot.lifna.io/register` and create your account. Then set `PILOT_REGISTRATION=false` and redeploy. Further users can be created from a shell with `php artisan pilot:create-user email@example.com` (it prompts for the password, so it needs an interactive terminal).
+With `PILOT_REGISTRATION=true`, open `https://pilot.lifna.io/register` and create your account. Then set `PILOT_REGISTRATION=false` and redeploy; **/register** then shows a "Sign-ups are closed" page asking people to get an invitation. Further users can be created from a shell with `php artisan pilot:create-user email@example.com` (it prompts for the password, so it needs an interactive terminal).
 
 To see every team, run `php artisan pilot:super-admin you@example.com` from Cloud's Commands tab, then open **Super admin** in the sidebar (it asks for your password again). `--revoke` takes it away. Nothing in the web app can grant it.

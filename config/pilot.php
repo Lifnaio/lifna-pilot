@@ -56,6 +56,11 @@ return [
         ],
     ],
 
+    'security' => [
+        // Caps how many remediation tasks a scheduled scan starts for one repository, worst first, so a backlog of alerts can't start dozens of AI replies at once.
+        'tasks_per_scan' => 3,
+    ],
+
     'jira' => [
         // A ticket with this label in a Pilot project's Jira project becomes a task automatically, where the project allows it.
         'pickup_label' => env('PILOT_JIRA_LABEL', 'lifna-pilot'),
@@ -108,8 +113,10 @@ return [
         // Shown on the billing page; Stripe's prices are what is charged.
         'seat_price' => ['monthly' => 15, 'yearly' => 12],
         // What a team gets on Starter, the free plan. Reviewers and viewers never count as people here.
+        // An active repository is one connected to the team in Pilot (listed under Repositories). Removing it from
+        // Pilot frees its place; its finished tasks stay. Workflow building and security updates are on every plan.
         'starter' => [
-            'projects' => 1,
+            'active_repositories' => 3,
             'paid_seats' => 3,
             'tasks_per_month' => 25,
         ],
@@ -124,6 +131,13 @@ return [
         'per_message' => 4,
         // Longest side Pilot accepts. Anthropic rejects images over 8000 pixels, and decoding a huge image could exhaust memory.
         'max_side' => 8000,
+    ],
+
+    // Text files people attach in the task chat, such as a log or a stack trace. Kept on the screenshot disk.
+    'chat_files' => [
+        'max_bytes' => 200 * 1024,
+        'per_message' => 3,
+        'extensions' => ['txt', 'log', 'md', 'csv', 'json', 'yaml', 'yml', 'xml', 'diff', 'patch', 'sql', 'html', 'css', 'js', 'ts', 'php', 'py'],
     ],
 
     // Lets Pilot regenerate composer.lock with Composer when a change needs it (decision A40). Composer only
@@ -155,6 +169,26 @@ return [
         'operator' => env('PILOT_OPERATOR_NAME'),
         'contact' => env('PILOT_PRIVACY_EMAIL'),
         'hosting' => env('PILOT_HOSTING_DESCRIPTION'),
+    ],
+
+    // Demonstration data and simulated integrations for preview environments (docs/demo-environments.md, decision A56).
+    // Off unless the operator turns it on. When on, Pilot sends nothing to Anthropic, GitHub, GitLab, Jira, hosting or mail
+    // providers: every integration is simulated, and background work runs only when someone acts.
+    'demo' => [
+        'enabled' => (bool) env('PILOT_DEMO', false),
+        // The shared password for every test account. Set it as a secret on the preview automation; with none set, the seed
+        // command generates one and prints it once in the deployment log.
+        'password' => env('PILOT_DEMO_PASSWORD'),
+        // Lets testers try sign-up on a preview. Registration is otherwise off whenever demo mode is on.
+        'registration' => (bool) env('PILOT_DEMO_REGISTRATION', false),
+        // Demo data is never seeded or reset on these hosts, whatever else is set.
+        'forbidden_hosts' => array_values(array_filter(array_map('trim', explode(',', (string) env('PILOT_DEMO_FORBIDDEN_HOSTS', 'pilot.lifna.io'))))),
+        // Seconds between the simulated steps of a background operation, so people can watch Pilot work.
+        'step_seconds' => (float) env('PILOT_DEMO_STEP_SECONDS', 2),
+        // Whether a database was configured at all. Without DB_CONNECTION Laravel quietly falls back to a SQLite file
+        // inside the app, which a cloud deployment doesn't keep, so the demo commands refuse instead. Read here because
+        // env() returns nothing once the configuration is cached.
+        'database_configured' => env('DB_CONNECTION') !== null || env('DB_URL') !== null && env('DB_URL') !== '',
     ],
 
 ];

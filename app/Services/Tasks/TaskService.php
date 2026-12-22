@@ -13,10 +13,12 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
+use App\Models\Workflow;
 use App\Services\AuditLogger;
 use App\Services\Billing\Billing;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Reports\BudgetGuard;
+use App\Services\Repositories\RepositoryAccess;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
@@ -33,12 +35,26 @@ class TaskService
         private readonly WorkflowService $workflows,
         private readonly JiraFollowThrough $followThrough,
         private readonly ChatImages $images,
+        private readonly TaskRepositories $repositories,
     ) {}
 
-    public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false): Task
+    /**
+     * @param  iterable<ProjectRepository>  $also  other repositories of the same team the task works on (see TaskRepositories)
+     */
+    public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false, iterable $also = [], ?Workflow $workflow = null): Task
     {
         if ($repository && $repository->project_id !== $project->id) {
             throw new InvalidArgumentException('That repository is not part of this project.');
+        }
+
+        $also = collect($also)->reject(fn (ProjectRepository $other) => $repository?->is($other))->unique('id')->values();
+
+        if ($also->isNotEmpty()) {
+            if (! $repository) {
+                throw new InvalidArgumentException('Choose the main repository before adding others.');
+            }
+
+            $this->repositories->assertSameTeam($project, $also);
         }
 
         $needsName = blank($title);
@@ -48,7 +64,7 @@ class TaskService
             'title' => $needsName ? Str::limit(Str::squish($description), 80) : trim($title),
             'description' => $description,
             'source' => Task::SOURCE_MANUAL,
-        ], $needsName, $overnight);
+        ], $needsName, $overnight, also: $also->all(), workflow: $workflow);
     }
 
     /**
@@ -67,6 +83,12 @@ class TaskService
         }
 
         $existing = fn () => $project->tasks()->withTrashed()->where('source', $source)->where('external_id', $externalId)->first();
+
+        // Someone else already has this ticket as a task on a repository this person can't read. Saying so names
+        // nothing from it, and refusing keeps the ticket to one task instead of a second, unrelated one.
+        if (! $existing() && self::ticketTaskHiddenFrom($project, $source, $externalId)) {
+            throw new InvalidArgumentException(self::HIDDEN_TICKET_TASK);
+        }
 
         if ($task = $existing()) {
             if ($task->trashed()) {
@@ -89,22 +111,36 @@ class TaskService
             ], overnight: $overnight, plannedAhead: $plannedAhead);
         } catch (UniqueConstraintViolationException) {
             // Two people imported the same issue at once; both end up on the one task.
-            return $existing();
+            return $existing() ?? throw new InvalidArgumentException(self::HIDDEN_TICKET_TASK);
         }
     }
 
-    /** @param  array<string, mixed>  $attributes */
-    private function start(Project $project, User $actor, array $attributes, bool $needsName = false, bool $overnight = false, bool $plannedAhead = false): Task
+    public const HIDDEN_TICKET_TASK = 'This ticket is already a task in Pilot, on a repository you can\'t open. Ask the task\'s owner, or a repository administrator, for access.';
+
+    /** Whether the ticket is already a task that repository access hides from the signed-in person. */
+    public static function ticketTaskHiddenFrom(Project $project, string $source, string $externalId): bool
+    {
+        return RepositoryAccess::unrestricted(fn () => $project->tasks()->withTrashed()->where('source', $source)->where('external_id', $externalId)->exists());
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     * @param  list<ProjectRepository>  $also
+     */
+    private function start(Project $project, User $actor, array $attributes, bool $needsName = false, bool $overnight = false, bool $plannedAhead = false, array $also = [], ?Workflow $workflow = null): Task
     {
         // A plan-ahead task counts towards the plan's limit when someone picks it up, not when it's planned.
         if (! $plannedAhead) {
             $this->billing->assertCanStartTask($project->organisation);
         }
 
-        $task = DB::transaction(function () use ($project, $actor, $attributes, $plannedAhead): Task {
+        // Worked out before anything is saved, so a workflow the task may not follow stops it starting at all.
+        $versionId = $this->workflowVersionId($project, $attributes['project_repository_id'] ?? null, $also, $workflow);
+
+        $task = DB::transaction(function () use ($project, $actor, $attributes, $plannedAhead, $also, $versionId): Task {
             $task = $project->tasks()->create([
                 ...$attributes,
-                'workflow_version_id' => $this->workflowVersionId($project, $attributes['project_repository_id'] ?? null),
+                'workflow_version_id' => $versionId,
                 'created_by' => $actor->id,
                 'planned_ahead_at' => $plannedAhead ? now() : null,
             ]);
@@ -113,6 +149,11 @@ class TaskService
                 'source' => $task->source,
                 'external_id' => $task->external_id,
             ]));
+
+            // Before the agent is asked, so its first reply already knows every repository.
+            foreach ($also as $repository) {
+                $this->repositories->add($task, $repository, $actor);
+            }
 
             return $task;
         });
@@ -158,22 +199,29 @@ class TaskService
         return $claimed;
     }
 
-    private function workflowVersionId(Project $project, ?int $repositoryId): ?int
+    /** @param  list<ProjectRepository>  $also */
+    private function workflowVersionId(Project $project, ?int $repositoryId, array $also = [], ?Workflow $workflow = null): ?int
     {
         $repository = $repositoryId ? $project->repositories()->find($repositoryId) : null;
 
-        return $repository ? $this->workflows->currentVersionFor($repository)->id : null;
+        return $repository ? $this->workflows->versionForTask($repository, $also, $workflow)->id : null;
     }
 
     /**
      * @param  bool  $fixAndPush  the sender asks for the change straight away: the plan that answers this message
      *                            counts as approved by them and is pushed to the open pull request (decision A35)
      * @param  list<UploadedFile>  $images  screenshots to attach
+     * @param  list<UploadedFile>  $files  text files to attach, such as a log
+     * @param  int|null  $repositoryId  the repository a Fix and push is about, on a task with several; one that isn't the task's is ignored
      */
-    public function sendMessage(Task $task, User $actor, string $body, bool $fixAndPush = false, array $images = []): TaskMessage
+    public function sendMessage(Task $task, User $actor, string $body, bool $fixAndPush = false, array $images = [], ?int $repositoryId = null, array $files = []): TaskMessage
     {
         if ($task->isWaitingForPickup()) {
             throw new InvalidArgumentException('Pick up this ticket first.');
+        }
+
+        if ($fixAndPush && $this->hasPlanToDecide($task)) {
+            throw new InvalidArgumentException('Plan v'.$task->latestPlan()->version.' is waiting for approval. Approve it or ask for changes first.');
         }
 
         if ($fixAndPush && ! $this->canFixAndPush($task, $actor)) {
@@ -181,10 +229,13 @@ class TaskService
         }
 
         // Pressing Fix and push with nothing typed is a go-ahead in itself, so it mustn't be refused as an empty message.
-        if ($fixAndPush && trim($body) === '' && $images === []) {
-            $body = $task->hasFailingChecks()
-                ? 'Fix the failing checks on the pull request and push the fix.'
-                : 'Make the change we have discussed and push it to the pull request.';
+        if ($fixAndPush && trim($body) === '' && $images === [] && $files === []) {
+            $leg = $repositoryId !== null ? $task->legIn($repositoryId) : null;
+            $body = match (true) {
+                $leg?->hasFailingChecks() => "Fix the failing checks on the pull request in {$leg->repository->full_name} and push the fix.",
+                $task->hasFailingChecks() => 'Fix the failing checks on the pull request and push the fix.',
+                default => 'Make the change we have discussed and push it to the pull request.',
+            };
         }
 
         if ($task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists()) {
@@ -195,13 +246,14 @@ class TaskService
             throw new InvalidArgumentException('The agent is planning this overnight. Choose Reply now if you don\'t want to wait.');
         }
 
-        if (trim($body) === '' && $images === []) {
+        if (trim($body) === '' && $images === [] && $files === []) {
             throw new InvalidArgumentException('Write a message or attach a screenshot.');
         }
 
         $prepared = $this->images->prepare($images);
+        $preparedFiles = app(ChatFiles::class)->prepare($files);
 
-        $message = DB::transaction(function () use ($task, $actor, $body, $fixAndPush, $prepared) {
+        $message = DB::transaction(function () use ($task, $actor, $body, $fixAndPush, $prepared, $preparedFiles) {
             $message = $task->messages()->create([
                 'user_id' => $actor->id,
                 'role' => TaskMessage::ROLE_USER,
@@ -209,6 +261,7 @@ class TaskService
                 'fix_and_push' => $fixAndPush,
             ]);
             $this->images->store($message, $actor, $prepared);
+            app(ChatFiles::class)->store($message, $actor, $preparedFiles);
 
             return $message;
         });
@@ -241,9 +294,40 @@ class TaskService
         return $this->sendMessage($task, $actor, AgentQuestions::answerBody($questions->questions, $answers, $note), $fixAndPush);
     }
 
+    /**
+     * The model the agent uses for this task from now on. It changes what the task costs, so it stays
+     * with people who may start tasks; anyone else's choice is ignored rather than refused, because
+     * the field rides along with an ordinary message.
+     */
+    public function chooseModel(Task $task, User $actor, ?string $model): void
+    {
+        $model = filled($model) ? $model : null;
+
+        if ($model === $task->chat_model || ! $actor->can('createTask', $task->project)) {
+            return;
+        }
+
+        $from = $task->chat_model;
+        $task->update(['chat_model' => $model]);
+        $this->audit->record($task->project->organisation, $actor, 'task.model_changed', $task, ['from' => $from, 'to' => $model]);
+    }
+
     public function canFixAndPush(Task $task, User $actor): bool
     {
-        return ! $task->isTriage() && $task->hasOpenPullRequest() && $actor->can('approvePlan', $task->project);
+        return $this->mayFixAndPush($task, $actor) && ! $this->hasPlanToDecide($task);
+    }
+
+    /** Whether this person's click can stand as an approval on this task, checked again when the plan it asked for arrives. */
+    public function mayFixAndPush(Task $task, User $actor): bool
+    {
+        return ! $task->isTriage() && $task->hasOpenPullRequest() && $actor->can('approvePlan', $task->project)
+            && app(WorkflowService::class)->settingsFor($task)->build;
+    }
+
+    /** A plan waiting for approval is decided first: Fix and push would replace it with one that approves itself. */
+    private function hasPlanToDecide(Task $task): bool
+    {
+        return $task->latestPlan()?->status === TaskPlan::STATUS_PROPOSED;
     }
 
     public function retry(Task $task): void

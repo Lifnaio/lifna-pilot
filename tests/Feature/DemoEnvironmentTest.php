@@ -210,7 +210,7 @@ it('seeds every scenario on the first deployment and keeps the data on the next'
     seedDemo();
 
     $scenarios = collect(app(DemoStore::class)->get('scenarios'));
-    expect($scenarios)->toHaveCount(21)
+    expect($scenarios)->toHaveCount(22)
         ->and(User::query()->count())->toBe(count(DemoWorld::people()))
         ->and(User::query()->get()->every(fn (User $user) => DemoMode::isDemoEmail($user->email)))->toBeTrue();
 
@@ -218,6 +218,10 @@ it('seeds every scenario on the first deployment and keeps the data on the next'
         ->and(demoTask('journey')->status)->toBe(Task::STATUS_PLAN_READY)
         ->and(demoTask('journey')->legs())->toHaveCount(2)
         ->and(demoTask('ci')->checks_state)->toBe(Task::CHECKS_FAILING)
+        // One failure waits on a plan, the other is there for Fix with Pilot.
+        ->and(demoTask('ci')->status)->toBe(Task::STATUS_PLAN_READY)
+        ->and(demoTask('checks_by_hand')->checks_state)->toBe(Task::CHECKS_FAILING)
+        ->and(demoTask('checks_by_hand')->status)->toBe(Task::STATUS_PR_OPEN)
         ->and(demoTask('testing')->tester_id)->toBe(demoUser('priya')->id)
         ->and(demoTask('review_request')->plan_reviewer_id)->toBe(demoUser('chris')->id)
         ->and(demoTask('side_panel')->status)->toBe(Task::STATUS_PR_OPEN)

@@ -126,15 +126,26 @@ Every account uses `PILOT_DEMO_PASSWORD`. Emails are on `demo.lifna.test`, which
 | Jordan Reyes | `jordan@demo.lifna.test` | Viewer | Read-only access |
 | Alex Kim | `alex@demo.lifna.test` | Personal team only | The first-run experience |
 | Riley Chen | `riley@demo.lifna.test` | Owner of Westbrook Studio | A second team on GitLab, kept apart from Lifna |
+| Blake Morgan | `blake@demo.lifna.test` | Owner of a new, empty team | Setting a team up from the first step |
+| Jamie Lowe | `jamie@demo.lifna.test` | Owner of Fernhill Digital | Coming back to a half-finished setup (GitHub connected, nothing else) |
 | Avery Quinn | `avery@demo.lifna.test` | Super admin | The super admin area |
 
 A pending invitation for `casey@demo.lifna.test` shows on the members page.
 
 ## What is in the data
 
-Two teams. Lifna has seven repositories on the simulated GitHub, grouped by Git organisation (Lifnaio and the fictional client fernhill), a simulated Jira site (projects PIL, CORE and FERN), simulated Lifna Cloud hosting for three of them, and every workflow template. Westbrook Studio has one repository on the simulated GitLab. All client names are fictional.
+Lifna has six repositories on the simulated GitHub, grouped by Git organisation (Lifnaio and the fictional client fernhill), a simulated Jira site (projects PIL, CORE and FERN), simulated Lifna Cloud hosting for three of them, and every workflow template. Westbrook Studio has one repository on the simulated GitLab. All client names are fictional.
 
-Thirteen tasks, one for each state in the approved designs, listed with links in **/demo**: the main multi-repository journey (PIL-431, plan v2 waiting), questions before a plan, a security update from a Dependabot alert, a plan review request, a plan changed after approval, a tester at work, a pull request ready to merge, failed checks after Pilot's automatic fixes, a restricted review across repositories, a private repository, a second team, an investigation, and a finished task.
+Twenty-two tasks, listed with links and what each is for in **/demo**. Between them they cover:
+
+- **Planning:** the main multi-repository journey (PIL-431, plan v2 waiting), questions before a plan, a plan review request, a plan changed after approval, an investigation, and an archived investigation.
+- **Building and checks:** a build that failed and can be tried again, checks that still fail after Pilot's automatic fixes (PIL-412, where the next plan needs approval first), and a failed check left for a person to fix with **Fix with Pilot**.
+- **Review and testing:** changes requested in code review, merge conflicts, a tester at work (FERN-71), a failed test, a retest after a new commit, testing after merging, and a pull request ready to merge.
+- **Finished work:** a merged task, and a pull request closed without merging.
+- **Access:** a restricted review across repositories, a private repository, and a second team on GitLab.
+- **Security:** an update started from a Dependabot alert.
+
+Usage and spend shows made-up token counts and says so. No AI provider is called.
 
 ### Doing things
 

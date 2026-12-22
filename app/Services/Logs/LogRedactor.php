@@ -3,12 +3,13 @@
 namespace App\Services\Logs;
 
 /**
- * Masks personal data and secrets in a log line before it is shown to the AI provider. It errs on
- * the side of masking: an error message stays useful without the address, token or id inside it.
+ * Masks secrets in logs before anyone sees them, and personal data as well before a line goes to the AI
+ * provider. It errs on the side of masking: an error message stays useful without the token inside it.
  */
 class LogRedactor
 {
-    private const PATTERNS = [
+    /** Credentials. Masked for people as well as for the AI provider. */
+    private const SECRETS = [
         // Secrets first, so the shapes below can't split one and leave part of it.
         '/-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|$)/s' => '[private key]',
         '/\b(authorization|proxy-authorization)\s*[:=]\s*("[^"]*"|\S+(\s+\S+)?)/i' => '$1: [secret]',
@@ -19,6 +20,12 @@ class LogRedactor
         '/\bAKIA[0-9A-Z]{16}\b/' => '[token]',
         // Database and other connection strings carry a user and password before the host.
         '/\b([a-z][a-z0-9+.-]*:\/\/)[^\s\/@:]+(:[^\s\/@]*)?@/i' => '$1[user]@',
+        // A credential carried in an address, such as a signed download link.
+        '/([?&](?:x-amz-[\w-]+|sig|signature|key|code|state)=)[^\s&"\'<>]+/i' => '$1[secret]',
+    ];
+
+    /** Personal data and identifiers. Masked only on the way to the AI provider. */
+    private const PERSONAL = [
         // Query strings hold tokens, emails and search terms; the path is enough to find the code.
         '/(\bhttps?:\/\/[^\s?#"\'<>]*|(?<=\s|^|")\/[^\s?#"\'<>]*)\?[^\s"\'<>]*/i' => '$1?[query removed]',
         '/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/' => '[email]',
@@ -31,6 +38,27 @@ class LogRedactor
     // Longer lines are cut first, so a huge stack trace can't exhaust the patterns below.
     private const MAX_INPUT_CHARS = 4_000;
 
+    /**
+     * Masks credentials in a whole log before a person reads, copies or downloads it. Addresses, commit ids and email
+     * addresses stay, because whoever is fixing a build needs them. Lines keep their place, so line numbers still match.
+     */
+    public function redactSecrets(string $log): string
+    {
+        $log = preg_replace_callback('/-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$(?![\r\n]))/s',
+            fn (array $m) => '[private key]'.str_repeat("\n", substr_count($m[0], "\n")), $log) ?? '[unreadable]';
+
+        return implode("\n", array_map(function (string $line): string {
+            $cut = mb_strlen($line) > self::MAX_INPUT_CHARS;
+            $line = $cut ? mb_substr($line, 0, self::MAX_INPUT_CHARS) : $line;
+
+            foreach (self::SECRETS as $pattern => $replacement) {
+                $line = preg_replace($pattern, $replacement, $line) ?? '[unreadable]';
+            }
+
+            return $cut ? $line.' … [rest of a very long line left out]' : $line;
+        }, explode("\n", str_replace(["\r\n", "\r"], "\n", $log))));
+    }
+
     public function redact(string $line): string
     {
         $line = mb_substr($line, 0, self::MAX_INPUT_CHARS);
@@ -38,7 +66,7 @@ class LogRedactor
         // Control characters could hide text from people reading the reply later.
         $line = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $line) ?? '';
 
-        foreach (self::PATTERNS as $pattern => $replacement) {
+        foreach (self::SECRETS + self::PERSONAL as $pattern => $replacement) {
             $line = preg_replace($pattern, $replacement, $line) ?? '[unreadable]';
         }
 

@@ -127,7 +127,7 @@
                             <div class="min-w-0 flex-1">
                                 <p class="font-medium"><span class="sr-only">Failed: </span>{{ $message->error }}</p>
                                 @if ($canSeeErrorDetail && filled($message->error_detail))
-                                    <p class="mt-1 break-words text-xs text-fg-muted" data-error-detail>{{ $message->error_detail }}</p>
+                                    <x-ui.log-viewer class="mt-2" id="error-detail-{{ $message->id }}" :log="$message->error_detail" source="Error output" :filename="'pilot-error-'.$message->id.'.log'" max-height="max-h-48" :expandable="false" data-error-detail />
                                 @endif
                                 @if (filled($message->body))
                                     {{-- The agent's own explanation of why it stopped, so the team can adjust the plan. --}}

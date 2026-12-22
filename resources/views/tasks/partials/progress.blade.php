@@ -1,7 +1,10 @@
 @php
     $waiting = \App\Services\Tasks\TaskProgress::isWaiting($steps);
     $failed = collect($steps)->firstWhere('state', 'failed');
-    $current = $failed ?? collect($steps)->first(fn ($step) => in_array($step['state'], ['waiting', 'current'], true));
+    // A follow-up plan is reviewed while its pull request stays open. The four states call that Awaiting feedback, so the
+    // count stays with the pull request rather than dropping back to the plan.
+    $from = $lifecycleState === 'feedback' ? (int) collect($steps)->search(fn ($step) => $step['key'] === 'pull_request') : 0;
+    $current = $failed ?? collect($steps)->slice($from)->first(fn ($step) => in_array($step['state'], ['waiting', 'current'], true));
     $position = collect($steps)->search(fn ($step) => $step === $current);
     $timeline = ['done' => 'done', 'current' => 'current', 'waiting' => 'warning', 'failed' => 'failed', 'upcoming' => 'pending'];
     $tone = match (true) {

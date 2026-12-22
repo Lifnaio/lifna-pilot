@@ -4,6 +4,7 @@ namespace App\Services\Tasks;
 
 use App\Models\Task;
 use App\Services\GitHub\GitHubApp;
+use App\Services\Logs\LogRedactor;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -35,7 +36,7 @@ class PullRequestChecks
 
     private bool $read = false;
 
-    public function __construct(private readonly GitHubApp $github) {}
+    public function __construct(private readonly GitHubApp $github, private readonly LogRedactor $redactor) {}
 
     /** Starts a fresh reply, or returns null when the task has no open GitHub pull request. */
     public function start(Task $task): ?static
@@ -175,7 +176,8 @@ class PullRequestChecks
             $text .= "\n\n```\n".Str::limit(trim($run['text']), self::MAX_LOG_CHARS)."\n```";
         }
 
-        return $text;
+        // Goes into the conversation and to the AI provider, and a check can print whatever its author likes.
+        return $this->redactor->redactSecrets($text);
     }
 
     /**
@@ -205,8 +207,8 @@ class PullRequestChecks
             ->map(fn ($run) => [
                 'name' => $run['name'],
                 'title' => trim($run['title']),
-                'summary' => trim($run['summary']),
-                'log' => $run['app'] === 'github-actions' ? $this->logTail($installationId, $repository->full_name, $run['id'], self::MAX_SHOWN_LOG_CHARS) : (trim($run['text']) ?: null),
+                'summary' => $this->redactor->redactSecrets(trim($run['summary'])),
+                'log' => $run['app'] === 'github-actions' ? $this->logTail($installationId, $repository->full_name, $run['id'], self::MAX_SHOWN_LOG_CHARS) : ($this->redactor->redactSecrets(trim($run['text'])) ?: null),
             ])->values()->all();
 
         return ['error' => null, 'sha' => $sha, 'checks' => $checks];
@@ -227,7 +229,15 @@ class PullRequestChecks
 
         $log = preg_replace('/\e\[[0-9;]*m/', '', $log);
         $log = preg_replace('/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/m', '', $log);
-        $tail = mb_substr(trim($log), -$limit);
+        $log = trim($log);
+        $tail = mb_substr($log, -$limit);
+
+        // A cut can fall between a secret and the name that gives it away, so the broken first line goes.
+        if ($tail !== $log) {
+            $tail = Str::contains($tail, "\n") ? Str::after($tail, "\n") : '';
+        }
+
+        $tail = $this->redactor->redactSecrets($tail);
 
         return str_replace('```', "'''", $tail);
     }

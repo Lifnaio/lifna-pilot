@@ -97,7 +97,7 @@ class JiraFollowThrough
      * Keeps unanswered suggestions true to where the ticket is now: a move it has already made, or gone past, is
      * dropped rather than offered, and a move still to make names the status people know from Jira.
      */
-    public function reconcileSuggestions(Task $task, JiraConnection|JiraAppInstallation $connection, string $current): void
+    public function reconcileSuggestions(Task $task, JiraConnection|JiraAppInstallation $connection, string $current, string $category = ''): void
     {
         $pending = $task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)->whereNotNull('target')->get();
         $link = $pending->isEmpty() ? null : $this->linkFor($task);
@@ -107,12 +107,19 @@ class JiraFollowThrough
         }
 
         foreach ($pending as $suggestion) {
-            if ($suggestion->target === $current || $this->isFurtherOn($link, $suggestion->stage, $current)) {
+            if ($suggestion->target === $current || $this->isFurtherOn($link, $suggestion->stage, $current) || $this->wouldGoBack($task, $suggestion, $category)) {
                 $suggestion->update($suggestion->comments ? ['target' => null, 'target_name' => null] : ['status' => TicketSuggestion::STATUS_REPLACED]);
             } elseif ($suggestion->target_name === null) {
                 $suggestion->update(['target_name' => $this->statusName($task, $connection, $link, $suggestion->target)]);
             }
         }
+    }
+
+    /** Statuses Pilot wasn't told about still have a category: a finished ticket isn't reopened, nor one in review put back to started. */
+    private function wouldGoBack(Task $task, TicketSuggestion $suggestion, string $category): bool
+    {
+        return $category === 'done'
+            || ($suggestion->stage === JiraProjectLink::STAGE_PICKED_UP && $category === 'indeterminate' && $task->pull_request_url !== null);
     }
 
     private function statusName(Task $task, JiraConnection|JiraAppInstallation $connection, JiraProjectLink $link, string $id): ?string

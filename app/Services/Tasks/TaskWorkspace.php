@@ -214,8 +214,8 @@ class TaskWorkspace
             : $this->items($user, $organisation, self::FEEDBACK);
         $shown = $items->take(max(self::SIDEBAR_LIMIT, $items->where('mine', true)->count()));
 
-        if ($scope === self::COMPLETED) {
-            $groups = [['key' => 'done', 'title' => 'Completed', 'items' => $shown->values()]];
+        if (in_array($scope, [self::COMPLETED, self::ARCHIVED], true)) {
+            $groups = [['key' => 'done', 'title' => $scope === self::ARCHIVED ? 'Archived' : 'Completed', 'items' => $shown->values()]];
         } else {
             // Three holders, as designed: this person, Pilot, or anyone else (a teammate, a tester, a reviewer on GitHub).
             // Each row's own label says what it is waiting for, so the group heading doesn't have to.

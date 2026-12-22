@@ -159,7 +159,7 @@ test('the overview totals teams, people, tasks and AI spend across every team', 
         ->assertSee('data-stat="teams">2<', false)
         ->assertSee('data-stat="people">3<', false)
         ->assertSee('data-stat="tasks">2<', false)
-        ->assertSee('data-stat="ai-spend-this-month">$3.00<', false)
+        ->assertSee('data-stat="estimated-ai-spend-this-month">$3.00<', false)
         ->assertSee('Globex');
 
     $this->get(route('admin.billing'))->assertOk()->assertSee('Billing is off on this installation');

@@ -34,6 +34,8 @@ class SpendReportController extends Controller
             'organisation' => $organisation,
             'periods' => self::PERIODS,
             'period' => $period,
+            'from' => $from,
+            'to' => $to,
             'projects' => $projects,
             'projectId' => $projectId,
             'report' => $report->for($organisation, $from, $to, $projectId),

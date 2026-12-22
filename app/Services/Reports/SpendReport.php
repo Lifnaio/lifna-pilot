@@ -22,7 +22,7 @@ class SpendReport
 
     private const TOKENS = 'sum(m.input_tokens) as input_tokens, sum(m.output_tokens) as output_tokens, sum(m.cache_read_tokens) as cache_read_tokens, sum(m.cache_write_tokens) as cache_write_tokens, sum(m.cache_write_1h_tokens) as cache_write_1h_tokens, sum(m.is_reply) as replies';
 
-    /** @return array{total: array<string, mixed>, notes: float, daily: list<array{date: string, cost: float}>, models: Collection, repositories: Collection, members: Collection, tasks: Collection} */
+    /** @return array{total: array<string, mixed>, notes: float, daily: list<array{date: string, cost: ?float}>, unreported: int, models: Collection, repositories: Collection, members: Collection, tasks: Collection} */
     public function for(Organisation $organisation, Carbon $from, Carbon $to, ?int $projectId = null): array
     {
         $base = fn () => $this->base($organisation, $from, $to, $projectId);
@@ -31,11 +31,18 @@ class SpendReport
 
         $daily = $base()->selectRaw('date(m.created_at) as day, m.model, '.self::BATCHED.' as batched, '.self::TOKENS)->groupBy(DB::raw('date(m.created_at)'), 'm.model', DB::raw(self::BATCHED))->get()
             ->groupBy(fn ($row) => substr((string) $row->day, 0, 10))
-            ->map(fn ($rows) => $this->summarise($rows)['cost']);
+            ->map(fn ($rows) => $this->summarise($rows));
 
+        // A day nobody used Pilot cost nothing. A day before the team existed, or one whose replies came back without
+        // token counts, has no figure at all, and the chart must not draw that as zero.
+        $since = $organisation->created_at?->copy()->startOfDay();
         $days = [];
         for ($day = $from->copy()->startOfDay(); $day <= $to; $day->addDay()) {
-            $days[] = ['date' => $day->toDateString(), 'cost' => round($daily[$day->toDateString()] ?? 0, 4)];
+            $used = $daily[$day->toDateString()] ?? null;
+            $days[] = ['date' => $day->toDateString(), 'cost' => match (true) {
+                $used !== null => $used['tokens'] > 0 ? round($used['cost'], 4) : null,
+                default => $since && $day < $since ? null : 0.0,
+            }];
         }
 
         $total = $this->summarise($byModel);
@@ -47,6 +54,7 @@ class SpendReport
             'total' => $total,
             'notes' => $notes,
             'daily' => $days,
+            'unreported' => (int) $base()->whereRaw('m.is_reply = 1 and coalesce(m.input_tokens, 0) + coalesce(m.output_tokens, 0) + coalesce(m.cache_read_tokens, 0) + coalesce(m.cache_write_tokens, 0) = 0')->count(),
             'models' => $byModel->groupBy('model')->map(fn ($rows, $model) => ['label' => $model, ...$this->summarise($rows)])->sortByDesc('cost')->values(),
             // By the task's main repository: projects aren't shown any more (21 Dec 2026).
             'repositories' => $this->grouped($base()->leftJoin('project_repositories as r', 'r.id', '=', 't.project_repository_id'), 'r.id', 'r.full_name'),

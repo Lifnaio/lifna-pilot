@@ -4,7 +4,8 @@
         $total = $report['total'];
         $money = fn (float $v) => \App\Services\Reports\AiCurrency::estimate($v);
         // The real highest day, never a stand-in: a chart scale of 1 once showed "Highest day $1.00" beside a total of $0.00.
-        $maxDay = (float) max(array_column($report['daily'], 'cost') ?: [0]);
+        $maxDay = (float) max([0, ...array_column($report['daily'], 'cost')]);
+        $missingDays = count(array_filter($report['daily'], fn ($day) => $day['cost'] === null));
         $charted = $maxDay > 0;
         $budget = $organisation->monthly_ai_budget !== null ? (float) $organisation->monthly_ai_budget : null;
     @endphp
@@ -18,6 +19,7 @@
                 @endforeach
             </x-lifna::select>
         </div>
+        <p class="flex h-9 items-center gap-1.5 text-sm text-fg-muted" data-spend-range><iconify-icon icon="lucide:calendar" aria-hidden="true"></iconify-icon> {{ $from->format($from->isSameYear($to) ? 'j M' : 'j M Y') }} to {{ $to->format('j M Y') }}</p>
 
         <noscript><x-lifna::button size="sm" variant="secondary">Apply</x-lifna::button></noscript>
     </form>
@@ -29,20 +31,12 @@
         </x-lifna::alert>
     @endif
 
-    {{-- One panel split by hairlines rather than four separate cards. --}}
-    <div class="mb-6 grid grid-cols-2 overflow-hidden rounded-card border border-line bg-surface shadow-surface lg:grid-cols-4 [&>*]:border-line max-lg:[&>*:nth-child(even)]:border-l max-lg:[&>*:nth-child(n+3)]:border-t lg:[&>*+*]:border-l">
-        @foreach ([
-            ['Estimated spend', $money($total['cost']), 'lucide:wallet'],
-            ['Tokens', number_format($total['tokens']), 'lucide:hash'],
-            ['Served from cache', number_format($total['cache_rate'] * 100, 0).'%', 'lucide:zap'],
-            ['Agent replies', number_format($total['replies']), 'lucide:message-square'],
-        ] as [$label, $value, $icon])
-            <div class="px-4 py-3.5">
-                <div class="flex items-center gap-1.5 text-xs text-fg-muted"><iconify-icon icon="{{ $icon }}" class="text-fg-subtle"></iconify-icon> {{ $label }}</div>
-                <div class="mt-1 font-mono text-lg font-medium tabular-nums tracking-tight text-fg" data-stat="{{ \Illuminate\Support\Str::slug($label) }}">{{ $value }}</div>
-            </div>
-        @endforeach
-    </div>
+    <x-lifna::stats class="mb-6" data-spend-stats :items="[
+        ['label' => 'Estimated spend', 'value' => $money($total['cost']), 'hint' => $total['replies'] > 0 ? $money(($total['cost'] - $report['notes']) / $total['replies']).' a reply' : null],
+        ['label' => 'Tokens', 'value' => number_format($total['tokens']), 'hint' => 'Read and written'],
+        ['label' => 'Served from cache', 'value' => $total['tokens'] > 0 ? number_format($total['cache_rate'] * 100).'%' : 'No data', 'hint' => 'Billed at a lower price'],
+        ['label' => 'Agent replies', 'value' => number_format($total['replies']), 'hint' => $report['unreported'] > 0 ? number_format($report['unreported']).' without token counts' : null],
+    ]" />
     @if ($report['notes'] > 0)
         <p class="-mt-3 mb-6 text-xs text-fg-muted">Includes {{ $money($report['notes']) }} for keeping repository notes, which isn't shown per day or per task.</p>
     @endif
@@ -62,55 +56,68 @@
         </x-lifna::card>
     @else
         <x-lifna::chart-panel :columns="1" class="mb-6">
-            <x-lifna::chart :level="2" type="bar" title="Spend per day" height="h-40"
+            <x-lifna::chart :level="2" type="bar" title="Estimated spend per day" height="h-40" :axis="true" missing="No data"
                 :series="[['label' => 'Spend', 'values' => array_column($report['daily'], 'cost'), 'tone' => 'ink']]"
-                :labels="array_map(fn ($day) => \Illuminate\Support\Carbon::parse($day['date'])->format('D j M'), $report['daily'])"
+                :labels="array_map(fn ($day) => \Illuminate\Support\Carbon::parse($day['date'])->format('j M'), $report['daily'])"
                 :stats="[['label' => 'Highest day', 'value' => $money($maxDay)], ['label' => 'Total', 'value' => $money($total['cost'])]]"
                 :format="$money"
                 description="Daily spend chart. The tables below list the same figures." />
             <x-slot:footer>
-                <span class="flex items-center gap-1.5"><iconify-icon icon="lucide:calendar"></iconify-icon> {{ \Illuminate\Support\Carbon::parse($report['daily'][0]['date'])->format('j M') }} to {{ \Illuminate\Support\Carbon::parse(end($report['daily'])['date'])->format('j M') }}</span>
                 <span class="flex items-center gap-1.5"><iconify-icon icon="lucide:info"></iconify-icon> Estimated cost of agent replies, in {{ \App\Services\Reports\AiCurrency::name() }}</span>
+                @if ($missingDays > 0)
+                    <span class="flex items-center gap-1.5" data-spend-missing><span class="w-3 border-t-2 border-dotted border-line-control" aria-hidden="true"></span> No data for {{ $missingDays }} {{ \Illuminate\Support\Str::plural('day', $missingDays) }}: before the team started, or not reported</span>
+                @endif
             </x-slot:footer>
         </x-lifna::chart-panel>
     @endif
 
     @if ($total['replies'] > 0)
-        <div class="mb-6 grid gap-6 lg:grid-cols-2">
+        {{-- Two columns that each keep their own heights, so a short list never leaves an empty card beside a long one. --}}
+        <div class="mb-6 grid items-start gap-6 lg:grid-cols-2">
             @foreach ([
-                ['By repository', 'Repository', $report['repositories']],
-                ['By team member', 'Started by', $report['members']],
-                ['By model', 'Model', $report['models']],
-                ['Most expensive tasks', 'Task', $report['tasks']],
-            ] as [$title, $column, $rows])
-                <x-lifna::card :level="2" padding="p-0" :title="$title">
-                    <table class="w-full text-sm">
-                        <thead class="border-y border-line bg-subtle text-left text-xs uppercase tracking-wide text-fg-muted">
-                            <tr>
-                                <th class="w-full px-5 py-2 font-medium">{{ $column }}</th>
-                                <th class="whitespace-nowrap px-3 py-2 text-right font-medium">Replies</th>
-                                <th class="whitespace-nowrap px-3 py-2 text-right font-medium">Tokens</th>
-                                <th class="whitespace-nowrap px-5 py-2 text-right font-medium">Spend</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-line">
-                            @foreach ($rows as $row)
-                                <tr>
-                                    <td class="px-5 py-2 text-fg [overflow-wrap:anywhere]">
-                                        @if ($column === 'Task' && $row['extra'])
-                                            <a href="{{ route('projects.tasks.show', [$row['extra'], $row['id']]) }}" class="hover:text-fg hover:underline">{{ $row['label'] ?: 'Untitled task' }}</a>
-                                        @else
-                                            {{ $row['label'] ?: 'Unknown' }}
-                                        @endif
-                                    </td>
-                                    <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-fg-muted">{{ number_format($row['replies']) }}</td>
-                                    <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-fg-muted">{{ number_format($row['tokens']) }}</td>
-                                    <td class="whitespace-nowrap px-5 py-2 text-right font-medium tabular-nums text-fg">{{ $money($row['cost']) }}</td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </x-lifna::card>
+                [['By repository', 'Repository', $report['repositories']], ['By model', 'Model', $report['models']]],
+                [['By team member', 'Started by', $report['members']], ['Most expensive tasks', 'Task', $report['tasks']]],
+            ] as $tables)
+                <div class="min-w-0 space-y-6">
+                    @foreach ($tables as [$title, $column, $rows])
+                        <x-lifna::card :level="2" padding="p-0" :title="$title" data-spend-table="{{ \Illuminate\Support\Str::slug($title) }}">
+                            <table class="w-full text-sm">
+                                <caption class="sr-only">{{ $title }}, estimated spend</caption>
+                                <thead class="border-y border-line bg-subtle text-left text-xs text-fg-muted">
+                                    <tr>
+                                        <th scope="col" class="w-full px-5 py-2 font-medium">{{ $column }}</th>
+                                        <th scope="col" class="hidden whitespace-nowrap px-3 py-2 text-right font-medium sm:table-cell">Replies</th>
+                                        <th scope="col" class="hidden whitespace-nowrap px-3 py-2 text-right font-medium sm:table-cell">Tokens</th>
+                                        <th scope="col" class="whitespace-nowrap px-5 py-2 text-right font-medium">Est. spend</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-line">
+                                    @forelse ($rows as $row)
+                                        <tr>
+                                            <td class="px-5 py-2 text-fg [overflow-wrap:anywhere]">
+                                                @if ($column === 'Task' && $row['extra'])
+                                                    <a href="{{ route('projects.tasks.show', [$row['extra'], $row['id']]) }}" class="hover:underline">{{ $row['label'] ?: 'Untitled task' }}</a>
+                                                @else
+                                                    {{ $row['label'] ?: 'Unknown' }}
+                                                @endif
+                                                {{-- On a phone the two counts sit under the name, so names keep the width. --}}
+                                                <span class="mt-0.5 block text-xs tabular-nums text-fg-muted sm:hidden">{{ number_format($row['replies']) }} {{ \Illuminate\Support\Str::plural('reply', $row['replies']) }} · {{ number_format($row['tokens']) }} tokens</span>
+                                            </td>
+                                            <td class="hidden whitespace-nowrap px-3 py-2 text-right align-top tabular-nums text-fg-muted sm:table-cell">{{ number_format($row['replies']) }}</td>
+                                            <td class="hidden whitespace-nowrap px-3 py-2 text-right align-top tabular-nums text-fg-muted sm:table-cell">{{ number_format($row['tokens']) }}</td>
+                                            <td class="whitespace-nowrap px-5 py-2 text-right align-top font-medium tabular-nums text-fg">{{ $row['tokens'] > 0 ? $money($row['cost']) : 'No data' }}</td>
+                                        </tr>
+                                    @empty
+                                        <tr><td colspan="4" class="px-5 py-3 text-fg-muted">Nothing you can open in this period.</td></tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                            @if ($column === 'Repository' && count($rows) > 1)
+                                <p class="border-t border-line px-5 py-2.5 text-xs text-fg-muted">A task on several repositories counts once, under its main repository.</p>
+                            @endif
+                        </x-lifna::card>
+                    @endforeach
+                </div>
             @endforeach
         </div>
     @endif

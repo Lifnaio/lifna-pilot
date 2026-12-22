@@ -138,9 +138,9 @@
                          card's footer where decisions keep their actions. --}}
                     <div class="overflow-hidden rounded-card border border-line bg-surface" data-failed-reply>
                         <div class="flex items-start gap-2.5 px-4 py-3 text-sm text-fg">
-                            <iconify-icon icon="lucide:circle-x" class="mt-0.5 flex-shrink-0 text-base text-danger" aria-hidden="true"></iconify-icon>
+                            <iconify-icon icon="{{ $message->wasStoppedByPerson() ? 'lucide:circle-stop' : 'lucide:circle-x' }}" @class(['mt-0.5 flex-shrink-0 text-base', $message->wasStoppedByPerson() ? 'text-fg-muted' : 'text-danger']) aria-hidden="true"></iconify-icon>
                             <div class="min-w-0 flex-1">
-                                <p class="font-medium"><span class="sr-only">Failed: </span>{{ $message->error }}</p>
+                                <p class="font-medium">@unless ($message->wasStoppedByPerson())<span class="sr-only">Failed: </span>@endunless{{ $message->error }}</p>
                                 @if ($canSeeErrorDetail && filled($message->error_detail))
                                     <x-lifna::log-viewer class="mt-2" id="error-detail-{{ $message->id }}" :log="$message->error_detail" source="Error output" :filename="'pilot-error-'.$message->id.'.log'" max-height="max-h-48" :expandable="false" data-error-detail />
                                 @endif

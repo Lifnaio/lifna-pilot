@@ -30,7 +30,7 @@ class TaskStopper
             }
 
             $progress->update(['status' => TaskMessage::STATUS_FAILED,
-                'error' => "Stopped by {$actor->name}. Nothing more is pushed. Try again to write the change afresh, or reply to adjust the plan."]);
+                'error' => TaskMessage::STOPPED_BY."{$actor->name}. Nothing more is pushed. Try again to write the change afresh, or reply to adjust the plan."]);
             Task::whereKey($task->id)->where('status', Task::STATUS_IMPLEMENTING)->update(['status' => Task::STATUS_APPROVED]);
 
             return true;

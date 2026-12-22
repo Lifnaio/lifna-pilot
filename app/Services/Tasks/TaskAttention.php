@@ -57,7 +57,8 @@ class TaskAttention
 
             $task->status === Task::STATUS_PLAN_READY => $this->state(self::NEEDS_YOU, 'plan', $followUp ? 'Follow-up plan to review' : 'Plan to review', 'lucide:clipboard-check', $last),
             $task->status === Task::STATUS_COMMENT_READY => $this->state(self::NEEDS_YOU, 'comment', 'Jira comment to post', 'lucide:message-square-quote', $last),
-            // Approval moves straight to building, so resting here means the build failed.
+            // Approval moves straight to building, so resting here means someone stopped the build or it failed.
+            $task->status === Task::STATUS_APPROVED && $last?->wasStoppedByPerson() => $this->state(self::NEEDS_YOU, 'stopped', 'Stopped, try again', 'lucide:circle-stop', $last),
             $task->status === Task::STATUS_APPROVED => $this->state(self::NEEDS_YOU, 'failed', 'Build failed, try again', 'lucide:triangle-alert', $last),
 
             $task->status === Task::STATUS_PLANNING && $last?->role === TaskMessage::ROLE_ASSISTANT && $last->status === TaskMessage::STATUS_FAILED => $this->state(self::NEEDS_YOU, 'failed', 'Reply failed, try again', 'lucide:triangle-alert', $last),

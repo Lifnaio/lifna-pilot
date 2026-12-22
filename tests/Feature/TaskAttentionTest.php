@@ -7,6 +7,7 @@ use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
+use App\Models\TaskPlan;
 use App\Models\User;
 use App\Notifications\TaskNeedsYouNotification;
 use App\Services\Tasks\AttentionEmails;
@@ -327,6 +328,26 @@ test('a failure is emailed only to whoever picked the task up, and only under fa
     Notification::assertNotSentTo($helper, TaskNeedsYouNotification::class);
     // email_when_needed is still on for them: a failure only follows the failures switch.
     Notification::assertNotSentTo($quiet, TaskNeedsYouNotification::class);
+});
+
+test('a build someone stopped says so, isn\'t called a failure anywhere, and nobody is emailed about it', function () {
+    Notification::fake();
+    [$user, $project] = attentionTeam(OrganisationRole::Owner);
+    $task = attentionTask($project, $user, 'Add VAT', Task::STATUS_IMPLEMENTING);
+    $task->plans()->create(['version' => 1, 'body' => 'Plan', 'status' => TaskPlan::STATUS_APPROVED, 'decided_by' => $user->id, 'decided_at' => now()->subMinute()]);
+    attentionReply($task, TaskMessage::STATUS_PENDING);
+
+    $this->actingAs($user)->post(route('projects.tasks.stop', [$project, $task]))->assertRedirect();
+
+    $this->get(route('dashboard'))->assertSee('Stopped, try again')->assertDontSee('Build failed');
+    $this->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Building stopped')
+        ->assertSee('Stopped by Sam')
+        ->assertSee(route('projects.tasks.retry', [$project, $task]), false)
+        ->assertDontSee('Build failed')->assertDontSee('Building failed')->assertDontSee('Step failed');
+
+    attentionEmailsAfterDelay();
+    Notification::assertNothingSent();
 });
 
 test('checks still failing after Pilot\'s automatic fixes count as a failure on the owner\'s task', function () {

@@ -88,7 +88,7 @@
                         <p class="break-words text-xs text-fg-muted">{{ $current['detail'] }}</p>
                     @endif
                 </div>
-                @if ($current['state'] === 'failed' && $canChat)
+                @if (($current['state'] === 'failed' || $attention['state']['reason'] === 'stopped') && $canChat)
                     <form method="POST" action="{{ route('projects.tasks.retry', [$project, $task]) }}">
                         @csrf
                         <x-lifna::button size="sm" variant="secondary" icon="lucide:rotate-ccw" class="max-sm:h-10">Try again</x-lifna::button>

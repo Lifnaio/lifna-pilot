@@ -19,8 +19,11 @@ class AttentionEmails
     /** How long a task must keep needing someone before Pilot emails about it. */
     public const DELAY_MINUTES = 10;
 
-    /** Approved pull requests are flagged in Pilot only; GitHub already emails about reviews. */
-    private const NOT_EMAILED = ['merge'];
+    /**
+     * Approved pull requests are flagged in Pilot only; GitHub already emails about reviews. A stop was
+     * somebody's own choice, so it isn't news either.
+     */
+    private const NOT_EMAILED = ['merge', 'stopped'];
 
     public function __construct(private readonly TaskAttention $attention, private readonly RepositoryAccess $access) {}
 
@@ -30,7 +33,7 @@ class AttentionEmails
 
         Task::query()->pickedUp()->notArchived()
             ->openWork()
-            ->with('latestMessage:id,task_id,role,status', 'planReviewer:id,name', 'tester:id,name', 'project.organisation', 'creator', 'collaborators')
+            ->with('latestMessage:id,task_id,role,status,error', 'planReviewer:id,name', 'tester:id,name', 'project.organisation', 'creator', 'collaborators')
             ->chunkById(200, function ($tasks) use (&$sent) {
                 foreach ($tasks as $task) {
                     $sent += (int) $this->check($task);

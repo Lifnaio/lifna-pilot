@@ -7,6 +7,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
+use App\Models\TaskMessage;
 use App\Models\TaskTestRun;
 use App\Models\User;
 use App\Notifications\PlanReviewRequestedNotification;
@@ -835,3 +836,21 @@ test('a failing check or requested change is a person\'s to act on only when the
     'checks' => ['fix_failed_checks', ['checks_state' => Task::CHECKS_FAILING, 'checks_failing' => 'tests', 'checks_sha' => 'abc'], 'Checks failing', 'Checks failing, fix needed'],
     'reviews' => ['answer_reviews', ['pull_request_reviews' => ['sam' => ['login' => 'sam', 'state' => Task::REVIEW_CHANGES_REQUESTED, 'at' => '2026-12-20T10:00:00Z']]], 'Changes requested on GitHub', 'Changes requested, reply needed'],
 ]);
+
+test('the end of a failed check\'s log shows in the terminal viewer inside the conversation', function () {
+    [$alex, , , $project, $task] = testingTeam();
+    $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'source' => TaskMessage::SOURCE_GITHUB, 'status' => TaskMessage::STATUS_COMPLETE,
+        'body' => "**Checks failed**\n\nEnd of the log:\n```\nRunning tests\nFAILED <b>one</b>\n```\n\nAsk in the chat."]);
+
+    $page = $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertSee('data-lifna-log', false)->assertSee('End of the log')->assertSee('FAILED &lt;b&gt;one&lt;/b&gt;', false)->assertSee('Ask in the chat.');
+    expect($page->getContent())->not->toContain('End of the log:');
+});
+
+test('testing isn\'t offered while a conflict or a requested change means another commit is coming', function () {
+    [$alex, , , , $task] = testingTeam();
+    expect(app(TaskTesting::class)->readiness($task))->toBe('before_merge');
+
+    $task->update(['pull_request_reviews' => ['sam' => ['login' => 'sam', 'state' => Task::REVIEW_CHANGES_REQUESTED, 'at' => '2026-12-20T10:00:00Z']]]);
+    expect(app(TaskTesting::class)->readiness($task->fresh()))->toBeNull();
+});

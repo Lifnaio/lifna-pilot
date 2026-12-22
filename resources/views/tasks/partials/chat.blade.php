@@ -3,7 +3,10 @@
     use App\Services\Tasks\ConflictResolver;
     use Illuminate\Support\Str;
 
-    $markdown = fn (?string $text) => Str::markdown((string) $text, ['html_input' => 'escape', 'allow_unsafe_links' => false]);
+    // A code block scrolls sideways on a phone, so the keyboard has to be able to reach it.
+    $markdown = fn (?string $text) => str_replace('<pre>', '<pre tabindex="0">', Str::markdown((string) $text, ['html_input' => 'escape', 'allow_unsafe_links' => false]));
+    // A failed check comes with the end of its log (PullRequestChecks::describe): text and logs in turn, the logs at odd places.
+    $withLogs = fn (?string $text) => preg_split('/^End of the log:\n```\n(.*?)\n```$/ms', (string) $text, -1, PREG_SPLIT_DELIM_CAPTURE);
     $oneLine = fn (?string $text) => Str::limit(Str::squish(strip_tags($markdown($text))), 140);
     $ago = fn ($at) => $at?->diffForHumans();
     // Activity from outside Pilot folds to one short line: where it came from, then what it says.
@@ -46,7 +49,15 @@
             {{-- Pull request activity from GitHub folds to a line; the newest one, and a conflict that needs someone, stay open. --}}
             @php($needsAction = $message->id === ($conflictMessageId ?? null))
             <x-lifna::activity-summary :title="$activityTitle('GitHub', $message->body)" icon="lucide:github" :meta="$ago($message->created_at)" :open="$needsAction || $message->id === $latestId" data-github-activity>
-                <div class="pilot-prose leading-6">{!! $markdown($message->body) !!}</div>
+                @foreach ($withLogs($message->body) as $part)
+                    @if ($loop->odd)
+                        @if (trim($part) !== '')
+                            <div class="pilot-prose leading-6">{!! $markdown($part) !!}</div>
+                        @endif
+                    @else
+                        <x-ui.log-viewer class="my-3" :id="'github-log-'.$message->id.'-'.$loop->index" :log="$part" source="End of the log" filename="check.log" max-height="max-h-72" />
+                    @endif
+                @endforeach
                 @if ($needsAction)
                     <div class="mt-3 rounded-card border border-line bg-surface px-4 py-3" data-resolve-conflicts>
                         @if ($canApprove)

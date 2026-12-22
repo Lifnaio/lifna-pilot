@@ -108,7 +108,10 @@ test('accepting sends the update as before and records who accepted', function (
         ->and(AuditEvent::query()->where('action', 'jira.status_moved')->exists())->toBeTrue();
 
     // Answered once: a second press, or a stale tab, sends nothing more.
-    $this->post(route('projects.tasks.ticket-suggestions.accept', [$project, $task, $suggestion]))->assertStatus(409);
+    $this->post(route('projects.tasks.ticket-suggestions.accept', [$project, $task, $suggestion]))
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]))->assertSessionHas('status', fn ($s) => str_contains($s, 'already been answered'));
+    $this->get(route('projects.tasks.ticket-suggestions.edit', [$project, $task, $suggestion]))
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]));
     expect(suggestMovesSent())->toBe(['t2']);
 });
 

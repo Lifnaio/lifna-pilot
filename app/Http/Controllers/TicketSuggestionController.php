@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\Task;
 use App\Models\TicketSuggestion;
 use App\Services\Jira\JiraFollowThrough;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -21,7 +22,7 @@ class TicketSuggestionController extends Controller
     /** Choosing a different status means asking Jira what the ticket can move to, so it has a page of its own. */
     public function edit(Request $request, Project $project, Task $task, TicketSuggestion $ticketSuggestion): View
     {
-        $this->allow($project, $ticketSuggestion);
+        $this->allow($project, $task, $ticketSuggestion);
 
         return view('tasks.ticket-suggestion', [
             'project' => $project,
@@ -33,7 +34,7 @@ class TicketSuggestionController extends Controller
 
     public function accept(Request $request, Project $project, Task $task, TicketSuggestion $ticketSuggestion): RedirectResponse
     {
-        $this->allow($project, $ticketSuggestion);
+        $this->allow($project, $task, $ticketSuggestion);
         // "" leaves the status alone and only posts the comments; a missing field accepts the suggestion as it is.
         $data = $request->validate(['target' => ['sometimes', 'nullable', 'string', 'regex:/^[1-9][0-9]{0,17}$/']]);
 
@@ -44,17 +45,22 @@ class TicketSuggestionController extends Controller
 
     public function decline(Request $request, Project $project, Task $task, TicketSuggestion $ticketSuggestion): RedirectResponse
     {
-        $this->allow($project, $ticketSuggestion);
+        $this->allow($project, $task, $ticketSuggestion);
 
         $this->jira->decline($ticketSuggestion, $request->user());
 
         return redirect()->route('projects.tasks.show', [$project, $task])->with('status', 'Left the ticket as it is.');
     }
 
-    private function allow(Project $project, TicketSuggestion $suggestion): void
+    private function allow(Project $project, Task $task, TicketSuggestion $suggestion): void
     {
         $this->authorize('view', $project);
         $this->authorize('createTask', $project);
-        abort_unless($suggestion->isPending(), 409, 'This suggestion has already been answered.');
+
+        // A second tab, or a teammate who was quicker: nothing went wrong, so back to the task instead of an error page.
+        if (! $suggestion->isPending()) {
+            throw new HttpResponseException(redirect()->route('projects.tasks.show', [$project, $task])
+                ->with('status', 'This suggestion has already been answered. The ticket wasn\'t changed again.'));
+        }
     }
 }

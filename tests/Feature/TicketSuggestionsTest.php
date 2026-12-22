@@ -175,7 +175,8 @@ test('only people who can start tasks in the team answer a suggestion, and never
     $this->get(route('projects.tasks.ticket-suggestions.edit', [$theirProject, $theirTask, $suggestion]))->assertNotFound();
 
     expect($suggestion->refresh()->isPending())->toBeTrue();
-    Http::assertNothingSent();
+    // Opening the task reads the ticket; nothing is changed in Jira.
+    Http::assertNotSent(fn (Request $request) => $request->method() !== 'GET');
 });
 
 test('a workflow set to automatic sends ticket updates straight away, and workflows saved before suggestions still do', function () {
@@ -190,4 +191,24 @@ test('a workflow set to automatic sends ticket updates straight away, and workfl
     expect($task->ticketSuggestions()->count())->toBe(0)
         ->and(WorkflowSettings::fromArray(['uat' => ['enabled' => true]])->ticketUpdates)->toBe('automatic')
         ->and((new WorkflowSettings)->ticketUpdates)->toBe('suggest');
+});
+
+test('a move the ticket has already made, or gone past, is no longer suggested, and one still to make names its status', function () {
+    [$sam, , $project, $task] = suggestTeam(['status_moves' => ['picked_up' => '10002', 'uat' => '10003']]);
+    config()->set('services.github.app_id', null);
+    $statuses = Http::response([['statuses' => [['id' => '10002', 'name' => 'In progress'], ['id' => '10003', 'name' => 'UAT']]]]);
+    $ticketIn = fn (string $id, string $name) => Http::response(['key' => 'SHOP-12', 'fields' => ['status' => ['id' => $id, 'name' => $name]]]);
+    Http::fake([
+        SUGGEST_API.'/project/SHOP/statuses' => $statuses,
+        SUGGEST_API.'/issue/SHOP-12*' => Http::sequence()->pushResponse($ticketIn('10001', 'To do'))->pushResponse($ticketIn('10003', 'UAT')),
+    ]);
+    app(JiraFollowThrough::class)->reached($task, JiraProjectLink::STAGE_PICKED_UP);
+    $page = route('projects.tasks.show', [$project, $task]);
+
+    $this->actingAs($sam)->get($page)->assertSee('Move SHOP-12 to In progress');
+
+    // Someone moves it by hand, past the stage this was for.
+    $this->travel(3)->minutes();
+    $this->get($page)->assertDontSee('data-ticket-suggestion', false);
+    expect($task->ticketSuggestions()->sole()->status)->toBe(TicketSuggestion::STATUS_REPLACED);
 });

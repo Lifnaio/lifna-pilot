@@ -49,12 +49,22 @@ class TaskTesting
         }
 
         $stage = match (true) {
-            $settings->uatBeforeMerge && $task->status === Task::STATUS_PR_OPEN && ! $task->hasFailingChecks() => 'before_merge',
+            $settings->uatBeforeMerge && $task->status === Task::STATUS_PR_OPEN && $this->commitsSettled($task) => 'before_merge',
             $task->awaitsTestingAfterMerge() => 'after_merge',
             default => null,
         };
 
         return $stage !== null && ! $this->passedOn($task) ? $stage : null;
+    }
+
+    /**
+     * Testing waits until no other commit is on its way: checks have finished and passed, and nobody has to resolve
+     * conflicts or answer requested changes first. A pass on a commit about to be replaced wouldn't count anyway.
+     */
+    private function commitsSettled(Task $task): bool
+    {
+        return ! in_array(app(MergeReadiness::class)->of($task), [MergeReadiness::CONFLICTS, MergeReadiness::CHANGES], true)
+            && $task->legs()->every(fn (Task $leg) => ! $leg->hasOpenPullRequest() || ! in_array($leg->checks_state, [Task::CHECKS_FAILING, Task::CHECKS_PENDING], true));
     }
 
     /**
@@ -145,7 +155,7 @@ class TaskTesting
                 $task->update(['tester_id' => null]);
             });
 
-            throw new InvalidArgumentException('Pilot pushed a newer commit after testing was asked for, so this result wouldn\'t match the preview. Ask for testing again on the latest commit.');
+            throw new InvalidArgumentException('Pilot pushed a newer commit after testing was asked for, so this result would be for older code. Ask for testing again on the latest commit.');
         }
 
         DB::transaction(function () use ($run, $task, $actor, $passed, $note): void {

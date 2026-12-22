@@ -333,7 +333,7 @@ final class DemoScripts
             'files' => [],
             'risks' => ['No schema or dependency changes.', 'Behaviour changes only where the request asks for it.'],
             'testing' => ['Feature tests for the new behaviour, run in CI on SQLite and MySQL.'],
-            'test_steps' => ['Open the changed screen on the preview.', 'Check it behaves as the request describes.'],
+            'test_steps' => ['Open the changed screen.', 'Check it behaves as the request describes.'],
         ];
     }
 

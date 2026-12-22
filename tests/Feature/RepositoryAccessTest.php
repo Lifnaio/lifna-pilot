@@ -7,6 +7,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
+use App\Models\TaskMessage;
 use App\Models\TaskTestRun;
 use App\Models\User;
 use App\Notifications\PlanReviewRequestedNotification;
@@ -25,6 +26,7 @@ use App\Services\Tasks\TaskLifecycle;
 use App\Services\Tasks\TaskService;
 use App\Services\Tasks\TaskTesting;
 use App\Services\Workflows\WorkflowService;
+use App\Services\Workflows\WorkflowSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
@@ -125,6 +127,7 @@ test('a team shares every repository until an owner chooses to follow GitHub, an
 
     $this->actingAs($alex)->get(route('repositories.index'))->assertSee('data-repository-access', false)->assertSee('Follow GitHub');
     $this->put(route('repositories.access'), ['repository_access' => 'provider'])->assertSessionHas('status');
+    $this->get(route('repositories.index'))->assertSee('data-access-summary', false)->assertSee('Access follows GitHub and GitLab');
 
     expect($organisation->fresh()->repository_access)->toBe('provider')
         ->and(AuditEvent::where('action', 'organisation.repository_access_changed')->sole()->metadata)->toMatchArray(['from' => 'team', 'to' => 'provider'])
@@ -677,7 +680,7 @@ test('a green pull request is offered for testing, and handing it to an approver
     $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
         ->assertSee('data-testing-ready="before_merge"', false)
-        ->assertSee('Test it on the preview')
+        ->assertSee('Test this change')->assertSee('This repository has no preview site linked.')->assertDontSee('Test it on the preview')
         ->assertSeeInOrder(['Riley Unlinked', 'Not an approver on this team', 'Sam Dev'], false);
 
     $this->post(route('projects.tasks.testing.store', [$project, $task]), ['tester_id' => $sam->id])
@@ -688,7 +691,7 @@ test('a green pull request is offered for testing, and handing it to an approver
         ->and($run->commits)->toBe(['acme/shop' => str_repeat('a', 40)])
         ->and(AuditEvent::where('action', 'task.testing_requested')->where('subject_id', $task->id)->exists())->toBeTrue()
         ->and($task->fresh()->collaborators()->whereKey($sam->id)->exists())->toBeTrue()
-        ->and(attentionFor($sam, $task)['state']['label'])->toBe('Test it on the preview')
+        ->and(attentionFor($sam, $task)['state']['label'])->toBe('Testing to do')
         ->and(attentionFor($sam, $task)['mine'])->toBeTrue()
         ->and(attentionFor($alex, $task)['state']['label'])->toBe('With Sam Dev · testing');
     Notification::assertSentTo($sam, TestingRequestedNotification::class);
@@ -783,7 +786,7 @@ test('a workflow that tests after merging keeps the merged task open until testi
         ->and(attentionFor($alex, $task)['state']['label'])->toBe('Merged, ready for testing');
     $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('data-testing-ready="after_merge"', false)
-        ->assertSee('Test it on the live site');
+        ->assertSee('Test the merged change');
 
     $this->post(route('projects.tasks.testing.store', [$project, $task]), ['tester_id' => $alex->id])->assertSessionHas('status');
     $this->post(route('projects.tasks.testing.record', [$project, $task, TaskTestRun::sole()]), ['result' => 'passed']);
@@ -802,4 +805,52 @@ test('a failing check shows in the conversation as a decision, with Fix with Pil
         ->assertSee(route('projects.tasks.check-logs', [$project, $task, $task->project_repository_id]), false)
         // Nothing to test while a check fails.
         ->assertDontSee('data-testing-ready', false);
+});
+
+test('an error page never lists tasks the person can\'t see', function (string $address) {
+    [$alex, $sam, , , $project, $shop, $payments] = accessTeam(follow: true);
+    accessTask($project, $shop, $alex, 'Open to Sam');
+    $hidden = accessTask($project, $payments, $alex, 'Rotate the payment keys');
+
+    // Everyone's tasks in the sidebar, which is where a missing viewer would show.
+    $this->actingAs($sam)->get(route('tasks.index', ['scope' => 'all']))->assertOk()->assertSee('Open to Sam')->assertDontSee('Rotate the payment keys');
+    $this->get(str_replace('{hidden}', "/projects/{$project->id}/tasks/{$hidden->id}", $address))->assertNotFound()
+        ->assertSee('Open to Sam')
+        ->assertDontSee('Rotate the payment keys');
+})->with(['the admin area' => '/admin', 'a hidden task' => '{hidden}', 'an unknown address' => '/no-such-page']);
+
+test('a failing check or requested change is a person\'s to act on only when the workflow leaves it to people', function (string $setting, array $task, string $waiting, string $yours) {
+    [$alex, , , $project, $subject] = testingTeam();
+    $subject->update($task);
+    expect(attentionFor($alex, $subject))->toMatchArray(['mine' => false])
+        ->and(attentionFor($alex, $subject)['state']['label'])->toBe($waiting);
+
+    $workflow = app(WorkflowService::class)->create($project->organisation, $alex, 'By hand');
+    $settings = $workflow->latestVersion()->first()->settings()->toArray();
+    app(WorkflowService::class)->update($workflow, $alex, 'By hand', WorkflowSettings::fromArray([...$settings, 'code_review' => [...$settings['code_review'], $setting => false]]));
+    $subject->update(['workflow_version_id' => $workflow->versions()->orderByDesc('version')->first()->id]);
+
+    $now = attentionFor($alex, $subject->fresh());
+    expect($now['mine'])->toBeTrue()->and($now['state']['label'])->toBe($yours);
+})->with([
+    'checks' => ['fix_failed_checks', ['checks_state' => Task::CHECKS_FAILING, 'checks_failing' => 'tests', 'checks_sha' => 'abc'], 'Checks failing', 'Checks failing, fix needed'],
+    'reviews' => ['answer_reviews', ['pull_request_reviews' => ['sam' => ['login' => 'sam', 'state' => Task::REVIEW_CHANGES_REQUESTED, 'at' => '2026-12-20T10:00:00Z']]], 'Changes requested on GitHub', 'Changes requested, reply needed'],
+]);
+
+test('the end of a failed check\'s log shows in the terminal viewer inside the conversation', function () {
+    [$alex, , , $project, $task] = testingTeam();
+    $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'source' => TaskMessage::SOURCE_GITHUB, 'status' => TaskMessage::STATUS_COMPLETE,
+        'body' => "**Checks failed**\n\nEnd of the log:\n```\nRunning tests\nFAILED <b>one</b>\n```\n\nAsk in the chat."]);
+
+    $page = $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertSee('data-lifna-log', false)->assertSee('End of the log')->assertSee('FAILED &lt;b&gt;one&lt;/b&gt;', false)->assertSee('Ask in the chat.');
+    expect($page->getContent())->not->toContain('<p>End of the log:');
+});
+
+test('testing isn\'t offered while a conflict or a requested change means another commit is coming', function () {
+    [$alex, , , , $task] = testingTeam();
+    expect(app(TaskTesting::class)->readiness($task))->toBe('before_merge');
+
+    $task->update(['pull_request_reviews' => ['sam' => ['login' => 'sam', 'state' => Task::REVIEW_CHANGES_REQUESTED, 'at' => '2026-12-20T10:00:00Z']]]);
+    expect(app(TaskTesting::class)->readiness($task->fresh()))->toBeNull();
 });

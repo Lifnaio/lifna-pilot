@@ -47,7 +47,7 @@ php artisan migrate --force
 | `SESSION_DOMAIN` | leave unset | A domain would break the `__Host-` cookie and share it with `*.lifna.io` |
 | `PILOT_REGISTRATION` | `true` until your own account exists, then `false` | Stops strangers signing up while Pilot is private |
 | `PILOT_EMAIL_VERIFICATION` | leave unset (`true`) | New accounts confirm their email address before they can connect GitHub, Jira, GitLab, an AI key, hosting or logs (A42). Needs working mail |
-| `PILOT_SUPPORT_EMAIL` | `support@lifna.io` | Messages from **Help and support → Contact Lifna support** are emailed here, with the sender as reply-to. The form is hidden until this is set |
+| `PILOT_SUPPORT_EMAIL` | `support@lifna.io` | Messages from **Help → Contact Lifna support** are emailed here, with the sender as reply-to. The form is hidden until this is set |
 | `PILOT_OPERATOR_NAME` | `Lifna` | Names who runs this installation on the privacy page, and makes the Help page say "Contact Lifna support" instead of "Ask whoever runs this Pilot installation" |
 | `PILOT_OPERATOR_LEGAL_NAME`, `PILOT_OPERATOR_COMPANY_NUMBER`, `PILOT_OPERATOR_REGISTERED_OFFICE` | Lifna's registered company name, number and office | Shown in the marketing footer and on the terms page. UK companies must show all three on their website |
 | `PILOT_TERMS_EMAIL` | the address for contract and billing questions | Shown on the terms page; falls back to `PILOT_PRIVACY_EMAIL` |

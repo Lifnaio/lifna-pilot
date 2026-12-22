@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
+use App\Models\TaskPlan;
 use App\Models\TaskRepository;
 use App\Models\User;
 use App\Services\AI\AnthropicChat;
@@ -103,6 +104,9 @@ function legsOpen(): array
         $task->legIn($repositories[$name]->id)->update(['status' => Task::STATUS_PR_OPEN, 'branch' => "pilot/task-{$task->id}-show-vat",
             'pull_request_number' => LEG_PULL_REQUESTS[$name], 'pull_request_url' => "https://github.com/acme/{$name}/pull/".LEG_PULL_REQUESTS[$name]]);
     }
+
+    // The pull requests exist because someone approved the plan.
+    $task->latestPlan()->update(['status' => TaskPlan::STATUS_APPROVED, 'decided_by' => $user->id, 'decided_at' => now()]);
 
     return [$user, $project, $task->fresh(), $repositories];
 }
@@ -359,7 +363,7 @@ test('a failing check in one repository shows there with its own Fix with Pilot'
 
     $page->assertSee('data-task-repository="'.$repositories['api']->id.'" data-checks="failing"', false)
         ->assertSee('data-task-repository="'.$repositories['shop']->id.'" data-checks="passing"', false)
-        ->assertSeeText('Failing: tests');
+        ->assertSeeText('Failing: tests')->assertSee('data-failing-checks', false);
     expect(substr_count($page->getContent(), 'data-fix-with-pilot'))->toBe(1);
 
     legsClaude(legsText('Looking.'));

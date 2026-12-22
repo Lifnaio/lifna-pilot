@@ -25,7 +25,7 @@ test('projects and groups are gone: the old list lands on Repositories and nothi
 
     $this->actingAs($user)->get('/projects')->assertRedirect(route('repositories.index'));
     $this->get('/projects/create')->assertNotFound();
-    $this->post('/projects', ['name' => 'Nope'])->assertStatus(405);
+    $this->post('/projects', ['name' => 'Nope'])->assertNotFound();
 
     expect(Project::count())->toBe(0);
 });

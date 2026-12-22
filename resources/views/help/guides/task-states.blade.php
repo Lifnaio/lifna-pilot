@@ -1,4 +1,4 @@
-<p>Each task has a status, shown as a badge beside its title. In the sidebar and on the Overview, tasks are sorted by what they need: tasks that need you come first, with the reason in words, and each group shows how many need you. The task page also shows the steps the task has been through and what comes next.</p>
+<p>Each task shows one status under its title. In the sidebar and on the Overview, tasks are sorted by what they need: tasks that need you come first, with the reason in words, and each group shows how many need you. Task details also shows the steps the task has been through and what comes next.</p>
 
 <h2>Statuses</h2>
 <dl>
@@ -27,13 +27,13 @@
 </ul>
 
 <h2>Progress steps</h2>
-<p>At the top of a task, Pilot shows each step: planning, plan review, building the change, the pull request, UAT sign-off and the merge. Each step shows who did it and when. A step marked <strong>Waiting on you</strong> has a button to take you straight to what needs doing, such as <strong>Answer the questions</strong>.</p>
-<p>UAT sign-off comes before or after the merge, or is left out, depending on the workflow the repository follows. A task keeps the workflow it started with, even if someone changes it later. Recording sign-off in Pilot is coming soon.</p>
-<p>For a Jira ticket, Pilot checks the ticket's status and assignee every few minutes and whenever you open the task. When the ticket is in UAT, the UAT step shows its Jira status and who it is assigned to. When it is assigned to someone else and its pull request is open, the sidebar shows <strong>With</strong> and their name and lists it under other tasks instead of asking you to review or merge it. Questions, plans and failed steps still need the team.</p>
+<p><strong>Pilot state</strong> in Task details shows where the task is: Plan, Implement, Awaiting feedback or Done. Open the workflow's name to see each step, who did it and when. When a step is waiting on you, <strong>Open</strong> takes you straight to what needs doing.</p>
+<p>Testing comes before or after the merge, or is left out, depending on the workflow the repository follows. A task keeps the workflow it started with, even if someone changes it later. See <a href="{{ route('help.show', 'testing') }}">Testing a change</a>.</p>
+<p>For a Jira ticket, Pilot checks the ticket's status and assignee every few minutes and whenever you open the task. When the ticket is in UAT, the testing step shows its Jira status and who it is assigned to. When it is assigned to someone else and its pull request is open, the sidebar shows <strong>With</strong> and their name and lists it under <strong>With someone else</strong> instead of asking you to review or merge it. Questions, plans and failed steps still need the team.</p>
 
 <h2>What's waiting on me?</h2>
-<p>The <strong>Needs you</strong> card on the Overview lists every task with questions to answer, plans to approve, Jira comments to post, failed steps or pull requests ready to merge, across all your repositories. Everything else is grouped below under <strong>In progress</strong>.</p>
-<p>If a task you picked up or were added to has needed you for 10 minutes, Pilot emails you once about it, so nothing is sent if you've already dealt with it. Approved pull requests aren't emailed, because GitHub already tells you. You can turn these emails off under <strong>Your account</strong>.</p>
+<p><strong>Needs your attention</strong> on the Overview, the bell in the header and the <strong>Awaiting my feedback</strong> list all show every task with questions to answer, plans to approve, Jira comments to post, failed steps or pull requests ready to merge, across all your repositories. Below it, the Overview shows what Pilot is working on and what is waiting on someone else.</p>
+<p>If a task you picked up or were added to has needed you for 10 minutes, Pilot emails you once about it, so nothing is sent if you've already dealt with it. Approved pull requests aren't emailed, because GitHub already tells you. Choose which emails you get under <strong>Settings</strong>, <strong>Notifications</strong>.</p>
 
 <h2>Working on a task together</h2>
 <p>The <strong>People</strong> card on a task shows who started it or picked it up. To bring a teammate in, choose <strong>Add person</strong> beside Send, or <strong>Add someone</strong> on the People card. They get an email, and can chat with the agent and answer its questions on that task. Anyone on the task, and team owners and admins, can add people or take them off, and you can take yourself off a task at any time.</p>

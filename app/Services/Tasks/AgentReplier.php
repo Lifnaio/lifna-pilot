@@ -12,6 +12,7 @@ use App\Services\AI\AnthropicChat;
 use App\Services\AI\AnthropicFailure;
 use App\Services\Hosting\SiteWatch\SiteHealth;
 use App\Services\Jira\JiraCommentService;
+use App\Services\Logs\LogRedactor;
 use App\Services\Logs\LogSearch;
 use App\Services\Repositories\ComposerLocks;
 use App\Services\Repositories\PackageSources;
@@ -416,7 +417,7 @@ class AgentReplier
     /** @param  string|null  $detail  what the provider said, shown to owners and admins only */
     public function fail(TaskMessage $reply, string $error, ?string $detail = null): void
     {
-        $reply->fill(['status' => TaskMessage::STATUS_FAILED, 'stage' => TaskMessage::STAGE_REPLY, 'error' => $error, 'error_detail' => $detail])->save();
+        $reply->fill(['status' => TaskMessage::STATUS_FAILED, 'stage' => TaskMessage::STAGE_REPLY, 'error' => $error, 'error_detail' => $detail === null ? null : app(LogRedactor::class)->redactSecrets($detail)])->save();
     }
 
     /** @param array{input_tokens: int, output_tokens: int, cache_read_tokens: int, cache_write_tokens: int, cache_write_1h_tokens: int} $usage */

@@ -75,9 +75,6 @@
                     @if ($row['url'])
                         <li class="flex items-start gap-2"><iconify-icon icon="lucide:git-pull-request" class="mt-0.5 flex-shrink-0 text-sm" aria-hidden="true"></iconify-icon><a href="{{ $row['url'] }}" target="_blank" rel="noopener noreferrer" class="font-medium text-fg underline decoration-fg/30 underline-offset-[3px] hover:decoration-current">{{ $gitlab ? 'Merge request !' : 'Pull request #' }}{{ $row['number'] }}</a></li>
                     @endif
-                    @if ($row['checks'] === \App\Models\Task::CHECKS_FAILING && $row['failing'])
-                        <li class="flex items-start gap-2"><iconify-icon icon="lucide:circle-x" class="mt-0.5 flex-shrink-0 text-sm text-danger" aria-hidden="true"></iconify-icon><span class="min-w-0 break-words">Failing: <span class="font-mono">{{ $row['failing'] }}</span></span></li>
-                    @endif
                     @if ($row['order'] && ($canOrderRepositories ?? false))
                         <li>
                             <form method="POST" action="{{ route('projects.tasks.repositories.move', [$project, $task]) }}" class="flex items-center gap-1" data-move-repository>
@@ -100,7 +97,10 @@
                 </ul>
             </details>
             @if ($row['checks'] === \App\Models\Task::CHECKS_FAILING)
-                {{-- The failure is shown once, here, with the two things a person can do about it. --}}
+                {{-- The failure is shown once, here: which checks failed in this repository, and the two things a person can do about it. --}}
+                <p class="px-3.5 pb-1.5 pl-10 text-xs text-fg-muted" data-failing-checks>
+                    <span class="font-medium text-danger-fg">{{ $row['failing'] ? 'Failing:' : 'A check failed' }}</span>@if ($row['failing']) <span class="break-words font-mono text-fg">{{ $row['failing'] }}</span>@endif
+                </p>
                 <div class="flex flex-wrap items-center gap-2 px-3.5 pb-3 pl-10">
                     @if ($canFixAndPush)
                         <form method="POST" action="{{ route('projects.tasks.messages.store', [$project, $task]) }}" data-fix-with-pilot>
@@ -109,6 +109,9 @@
                             <input type="hidden" name="repository_id" value="{{ $repository->id }}">
                             <x-lifna::button size="sm" variant="secondary" icon="lucide:wrench" class="max-sm:h-10">Fix with Pilot</x-lifna::button>
                         </form>
+                    @elseif ($task->status === \App\Models\Task::STATUS_PLAN_READY && $latestPlan = $plans->firstWhere('id', $latestPlanId))
+                        {{-- The next step is the plan, not another fix: Pilot changes nothing more until it is decided. --}}
+                        <x-lifna::button size="sm" variant="secondary" icon="lucide:clipboard-check" class="max-sm:h-10" href="#plan-v{{ $latestPlan->version }}" data-lifna-drawer-close data-review-plan>{{ ($canApprove ?? false) ? 'Review' : 'See' }} plan v{{ $latestPlan->version }}</x-lifna::button>
                     @endif
                     @if (! $gitlab && $row['url'] && auth()->user()->can('createTask', $project))
                         <x-lifna::button size="sm" variant="ghost" icon="lucide:scroll-text" class="max-sm:h-10" :href="route('projects.tasks.check-logs', [$project, $task, $repository->id])" data-view-logs>View logs</x-lifna::button>

@@ -22,7 +22,7 @@
     };
     $label = match (true) {
         $task->isWaitingForPickup() => $task->statusLabel(),
-        $reason === 'someone_else' => \Illuminate\Support\Str::contains($attention['state']['label'], ' · ') ? \Illuminate\Support\Str::after($attention['state']['label'], ' · ') : ($task->ticket_in_uat ? 'testing' : ''),
+        $reason === 'someone_else' => \Illuminate\Support\Str::contains($attention['state']['label'], ' · ') ? \Illuminate\Support\Str::after($attention['state']['label'], ' · ') : (str_starts_with($attention['state']['label'], 'In UAT') ? 'testing' : 'has the ticket in Jira'),
         default => $attention['state']['label'],
     };
 @endphp

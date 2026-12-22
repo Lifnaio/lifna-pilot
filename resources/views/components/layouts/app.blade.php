@@ -49,30 +49,7 @@
                     {{-- Search or jump to: tasks, places and teams in one list, as designed. ⌘K or Ctrl+K opens it anywhere. --}}
                     <x-lifna::command-trigger for="pilot-command" class="!w-56 max-xl:hidden" />
                     <x-lifna::command-trigger for="pilot-command" variant="icon" class="xl:hidden" />
-                    <x-lifna::dropdown id="needs-you" align="right" width="xl">
-                        <x-slot:trigger>
-                            <button type="button" id="needs-you-button" data-lifna-menu-button aria-haspopup="menu" aria-expanded="false" aria-controls="needs-you-menu"
-                                class="relative flex h-10 w-10 items-center justify-center rounded-control text-fg-muted transition-colors hover:bg-subtle hover:text-fg lg:h-8 lg:w-8"
-                                aria-label="{{ $sidebar['needsYou'] ? trans_choice('{1} :count task needs you|[2,*] :count tasks need you', $sidebar['needsYou']) : 'Nothing needs you' }}" data-needs-you-button>
-                                <iconify-icon icon="lucide:bell" class="text-base" aria-hidden="true"></iconify-icon>
-                                @if ($sidebar['needsYou'])
-                                    <span class="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-warning ring-2 ring-surface lg:right-1 lg:top-1" aria-hidden="true" data-needs-you-count="{{ $sidebar['needsYou'] }}"></span>
-                                @endif
-                            </button>
-                        </x-slot:trigger>
-                        <x-slot:header>
-                            <p class="px-2.5 py-1.5 text-xs font-medium text-fg-muted">Needs you</p>
-                        </x-slot:header>
-                        @forelse ($needsYouItems->take(8) as $item)
-                            <x-lifna::dropdown-item :href="route('projects.tasks.show', [$item['task']->project_id, $item['task']])" :description="$item['state']['label']" status="warning" statusLabel="">{{ $item['task']->title }}</x-lifna::dropdown-item>
-                        @empty
-                            <div role="menuitem" aria-disabled="true" tabindex="-1" class="px-2.5 py-2 text-sm text-fg-muted">Nothing is waiting on you.</div>
-                        @endforelse
-                        <x-slot:footer>
-                            <x-lifna::dropdown-item :href="route('tasks.index', ['scope' => 'feedback'])" icon="lucide:list-checks">Everything awaiting my feedback</x-lifna::dropdown-item>
-                            <x-lifna::dropdown-item :href="route('settings.notifications')" icon="lucide:mail">Email notifications</x-lifna::dropdown-item>
-                        </x-slot:footer>
-                    </x-lifna::dropdown>
+                    @include('components.layouts.partials.needs-you')
                 </x-slot:end>
             </x-lifna::app-header>
         </x-slot:header>

@@ -220,11 +220,12 @@ class Task extends Model
 
     /**
      * Who the ticket is assigned to in Jira, when that is someone other than this person, so they can tell a task
-     * that is open but not theirs to act on. Null when it is theirs, unassigned, or not a Jira ticket.
+     * that is open but not theirs to act on. Null when it is theirs, unassigned, or not a Jira ticket. Also null once
+     * Pilot has a tester for the task: who is testing is recorded here, and Jira's assignee may lag or differ.
      */
     public function ticketHolder(User $user): ?string
     {
-        return $this->ticket_assignee !== null && $this->ticket_assignee_user_id !== $user->id ? $this->ticket_assignee : null;
+        return $this->tester_id === null && $this->ticket_assignee !== null && $this->ticket_assignee_user_id !== $user->id ? $this->ticket_assignee : null;
     }
 
     /**
@@ -288,6 +289,31 @@ class Task extends Model
             self::STATUS_INVESTIGATED => 'Investigation complete',
             default => $this->isTriage() ? 'Triaging' : 'Planning',
         };
+    }
+
+    /**
+     * Fields Pilot refreshes while someone reads a task, or keeps for its own bookkeeping. Saving only these isn't
+     * activity: the task keeps its last updated time, and so its place in the lists.
+     */
+    private const BOOKKEEPING = [
+        'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'ticket_files', 'ticket_files_checked_at',
+        'pull_request_draft', 'open_pull_requests', 'jira_comments_since', 'attention_key', 'attention_since', 'attention_emailed_key',
+    ];
+
+    protected function performUpdate(Builder $query)
+    {
+        if (array_diff(array_keys($this->getDirty()), self::BOOKKEEPING) !== []) {
+            return parent::performUpdate($query);
+        }
+
+        $timestamps = $this->timestamps;
+        $this->timestamps = false;
+
+        try {
+            return parent::performUpdate($query);
+        } finally {
+            $this->timestamps = $timestamps;
+        }
     }
 
     protected function casts(): array

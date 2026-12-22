@@ -100,8 +100,8 @@ test('the period filter leaves out older replies', function () {
     spendReply($task, 'claude-sonnet-5-5', 1_000_000, 0);
     spendReply($task, 'claude-sonnet-5-5', 1_000_000, 0, at: now()->subDays(10));
 
-    $this->actingAs($user)->get(route('reports.spend', ['period' => '7d']))->assertSee('data-stat="estimated-spend">$2.00<', false);
-    $this->actingAs($user)->get(route('reports.spend', ['period' => '30d']))->assertSee('data-stat="estimated-spend">$4.00<', false);
+    $this->actingAs($user)->get(route('reports.spend', ['period' => '7d']))->assertSeeInOrder(['data-spend-stats', 'Estimated spend', '$2.00'], false);
+    $this->actingAs($user)->get(route('reports.spend', ['period' => '30d']))->assertSeeInOrder(['data-spend-stats', 'Estimated spend', '$4.00'], false);
 });
 
 test('spend per day is drawn as a bar chart with the total, highest day and period', function () {
@@ -115,9 +115,9 @@ test('spend per day is drawn as a bar chart with the total, highest day and peri
         ->assertOk()
         ->assertSee('data-chart="bar"', false)
         ->assertSee('data-chart-max>$4.00<', false)
-        ->assertSeeInOrder(['Spend per day', 'Highest day', '$4.00', 'Total', '$6.00'])
-        ->assertSee(now()->subDays(6)->format('j M').' to '.now()->format('j M'))
-        ->assertSee(now()->subDays(2)->format('D j M'))
+        ->assertSeeInOrder(['Estimated spend per day', 'Highest day', '$4.00', 'Total', '$6.00'])
+        ->assertSee(now()->subDays(6)->format(now()->subDays(6)->isSameYear(now()) ? 'j M' : 'j M Y').' to '.now()->format('j M Y'))
+        ->assertSee(now()->subDays(2)->format('j M'))
         ->assertSee('Estimated cost of agent replies, in US dollars');
 });
 
@@ -257,4 +257,23 @@ test('with no replies at all the chart says there was no usage', function () {
 
     $this->actingAs($user)->get(route('reports.spend'))->assertOk()
         ->assertSee('No AI usage in this period')->assertDontSee('Highest day');
+});
+
+test('days without data are kept apart from days without spend', function () {
+    [$user, $organisation, $project] = spendTeam();
+    $organisation->forceFill(['created_at' => now()->subDays(4)])->save();
+    $task = Task::factory()->for($project)->create(['created_by' => $user->id]);
+    spendReply($task, 'claude-sonnet-5-5', 1_000_000, 0);
+    // Answered, but the provider sent no token counts back.
+    spendReply($task, 'claude-sonnet-5-5', 0, 0, at: now()->subDays(2));
+
+    $report = app(SpendReport::class)->for($organisation, now()->subDays(6)->startOfDay(), now());
+
+    expect(array_column($report['daily'], 'cost'))->toBe([null, null, 0.0, 0.0, null, 0.0, 2.0])
+        ->and($report['unreported'])->toBe(1);
+
+    $this->actingAs($user)->get(route('reports.spend', ['period' => '7d']))
+        ->assertSee('data-chart-gap', false)
+        ->assertSee('No data for 3 days')
+        ->assertSee('1 without token counts');
 });

@@ -13,7 +13,7 @@
 
 <h2>Only Jira or only GitHub</h2>
 <p><strong>Pick up → Jira ticket</strong> and <strong>Pick up → GitHub issue</strong> list one source at a time, with more filters, such as the current sprint for Jira.</p>
-<p>To see GitHub issues assigned to you, Pilot needs your GitHub username. Enter it on the Tickets tab, or link your GitHub account under <strong>Your account</strong> to confirm it with GitHub.</p>
+<p>To see GitHub issues assigned to you, Pilot needs your GitHub username. Enter it on the Tickets tab, or link your GitHub account under <strong>Settings</strong>, <strong>Account</strong> to confirm it with GitHub.</p>
 
 <h2>Which repository a ticket goes to</h2>
 <p>A ticket is sent to the repository you choose on the Tickets tab. If your team has set Jira labels for repositories, a ticket with one of those labels goes to that repository instead.</p>

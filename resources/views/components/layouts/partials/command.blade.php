@@ -20,7 +20,7 @@
         ['Settings', route('settings.index'), 'lucide:settings'],
         ['Notifications', route('settings.notifications'), 'lucide:bell'],
         ['Your account', route('settings.account'), 'lucide:user-round'],
-        ['Help and support', route('help.index'), 'lucide:life-buoy'],
+        ['Help', route('help.index'), 'lucide:life-buoy'],
     ] as [$label, $href, $icon]) {
         $commandItems[] = ['label' => $label, 'href' => $href, 'group' => 'Go to', 'icon' => $icon];
     }

@@ -9,9 +9,7 @@
         :summary="match ($preview['state']) { PreviewFinder::FOUND => 'Ready to open', PreviewFinder::WAITING => 'Not deployed yet', PreviewFinder::NOT_FOUND => 'No preview found', PreviewFinder::UNAVAILABLE => 'Hosting not answering', PreviewFinder::NOT_CONNECTED => 'Hosting not connected', default => null }">
         <div class="px-3.5 py-2.5 text-sm">
         <p class="mb-2 flex items-center gap-1.5 text-xs text-fg-muted">
-            @if (($preview['provider_key'] ?? null) === 'lifna')
-                <x-lifna-brand::product-icon product="cloud" :size="14" aria-hidden="true" data-brand-logo="lifna-cloud" />
-            @elseif ($preview['provider'])
+            @if ($preview['provider'])
                 <x-lifna::brand-logo :brand="$preview['provider']" size="xs" />
             @endif
             <span>{{ $preview['site'] && $preview['site'] !== $preview['provider'] ? 'On '.$preview['provider'].' · '.$preview['site'] : 'On '.$preview['provider'] }}</span>
@@ -77,7 +75,7 @@
         @elseif ($preview['state'] === PreviewFinder::WAITING)
             <p class="text-xs text-fg-muted">The preview appears here once Pilot opens a pull request and {{ $preview['provider'] }} builds it.</p>
         @elseif ($preview['state'] === PreviewFinder::NOT_FOUND)
-            <p class="text-xs text-fg-muted">{{ $preview['site'] ?? $preview['provider'] }} has no environment for this pull request or branch yet. {{ $preview['provider'] }} builds one when the pull request opens, if the group is set up to build pull requests.</p>
+            <p class="text-xs text-fg-muted">{{ $preview['site'] ?? $preview['provider'] }} has no environment for this pull request or branch yet. {{ $preview['provider'] }} builds one when the pull request opens, if its repository integration builds pull requests.</p>
         @elseif ($preview['state'] === PreviewFinder::NOT_CONNECTED)
             <p class="text-xs text-fg-muted">{{ $preview['provider'] }} isn't connected for this team any more, so Pilot can't look up the preview.</p>
         @else

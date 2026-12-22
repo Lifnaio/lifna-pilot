@@ -31,12 +31,13 @@ test('repository health and the live site have their own page, reached from Repo
 
     $this->actingAs($user)->get(route('repositories.index'))
         ->assertOk()
-        ->assertSee(route('projects.repositories.index', $project), false);
+        ->assertSee(route('projects.repositories.index', [$project, 'repository' => $repository->id]).'#repository-'.$repository->id, false);
 
     $this->get(route('projects.repositories.index', $project))
         ->assertOk()
         ->assertSee('acme/shop')
-        ->assertSee('Repository health · acme/shop')
+        ->assertSee('id="repository-'.$repository->id.'"', false)
+        ->assertSee('Repository health')
         ->assertSee('data-confirm="Remove acme/shop from Pilot?', false)
         ->assertSee(route('projects.repositories.create', $project), false);
 });
@@ -57,4 +58,11 @@ test('another team cannot open a project\'s repositories tab', function () {
     Organisation::factory()->create()->members()->attach($outsider->id, ['role' => OrganisationRole::Owner]);
 
     $this->actingAs($outsider)->get(route('projects.repositories.index', $project))->assertNotFound();
+});
+
+test('an address Pilot doesn\'t know keeps a signed-in person inside the app, and a visitor gets the plain page', function () {
+    [$user] = overviewTeam();
+
+    $this->get('/no-such-page')->assertNotFound()->assertDontSee('data-lifna-app-header', false);
+    $this->actingAs($user)->get('/no-such-page')->assertNotFound()->assertSee('data-lifna-app-header', false)->assertSee('We can\'t find that page');
 });

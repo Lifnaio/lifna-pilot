@@ -146,3 +146,13 @@ test('the production session cookie is host-only and secure', function () {
 test('pages link the Pilot favicon', function () {
     $this->get('/login')->assertSee('favicon.svg')->assertSee('apple-touch-icon.png');
 });
+
+test('sign-in and password reset use the approved wording', function () {
+    $user = User::factory()->create(['email' => 'sam@example.test']);
+
+    $this->from(route('login'))->post(route('login'), ['email' => $user->email, 'password' => 'not-the-password'])
+        ->assertSessionHasErrors(['email' => 'That email and password don\'t match.']);
+
+    $this->get(route('password.request'))->assertOk()
+        ->assertSeeText('Reset your password')->assertSeeText('We\'ll email you a link to choose a new one')->assertSeeText('Email me a reset link');
+});

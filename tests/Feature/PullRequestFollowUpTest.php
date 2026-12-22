@@ -2,6 +2,7 @@
 
 use App\Enums\OrganisationRole;
 use App\Jobs\GenerateAgentReply;
+use App\Jobs\ImplementApprovedPlan;
 use App\Models\AiCredential;
 use App\Models\AuditEvent;
 use App\Models\Organisation;
@@ -1552,3 +1553,67 @@ test('CI logs are refused to viewers and to tasks in another repository', functi
     $mine = Task::where('project_id', $otherProject->id)->sole();
     $this->get(route('projects.tasks.check-logs', [$otherProject, $mine, $task->project_repository_id]))->assertNotFound();
 });
+
+test('a plan waiting for approval can\'t be replaced by one that approves itself, by Fix and push or by failed checks', function () {
+    [$user, $project, $task] = followUpTeam();
+    $task->update(['status' => Task::STATUS_PLAN_READY, 'checks_state' => Task::CHECKS_FAILING, 'checks_failing' => 'tests']);
+    $waiting = $task->plans()->create(['version' => 2, 'body' => 'Change the billing table.', 'status' => TaskPlan::STATUS_PROPOSED]);
+
+    // The page points at the plan instead of offering another fix.
+    config()->set('services.github.app_id', null);
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertDontSee('data-fix-with-pilot', false)->assertDontSee('data-fix-and-push', false)
+        ->assertSee('data-review-plan', false);
+    config()->set('services.github.app_id', '1');
+
+    // A request sent by hand is refused before the agent is asked anything.
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['fix_and_push' => '1'])
+        ->assertSessionHas('composer_error', 'Plan v2 is waiting for approval. Approve it or ask for changes first.');
+    expect($task->messages()->count())->toBe(0);
+
+    // A go-ahead sent before the plan arrived doesn't approve the one that replaces it either.
+    $task->messages()->create(['user_id' => $user->id, 'role' => TaskMessage::ROLE_USER, 'body' => 'Fix it.', 'fix_and_push' => true]);
+    followUpFakeClaude(followUpClaude("<plan>\nChange the billing table and fix the test.\n</plan>"));
+    app(TaskService::class)->askAgent($task);
+    app()->terminate();
+    expect($waiting->fresh()->status)->toBe(TaskPlan::STATUS_SUPERSEDED)
+        ->and($task->latestPlan()->status)->toBe(TaskPlan::STATUS_PROPOSED)
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PLAN_READY);
+
+    // Nor does a failed check, which Pilot otherwise fixes without asking.
+    followUpFakeClaude(followUpClaude("<plan>\nChange the billing table, and fix lint.\n</plan>"));
+    failingChecks();
+    followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
+    expect($task->latestPlan()->version)->toBe(4)
+        ->and($task->latestPlan()->status)->toBe(TaskPlan::STATUS_PROPOSED);
+    Http::assertNotSent(fn ($r) => $r->method() === 'PATCH');
+});
+
+test('changes a person asked for are not carried out by an automatic check fix', function () {
+    [$user, , $task] = followUpTeam();
+    $task->plans()->create(['version' => 1, 'body' => 'Rename the column.', 'status' => TaskPlan::STATUS_CHANGES_REQUESTED, 'decided_by' => $user->id, 'decided_at' => now()]);
+    followUpFakeClaude(followUpClaude("<plan>\nRename the column another way and fix the test.\n</plan>"));
+
+    failingChecks();
+    followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
+
+    expect($task->latestPlan()->status)->toBe(TaskPlan::STATUS_PROPOSED);
+});
+
+test('a build started for a plan that isn\'t approved, or has been replaced, writes nothing', function (string $status, bool $replaced) {
+    [, , $task] = followUpTeam();
+    Http::fake();
+    $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+    $plan = $task->plans()->create(['version' => 1, 'body' => 'Change it.', 'status' => $status, 'decided_at' => now()]);
+    if ($replaced) {
+        $task->plans()->create(['version' => 2, 'body' => 'Change it differently.', 'status' => TaskPlan::STATUS_PROPOSED]);
+    }
+    $progress = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+
+    ImplementApprovedPlan::dispatchSync($plan, $progress);
+
+    expect($progress->fresh()->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($progress->fresh()->error)->toContain('isn\'t approved')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PLAN_READY);
+    Http::assertNothingSent();
+})->with(['waiting' => [TaskPlan::STATUS_PROPOSED, false], 'approved, then replaced' => [TaskPlan::STATUS_APPROVED, true]]);

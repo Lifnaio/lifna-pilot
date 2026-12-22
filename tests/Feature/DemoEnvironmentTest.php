@@ -138,11 +138,17 @@ it('answers a follow-up question about a plan, and treats Fix and push as a smal
 
     $ci = demoTask('ci');
     $before = $ci->plans()->max('version');
-    app(TaskService::class)->sendMessage($ci, $chris, '', fixAndPush: true);
-    $run($ci);
-    $plan = $ci->fresh()->latestPlan();
+    // Its next plan is waiting for approval, so Fix and push can't replace that with one that approves itself.
+    expect(fn () => app(TaskService::class)->sendMessage($ci, $chris, '', fixAndPush: true))->toThrow(InvalidArgumentException::class, "Plan v{$before} is waiting for approval")
+        ->and($ci->plans()->max('version'))->toBe($before);
+
+    $small = demoTask('changes');
+    $before = $small->plans()->max('version');
+    app(TaskService::class)->sendMessage($small, $chris, 'Add a text label to the button.', fixAndPush: true);
+    $run($small);
+    $plan = $small->fresh()->latestPlan();
     expect($plan->version)->toBe($before + 1)
-        ->and($ci->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->reorder('id', 'desc')->get()->pluck('body')->implode("\n"))
+        ->and($small->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->reorder('id', 'desc')->get()->pluck('body')->implode("\n"))
         ->not->toContain('needs more than the approved plan covers');
 });
 
@@ -204,7 +210,7 @@ it('seeds every scenario on the first deployment and keeps the data on the next'
     seedDemo();
 
     $scenarios = collect(app(DemoStore::class)->get('scenarios'));
-    expect($scenarios)->toHaveCount(21)
+    expect($scenarios)->toHaveCount(22)
         ->and(User::query()->count())->toBe(count(DemoWorld::people()))
         ->and(User::query()->get()->every(fn (User $user) => DemoMode::isDemoEmail($user->email)))->toBeTrue();
 
@@ -212,6 +218,10 @@ it('seeds every scenario on the first deployment and keeps the data on the next'
         ->and(demoTask('journey')->status)->toBe(Task::STATUS_PLAN_READY)
         ->and(demoTask('journey')->legs())->toHaveCount(2)
         ->and(demoTask('ci')->checks_state)->toBe(Task::CHECKS_FAILING)
+        // One failure waits on a plan, the other is there for Fix with Pilot.
+        ->and(demoTask('ci')->status)->toBe(Task::STATUS_PLAN_READY)
+        ->and(demoTask('checks_by_hand')->checks_state)->toBe(Task::CHECKS_FAILING)
+        ->and(demoTask('checks_by_hand')->status)->toBe(Task::STATUS_PR_OPEN)
         ->and(demoTask('testing')->tester_id)->toBe(demoUser('priya')->id)
         ->and(demoTask('review_request')->plan_reviewer_id)->toBe(demoUser('chris')->id)
         ->and(demoTask('side_panel')->status)->toBe(Task::STATUS_PR_OPEN)

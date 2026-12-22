@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -90,6 +91,45 @@ class JiraFollowThrough
         $this->audit->record($task->project->organisation, null, 'ticket.update_suggested', $task, ['key' => $task->external_id, 'stage' => $stage]);
 
         return $suggestion;
+    }
+
+    /**
+     * Keeps unanswered suggestions true to where the ticket is now: a move it has already made, or gone past, is
+     * dropped rather than offered, and a move still to make names the status people know from Jira.
+     */
+    public function reconcileSuggestions(Task $task, JiraConnection|JiraAppInstallation $connection, string $current): void
+    {
+        $pending = $task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)->whereNotNull('target')->get();
+        $link = $pending->isEmpty() ? null : $this->linkFor($task);
+
+        if (! $link) {
+            return;
+        }
+
+        foreach ($pending as $suggestion) {
+            if ($suggestion->target === $current || $this->isFurtherOn($link, $suggestion->stage, $current)) {
+                $suggestion->update($suggestion->comments ? ['target' => null, 'target_name' => null] : ['status' => TicketSuggestion::STATUS_REPLACED]);
+            } elseif ($suggestion->target_name === null) {
+                $suggestion->update(['target_name' => $this->statusName($task, $connection, $link, $suggestion->target)]);
+            }
+        }
+    }
+
+    private function statusName(Task $task, JiraConnection|JiraAppInstallation $connection, JiraProjectLink $link, string $id): ?string
+    {
+        $cloudId = $task->project->organisation->jira_cloud_id;
+
+        try {
+            $statuses = Cache::remember("pilot:jira-status-names:{$cloudId}:{$link->jira_project_key}", 600,
+                fn () => collect($this->jira->statuses($connection, $cloudId, $link->jira_project_key))->pluck('name', 'id')->all());
+        } catch (Throwable $e) {
+            // The suggestion still says which stage it is for.
+            Log::info('Jira status names could not be read', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+
+            return null;
+        }
+
+        return $statuses[$id] ?? null;
     }
 
     /**

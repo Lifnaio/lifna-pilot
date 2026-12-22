@@ -6,6 +6,8 @@ use App\Models\Project;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\User;
+use App\Services\Workflows\WorkflowService;
+use App\Services\Workflows\WorkflowSettings;
 use Illuminate\Support\Collection;
 
 /**
@@ -43,7 +45,7 @@ class TaskAttention
             // Tidied away before it finished: nothing is waiting on anyone until someone restores it.
             $task->isArchived() && ! in_array($task->status, [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE], true) => $this->state(self::DONE, 'archived', 'Archived', 'lucide:archive'),
             // Someone asked to test holds the task until they record a result; forUser() tells everyone else who it is with.
-            $task->tester_id !== null && in_array($task->status, [Task::STATUS_PR_OPEN, Task::STATUS_MERGED], true) => $this->state(self::NEEDS_YOU, 'testing', 'Test it on the preview', 'lucide:flask-conical'),
+            $task->tester_id !== null && in_array($task->status, [Task::STATUS_PR_OPEN, Task::STATUS_MERGED], true) => $this->state(self::NEEDS_YOU, 'testing', 'Testing to do', 'lucide:flask-conical'),
             $task->awaitsTestingAfterMerge() => $this->state(self::NEEDS_YOU, 'test_ready', 'Merged, ready for testing', 'lucide:flask-conical'),
             $task->status === Task::STATUS_MERGED => $this->state(self::DONE, 'merged', 'Merged', 'lucide:git-merge'),
             $task->status === Task::STATUS_PR_CLOSED => $this->state(self::DONE, 'closed', 'Closed without merging', 'lucide:git-pull-request-closed'),
@@ -65,14 +67,19 @@ class TaskAttention
             // Failing checks come before reviews: nobody should merge on red, and Pilot may be fixing them already.
             // Ready to merge comes from MergeReadiness, as everywhere else: approved, green, and tested first when the workflow says so.
             $task->status === Task::STATUS_PR_OPEN => match (app(MergeReadiness::class)->of($task)) {
-                MergeReadiness::CHECKS => $this->state(self::IN_REVIEW, 'checks', 'Checks failing', 'lucide:circle-x'),
+                // Whose move a failure or a review is depends on the workflow: Pilot's while it answers these itself, else a person's.
+                MergeReadiness::CHECKS => $this->workflow($task)->fixFailedChecks
+                    ? $this->state(self::IN_REVIEW, 'checks', 'Checks failing', 'lucide:circle-x')
+                    : [...$this->state(self::NEEDS_YOU, 'checks', 'Checks failing, fix needed', 'lucide:circle-x'), 'key' => 'checks:'.$task->pull_request_number.':'.$task->checks_sha],
                 MergeReadiness::READY => [...$this->state(self::NEEDS_YOU, 'merge', 'Approved, ready to merge', 'lucide:git-merge'),
                     'key' => 'merge:'.$task->pull_request_number.':'.implode(',', $task->reviewers(Task::REVIEW_APPROVED))],
                 MergeReadiness::CONFLICTS => $this->state(self::NEEDS_YOU, 'conflicts', 'Merge conflicts to resolve', 'lucide:git-compare-arrows'),
-                MergeReadiness::CHANGES => $this->state(self::IN_REVIEW, 'changes', 'Changes requested on GitHub', 'lucide:git-pull-request-arrow'),
+                MergeReadiness::CHANGES => $this->workflow($task)->answerReviews
+                    ? $this->state(self::IN_REVIEW, 'changes', 'Changes requested on GitHub', 'lucide:git-pull-request-arrow')
+                    : [...$this->state(self::NEEDS_YOU, 'changes', 'Changes requested, reply needed', 'lucide:git-pull-request-arrow'), 'key' => 'changes:'.$task->pull_request_number.':'.implode(',', $task->reviewers(Task::REVIEW_CHANGES_REQUESTED))],
                 MergeReadiness::NEEDS_TESTING => $task->reviewState() === Task::REVIEW_APPROVED
                     ? [...$this->state(self::NEEDS_YOU, 'test_needed', 'Approved, test before merging', 'lucide:flask-conical'), 'key' => 'test_needed:'.$task->pull_request_number.':'.$task->checks_sha]
-                    : $this->state(self::IN_REVIEW, 'review', "In review, #{$task->pull_request_number}", 'lucide:git-pull-request'),
+                    : $this->state(self::IN_REVIEW, 'review', app(TaskTesting::class)->readiness($task) ? 'In review, ready for testing' : "In review, #{$task->pull_request_number}", 'lucide:git-pull-request'),
                 default => $this->state(self::IN_REVIEW, 'review', "In review, #{$task->pull_request_number}", 'lucide:git-pull-request'),
             },
 
@@ -101,7 +108,10 @@ class TaskAttention
         return $tasks->map(function (Task $task) use ($user, &$abilities) {
             $state = $this->of($task);
 
-            if (in_array($state['reason'], self::SOMEONE_ELSES, true) && ($holder = $task->ticketHolder($user)) !== null) {
+            // Testing this workflow does in Pilot is Pilot's to hand out, unless Jira already has the ticket in UAT.
+            $testingDue = ! $task->ticket_in_uat && app(MergeReadiness::class)->of($task) === MergeReadiness::NEEDS_TESTING;
+
+            if (! $testingDue && in_array($state['reason'], self::SOMEONE_ELSES, true) && ($holder = $task->ticketHolder($user)) !== null) {
                 $state = [...$this->state(self::IN_REVIEW, 'someone_else', $task->ticket_in_uat ? "In UAT with {$holder}" : "With {$holder}", 'lucide:user-round'), 'holder' => $holder];
             }
 
@@ -139,6 +149,11 @@ class TaskAttention
         }
 
         return ($abilities[$task->project_id]['createTask'] ??= $user->can('createTask', $project)) || $user->can('chat', $task);
+    }
+
+    private function workflow(Task $task): WorkflowSettings
+    {
+        return app(WorkflowService::class)->settingsFor($task);
     }
 
     /** @return array{group: string, reason: string, label: string, icon: string, key: ?string} */

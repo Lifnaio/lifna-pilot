@@ -220,6 +220,10 @@ class TaskService
             throw new InvalidArgumentException('Pick up this ticket first.');
         }
 
+        if ($fixAndPush && $this->hasPlanToDecide($task)) {
+            throw new InvalidArgumentException('Plan v'.$task->latestPlan()->version.' is waiting for approval. Approve it or ask for changes first.');
+        }
+
         if ($fixAndPush && ! $this->canFixAndPush($task, $actor)) {
             throw new InvalidArgumentException('Fix and push is for plan approvers on a task with an open pull request.');
         }
@@ -310,8 +314,20 @@ class TaskService
 
     public function canFixAndPush(Task $task, User $actor): bool
     {
+        return $this->mayFixAndPush($task, $actor) && ! $this->hasPlanToDecide($task);
+    }
+
+    /** Whether this person's click can stand as an approval on this task, checked again when the plan it asked for arrives. */
+    public function mayFixAndPush(Task $task, User $actor): bool
+    {
         return ! $task->isTriage() && $task->hasOpenPullRequest() && $actor->can('approvePlan', $task->project)
             && app(WorkflowService::class)->settingsFor($task)->build;
+    }
+
+    /** A plan waiting for approval is decided first: Fix and push would replace it with one that approves itself. */
+    private function hasPlanToDecide(Task $task): bool
+    {
+        return $task->latestPlan()?->status === TaskPlan::STATUS_PROPOSED;
     }
 
     public function retry(Task $task): void

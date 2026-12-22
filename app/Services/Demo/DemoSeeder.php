@@ -92,7 +92,7 @@ class DemoSeeder
     private array $added = [];
 
     /** Raised when fixtures are added or reshaped, so the report says which version a preview now holds. */
-    public const VERSION = 2;
+    public const VERSION = 3;
 
     /** Ledger in the demo store: fixture key => [id, version], plus the dataset version last applied. */
     public const LEDGER = 'fixtures';
@@ -323,6 +323,17 @@ class DemoSeeder
             $service->saveDraft($bugFixes, $this->users['morgan'], WorkflowSettings::fromArray([...$settings, 'code_review' => [...($settings['code_review'] ?? []), 'check_fix_limit' => 2]]));
         }
 
+        // Automatic check fixes off, so a failed check stays with a person and Fix with Pilot is there to press.
+        $byHand = Workflow::query()->whereKey($this->ledgerId('workflow:checks-by-hand'))->where('organisation_id', $this->team->id)->first()
+            ?? Workflow::query()->where('organisation_id', $this->team->id)->where('name', 'Checks by hand')->oldest('id')->first();
+        if ($added = $byHand === null) {
+            $byHand = $service->create($this->team, $chris, 'Checks by hand');
+            $settings = $byHand->latestVersion()->firstOrFail()->settings()->toArray();
+            $service->update($byHand, $chris, 'Checks by hand', WorkflowSettings::fromArray([...$settings, 'code_review' => [...($settings['code_review'] ?? []), 'fix_failed_checks' => false]]));
+        }
+        $this->workflows['checks-by-hand'] = $byHand->fresh();
+        $this->remember('workflow:checks-by-hand', $byHand->id, $added);
+
         // A custom workflow where people answer reviews and resolve conflicts themselves, so those states wait on a person.
         $existing = Workflow::query()->whereKey($this->ledgerId('workflow:custom'))->where('organisation_id', $this->team->id)->first()
             ?? Workflow::query()->where('organisation_id', $this->team->id)->where('name', 'Client sites')->oldest('id')->first();
@@ -434,7 +445,7 @@ class DemoSeeder
             ['westbrook', 2, 'Second team: Westbrook contact form', 'A GitLab task in another team. Chris can switch teams; Lifna members never see it.', 'Riley or Chris'],
             ['ledger', 3, 'Private repository: billing ledger', 'Only people who can read billing-ledger see this task at all.', 'Sam (Taylor and Priya never see it)'],
             ['cloud_api', 4, 'Restricted review: CORE-1290 Cloud API previews', 'Works across lifna-core and lifna-pilot. Sam invited Taylor, who can\'t read lifna-core and gets the restricted screen.', 'Taylor (restricted) or Chris'],
-            ['ci', 5, 'Failed checks: PIL-412', 'Checks keep failing and Pilot paused after its automatic fixes. Try Fix with Pilot in Task details.', 'Chris'],
+            ['ci', 5, 'Failed checks: PIL-412', 'Checks keep failing and Pilot paused after its automatic fixes. Nothing more is pushed until someone approves its next plan.', 'Chris'],
             ['side_panel', 6, 'Ready to merge: lifna-ui #38', 'Checks pass, Sam approved the pull request and Priya passed testing on the latest commit. Merge it on the simulated GitHub page.', 'Chris'],
             ['testing', 7, 'Waiting for a tester: FERN-71', 'Priya is testing the preview. Sign in as Priya to record a pass or a fail.', 'Priya'],
             ['plan_change', 8, 'Plan changed after approval: PIL-440', 'A change after approval adds a dependency and a table, so the new plan needs a fresh approval.', 'Chris'],
@@ -451,6 +462,7 @@ class DemoSeeder
             ['conflict', 7, 'Merge conflicts: lifna-pilot audit log filters', 'The custom Client sites workflow leaves conflicts to people. Resolve them on the simulated GitHub page, or ask Pilot to.', 'Chris', 15],
             ['changes', 8, 'Changes requested in code review: lifna-pilot export button', 'Sam asked for changes on the pull request. The Client sites workflow waits for a person rather than answering reviews automatically.', 'Chris', 15],
             ['journey', 12, 'The main journey: PIL-431 UAT results', 'Across lifna-pilot and lifna-ui, plan version 2 waiting for approval. Approve it and follow the whole journey live.', 'Chris'],
+            ['checks_by_hand', 9, 'A failed check to fix: lifna-energy tariff rounding', 'The Checks by hand workflow has automatic fixes off, so the failing check waits for a person. Read its log, then press Fix with Pilot.', 'Chris', 15],
         ];
 
         foreach ($plan as $row) {
@@ -503,7 +515,7 @@ class DemoSeeder
             'investigation' => 'Why do overnight plans sometimes time out?', 'ledger' => 'Round VAT per line, not per invoice', 'questions' => 'Tidy the README install steps',
             'archived' => 'Which README badges still work?', 'closed' => 'Thicker focus rings on dark buttons', 'build_failed' => 'Tariff import skips the last row',
             'dependencies' => 'Monthly Laravel dependency updates', 'uat_failed' => 'Sort the members table by any column', 'retest' => 'Friendlier empty states in tables',
-            'conflict' => 'Filter the audit log by person', 'changes' => 'Move the export button into the toolbar',
+            'checks_by_hand' => 'Round tariff rates to four decimal places', 'conflict' => 'Filter the audit log by person', 'changes' => 'Move the export button into the toolbar',
         ];
 
         return match (true) {
@@ -584,6 +596,19 @@ class DemoSeeder
         $task = $this->jiraTask('PIL-412', 'chris', also: ['Lifnaio/lifna-ui']);
         $this->approveLatest($task, 'chris');
         $this->store->forget('gh:fail-next:Lifnaio/lifna-pilot:*');
+
+        return $task;
+    }
+
+    private function scenarioChecksByHand(): Task
+    {
+        app(DemoGitHubApp::class)->failNextPush('Lifnaio/lifna-energy', '*', ['Pest (SQLite)'], 1);
+
+        $task = app(TaskService::class)->create($this->projects['Lifnaio'], $this->users['chris'], 'Round tariff rates to four decimal places',
+            "Imported tariff rates keep every decimal the supplier sends, so two equal tariffs can compare as different. Round to four decimal places on import.\n\nAcceptance criteria\n1. Imported rates have four decimal places.\n2. Rates already stored are unchanged.",
+            $this->repositories['Lifnaio/lifna-energy'], workflow: $this->workflows['checks-by-hand'] ?? null);
+        $this->approveLatest($task, 'chris');
+        $this->store->forget('gh:fail-next:Lifnaio/lifna-energy:*');
 
         return $task;
     }
@@ -740,6 +765,9 @@ class DemoSeeder
         DemoClock::later(30);
         // A follow-up commit after the pass: the preview Priya tested is gone, so Pilot asks for a retest.
         app(TaskService::class)->sendMessage($task->fresh(), $this->users['chris'], 'Use "Nothing here yet" as the heading on the members table, then push it.', fixAndPush: true);
+        // Testing is offered once the new commit's checks have finished.
+        DemoClock::later(20);
+        $this->markReady($task->fresh());
 
         return $task;
     }

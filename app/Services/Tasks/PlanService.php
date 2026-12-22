@@ -34,6 +34,10 @@ class PlanService
             return null;
         }
 
+        // Read before the new plan replaces it: a plan people were still deciding on can't be swapped for one that
+        // approves itself, whoever or whatever asked for the new one.
+        $undecided = $task->latestPlan()?->status;
+
         $plan = DB::transaction(function () use ($task, $reply, $match): TaskPlan {
             // A new plan replaces any earlier one, so an old approval can never apply to new content.
             $task->plans()->whereIn('status', [TaskPlan::STATUS_PROPOSED, TaskPlan::STATUS_APPROVED])
@@ -61,7 +65,16 @@ class PlanService
 
         // The team chose to let Pilot fix its own failing checks without waiting for approval (A17),
         // up to the workflow's limit (A45). Past it the plan waits for a person like any other.
+        if ($undecided === TaskPlan::STATUS_PROPOSED) {
+            return $plan;
+        }
+
         if ($this->answersFailedChecks($task, $reply)) {
+            // Changes a person asked for are still unanswered, so this plan may carry them: it is theirs to approve.
+            if ($undecided === TaskPlan::STATUS_CHANGES_REQUESTED) {
+                return $plan;
+            }
+
             if ($this->checkFixPause($task) === null) {
                 $this->approve($plan, null, TaskPlan::AUTOMATIC_CHECKS_NOTE);
             } else {
@@ -124,7 +137,7 @@ class PlanService
     {
         $before = $task->messages()->where('id', '<', $reply->id)->where('role', TaskMessage::ROLE_USER)->reorder('id', 'desc')->first();
 
-        if (! $before?->fix_and_push || ! $before->user || ! $this->tasks->canFixAndPush($task, $before->user)) {
+        if (! $before?->fix_and_push || ! $before->user || ! $this->tasks->mayFixAndPush($task, $before->user)) {
             return null;
         }
 

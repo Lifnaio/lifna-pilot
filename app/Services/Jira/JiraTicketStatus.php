@@ -4,6 +4,7 @@ namespace App\Services\Jira;
 
 use App\Models\JiraProjectLink;
 use App\Models\Task;
+use App\Models\TicketSuggestion;
 use App\Models\User;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -16,7 +17,7 @@ use Throwable;
  */
 class JiraTicketStatus
 {
-    public function __construct(private readonly JiraClient $jira, private readonly JiraApp $jiraApp) {}
+    public function __construct(private readonly JiraClient $jira, private readonly JiraApp $jiraApp, private readonly JiraFollowThrough $followThrough) {}
 
     /**
      * Reads the ticket and saves what it found. Returns the status, or null when the ticket can't be read (no Jira
@@ -48,17 +49,18 @@ class JiraTicketStatus
             'ticket_assignee_user_id' => $status['assignee'] ? $this->member($task, $status['assignee'])?->id : null,
             'ticket_checked_at' => now(),
         ])->saveQuietly();
+        $this->followThrough->reconcileSuggestions($task, $connection, $status['id']);
 
         return $status;
     }
 
     /**
-     * For the task page while its pull request is open, which is when the ticket tends to change hands: at most every
-     * two minutes, and never stops the page loading if Jira is slow or down. The sweep keeps the rest current.
+     * For the task page while its pull request is open, which is when the ticket tends to change hands, or while an
+     * update to the ticket is waiting to be answered, so nobody is asked about a move already made: at most every two minutes, and never stops the page loading if Jira is slow or down. The sweep keeps the rest current.
      */
     public function refreshForPage(Task $task): void
     {
-        if ($task->source !== Task::SOURCE_JIRA || ! $task->hasOpenPullRequest() || ! Cache::add("pilot:ticket-status:{$task->id}", true, now()->addMinutes(2))) {
+        if ($task->source !== Task::SOURCE_JIRA || (! $task->hasOpenPullRequest() && ! $task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)->exists()) || ! Cache::add("pilot:ticket-status:{$task->id}", true, now()->addMinutes(2))) {
             return;
         }
 

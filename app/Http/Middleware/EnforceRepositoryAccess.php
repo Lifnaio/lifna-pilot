@@ -26,8 +26,13 @@ class EnforceRepositoryAccess
         RepositoryAccess::actAs(null);
         $user = $request->user();
 
-        // The super admin area is the operator's, who holds the database anyway.
-        if (! $user || $request->route()?->named('admin.*')) {
+        if (! $user) {
+            return $next($request);
+        }
+
+        // The super admin area is the operator's, who holds the database anyway. Anyone else who tries its address gets a
+        // 404 page with their own task list around it, so they stay the viewer there too.
+        if ($request->route()?->named('admin.*') && $user->isSuperAdmin()) {
             return $next($request);
         }
 
@@ -38,9 +43,10 @@ class EnforceRepositoryAccess
             $organisation = $task->project->organisation;
 
             if ($organisation->roleOf($user) !== null && $this->access->follows($organisation) && ! $this->access->canSeeTask($user, $task, verify: true)) {
-                abort_unless($this->access->invited($task, $user), 404);
-                // The page's own lists (the sidebar) are the viewer's too.
+                $invited = $this->access->invited($task, $user);
+                // The page's own lists (the sidebar) are the viewer's too, on the 404 page as much as on the restricted one.
                 RepositoryAccess::actAs($user);
+                abort_unless($invited, 404);
 
                 return response()->view('tasks.restricted', [
                     'task' => $task,

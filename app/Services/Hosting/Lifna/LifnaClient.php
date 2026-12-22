@@ -40,7 +40,7 @@ class LifnaClient
             $response = $this->send($this->refresh($connection, force: true), $tool, $arguments);
 
             if ($response === false) {
-                throw new HostingUnavailable('Lifna no longer accepts this team\'s connection. Connect Lifna again in team settings.');
+                throw new HostingUnavailable('Lifna Cloud no longer accepts this team\'s connection. Connect Lifna Cloud again in team settings.');
             }
         }
 
@@ -139,7 +139,7 @@ class LifnaClient
                     'client_id' => $credential->clientId,
                 ]);
             } catch (CredentialRejected) {
-                throw new HostingUnavailable('Lifna no longer accepts this team\'s connection. Connect Lifna again in team settings.');
+                throw new HostingUnavailable('Lifna Cloud no longer accepts this team\'s connection. Connect Lifna Cloud again in team settings.');
             }
 
             return $this->store($connection, $credential, $tokens);

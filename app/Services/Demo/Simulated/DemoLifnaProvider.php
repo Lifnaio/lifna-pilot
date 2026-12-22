@@ -32,7 +32,7 @@ class DemoLifnaProvider implements HostingProvider, ProvidesDeployments, Provide
 
     public function name(): string
     {
-        return 'Lifna';
+        return 'Lifna Cloud';
     }
 
     public function isValidSiteId(string $siteId): bool

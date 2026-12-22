@@ -4,6 +4,7 @@ use App\Enums\OrganisationRole;
 use App\Models\AuditEvent;
 use App\Models\Organisation;
 use App\Models\Project;
+use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\User;
@@ -200,6 +201,7 @@ test('the teams list shows every team with its counts and spend, and searches by
 test('opening a team shows members and counts, never task content, and lands in its audit trail', function () {
     [$owner, $organisation, $project] = adminTeam();
     $task = Task::factory()->for($project)->create(['title' => 'Secret client redesign']);
+    ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/secret-client']);
     $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'The launch password is hunter2']);
     $admin = superAdmin();
 
@@ -208,8 +210,9 @@ test('opening a team shows members and counts, never task content, and lands in 
         ->assertOk()
         ->assertSee('Olive Owner')
         ->assertSee('olive@acme-agency.test')
-        ->assertSee('Shop')
-        ->assertSee('1 task')
+        ->assertSee('data-stat="tasks">1<', false)
+        ->assertSee('data-stat="repositories">1<', false)
+        ->assertDontSee('acme/secret-client')
         ->assertDontSee('Secret client redesign')
         ->assertDontSee('hunter2');
 

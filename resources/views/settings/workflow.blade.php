@@ -12,7 +12,7 @@
                 @if ($workflow->is_default)
                     <x-lifna::badge tone="accent">Team default</x-lifna::badge>
                 @endif
-                <x-lifna::badge :tone="$isDraft ? 'warning' : 'success'" data-workflow-state="{{ $isDraft ? 'draft' : 'published' }}">{{ $isDraft ? 'Draft changes' : 'Published' }}</x-lifna::badge>
+                <x-lifna::badge :tone="$isDraft ? 'warning' : 'success'" data-workflow-state="{{ $isDraft ? 'draft' : 'published' }}">{{ $isDraft ? 'Draft not published' : 'Published' }}</x-lifna::badge>
                 <span>Version {{ $workflow->latestVersion->version }} is in use{{ $isDraft && $workflow->draft_at ? '. Draft saved '.$workflow->draft_at->diffForHumans().($workflow->draftAuthor ? ' by '.$workflow->draftAuthor->name : '') : '' }}.</span>
             </span>
         </x-slot:subtitle>
@@ -28,7 +28,7 @@
         </x-lifna::alert>
     @endif
 
-    <form method="POST" action="{{ route('settings.workflows.update', $workflow) }}" id="workflow-form" data-workflow-builder>
+    <form method="POST" action="{{ route('settings.workflows.update', $workflow) }}" id="workflow-form" data-workflow-builder data-busy-on-submit data-draft="{{ $isDraft ? 'true' : 'false' }}">
         @csrf
         @method('PUT')
 
@@ -73,7 +73,9 @@
                                                     @endif
                                                 </span>
                                                 <span class="mt-0.5 block text-xs leading-5 text-fg-muted">{{ $step['detail'] }}</span>
+                                                <span class="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-warning-fg" data-step-changed hidden><x-lifna::status-dot tone="warning" aria-hidden="true" /> Not saved</span>
                                             </span>
+                                            <iconify-icon icon="lucide:chevron-right" class="mt-0.5 hidden text-base text-fg group-aria-[current=true]:xl:block" aria-hidden="true"></iconify-icon>
                                         </a>
                                     </li>
                                 @endforeach
@@ -103,6 +105,8 @@
 
             {{-- Settings for the step chosen on the left. Without JavaScript every step's settings show, one after another. --}}
             <aside class="min-w-0 xl:sticky xl:top-20 xl:self-start" aria-label="Step settings" data-step-panels>
+                {{-- Ties the settings to the step they belong to: its state and its place there. Filled in as steps are chosen. --}}
+                <p class="mb-2 flex items-center gap-1.5 text-xs font-medium text-fg-muted" data-step-context hidden><iconify-icon icon="lucide:sliders-horizontal" aria-hidden="true"></iconify-icon> <span></span></p>
                 <fieldset @disabled(! $canManage) class="space-y-4">
                     <x-lifna::card :level="2" id="step-scan" title="Security scan" subtitle="Looks for dependencies with known vulnerabilities and starts a task to update them." data-step-panel="scan">
                         <x-lifna::label for="security-scan">Scan the repositories that follow this workflow</x-lifna::label>
@@ -218,12 +222,14 @@
         @if ($canManage)
             {{-- Pinned so saving is in reach however long the page is; it never covers a control because the form ends above it. --}}
             <div class="sticky bottom-0 z-10 -mx-4 mt-6 flex flex-wrap items-center gap-2 border-t border-line bg-canvas/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8" data-workflow-actions>
-                <x-lifna::button name="action" value="publish" icon="lucide:check">Publish</x-lifna::button>
-                <x-lifna::button name="action" value="draft" variant="secondary" icon="lucide:save">Save draft</x-lifna::button>
+                <x-lifna::button name="action" value="publish" icon="lucide:check" data-workflow-publish>Publish version {{ $workflow->latestVersion->version + 1 }}</x-lifna::button>
+                <x-lifna::button name="action" value="draft" variant="secondary" icon="lucide:save" data-workflow-save>Save draft</x-lifna::button>
                 @if ($isDraft)
                     <x-lifna::button type="submit" form="discard-draft" variant="ghost">Discard draft</x-lifna::button>
                 @endif
-                <p class="hidden min-w-0 flex-1 text-xs text-fg-muted sm:block">Publishing makes a new version for new tasks. Tasks under way keep the version they started with.</p>
+                <p class="min-w-0 basis-full text-xs text-fg-muted sm:flex-1 sm:basis-0" role="status" data-workflow-changes
+                    data-clean="{{ $isDraft ? 'The draft is saved. Version '.$workflow->latestVersion->version.' stays in use until you publish it.' : 'No changes to save. Version '.$workflow->latestVersion->version.' is in use.' }}"
+                    data-dirty="Not saved yet: :steps. Tasks under way keep the version they started with.">Publishing makes a new version for new tasks. Tasks under way keep the version they started with.</p>
             </div>
         @else
             <p class="mt-6 text-sm text-fg-muted">Owners and admins can change workflows.</p>

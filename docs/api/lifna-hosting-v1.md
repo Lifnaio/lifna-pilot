@@ -4,7 +4,7 @@ Optional. Lets a Pilot team see the sites of a Lifna team, so tasks show their p
 
 ## Connecting
 
-A team owner or admin enters the Lifna address under **Settings → Hosting** and chooses **Connect Lifna**. Pilot then:
+A team owner or admin enters the Lifna Cloud address under **Settings → Hosting** and chooses **Connect Lifna Cloud**. Pilot then:
 
 1. Reads `{lifna}/.well-known/oauth-authorization-server` (RFC 8414). Every endpoint it lists must be on the same origin as the address the admin typed, which must be `https` and resolve to a public address.
 2. Registers itself as a public OAuth client named "Lifna Pilot" with its callback URL (RFC 7591).

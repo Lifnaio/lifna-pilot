@@ -43,7 +43,7 @@ test('every team starts with a default workflow: three automatic check fixes and
         ->assertOk()
         ->assertSee('Standard')
         ->assertSee('Team default')
-        ->assertSee('Used by acme/shop.')
+        ->assertSee('Used by acme/shop')
         ->assertSee('Owners and admins can change workflows.')
         ->assertDontSee('Add workflow');
 
@@ -132,7 +132,7 @@ test('a repository can follow another of its team\'s workflows, and new tasks ke
     changeWorkflow($repository->fresh(), $user, ['uat' => ['enabled' => false]]);
     expect($service->settingsFor($task->fresh())->uat)->toBeTrue();
 
-    $this->get(route('settings.workflows'))->assertSee('Used by acme/shop.');
+    $this->get(route('settings.workflows'))->assertSee('Used by acme/shop');
 
     // Back to the team default.
     $this->put(route('projects.repositories.settings.update', [$project, $repository]), ['open_as_draft' => '1', 'workflow_id' => ''])->assertRedirect();
@@ -144,13 +144,13 @@ test('the progress steps follow the workflow\'s UAT setting', function () {
     $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'created_by' => $user->id]);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSeeInOrder(['Pull request', 'Testing', 'Before merging, on the preview', 'Merged']);
+        ->assertSeeInOrder(['Pull request', 'Testing', 'Before merging', 'Merged']);
 
     changeWorkflow($repository, $user, ['uat' => ['before_merge' => false]]);
     $this->get(route('projects.tasks.show', [$project, $task]))->assertSeeInOrder(['Pull request', 'Merged', 'Testing', 'After merging']);
 
     changeWorkflow($repository, $user, ['uat' => ['enabled' => false]]);
-    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Merged')->assertDontSee('Before merging, on the preview')->assertDontSee('After merging');
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Merged')->assertDontSee('Before merging')->assertDontSee('After merging');
 });
 
 test('a workflow can be made the default, and is only removed once nothing follows it', function () {

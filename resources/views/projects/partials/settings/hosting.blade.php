@@ -50,7 +50,7 @@
                                 @elseif ($key === 'vallic')
                                     Use the project's machine name, as in the console address or <code>vallic.yaml</code>, or its number. Vallic Cloud has no pull request environments, so Pilot shows the development environment that tracks the task's branch.
                                 @elseif ($key === 'lifna')
-                                    Use the site's slug, as in its Lifna address: <code>/sites/your-site</code>.
+                                    Use the site's slug, as in its Lifna Cloud address: <code>/sites/your-site</code>.
                                 @endif
                                 Leave it empty and save to unlink.
                             </p>

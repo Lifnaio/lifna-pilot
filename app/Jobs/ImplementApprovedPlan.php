@@ -33,6 +33,16 @@ class ImplementApprovedPlan
             return;
         }
 
+        // Checked where the work happens, not only where it is asked for: nothing is written for a plan that isn't
+        // approved, or that a newer one has replaced since.
+        $latest = $task->latestPlan();
+        if ($latest?->id !== $this->plan->id || $latest->status !== TaskPlan::STATUS_APPROVED) {
+            $this->progress->update(['status' => TaskMessage::STATUS_FAILED, 'error' => 'This plan isn\'t approved, so Pilot didn\'t change anything.']);
+            $task->update(['status' => $latest?->status === TaskPlan::STATUS_PROPOSED ? Task::STATUS_PLAN_READY : Task::STATUS_PLANNING]);
+
+            return;
+        }
+
         $implementer->run($this->plan, $this->progress);
     }
 }

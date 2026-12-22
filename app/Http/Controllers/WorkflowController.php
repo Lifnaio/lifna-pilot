@@ -126,6 +126,11 @@ class WorkflowController extends Controller
         $name = trim($data['name']);
         $back = redirect()->route('settings.workflows.show', $workflow);
 
+        // Pressed with nothing changed: say so, rather than claim something was saved or published.
+        if (isset($data['action']) && $workflow->draft() === null && $name === $workflow->name && $settings->equals($workflow->latestVersion->settings())) {
+            return $back->with('status', "Nothing has changed, so version {$workflow->latestVersion->version} stays in use.");
+        }
+
         // The builder saves a draft or publishes one; a plain save (no action) puts the change into effect at once.
         if (($data['action'] ?? null) === 'draft') {
             $workflow->update(['name' => $name]);

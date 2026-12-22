@@ -49,12 +49,18 @@ class TaskTesting
         }
 
         $stage = match (true) {
-            $settings->uatBeforeMerge && $task->status === Task::STATUS_PR_OPEN && ! $task->hasFailingChecks() => 'before_merge',
+            $settings->uatBeforeMerge && $task->status === Task::STATUS_PR_OPEN && $this->checksSettled($task) => 'before_merge',
             $task->awaitsTestingAfterMerge() => 'after_merge',
             default => null,
         };
 
         return $stage !== null && ! $this->passedOn($task) ? $stage : null;
+    }
+
+    /** Testing waits for the checks: a change that is failing, or still being checked, may be about to get another commit. */
+    private function checksSettled(Task $task): bool
+    {
+        return $task->legs()->every(fn (Task $leg) => ! $leg->hasOpenPullRequest() || ! in_array($leg->checks_state, [Task::CHECKS_FAILING, Task::CHECKS_PENDING], true));
     }
 
     /**
@@ -145,7 +151,7 @@ class TaskTesting
                 $task->update(['tester_id' => null]);
             });
 
-            throw new InvalidArgumentException('Pilot pushed a newer commit after testing was asked for, so this result wouldn\'t match the preview. Ask for testing again on the latest commit.');
+            throw new InvalidArgumentException('Pilot pushed a newer commit after testing was asked for, so this result would be for older code. Ask for testing again on the latest commit.');
         }
 
         DB::transaction(function () use ($run, $task, $actor, $passed, $note): void {

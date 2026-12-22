@@ -1,5 +1,4 @@
 @php
-    $previewUrl = data_get($preview ?? null, 'environment.url');
     $testSteps ??= null;
     $testCandidates ??= collect();
     $testingReady ??= null;
@@ -8,12 +7,10 @@
 {{-- Testing inside Pilot, as designed: when the workflow's testing step is due, hand it to a tester or test it yourself;
      the tester records a pass or a fail against the commit they tested. --}}
 @if ($openTest)
-    <x-task.decision kicker="Testing requested" :title="$afterMerge || $task->status === \App\Models\Task::STATUS_MERGED ? 'Test it on the live site' : 'Test it on the preview'"
+    <x-task.decision kicker="Testing requested" :title="$testingPlace['title']"
         :lead="($openTest->requester && ! $openTest->requester->is(auth()->user()) ? $openTest->requester->name.' asked you to test this. ' : '').'Record a pass, or a fail with a note saying what went wrong. A fail goes back to Pilot to fix.'"
         id="testing" data-open-test="{{ $openTest->id }}">
-        @if ($previewUrl && ! ($task->status === \App\Models\Task::STATUS_MERGED))
-            <div><p class="text-xs text-fg-muted">Preview</p><a href="{{ $previewUrl }}" target="_blank" rel="noopener noreferrer" class="break-all font-mono text-sm text-accent-fg hover:underline">{{ preg_replace('#^https?://#', '', $previewUrl) }}</a></div>
-        @endif
+        @include('tasks.partials.testing-place')
         @if ($testSteps)
             <div><p class="text-xs text-fg-muted">Test steps</p><div class="whitespace-pre-line break-words text-fg">{{ $testSteps }}</div></div>
         @endif
@@ -30,12 +27,10 @@
     </x-task.decision>
 @elseif ($testingReady)
     @php($allowed = $testCandidates->where('allowed', true))
-    <x-task.decision kicker="Ready for testing" :title="$afterMerge ? 'Test it on the live site' : 'Test it on the preview'"
-        :lead="($afterMerge ? 'Merged. This workflow tests after merging, so the task is done once testing passes.' : 'Every check passes. This workflow tests before merging.').' Test it yourself, or hand it to a tester.'"
+    <x-task.decision kicker="Ready for testing" :title="$testingPlace['title']"
+        :lead="($afterMerge ? 'Merged. This workflow tests after merging, so the task is done once testing passes.' : ($task->checks_state === \App\Models\Task::CHECKS_PASSING ? 'Every check passes. ' : '').'This workflow tests before merging.').' Test it yourself, or hand it to a tester.'.($task->ticket_in_uat && $task->ticket_assignee ? ' Jira has the ticket in UAT with '.$task->ticket_assignee.'.' : '')"
         id="testing" data-testing-ready="{{ $testingReady }}">
-        @if ($previewUrl && ! $afterMerge)
-            <div><p class="text-xs text-fg-muted">Preview</p><a href="{{ $previewUrl }}" target="_blank" rel="noopener noreferrer" class="break-all font-mono text-sm text-accent-fg hover:underline">{{ preg_replace('#^https?://#', '', $previewUrl) }}</a></div>
-        @endif
+        @include('tasks.partials.testing-place')
         @if ($testSteps)
             <div><p class="text-xs text-fg-muted">Test steps</p><div class="whitespace-pre-line break-words text-fg">{{ $testSteps }}</div></div>
         @endif

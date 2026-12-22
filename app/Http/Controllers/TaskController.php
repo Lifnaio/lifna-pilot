@@ -30,6 +30,7 @@ use App\Services\Tasks\TaskProgress;
 use App\Services\Tasks\TaskRepositories;
 use App\Services\Tasks\TaskService;
 use App\Services\Tasks\TaskTesting;
+use App\Services\Tasks\TestingPlace;
 use App\Services\Tasks\TicketCreator;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\RedirectResponse;
@@ -260,7 +261,7 @@ class TaskController extends Controller
         ];
     }
 
-    /** @return array{testingReady: ?string, testCandidates: Collection, openTest: ?TaskTestRun, testSteps: ?string} */
+    /** @return array{testingReady: ?string, testCandidates: Collection, openTest: ?TaskTestRun, testingPlace: ?array<string, mixed>, testSteps: ?string} */
     private function testingData(Task $task, User $user): array
     {
         $testing = app(TaskTesting::class);
@@ -272,6 +273,8 @@ class TaskController extends Controller
             'testingReady' => $ready,
             'testCandidates' => $ready ? $testing->candidates($task) : collect(),
             'openTest' => $open,
+            // The hosting platform is asked at most once a minute, and only while someone has something to test.
+            'testingPlace' => $ready || $open ? app(TestingPlace::class)->for($task) : null,
             // The plan's own test steps for a tester, when it has them.
             'testSteps' => filled($plan?->test_steps) ? $plan->test_steps : null,
         ];

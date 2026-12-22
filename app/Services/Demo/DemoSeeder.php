@@ -434,7 +434,7 @@ class DemoSeeder
             ['westbrook', 2, 'Second team: Westbrook contact form', 'A GitLab task in another team. Chris can switch teams; Lifna members never see it.', 'Riley or Chris'],
             ['ledger', 3, 'Private repository: billing ledger', 'Only people who can read billing-ledger see this task at all.', 'Sam (Taylor and Priya never see it)'],
             ['cloud_api', 4, 'Restricted review: CORE-1290 Cloud API previews', 'Works across lifna-core and lifna-pilot. Sam invited Taylor, who can\'t read lifna-core and gets the restricted screen.', 'Taylor (restricted) or Chris'],
-            ['ci', 5, 'Failed checks: PIL-412', 'Checks keep failing and Pilot paused after its automatic fixes. Try Fix with Pilot in Task details.', 'Chris'],
+            ['ci', 5, 'Failed checks: PIL-412', 'Checks keep failing and Pilot paused after its automatic fixes. Nothing more is pushed until someone approves its next plan.', 'Chris'],
             ['side_panel', 6, 'Ready to merge: lifna-ui #38', 'Checks pass, Sam approved the pull request and Priya passed testing on the latest commit. Merge it on the simulated GitHub page.', 'Chris'],
             ['testing', 7, 'Waiting for a tester: FERN-71', 'Priya is testing the preview. Sign in as Priya to record a pass or a fail.', 'Priya'],
             ['plan_change', 8, 'Plan changed after approval: PIL-440', 'A change after approval adds a dependency and a table, so the new plan needs a fresh approval.', 'Chris'],
@@ -740,6 +740,9 @@ class DemoSeeder
         DemoClock::later(30);
         // A follow-up commit after the pass: the preview Priya tested is gone, so Pilot asks for a retest.
         app(TaskService::class)->sendMessage($task->fresh(), $this->users['chris'], 'Use "Nothing here yet" as the heading on the members table, then push it.', fixAndPush: true);
+        // Testing is offered once the new commit's checks have finished.
+        DemoClock::later(20);
+        $this->markReady($task->fresh());
 
         return $task;
     }

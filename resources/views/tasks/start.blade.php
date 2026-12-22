@@ -24,7 +24,7 @@
         </x-lifna::card>
     @else
         <x-lifna::card>
-            <form method="POST" action="{{ route('tasks.store') }}" class="space-y-5" data-start-task>
+            <form method="POST" action="{{ route('tasks.store') }}" class="space-y-5" data-start-task data-busy-on-submit>
                 {{-- The token goes last: as the first child it took space-y's top margin and left a gap above the description. --}}
                 <div>
                     <x-lifna::label for="description">What do you want to achieve?</x-lifna::label>
@@ -79,13 +79,8 @@
                             <x-lifna::label for="title">Title <span class="font-normal text-fg-muted">(optional)</span></x-lifna::label>
                             <x-lifna::input id="title" name="title" :value="old('title')" maxlength="200" placeholder="Pilot will name it for you" :error="$errors->get('title')" />
                         </div>
-                        <label class="flex cursor-pointer items-start gap-2.5 rounded-control border border-line px-3 py-2.5 text-sm">
-                            <input type="checkbox" name="overnight" value="1" @checked(old('overnight')) class="mt-0.5 h-4 w-4 flex-shrink-0 rounded-[4px] border-line-control bg-surface text-accent transition-colors focus:ring-2 focus:ring-accent/25 focus:ring-offset-0">
-                            <span>
-                                <span class="block font-medium text-fg">Plan overnight at half price</span>
-                                <span class="block text-xs text-fg-muted">The first reply goes through Anthropic's batch service. It costs half as much and is usually ready within a few hours, always within a day. You can switch to an instant reply at any time.</span>
-                            </span>
-                        </label>
+                        <x-lifna::checkbox id="overnight" name="overnight" value="1" :checked="(bool) old('overnight')" label="Plan overnight at half price"
+                            description="The first reply goes through Anthropic's batch service. It costs half as much and is usually ready within a few hours, always within a day. You can switch to an instant reply at any time." />
                         <p class="text-xs text-fg-muted">The task is pinned to the workflow version it starts on. Later changes to the workflow don't affect it.</p>
                     </div>
                 </x-lifna::disclosure>
@@ -94,6 +89,9 @@
                     <x-lifna::button variant="ghost" :href="url()->previous() !== url()->current() ? url()->previous() : route('dashboard')">Cancel</x-lifna::button>
                     <span class="text-xs text-fg-muted">No ticket needed. You can link or create one later.</span>
                 </div>
+                {{-- What start-task.js shows beside a field left empty, in the server's own words, so both read the same. --}}
+                <template data-missing="description"><x-lifna::field-error id="description-error" messages="Say what you want to achieve." /></template>
+                <template data-missing="repositories"><x-lifna::field-error id="repositories-error" messages="Choose at least one repository." /></template>
                 @csrf
             </form>
         </x-lifna::card>

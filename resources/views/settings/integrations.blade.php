@@ -8,11 +8,7 @@
                         @php([$icon, $name, $detail, $tone, $state, $url] = $row)
                         <li class="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3" data-integration="{{ $name }}">
                             <span class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-control border border-line" aria-hidden="true">
-                                @if ($icon === 'lifna')
-                                    <x-lifna-brand::product-icon product="cloud" :size="20" aria-hidden="true" data-brand-logo="lifna-cloud" />
-                                @else
-                                    <x-lifna::brand-logo :brand="$icon" />
-                                @endif
+                                <x-lifna::brand-logo :brand="$icon" />
                             </span>
                             <div class="min-w-0 flex-[1_1_12rem]">
                                 <p class="text-sm font-medium text-fg">{{ $name }}</p>

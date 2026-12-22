@@ -9,6 +9,8 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskTestRun;
 use App\Models\User;
+use App\Services\Hosting\HostingEnvironment;
+use App\Services\Hosting\PreviewFinder;
 use App\Services\Tasks\MergeReadiness;
 use App\Services\Tasks\PullRequestSync;
 use App\Services\Tasks\TaskAttention;
@@ -271,4 +273,52 @@ test('merge conflicts on the head commit block merging and need someone, until t
     // Resolved on GitHub: a new head commit, so the notice no longer describes the pull request.
     $task->update(['checks_sha' => str_repeat('9', 40)]);
     expect(app(MergeReadiness::class)->of($task->fresh()))->toBe(MergeReadiness::NEEDS_TESTING);
+});
+
+/** The hosting platform's answer for the task's preview. */
+function previewIs(string $state, ?HostingEnvironment $environment = null): void
+{
+    test()->mock(PreviewFinder::class)->shouldReceive('for')
+        ->andReturn(['state' => $state, 'provider' => 'Lifna Cloud', 'site' => 'shop', 'environment' => $environment, 'waiting_for' => null]);
+}
+
+test('a tester is only sent to a preview that is up, and otherwise told why not and what to run instead', function (array $preview, string $title, string $text, bool $link) {
+    [$owner, $project, $task] = uatTask('uat-before', ['pull_request_url' => 'https://github.com/acme/shop/pull/7']);
+    [$state, $status, $deployed] = $preview;
+    previewIs($state, $status ? new HostingEnvironment(id: '1', name: 'pr-7', status: $status, url: 'https://pr-7.example.com', lastDeploySucceeded: $deployed) : null);
+
+    $page = $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSeeText($title)->assertSeeText($text);
+
+    $link ? $page->assertSee('data-testing-preview', false)->assertDontSee('git switch pilot/task-gift-wrap')
+        : $page->assertDontSee('data-testing-preview', false)->assertDontSeeText('Test it on the preview')->assertSeeText('git fetch origin pilot/task-gift-wrap && git switch pilot/task-gift-wrap');
+})->with([
+    'up' => [[PreviewFinder::FOUND, HostingEnvironment::STATUS_ACTIVE, true], 'Test it on the preview', 'pr-7.example.com', true],
+    'still deploying' => [[PreviewFinder::FOUND, HostingEnvironment::STATUS_BUILDING, null], 'Test this change', 'Lifna Cloud is still deploying the preview.', false],
+    'last deploy failed' => [[PreviewFinder::FOUND, HostingEnvironment::STATUS_ACTIVE, false], 'Test this change', 'last deploy failed', false],
+    'none built' => [[PreviewFinder::NOT_FOUND, null, null], 'Test this change', 'Lifna Cloud has no preview for this change yet.', false],
+    'not linked' => [[PreviewFinder::NOT_LINKED, null, null], 'Test this change', 'This repository has no preview site linked.', false],
+]);
+
+test('testing waits for checks that are still running', function () {
+    [, , $task] = uatTask('uat-before', ['checks_state' => Task::CHECKS_PENDING]);
+
+    expect(app(TaskTesting::class)->readiness($task))->toBeNull();
+    $task->update(['checks_state' => Task::CHECKS_PASSING]);
+    expect(app(TaskTesting::class)->readiness($task->fresh()))->toBe('before_merge');
+});
+
+test('the tester Pilot recorded is named everywhere, whoever holds the ticket in Jira', function () {
+    [$owner, $project, $task] = uatTask('uat-before', ['source' => Task::SOURCE_JIRA, 'external_id' => 'SHOP-9', 'ticket_status' => 'UAT', 'ticket_in_uat' => true, 'ticket_assignee' => 'Robin Jira']);
+    $priya = User::factory()->create(['name' => 'Priya Shah']);
+    $project->organisation->members()->attach($priya->id, ['role' => OrganisationRole::Developer, 'approves_plans' => true]);
+    $task->update(['ticket_assignee_user_id' => null]);
+    app(TaskTesting::class)->request($task->fresh(), $owner, $priya, false);
+
+    $page = $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertSeeText('With Priya Shah · testing')
+        ->assertDontSee('In UAT with Robin Jira')
+        ->assertDontSee('Robin Jira has the ticket');
+    // The ticket card still reports what Jira says, as Jira's own answer.
+    $page->assertSeeText('Assigned to Robin Jira');
+    $this->get(route('tasks.index'))->assertSeeText('Priya Shah')->assertDontSee('Robin Jira');
 });

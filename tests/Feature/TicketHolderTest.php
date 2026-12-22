@@ -195,7 +195,7 @@ test('the task page reads the ticket and shows the UAT step and who has it', fun
         ->assertSee('In UAT with Alex McClune')
         // Only the sidebar says who has it: a badge on the progress card crowded long names.
         ->assertDontSee('data-ticket-holder', false)
-        ->assertDontSee('Ready for testing on the preview');
+        ->assertDontSee('In review, ready for testing');
 
     $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
@@ -251,4 +251,24 @@ test('each sidebar task shows its ticket number, and tasks without a ticket show
         ->toContain('data-ticket-ref="VS-5411"')
         ->toContain('data-ticket-ref="#12"')
         ->and(substr_count($sidebar, 'data-ticket-ref'))->toBe(3);
+});
+
+test('reading a task never changes when it was last active, or its place in the lists', function () {
+    [$chris, , $project] = holderTeam();
+    $this->travelTo(now()->startOfMinute());
+    $task = holderTask($project, $chris, ['pull_request_draft' => null]);
+    Task::query()->whereKey($task->id)->toBase()->update(['updated_at' => now()->subDays(3)]);
+    $before = $task->fresh()->updated_at;
+    // Jira has moved on since, so opening the task saves a new status and assignee.
+    holderTicket('UAT', ['displayName' => 'Alex McClune', 'emailAddress' => 'alex@example.com']);
+
+    $this->actingAs($chris)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+    $this->get(route('projects.tasks.messages', [$project, $task]))->assertOk();
+
+    expect($task->fresh()->ticket_status)->toBe('UAT')
+        ->and($task->fresh()->updated_at->toDateTimeString())->toBe($before->toDateTimeString());
+
+    // A change people care about still counts, on its own or saved with one that doesn't.
+    $task->fresh()->update(['checks_state' => Task::CHECKS_PASSING, 'ticket_checked_at' => now()->addMinute()]);
+    expect($task->fresh()->updated_at->equalTo(now()))->toBeTrue();
 });

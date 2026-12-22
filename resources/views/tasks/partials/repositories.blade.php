@@ -109,6 +109,9 @@
                             <input type="hidden" name="repository_id" value="{{ $repository->id }}">
                             <x-lifna::button size="sm" variant="secondary" icon="lucide:wrench" class="max-sm:h-10">Fix with Pilot</x-lifna::button>
                         </form>
+                    @elseif ($task->status === \App\Models\Task::STATUS_PLAN_READY && $latestPlan = $plans->firstWhere('id', $latestPlanId))
+                        {{-- The next step is the plan, not another fix: Pilot changes nothing more until it is decided. --}}
+                        <x-lifna::button size="sm" variant="secondary" icon="lucide:clipboard-check" class="max-sm:h-10" href="#plan-v{{ $latestPlan->version }}" data-lifna-drawer-close data-review-plan>{{ ($canApprove ?? false) ? 'Review' : 'See' }} plan v{{ $latestPlan->version }}</x-lifna::button>
                     @endif
                     @if (! $gitlab && $row['url'] && auth()->user()->can('createTask', $project))
                         <x-lifna::button size="sm" variant="ghost" icon="lucide:scroll-text" class="max-sm:h-10" :href="route('projects.tasks.check-logs', [$project, $task, $repository->id])" data-view-logs>View logs</x-lifna::button>

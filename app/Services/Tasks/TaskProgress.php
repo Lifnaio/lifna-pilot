@@ -239,10 +239,10 @@ class TaskProgress
             $task->testing_passed_at !== null && $run?->status === TaskTestRun::STATUS_PASSED => $this->step('uat', $label, self::DONE, 'Passed by '.($run->tester?->name ?? 'a tester').' on '.$run->commitLabel(), $run->recorded_at),
             $run?->status === TaskTestRun::STATUS_FAILED && $task->status !== Task::STATUS_MERGED || $run?->status === TaskTestRun::STATUS_FAILED && $task->awaitsTestingAfterMerge() => $this->step('uat', $label, self::CURRENT, 'Failed for '.($run->tester?->name ?? 'a tester').'. Back with Pilot to fix', $run->recorded_at),
             $task->ticket_in_uat && $task->status !== Task::STATUS_PR_CLOSED => $this->step('uat', 'In UAT', self::CURRENT, $this->uatDetail($task), null),
-            $task->awaitsTestingAfterMerge() => $this->step('uat', $label, self::WAITING, $task->merged_before_testing_at ? 'Merged before testing passed. Test it on the live site' : 'Merged. Ready for testing on the live site', null),
-            $beforeMerge && $task->status === Task::STATUS_PR_OPEN && ! $task->hasFailingChecks() => $this->step('uat', $label, self::CURRENT, 'Ready for testing on the preview', null),
+            $task->awaitsTestingAfterMerge() => $this->step('uat', $label, self::WAITING, $task->merged_before_testing_at ? 'Merged before testing passed, so it still needs a test' : 'Merged. Ready for testing', null),
+            $beforeMerge && app(TaskTesting::class)->readiness($task) !== null => $this->step('uat', $label, self::CURRENT, 'Ready for testing', null),
             $beforeMerge && $task->status === Task::STATUS_MERGED => $this->step('uat', $label, self::DONE, 'Merged without a test recorded in Pilot', null),
-            default => $this->step('uat', $label, self::UPCOMING, $beforeMerge ? 'Before merging, on the preview' : 'After merging', null),
+            default => $this->step('uat', $label, self::UPCOMING, $beforeMerge ? 'Before merging' : 'After merging', null),
         };
     }
 

@@ -254,7 +254,7 @@ test('a revoked connection asks the team to connect again', function (): void {
     ]);
 
     expect(fn () => app(LifnaProvider::class)->site($connection, 'acme-shop'))
-        ->toThrow(HostingUnavailable::class, 'Connect Lifna again');
+        ->toThrow(HostingUnavailable::class, 'Connect Lifna Cloud again');
 });
 
 test('a Lifna connection is never readable by another team', function (): void {
@@ -273,7 +273,7 @@ test('disconnecting deletes the stored tokens', function (): void {
 
     $this->actingAs($user)->delete(route('settings.hosting.destroy', 'lifna'))
         ->assertRedirect(route('settings.hosting'))
-        ->assertSessionHas('status', 'Lifna disconnected.');
+        ->assertSessionHas('status', 'Lifna Cloud disconnected.');
 
     expect($organisation->hostingConnections()->count())->toBe(0);
 });

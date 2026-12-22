@@ -25,7 +25,9 @@ class StartTaskRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'repository_id.required' => 'Choose the repository this task is mainly about.',
+            'description.required' => 'Say what you want to achieve.',
+            'description.max' => 'Keep the description under :max characters. Attach longer text in the conversation.',
+            'repository_id.required' => 'Choose at least one repository.',
             'also.max' => 'A task can work on up to '.TaskRepositories::LIMIT.' repositories.',
         ];
     }

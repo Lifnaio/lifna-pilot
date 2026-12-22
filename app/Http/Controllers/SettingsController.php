@@ -49,13 +49,13 @@ class SettingsController extends Controller
         $logged = $organisation->logConnections()->get()->keyBy('provider');
         $previews = [];
         foreach ($hosting->all() as $key => $provider) {
-            $previews[] = [$key, $provider->name(), 'Preview sites for each task. Pilot never deploys.', $connected->has($key) ? 'success' : 'neutral', $connected->has($key) ? 'Connected' : 'Not set up', route('settings.hosting')];
+            $previews[] = [$provider->name(), $provider->name(), 'Preview sites for each task. Pilot never deploys.', $connected->has($key) ? 'success' : 'neutral', $connected->has($key) ? 'Connected' : 'Not set up', route('settings.hosting')];
         }
         foreach ($logs->all() as $key => $provider) {
-            $previews[] = [$key, $provider->name(), 'Read-only search of live errors while planning', $logged->has($key) ? 'success' : 'neutral', $logged->has($key) ? 'Connected' : 'Not set up', route('settings.logs')];
+            $previews[] = [$provider->name(), $provider->name(), 'Read-only search of live errors while planning', $logged->has($key) ? 'success' : 'neutral', $logged->has($key) ? 'Connected' : 'Not set up', route('settings.logs')];
         }
 
-        // The first field is the provider's key, for its logo. The last field says whether managing needs the integrations permission (hosting, logs and the GitHub app do).
+        // The first field names the brand, for its logo. The last field says whether managing needs the integrations permission (hosting, logs and the GitHub app do).
         $groups = collect(['Code' => $code, 'Tickets' => $tickets, 'Previews and logs' => $previews])
             ->map(fn (array $rows) => array_map(fn (array $row) => [...$row, 'can' => ($row[6] ?? true) === false || $admin], $rows))
             ->filter();

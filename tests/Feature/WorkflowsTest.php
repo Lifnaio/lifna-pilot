@@ -144,13 +144,13 @@ test('the progress steps follow the workflow\'s UAT setting', function () {
     $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'created_by' => $user->id]);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSeeInOrder(['Pull request', 'Testing', 'Before merging, on the preview', 'Merged']);
+        ->assertSeeInOrder(['Pull request', 'Testing', 'Before merging', 'Merged']);
 
     changeWorkflow($repository, $user, ['uat' => ['before_merge' => false]]);
     $this->get(route('projects.tasks.show', [$project, $task]))->assertSeeInOrder(['Pull request', 'Merged', 'Testing', 'After merging']);
 
     changeWorkflow($repository, $user, ['uat' => ['enabled' => false]]);
-    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Merged')->assertDontSee('Before merging, on the preview')->assertDontSee('After merging');
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Merged')->assertDontSee('Before merging')->assertDontSee('After merging');
 });
 
 test('a workflow can be made the default, and is only removed once nothing follows it', function () {

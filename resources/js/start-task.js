@@ -103,6 +103,41 @@ export function initStartTask() {
         if (submit) submit.disabled = blocked;
     };
 
+    // An empty field is explained beside it, where the server would put its own message, and the first one gets the focus.
+    const required = {
+        description: { input: form.querySelector('#description'), missing: (input) => input.value.trim() === '', after: (input) => input },
+        repositories: { input: root.querySelector('[role="combobox"]'), missing: () => order.length === 0, after: () => root.querySelector('[data-lifna-combobox]') },
+    };
+    const mark = (key, invalid) => {
+        const { input, after } = required[key];
+        const id = `${key}-error`;
+        form.querySelectorAll(`[id="${id}"]`).forEach((message) => message.remove());
+        const described = (input.getAttribute('aria-describedby') || '').split(' ').filter((part) => part && part !== id);
+        if (invalid) {
+            const template = form.querySelector(`template[data-missing="${key}"]`);
+            after(input).after(template.content.cloneNode(true));
+            input.setAttribute('aria-invalid', 'true');
+            described.push(id);
+        } else {
+            input.removeAttribute('aria-invalid');
+        }
+        ['border-line-control', 'hover:border-fg-subtle', 'focus:border-accent', 'focus:ring-accent/25'].forEach((name) => input.classList.toggle(name, !invalid));
+        ['border-danger', 'focus:border-danger', 'focus:ring-danger/25'].forEach((name) => input.classList.toggle(name, invalid));
+        described.length ? input.setAttribute('aria-describedby', described.join(' ')) : input.removeAttribute('aria-describedby');
+    };
+
+    form.noValidate = true;
+    form.addEventListener('submit', (event) => {
+        const missing = Object.keys(required).filter((key) => required[key].missing(required[key].input));
+        Object.keys(required).forEach((key) => mark(key, missing.includes(key)));
+        if (missing.length === 0) return;
+        event.preventDefault();
+        required[missing[0]].input.focus();
+    });
+    required.description.input.addEventListener('input', () => {
+        if (required.description.input.hasAttribute('aria-invalid') && !required.description.missing(required.description.input)) mark('description', false);
+    });
+
     root.addEventListener('lifna:change', (event) => {
         const values = (event.detail?.values ?? []).map(String);
         order = [...order.filter((id) => values.includes(id)), ...values.filter((id) => !order.includes(id))];
@@ -113,6 +148,7 @@ export function initStartTask() {
             return;
         }
         render();
+        if (order.length) mark('repositories', false);
     });
     workflowSelect?.addEventListener('change', updateChecks);
 

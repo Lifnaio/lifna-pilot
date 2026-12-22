@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "12ac795732304b7b13b871a1e0f1f4d1",
+    "content-hash": "282eb9d3d58c951ae1e55878eb7b2ae2",
     "packages": [
         {
             "name": "anthropic-ai/sdk",
@@ -3450,12 +3450,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/Lifnaio/lifna-ui.git",
-                "reference": "3cfe47fd7d49396264cbec17a3c98edd21ee9da4"
+                "reference": "427c50c5aeeceecb0ea6d75ec7e9246870f43c82"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Lifnaio/lifna-ui/zipball/3cfe47fd7d49396264cbec17a3c98edd21ee9da4",
-                "reference": "3cfe47fd7d49396264cbec17a3c98edd21ee9da4",
+                "url": "https://api.github.com/repos/Lifnaio/lifna-ui/zipball/427c50c5aeeceecb0ea6d75ec7e9246870f43c82",
+                "reference": "427c50c5aeeceecb0ea6d75ec7e9246870f43c82",
                 "shasum": ""
             },
             "require": {
@@ -3502,7 +3502,7 @@
                 "source": "https://github.com/Lifnaio/lifna-ui/tree/claude/project-thread-2ikgmd",
                 "issues": "https://github.com/Lifnaio/lifna-ui/issues"
             },
-            "time": "2026-12-21T22:31:16+00:00"
+            "time": "2026-12-21T22:55:52+00:00"
         },
         {
             "name": "marc-mabe/php-enum",

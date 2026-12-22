@@ -138,11 +138,17 @@ it('answers a follow-up question about a plan, and treats Fix and push as a smal
 
     $ci = demoTask('ci');
     $before = $ci->plans()->max('version');
-    app(TaskService::class)->sendMessage($ci, $chris, '', fixAndPush: true);
-    $run($ci);
-    $plan = $ci->fresh()->latestPlan();
+    // Its next plan is waiting for approval, so Fix and push can't replace that with one that approves itself.
+    expect(fn () => app(TaskService::class)->sendMessage($ci, $chris, '', fixAndPush: true))->toThrow(InvalidArgumentException::class, "Plan v{$before} is waiting for approval")
+        ->and($ci->plans()->max('version'))->toBe($before);
+
+    $small = demoTask('changes');
+    $before = $small->plans()->max('version');
+    app(TaskService::class)->sendMessage($small, $chris, 'Add a text label to the button.', fixAndPush: true);
+    $run($small);
+    $plan = $small->fresh()->latestPlan();
     expect($plan->version)->toBe($before + 1)
-        ->and($ci->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->reorder('id', 'desc')->get()->pluck('body')->implode("\n"))
+        ->and($small->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->reorder('id', 'desc')->get()->pluck('body')->implode("\n"))
         ->not->toContain('needs more than the approved plan covers');
 });
 

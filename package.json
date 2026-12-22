@@ -10,7 +10,7 @@
         "dev": "vite"
     },
     "devDependencies": {
-        "@lifnaio/ui": "github:Lifnaio/lifna-ui#3cfe47fd7d49396264cbec17a3c98edd21ee9da4",
+        "@lifnaio/ui": "github:Lifnaio/lifna-ui#427c50c5aeeceecb0ea6d75ec7e9246870f43c82",
         "@tailwindcss/forms": "^0.5.11",
         "@tailwindcss/typography": "^0.5.20",
         "autoprefixer": "^10.7.1",

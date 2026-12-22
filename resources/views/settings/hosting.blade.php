@@ -4,8 +4,7 @@
         @foreach ($providers as $key => $provider)
             @php($connection = $connections->get($key))
             <x-lifna::card :level="2" :title="$provider->name()" subtitle="Pilot reads environments from here, so each task shows its preview site. It never deploys or changes anything.">
-                {{-- Lifna Cloud is our own product, so it shows its product symbol; other hosts show their mark or a monogram. --}}
-                <x-slot:actions>@if ($key === 'lifna')<x-lifna-brand::product-icon product="cloud" :size="24" aria-hidden="true" data-brand-logo="lifna-cloud" />@else<x-lifna::brand-logo :brand="$provider->name()" size="lg" />@endif</x-slot:actions>
+                <x-slot:actions><x-lifna::brand-logo :brand="$provider->name()" size="lg" /></x-slot:actions>
                 @if ($key === 'lifna')
                     @include('settings.partials.lifna-connection', ['connection' => $connection])
                 @else

@@ -677,7 +677,7 @@ test('a green pull request is offered for testing, and handing it to an approver
     $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
         ->assertSee('data-testing-ready="before_merge"', false)
-        ->assertSee('Test it on the preview')
+        ->assertSee('Test this change')->assertSee('This repository has no preview site linked.')->assertDontSee('Test it on the preview')
         ->assertSeeInOrder(['Riley Unlinked', 'Not an approver on this team', 'Sam Dev'], false);
 
     $this->post(route('projects.tasks.testing.store', [$project, $task]), ['tester_id' => $sam->id])
@@ -688,7 +688,7 @@ test('a green pull request is offered for testing, and handing it to an approver
         ->and($run->commits)->toBe(['acme/shop' => str_repeat('a', 40)])
         ->and(AuditEvent::where('action', 'task.testing_requested')->where('subject_id', $task->id)->exists())->toBeTrue()
         ->and($task->fresh()->collaborators()->whereKey($sam->id)->exists())->toBeTrue()
-        ->and(attentionFor($sam, $task)['state']['label'])->toBe('Test it on the preview')
+        ->and(attentionFor($sam, $task)['state']['label'])->toBe('Testing to do')
         ->and(attentionFor($sam, $task)['mine'])->toBeTrue()
         ->and(attentionFor($alex, $task)['state']['label'])->toBe('With Sam Dev · testing');
     Notification::assertSentTo($sam, TestingRequestedNotification::class);
@@ -783,7 +783,7 @@ test('a workflow that tests after merging keeps the merged task open until testi
         ->and(attentionFor($alex, $task)['state']['label'])->toBe('Merged, ready for testing');
     $this->actingAs($alex)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('data-testing-ready="after_merge"', false)
-        ->assertSee('Test it on the live site');
+        ->assertSee('Test the merged change');
 
     $this->post(route('projects.tasks.testing.store', [$project, $task]), ['tester_id' => $alex->id])->assertSessionHas('status');
     $this->post(route('projects.tasks.testing.record', [$project, $task, TaskTestRun::sole()]), ['result' => 'passed']);

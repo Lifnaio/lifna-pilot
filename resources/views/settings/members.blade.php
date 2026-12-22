@@ -40,8 +40,8 @@
                                 @php $canTouch = $myRole === \App\Enums\OrganisationRole::Owner || $invitation->role !== \App\Enums\OrganisationRole::Owner; @endphp
                                 <li class="flex flex-wrap items-center gap-2 py-2.5">
                                     <div class="min-w-0 flex-1">
-                                        <p class="truncate text-sm font-medium text-fg">{{ $invitation->email }}</p>
-                                        <p class="truncate text-xs text-fg-muted">{{ $invitation->role->label() }} · invited by {{ $invitation->inviter?->name ?? 'a former member' }} · expires {{ $invitation->expires_at->diffForHumans() }}</p>
+                                        <p class="flex min-w-0 items-center gap-2 text-sm font-medium text-fg"><span class="truncate">{{ $invitation->email }}</span>@if ($invitation->expires_at->isPast())<x-lifna::badge tone="warning">Expired</x-lifna::badge>@endif</p>
+                                        <p class="truncate text-xs text-fg-muted">{{ $invitation->role->label() }} · invited by {{ $invitation->inviter?->name ?? 'a former member' }} · {{ $invitation->expires_at->isPast() ? 'expired' : 'expires' }} {{ $invitation->expires_at->diffForHumans() }}</p>
                                     </div>
                                     @if ($canTouch)
                                         <form method="POST" action="{{ route('member-invitations.resend', $invitation) }}">

@@ -9,6 +9,7 @@ use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
 use App\Services\GitLab\GitLabConnectionService;
 use App\Services\ProjectRepositoryService;
+use App\Services\Reports\Dashboard;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
@@ -100,6 +101,10 @@ class ProjectRepositoryController extends Controller
             } catch (RequestException|ConnectionException) {
                 return back()->with('error', "{$connection->host} could not be reached. Please try again.");
             }
+        }
+
+        if (app(Dashboard::class)->settingUp($project->organisation, $request->user())) {
+            return redirect()->route('dashboard')->with('status', "Added {$repository->full_name}.");
         }
 
         return redirect()->route('projects.repositories.index', $project)->with('status', "Added {$repository->full_name}.");

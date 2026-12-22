@@ -45,6 +45,10 @@
         @while ($pendingActivity->isNotEmpty() && $pendingActivity->first()['at']->lte($message->created_at))
             @include('tasks.partials.activity-line', ['line' => $pendingActivity->shift()])
         @endwhile
+        @if ($loop->last)
+            {{-- Whoever wrote it: links to the latest message come here. --}}
+            <span id="latest" class="sr-only scroll-mt-4"></span>
+        @endif
         @if ($message->isFromGitHub())
             {{-- Pull request activity from GitHub folds to a line; the newest one, and a conflict that needs someone, stay open. --}}
             @php($needsAction = $message->id === ($conflictMessageId ?? null))
@@ -105,7 +109,7 @@
                 @endif
             </x-task.message>
         @else
-            <x-task.message author="Lifna Pilot" pilot :time="$ago($message->created_at)" :id="$loop->last ? 'latest' : null" class="scroll-mt-4">
+            <x-task.message author="Lifna Pilot" pilot :time="$ago($message->created_at)">
                 @if ($message->isPending() && $task->status === \App\Models\Task::STATUS_IMPLEMENTING && ! str_starts_with((string) $message->external_id, ConflictResolver::PROGRESS_MARKER))
                     @include('tasks.partials.building')
                 @elseif ($message->isPending())

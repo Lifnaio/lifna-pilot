@@ -6,6 +6,7 @@ use App\Enums\PlanDetail;
 use App\Models\AiCredential;
 use App\Services\AI\AiCredentialService;
 use App\Services\CurrentOrganisation;
+use App\Services\Reports\Dashboard;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -45,7 +46,10 @@ class AiSettingsController extends Controller
 
         $this->credentials->saveAnthropicKey($organisation, $request->user(), trim($data['api_key']));
 
-        return redirect()->route('settings.ai')->with('status', 'Claude API key saved and verified.');
+        // Part of the first run: back to the list, which shows what comes next.
+        $next = app(Dashboard::class)->settingUp($organisation, $request->user()) ? 'dashboard' : 'settings.ai';
+
+        return redirect()->route($next)->with('status', 'Claude API key saved and verified.');
     }
 
     public function updateModel(Request $request): RedirectResponse

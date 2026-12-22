@@ -191,7 +191,7 @@ test('an admin can add a repository the installation can see', function () {
         ->assertOk()->assertSee('acme/shop')->assertSee('acme/blog');
 
     $this->post(route('projects.repositories.store', $project), ['source' => 'github:'.$installation->id.':7'])
-        ->assertRedirect(route('projects.repositories.index', $project));
+        ->assertRedirect(route('dashboard'));
 
     $repo = ProjectRepository::sole();
     expect($repo->full_name)->toBe('acme/shop')

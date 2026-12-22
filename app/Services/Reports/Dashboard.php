@@ -109,6 +109,16 @@ class Dashboard
         return $merged->concat($opened)->sortByDesc('at')->take(6)->values();
     }
 
+    /** Whether this person is still working through the first-run list, so a finished step can lead back to it. */
+    public function settingUp(Organisation $organisation, User $user): bool
+    {
+        $projects = $organisation->projects()->get();
+
+        return $user->can('manageIntegrations', $organisation)
+            && ! Task::query()->whereIn('project_id', $projects->pluck('id'))->exists()
+            && $this->setup($organisation, $user, $projects) !== [];
+    }
+
     /**
      * First-run steps, in order: five that Pilot needs before it can plan a first task, then optional ones listed
      * apart. Each opens the page that already does it, so there is no separate wizard, and because every step is

@@ -42,7 +42,7 @@ test('an admin can save a verified Claude key, stored encrypted', function () {
     [$user, $organisation] = aiMember();
 
     $this->actingAs($user)->put(route('settings.ai.update'), ['api_key' => GOOD_KEY])
-        ->assertRedirect(route('settings.ai'));
+        ->assertRedirect(route('dashboard'));
 
     $credential = AiCredential::sole();
     expect($credential->organisation_id)->toBe($organisation->id)

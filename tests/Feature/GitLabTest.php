@@ -190,7 +190,7 @@ test('adding a GitLab project links it to the Pilot project and scans it', funct
     fakeGitLab();
 
     $this->actingAs($user)->post(route('projects.repositories.store', $project), ['source' => 'gitlab:git.drupalcode.org:77'])
-        ->assertRedirect(route('projects.repositories.index', $project));
+        ->assertRedirect(route('dashboard'));
 
     $repository = ProjectRepository::sole();
     expect($repository->isGitLab())->toBeTrue()

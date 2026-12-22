@@ -11,6 +11,7 @@ use App\Models\HostingConnection;
 use App\Models\JiraConnection;
 use App\Models\JiraProjectLink;
 use App\Models\Organisation;
+use App\Models\OrganisationInvitation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\RepositoryVulnerability;
@@ -131,6 +132,10 @@ class DemoSeeder
             $this->repositories();
             $this->jira();
         }));
+
+        // Sent on the demonstration's first day, so it would have expired before anyone looked at it.
+        OrganisationInvitation::query()->where('organisation_id', $this->team->id)->whereNull('accepted_at')
+            ->where('email', DemoWorld::email(DemoWorld::INVITED['email']))->update(['expires_at' => now()->addDays(InvitationService::EXPIRES_IN_DAYS)]);
 
         $say('Tasks for every state in the approved designs');
         $this->scenarios($start);

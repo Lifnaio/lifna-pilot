@@ -459,11 +459,11 @@ it('lets a new team set itself up from start to finish, with GitHub simulated', 
     $team = $user->organisations()->firstOrFail();
     $this->get(route('repositories.add'));
     $project = $team->projects()->firstOrFail();
-    $this->post(route('projects.repositories.store', $project), ['source' => 'github:'.$team->githubInstallations()->firstOrFail()->id.':83000001'])->assertSessionHasNoErrors();
+    $this->post(route('projects.repositories.store', $project), ['source' => 'github:'.$team->githubInstallations()->firstOrFail()->id.':83000001'])->assertSessionHasNoErrors()->assertRedirect(route('dashboard'));
     $this->get(route('repositories.index'))->assertOk()->assertSee('storefront');
 
     $this->put(route('settings.ai.update'), ['api_key' => 'sk-ant-api03-looks-real'])->assertSessionHasErrors('api_key');
-    $this->put(route('settings.ai.update'), ['api_key' => 'sk-ant-demo'])->assertSessionHasNoErrors();
+    $this->put(route('settings.ai.update'), ['api_key' => 'sk-ant-demo'])->assertSessionHasNoErrors()->assertRedirect(route('dashboard'));
     $this->post(route('onboarding.workflow'));
 
     expect($this->get(route('dashboard'))->assertOk()->getContent())->toMatch('/data-setup-step="current" data-setup-key="task"/');

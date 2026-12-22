@@ -5,7 +5,9 @@ use App\Models\AuditEvent;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\InvitationService;
 use App\Services\OrganisationService;
+use Illuminate\Support\Facades\Notification;
 
 function teamWith(OrganisationRole ...$roles): array
 {
@@ -246,3 +248,26 @@ test('someone who is in no team is offered a new team instead of an empty dashbo
         ->assertSee("You're not in a team")
         ->assertSee(route('teams.create'));
 });
+
+test('an expired invitation stays on the members page, marked, and can be sent again', function () {
+    Notification::fake();
+    [$team, $admin] = teamWith(OrganisationRole::Admin);
+    $invitation = app(InvitationService::class)->invite($team, $admin, 'late@example.com', OrganisationRole::Developer);
+    $invitation->update(['expires_at' => now()->subDay()]);
+
+    $this->actingAs($admin)->get(route('members.index'))->assertOk()->assertSee('late@example.com')->assertSee('Expired');
+    $this->post(route('member-invitations.resend', $invitation))->assertSessionHas('status');
+    $this->get(route('members.index'))->assertDontSee('Expired');
+
+    expect($invitation->fresh()->expires_at->isFuture())->toBeTrue();
+});
+
+test('settings list only the pages a person can open', function (OrganisationRole $role) {
+    [$team, $member] = teamWith($role);
+    Project::factory()->for($team)->create();
+
+    preg_match_all('/href="([^"#]*\/settings\/[^"#]*)"/', $this->actingAs($member)->get(route('settings.account'))->assertOk()->getContent(), $links);
+    foreach (array_unique($links[1]) as $url) {
+        expect($this->get($url)->getStatusCode())->toBeLessThan(400, $url);
+    }
+})->with(OrganisationRole::cases());

@@ -45,9 +45,9 @@ html[data-keyboard] .pilot-workspace-main .sticky {
     position: static;
 }
 
-/* On a short phone screen (an SE, or landscape) pinned plan and decision actions plus the composer would leave
-   only a sliver of conversation. There they scroll with the card instead, still above the composer and never under it. */
-@media (max-width: 40em) and (max-height: 700px) {
+/* On a phone, pinned actions would sit on top of the plan or question they are about. There they come at the end of the
+   card instead, after what they decide on, and scroll with it. */
+@media (max-width: 40em) {
     .pilot-workspace-main .sticky.bottom-0 {
         position: static;
     }
@@ -145,6 +145,17 @@ html[data-keyboard] .pilot-workspace-main .sticky {
    instead of pushing Send onto a second row, as the shared composer's wrapping would. */
 @layer components {
     form[data-chat-composer] :is([data-lifna-composer-bar], [data-lifna-composer-tools]) { flex-wrap: nowrap; }
+}
+
+/* On a phone the message box is one row until someone uses it, so the conversation keeps the screen. chat-composer.js
+   sets data-idle; tapping the box brings back the tools, the model menu and Fix and push. */
+@layer components {
+    @media (max-width: 639.98px) {
+        form[data-chat-composer][data-idle] { display: flex; align-items: center; }
+        form[data-chat-composer][data-idle] textarea { flex: 1 1 0%; min-width: 0; min-height: 2.75rem; height: 2.75rem; padding-block: 0.625rem; }
+        form[data-chat-composer][data-idle] [data-lifna-composer-bar] { flex: none; padding: 0 0.375rem 0 0; }
+        form[data-chat-composer][data-idle] :is([data-lifna-composer-tools], [data-fix-and-push]) { display: none; }
+    }
 }
 
 /* Lifecycle labels in the narrow details panel stay whole words ("Implement", not "Impleme nt"); the segments give

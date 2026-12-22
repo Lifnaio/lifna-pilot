@@ -3,6 +3,22 @@
 const TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const EMPTY = 'Write a message or attach a screenshot first.';
 
+// On a phone an empty message box rests as one row (app.css). It opens when someone moves into it and rests again when they
+// tap elsewhere, never while it holds text, files or an error. It rests on the click, not the press: resting earlier would
+// move the button being tapped.
+function initIdle(form, body) {
+    const holds = () => body.value.trim() !== '' || Boolean(form.querySelector('[data-lifna-composer-attachments] li, [role="alert"]'))
+        || [...form.querySelectorAll('input[type="file"]')].some((input) => input.files.length > 0);
+    const rest = () => form.toggleAttribute('data-idle', !holds() && !form.contains(document.activeElement));
+
+    form.addEventListener('focusin', () => form.removeAttribute('data-idle'));
+    form.addEventListener('input', () => form.removeAttribute('data-idle'));
+    form.addEventListener('change', () => form.removeAttribute('data-idle'));
+    form.addEventListener('focusout', (event) => { if (event.relatedTarget && !form.contains(event.relatedTarget)) rest(); });
+    document.addEventListener('click', (event) => { if (form.isConnected && !form.contains(event.target)) rest(); });
+    rest();
+}
+
 export function initChatComposer(root = document) {
     // Delegated because the chat, and its suggestions, are swapped out each time the poller refreshes it.
     if (root === document) {
@@ -46,6 +62,7 @@ export function initChatComposer(root = document) {
         let files = [];
         // Text files, such as a log, go in their own input; they show as named chips beside the screenshots.
         const docInput = form.querySelector('[data-chat-files]');
+        initIdle(form, body);
         const docTypes = (form.dataset.fileExtensions || '').split(',').filter(Boolean);
         const maxDocs = Number(form.dataset.maxFiles);
         const maxDocBytes = Number(form.dataset.maxFileBytes);

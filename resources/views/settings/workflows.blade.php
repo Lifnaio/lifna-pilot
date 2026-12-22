@@ -59,7 +59,7 @@
                                             <iconify-icon icon="lucide:star" class="text-base text-fg-muted" aria-hidden="true"></iconify-icon> Make default
                                         </button>
                                     </form>
-                                    <form method="POST" action="{{ route('settings.workflows.destroy', $workflow) }}">
+                                    <form method="POST" action="{{ route('settings.workflows.destroy', $workflow) }}" data-confirm="Remove {{ $workflow->name }}? Finished tasks keep their record of it.">
                                         @csrf
                                         @method('DELETE')
                                         <button type="submit" role="menuitem" data-lifna-item tabindex="-1" class="flex min-h-9 w-full items-center gap-2.5 rounded-control px-2.5 py-1.5 text-left text-sm text-danger-fg outline-none transition-colors hover:bg-danger-soft focus:bg-danger-soft [@media(pointer:coarse)]:min-h-11">

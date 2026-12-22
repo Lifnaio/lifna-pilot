@@ -10,8 +10,8 @@
 
     <div class="mb-6 grid gap-4 sm:grid-cols-3">
         @foreach ([
-            ['AI spend this month', $money($team['spend_month'])],
-            ['AI spend, last 30 days', $money($team['spend_30d'])],
+            ['Estimated AI spend this month', $money($team['spend_month'])],
+            ['Estimated AI spend, last 30 days', $money($team['spend_30d'])],
             ['Monthly AI budget', $organisation->monthly_ai_budget !== null ? $money((float) $organisation->monthly_ai_budget).($organisation->pause_at_budget ? ', pauses when reached' : '') : 'No budget'],
         ] as [$label, $value])
             <x-lifna::card padding="p-0">

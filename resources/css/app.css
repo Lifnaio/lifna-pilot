@@ -6,20 +6,6 @@
 
 /* The hidden attribute always wins over a display utility (Tailwind 4 does this in its base layer; 3 does not), so
    a script can hide a flex row by setting hidden. Without it the plan's buttons stayed beside the Request changes form. */
-/* Stand-in for lifna-ui v0.3.1's terminal tokens, used by the log viewer (components/ui/log-viewer). The same in
-   light and dark: logs are one dark terminal everywhere. Remove once Pilot is on that release. */
-:root {
-    --lifna-terminal: 12 12 15;
-    --lifna-terminal-header: 22 22 26;
-    --lifna-terminal-line: 38 38 44;
-    --lifna-terminal-fg: 228 228 232;
-    --lifna-terminal-muted: 155 155 166;
-    --lifna-terminal-error: 252 165 165;
-    --lifna-terminal-error-bg: 59 18 25;
-    --lifna-terminal-warning: 252 211 77;
-    --lifna-terminal-success: 134 239 172;
-}
-
 [hidden]:not([hidden='until-found']) {
     display: none !important;
 }
@@ -224,3 +210,9 @@ form[data-chat-composer]:has([data-fix-and-push]) [data-lifna-composer-bar] { fl
 
 /* Workflow builder below 80em: the chosen step's settings open under it, inside its lane. */
 [data-step-panels][data-inline] { margin-top: 0.5rem; }
+
+/* The log viewer's four buttons are wider than a 320px phone, and its frame clips what doesn't fit, so Download was cut
+   off. A candidate for lifna-ui's log viewer itself. */
+[data-lifna-log] > figcaption > span:last-child {
+    flex-wrap: wrap;
+}

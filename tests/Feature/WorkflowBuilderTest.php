@@ -125,6 +125,20 @@ test('a draft changes nothing until it is published, and can be discarded', func
         ->and($service->currentVersionFor($repository)->settings()->checkFixLimit)->toBe(5);
 });
 
+test('saving or publishing with nothing changed makes no version, draft or audit entry', function (string $action) {
+    [$user, $organisation] = builderTeam();
+    $workflow = app(WorkflowService::class)->defaultFor($organisation);
+    $this->actingAs($user)->put(route('settings.workflows.update', $workflow), builderForm(['check_fix_limit' => '5', 'action' => 'publish']));
+    $audited = AuditEvent::count();
+
+    $this->put(route('settings.workflows.update', $workflow), builderForm(['check_fix_limit' => '5', 'action' => $action]))
+        ->assertSessionHas('status', 'Nothing has changed, so version 2 stays in use.');
+
+    expect($workflow->versions()->count())->toBe(2)
+        ->and($workflow->fresh()->draft())->toBeNull()
+        ->and(AuditEvent::count())->toBe($audited);
+})->with(['draft', 'publish']);
+
 test('a workflow that contradicts itself is kept as a draft and not published', function () {
     [$user, $organisation] = builderTeam();
     $workflow = app(WorkflowService::class)->defaultFor($organisation);

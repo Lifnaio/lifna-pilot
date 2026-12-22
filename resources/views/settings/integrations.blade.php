@@ -16,7 +16,7 @@
                             </div>
                             <span class="inline-flex items-center gap-1.5 text-xs text-fg-muted"><span aria-hidden="true" class="inline-flex"><x-lifna::status-dot :tone="$tone" size="sm" /></span>{{ $state }}</span>
                             @if ($row['can'])
-                                <x-lifna::button :href="$url" size="sm" variant="secondary">{{ $tone === 'success' ? 'Manage' : 'Set up' }}<span class="sr-only"> {{ $name }}</span></x-lifna::button>
+                                <x-lifna::button :href="$url" size="sm" variant="secondary"><span>{{ $tone === 'success' ? 'Manage' : 'Set up' }}<span class="sr-only"> {{ $name }}</span></span></x-lifna::button>
                             @endif
                         </li>
                     @endforeach

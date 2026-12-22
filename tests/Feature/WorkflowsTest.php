@@ -43,7 +43,7 @@ test('every team starts with a default workflow: three automatic check fixes and
         ->assertOk()
         ->assertSee('Standard')
         ->assertSee('Team default')
-        ->assertSee('Used by acme/shop.')
+        ->assertSee('Used by acme/shop')
         ->assertSee('Owners and admins can change workflows.')
         ->assertDontSee('Add workflow');
 
@@ -132,7 +132,7 @@ test('a repository can follow another of its team\'s workflows, and new tasks ke
     changeWorkflow($repository->fresh(), $user, ['uat' => ['enabled' => false]]);
     expect($service->settingsFor($task->fresh())->uat)->toBeTrue();
 
-    $this->get(route('settings.workflows'))->assertSee('Used by acme/shop.');
+    $this->get(route('settings.workflows'))->assertSee('Used by acme/shop');
 
     // Back to the team default.
     $this->put(route('projects.repositories.settings.update', [$project, $repository]), ['open_as_draft' => '1', 'workflow_id' => ''])->assertRedirect();

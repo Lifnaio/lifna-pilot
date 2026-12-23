@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Services\Tasks\PlanSections;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['task_id', 'task_message_id', 'version', 'body', 'test_steps', 'test_steps_posted_at', 'status', 'decided_by', 'decided_at', 'decision_note', 'target', 'designs'])]
+#[Fillable(['task_id', 'task_message_id', 'version', 'body', 'test_steps', 'test_steps_posted_at', 'status', 'decided_by', 'decided_at', 'decision_note', 'target', 'build', 'designs'])]
 class TaskPlan extends Model
 {
     public const STATUS_PROPOSED = 'proposed';
@@ -28,7 +29,7 @@ class TaskPlan extends Model
 
     protected function casts(): array
     {
-        return ['decided_at' => 'datetime', 'test_steps_posted_at' => 'datetime', 'version' => 'integer', 'target' => 'array', 'designs' => 'array'];
+        return ['decided_at' => 'datetime', 'test_steps_posted_at' => 'datetime', 'version' => 'integer', 'target' => 'array', 'build' => 'array', 'designs' => 'array'];
     }
 
     /**
@@ -44,6 +45,40 @@ class TaskPlan extends Model
     public function wasApprovedAutomatically(): bool
     {
         return $this->status === self::STATUS_APPROVED && $this->decided_by === null && $this->decision_note === self::AUTOMATIC_CHECKS_NOTE;
+    }
+
+    /**
+     * What the build has done of this plan in one repository. `parts` counts the finished parts of a plan built in
+     * parts, and `rest` is set once a person has asked for the unbuilt files.
+     *
+     * @return array{repository: int, parts: int, written: list<string>, unbuilt: list<string>, rest: bool}
+     */
+    public function buildIn(int $repositoryId): array
+    {
+        return collect($this->build['repositories'] ?? [])->firstWhere('repository', $repositoryId)
+            ?? ['repository' => $repositoryId, 'parts' => 0, 'written' => [], 'unbuilt' => [], 'rest' => false];
+    }
+
+    /** @param  array{repository: int, parts: int, written: list<string>, unbuilt: list<string>, rest: bool}  $build */
+    public function recordBuild(array $build): void
+    {
+        $others = collect($this->build['repositories'] ?? [])->reject(fn (array $each) => $each['repository'] === $build['repository']);
+
+        $this->update(['build' => [...$this->build ?? [], 'repositories' => [...$others->values()->all(), $build]]]);
+    }
+
+    /**
+     * How many of the files the plan needs are written, out of how many. Files the build found needed no change count
+     * in neither, and nor do tests it added on its own.
+     *
+     * @return array{0: int, 1: int}
+     */
+    public function builtFiles(int $unbuilt): array
+    {
+        $written = collect($this->build['repositories'] ?? [])->pluck('written')->flatten()->all();
+        $built = count(array_filter(PlanSections::toWrite($this->body), fn (string $file) => PlanSections::covered($file, $written)));
+
+        return [$built, $built + $unbuilt];
     }
 
     /** The pull request somebody else opened that this plan adds to, as people write it, such as #12. */

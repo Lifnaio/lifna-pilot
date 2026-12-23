@@ -269,7 +269,7 @@ class Task extends Model
         $followUp = $this->hasOpenPullRequest() ? match (true) {
             $this->status === self::STATUS_PLAN_READY => 'Follow-up plan ready',
             $this->status === self::STATUS_IMPLEMENTING => 'Updating the pull request',
-            $this->status === self::STATUS_PR_OPEN && $this->hasFailingChecks() => 'Checks failing',
+            $this->status === self::STATUS_PR_OPEN && $this->hasFailingChecks() && $this->partBuiltPlan() === null => 'Checks failing',
             default => null,
         } : null;
 
@@ -283,6 +283,7 @@ class Task extends Model
             self::STATUS_APPROVED => 'Needs a retry',
             self::STATUS_IMPLEMENTING => 'Writing the change',
             self::STATUS_PR_OPEN => match (app(MergeReadiness::class)->of($this)) {
+                MergeReadiness::UNBUILT => 'Part of the plan to build',
                 MergeReadiness::READY => 'Approved, ready to merge',
                 MergeReadiness::CONFLICTS => 'Merge conflicts',
                 MergeReadiness::CHANGES => 'Changes requested',
@@ -584,6 +585,29 @@ class Task extends Model
     public function latestPlan(): ?TaskPlan
     {
         return $this->plans()->reorder('version', 'desc')->first();
+    }
+
+    /**
+     * The plan last built on the open pull request, when files it needs are still missing and nobody has chosen to
+     * review it without them. A plan built since then replaces it, so what the older one left out no longer counts.
+     */
+    public function partBuiltPlan(): ?TaskPlan
+    {
+        if (! $this->hasOpenPullRequest()) {
+            return null;
+        }
+
+        $plan = $this->plans()->whereNotNull('build')->reorder('version', 'desc')->first();
+
+        return $plan === null || isset($plan->build['accepted_by']) || $this->unbuiltFiles($plan) === [] ? null : $plan;
+    }
+
+    /** @return array<string, list<string>> the files of this plan still to build, by repository name, where its pull request is open */
+    public function unbuiltFiles(TaskPlan $plan): array
+    {
+        return $this->openLegs()->filter(fn (Task $leg) => $leg->repository !== null)
+            ->mapWithKeys(fn (Task $leg) => [$leg->repository->full_name => $plan->buildIn($leg->project_repository_id)['unbuilt']])
+            ->filter()->all();
     }
 
     /** @return HasOne<TaskMessage, $this> */

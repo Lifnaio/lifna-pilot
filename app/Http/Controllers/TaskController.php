@@ -21,6 +21,7 @@ use App\Services\Tasks\DesignChanges;
 use App\Services\Tasks\JiraCommentAlerts;
 use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PlanReviewers;
+use App\Services\Tasks\PlanSections;
 use App\Services\Tasks\PlanService;
 use App\Services\Tasks\PullRequestReview;
 use App\Services\Tasks\PullRequestSync;
@@ -267,6 +268,7 @@ class TaskController extends Controller
             'canPostNotes' => $this->jira->canPostTestSteps($task),
             'canAssignTester' => $this->jira->canAssignTester($task),
             ...$this->reviewData($task, $request->user()),
+            ...$this->buildData($task, $request->user()),
             'conflictMessageId' => $this->conflicts->openNotice($task, $messages),
             'jiraComments' => $task->jiraComments()->with('poster:id,name')->get()->keyBy('task_message_id'),
             'steps' => $this->progress->steps($task, $request->user()),
@@ -333,6 +335,26 @@ class TaskController extends Controller
             'reviewNotes' => $this->jira->testStepsPlan($task),
             'reviewCanPost' => $this->jira->canPostTestSteps($task),
             'reviewPostsByDefault' => $this->jira->postsTestSteps($task),
+        ];
+    }
+
+    /**
+     * The parts a long plan will be built in, while it waits for approval, and what an earlier build left out.
+     *
+     * @return array{planParts: array<string, list<array{title: string, files: list<string>}>>, partBuilt: ?TaskPlan, stillToBuild: array<string, list<string>>, canBuildRest: bool}
+     */
+    private function buildData(Task $task, User $user): array
+    {
+        $latest = $task->latestPlan();
+        $waiting = $latest?->status === TaskPlan::STATUS_PROPOSED && ($task->hasOpenPullRequest() || app(WorkflowService::class)->settingsFor($task)->build);
+        $partBuilt = $task->status === Task::STATUS_PR_OPEN && ! $task->isArchived() && $user->can('approvePlan', $task->project) ? $task->partBuiltPlan() : null;
+
+        return [
+            'planParts' => $waiting ? PlanSections::partsIn($latest->body, $task->legs()->map(fn (Task $leg) => (string) $leg->repository?->full_name)->all()) : [],
+            'partBuilt' => $partBuilt,
+            'stillToBuild' => $partBuilt ? $task->unbuiltFiles($partBuilt) : [],
+            // A plan that a newer one replaced isn't approved any more, so its rest needs a plan of its own.
+            'canBuildRest' => $partBuilt !== null && $partBuilt->is($latest) && $latest->status === TaskPlan::STATUS_APPROVED,
         ];
     }
 

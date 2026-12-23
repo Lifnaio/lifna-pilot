@@ -72,6 +72,12 @@ function deletionFiles(array $files): Response
         'commit_message' => 'Move it', 'pull_request_title' => 'Move it', 'pull_request_body' => 'Moves it.', 'note' => '']));
 }
 
+/** The builder saying why it left alone the other file DELETION_PLAN names. */
+function deletionLeaves(): Response
+{
+    return deletionText(json_encode(['paths' => [], 'leave' => [['path' => 'web/README.md', 'reason' => 'It stays.']]]));
+}
+
 function deletionClaude(Response ...$responses): ArrayObject
 {
     $sent = new ArrayObject;
@@ -141,14 +147,14 @@ test('only the path each bullet under "Files to delete" starts with is a deletio
 
 test('an approved deletion is one commit that deletes exactly the listed files, and the pull request names them', function () {
     [$user, $project, $task] = deletionTask();
-    $sent = deletionClaude(deletionChoice(['web/modules/custom/thumb/thumb.info.yml', 'web/modules/custom/thumb/src/Thumb.php']));
+    $sent = deletionClaude(deletionChoice(['web/modules/custom/thumb/thumb.info.yml', 'web/modules/custom/thumb/src/Thumb.php']), deletionLeaves());
 
     $message = approveDeletion($user, $project, $task);
 
     expect($message->error)->toBeNull()
         ->and($message->body)->toContain('`web/modules/custom/thumb/src/Thumb.php` (deleted)')
         ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
-        ->and($sent)->toHaveCount(1)
+        ->and($sent)->toHaveCount(2)
         ->and(deletionSent($sent, 0)['system'][0]['text'])->toContain('only those the approved plan lists for this repository under "Files to delete": web/modules/custom/thumb/thumb.info.yml');
 
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && $r['base_tree'] === 'tree000' && $r['tree'] === [
@@ -162,7 +168,7 @@ test('an approved deletion is one commit that deletes exactly the listed files, 
 test('a follow-up deletes files on the open pull request\'s branch and says so there', function () {
     [$user, $project, $task] = deletionTask();
     $task->update(['branch' => 'pilot/task-1', 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
-    deletionClaude(deletionChoice(['web/modules/custom/thumb/thumb.info.yml', 'web/modules/custom/thumb/src/Thumb.php']));
+    deletionClaude(deletionChoice(['web/modules/custom/thumb/thumb.info.yml', 'web/modules/custom/thumb/src/Thumb.php']), deletionLeaves());
 
     expect(approveDeletion($user, $project, $task)->error)->toBeNull();
 
@@ -173,7 +179,7 @@ test('a follow-up deletes files on the open pull request\'s branch and says so t
 test('GitLab deletes files in the same commit too', function (bool $followUp) {
     [$user, $project, $task] = deletionTask(gitlab: true);
     $followUp && $task->update(['branch' => 'pilot/task-1', 'pull_request_number' => 5, 'pull_request_url' => 'https://git.drupalcode.org/project/shop/-/merge_requests/5']);
-    deletionClaude(deletionChoice(['web/modules/custom/thumb/thumb.info.yml', 'web/modules/custom/thumb/src/Thumb.php']));
+    deletionClaude(deletionChoice(['web/modules/custom/thumb/thumb.info.yml', 'web/modules/custom/thumb/src/Thumb.php']), deletionLeaves());
 
     expect(approveDeletion($user, $project, $task)->error)->toBeNull();
 
@@ -212,7 +218,7 @@ test('nothing is pushed when the agent wants a file deleted that the approved pl
 
 test('a file the agent finds still in use is kept, and the team and the pull request are told', function () {
     [$user, $project, $task] = deletionTask();
-    deletionClaude(deletionChoice(['web/modules/custom/thumb/src/Thumb.php'], [], 'The info file is still named in core.extension.yml.'));
+    deletionClaude(deletionChoice(['web/modules/custom/thumb/src/Thumb.php'], [], 'The info file is still named in core.extension.yml.'), deletionLeaves());
 
     expect(approveDeletion($user, $project, $task)->body)->toContain('Not deleted, though the plan lists it')->toContain('still named in core.extension.yml');
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && array_column($r['tree'], 'path') === ['web/modules/custom/thumb/src/Thumb.php']);
@@ -318,4 +324,33 @@ test('confirming a push to a pull request somebody else opened says how many fil
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
         ->assertSee('Approve and push to #2775')->assertSee('2, listed in the plan');
+});
+
+test('a build that only deletes still says which files the plan needed written', function () {
+    [$user, $project, $task] = deletionTask("Update `web/modules/custom/media/media.module`.\n\n## Files to delete\n- `web/modules/custom/thumb/src/Thumb.php`");
+    $sent = deletionClaude(deletionChoice(['web/modules/custom/thumb/src/Thumb.php']), deletionText(json_encode(['paths' => [], 'leave' => []])));
+
+    $message = approveDeletion($user, $project, $task);
+
+    // The deleted file is neither asked about nor counted as unbuilt.
+    expect($message->body)->toContain('Not built yet, though the plan needs it')->toContain('Thumb.php` (deleted)')
+        ->and(collect(deletionSent($sent, 1)['messages'][0]['content'])->last()['text'])->toContain('have not changed them: web/modules/custom/media/media.module.')
+        ->and($task->fresh()->unbuiltFiles($task->latestPlan()))->toBe(['acme/shop' => ['web/modules/custom/media/media.module']])
+        ->and($task->latestPlan()->builtFiles(1))->toBe([0, 1]);
+});
+
+test('a plan built in parts deletes its files with the last part, and deletions never add a part', function () {
+    $files = fn (string $folder) => array_map(fn ($i) => "docs/{$folder}/{$i}.md", range(1, 12));
+    $list = fn (array $paths) => collect($paths)->map(fn ($path) => "- `{$path}`")->implode("\n");
+    $old = 'web/modules/custom/thumb/src/Thumb.php';
+    [$user, $project, $task] = deletionTask("## One\n{$list($files('one'))}\n\n## Two\n{$list($files('two'))}\n\n## Files to delete\n- `{$old}`");
+    $write = fn (array $paths) => deletionFiles(array_fill_keys($paths, '#'));
+    // Naming the deletion early is put off, not refused.
+    $sent = deletionClaude(deletionChoice([$old], $files('one')), $write($files('one')), deletionChoice([$old], $files('two')), $write($files('two')));
+
+    expect(approveDeletion($user, $project, $task)->error)->toBeNull()
+        ->and(Http::recorded(fn ($r) => str_ends_with($r->url(), '/git/trees'))->map(fn ($pair) => array_column($pair[0]['tree'], 'path'))->values()->all())->toBe([$files('one'), [...$files('two'), $old]])
+        ->and(deletionSent($sent, 0)['messages'][0]['content'])->toContain('name nothing in delete')
+        ->and($task->fresh()->partBuiltPlan())->toBeNull()
+        ->and(PlanSections::parts("## One\n{$list($files('one'))}\n\n## Files to delete\n{$list($files('gone'))}"))->toBe([]);
 });

@@ -243,6 +243,10 @@ class TaskService
             throw new InvalidArgumentException('Plan v'.$task->latestPlan()->version.' is waiting for approval. Approve it or ask for changes first.');
         }
 
+        if ($fixAndPush && $task->partBuiltPlan() !== null) {
+            throw new InvalidArgumentException('Part of the plan is still to build. Build the rest or review it as it is first, or send this as a message for a plan that covers both.');
+        }
+
         if ($fixAndPush && ! $this->canFixAndPush($task, $actor)) {
             throw new InvalidArgumentException('Fix and push is for plan approvers on a task with an open pull request.');
         }
@@ -357,9 +361,10 @@ class TaskService
         $this->audit->record($task->project->organisation, $actor, 'task.model_changed', $task, ['from' => $from, 'to' => $model]);
     }
 
+    /** Not while part of a plan is still to build: the fix's plan would replace that one, and what it leaves out would be forgotten. */
     public function canFixAndPush(Task $task, User $actor): bool
     {
-        return $this->mayFixAndPush($task, $actor) && ! $this->hasPlanToDecide($task);
+        return $this->mayFixAndPush($task, $actor) && ! $this->hasPlanToDecide($task) && $task->partBuiltPlan() === null;
     }
 
     /** Whether this person's click can stand as an approval on this task, checked again when the plan it asked for arrives. */

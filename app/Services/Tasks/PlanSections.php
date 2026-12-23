@@ -17,6 +17,15 @@ class PlanSections
     /** The section about the task's Figma designs, as DesignContext asks for it. */
     public const DESIGN = 'design';
 
+    /** The most files one build writes. A plan that names more is built in parts. */
+    public const BUILD_FILES = 20;
+
+    // Below the limit, because tests and files the plan only implies come on top of those it names.
+    private const PART_FILES = 16;
+
+    // A name without a folder counts as a file only with one of these endings, so `response.data` doesn't.
+    private const SOURCE_FILES = 'php|module|install|inc|theme|twig|html?|js|mjs|cjs|jsx|ts|tsx|vue|svelte|css|scss|sass|less|ya?ml|json|lock|toml|xml|neon|md|txt|mod|py|rb|go|java|kt|swift|rs|cs|sh|sql|graphql|svg';
+
     /**
      * @return array{summary: string, sections: list<array{title: string, body: string}>}
      */
@@ -87,7 +96,7 @@ class PlanSections
         }
 
         $deletions = self::deletions($markdown);
-        $paths = array_values(array_unique([...self::paths($markdown), ...$deletions]));
+        $paths = array_values(array_unique([...self::files($markdown), ...$deletions]));
         $migrations = count(array_filter($paths, fn (string $path) => str_contains($path, 'migrations/')));
         $packages = array_values(array_filter($paths, fn (string $path) => in_array(basename($path), ['composer.json', 'package.json', 'composer.lock', 'package-lock.json', 'Gemfile', 'go.mod', 'requirements.txt', 'pyproject.toml'], true)));
 
@@ -107,7 +116,7 @@ class PlanSections
                 preg_match_all('/^\s*\d+[.)]\s+/m', $section['body'], $numbered);
                 preg_match_all('/^\s*[-*+]\s+/m', $section['body'], $bullets);
                 $deletes = self::isDeletions($section['title']);
-                $files = $deletes ? count(self::deletions("# {$section['title']}\n{$section['body']}")) : count(self::paths($section['body']));
+                $files = count($deletes ? self::deletions("# {$section['title']}\n{$section['body']}") : self::files($section['body']));
                 $meta = match (true) {
                     $repository && self::leavesAlone($markdown, trim($section['title'], '` ')) => 'No changes',
                     ($repository || preg_match('/\bfiles?\b/i', $section['title'])) && $files > 0 => $files === 1 ? '1 file' : "{$files} files",
@@ -238,7 +247,7 @@ class PlanSections
     }
 
     /** Everything under a repository's own heading, smaller headings included, or null unless there is exactly one. */
-    private static function under(string $markdown, string $repository): ?string
+    public static function under(string $markdown, string $repository): ?string
     {
         $found = [];
         $level = null;
@@ -268,6 +277,124 @@ class PlanSections
         }
 
         return count($found) === 1 ? trim($found[0]) : null;
+    }
+
+    /**
+     * The files a plan names, each once. Plans often give a file's name or the end of its path under a heading for its
+     * folder, such as `Helper.php`, so unlike paths() this counts those too when they end like a source file. Checking a
+     * build against anything less let whole parts of a plan go missing without a word.
+     *
+     * @return list<string>
+     */
+    public static function files(string $text): array
+    {
+        preg_match_all('~`([^`\s]+)`~', $text, $quoted);
+
+        $names = array_filter(
+            array_map(fn (string $name) => preg_replace('~^(?:\./|/)+~', '', rtrim($name, '.,:;')), $quoted[1]),
+            fn (string $name) => preg_match('~^[\w@+-][\w.@+-]*\.(?:'.self::SOURCE_FILES.')$~i', $name) === 1,
+        );
+        $all = array_values(array_unique([...array_filter(self::paths($text), fn (string $path) => ! str_starts_with($path, '/')), ...$names]));
+
+        return array_values(array_filter($all, fn (string $file) => ! self::covered($file, array_diff($all, [$file]))));
+    }
+
+    /**
+     * The files a plan names other than those it deletes, which is what a build has to have written.
+     *
+     * @return list<string>
+     */
+    public static function toWrite(string $text): array
+    {
+        $deletions = self::deletions($text);
+
+        return array_values(array_filter(self::files($text), fn (string $file) => ! self::covered($file, $deletions)));
+    }
+
+    /**
+     * The parts a plan too long for one build is built in, following its own sections in order, or none when it fits in
+     * one. Worked out from the approved text alone, so what the approver saw is what is built.
+     *
+     * @return list<array{title: string, files: list<string>}>
+     */
+    public static function parts(string $text): array
+    {
+        $left = self::toWrite($text);
+
+        if (count($left) <= self::BUILD_FILES) {
+            return [];
+        }
+
+        $groups = [];
+        foreach (self::split($text)['sections'] as $section) {
+            // Its bullets may say where a moved file goes, but the heading would make a misleading name for a part.
+            if (self::isDeletions($section['title'])) {
+                continue;
+            }
+
+            $named = self::files($section['body']);
+            $files = array_values(array_filter($left, fn (string $file) => array_filter($named, fn (string $name) => self::covered($name, [$file])) !== []));
+            $left = array_values(array_diff($left, $files));
+
+            if ($files !== []) {
+                $groups[] = ['title' => trim(preg_replace('/^\d+[.)]\s*/', '', str_replace(['`', '*'], '', $section['title']))), 'files' => $files];
+            }
+        }
+        if ($left !== []) {
+            $groups[] = ['title' => $groups === [] ? 'Files' : 'Other files', 'files' => $left];
+        }
+
+        $parts = [];
+        foreach ($groups as $group) {
+            $chunks = array_chunk($group['files'], (int) ceil(count($group['files']) / ceil(count($group['files']) / self::PART_FILES)));
+
+            foreach ($chunks as $i => $files) {
+                $title = $group['title'].(count($chunks) > 1 ? ' ('.($i + 1).' of '.count($chunks).')' : '');
+                $last = array_key_last($parts);
+
+                if ($last !== null && count($parts[$last]['files']) + count($files) <= self::PART_FILES) {
+                    $parts[$last]['titles'][] = $title;
+                    $parts[$last]['files'] = [...$parts[$last]['files'], ...$files];
+                } else {
+                    $parts[] = ['titles' => [$title], 'files' => $files];
+                }
+            }
+        }
+
+        return array_map(fn (array $part) => [
+            // "Back end and saved searches page", but never "aPI".
+            'title' => Str::limit(collect($part['titles'])->map(fn (string $title, int $i) => $i > 0 && preg_match('/^\p{Lu}\p{Ll}/u', $title) ? Str::lcfirst($title) : $title)->join(', ', ' and '), 120),
+            'files' => $part['files'],
+        ], $parts);
+    }
+
+    /**
+     * The parts in each repository that needs more than one, by repository name.
+     *
+     * @param  list<string>  $repositories  the full names of the task's repositories
+     * @return array<string, list<array{title: string, files: list<string>}>>
+     */
+    public static function partsIn(string $markdown, array $repositories): array
+    {
+        return array_filter(array_combine($repositories, array_map(
+            fn (string $name) => self::parts(count($repositories) > 1 ? (string) self::under($markdown, $name) : $markdown), $repositories,
+        )));
+    }
+
+    /**
+     * Whether one of these paths is the file a plan named, by its whole path or the end of it.
+     *
+     * @param  array<array-key, string>  $paths
+     */
+    public static function covered(string $file, array $paths): bool
+    {
+        foreach ($paths as $path) {
+            if ($path === $file || str_ends_with($path, "/{$file}")) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

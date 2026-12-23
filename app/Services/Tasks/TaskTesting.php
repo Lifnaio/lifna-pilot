@@ -58,12 +58,12 @@ class TaskTesting
     }
 
     /**
-     * Testing waits until no other commit is on its way: checks have finished and passed, and nobody has to resolve
+     * Testing waits until no other commit is on its way: checks have finished and passed, and the whole plan is built, and nobody has to resolve
      * conflicts or answer requested changes first. A pass on a commit about to be replaced wouldn't count anyway.
      */
     private function commitsSettled(Task $task): bool
     {
-        return ! in_array(app(MergeReadiness::class)->of($task), [MergeReadiness::CONFLICTS, MergeReadiness::CHANGES], true)
+        return ! in_array(app(MergeReadiness::class)->of($task), [MergeReadiness::UNBUILT, MergeReadiness::CONFLICTS, MergeReadiness::CHANGES], true)
             && $task->legs()->every(fn (Task $leg) => ! $leg->hasOpenPullRequest() || ! in_array($leg->checks_state, [Task::CHECKS_FAILING, Task::CHECKS_PENDING], true));
     }
 

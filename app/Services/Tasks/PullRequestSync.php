@@ -6,6 +6,7 @@ use App\Jobs\LearnFromMergedTask;
 use App\Models\JiraProjectLink;
 use App\Models\Task;
 use App\Models\TaskMessage;
+use App\Models\TaskRepository;
 use App\Services\AuditLogger;
 use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
@@ -100,6 +101,37 @@ class PullRequestSync
             // Only a convenience check; the page must still load if the provider is slow or down.
             Log::info('Pull request check failed', ['task_id' => $task->id, 'error' => $e->getMessage()]);
         }
+    }
+
+    /**
+     * Looks again now, however recently Pilot last did, for when someone has just put something right on GitHub.
+     * Returns whether every open pull request's checks can be read.
+     */
+    public function recheck(Task $task): bool
+    {
+        foreach ($task->legs() as $leg) {
+            Cache::forget($this->checkKey($leg));
+        }
+
+        $this->refresh($task);
+
+        return $task->fresh()->openLegs()->every(fn (Task $leg) => $leg->checks_state !== Task::CHECKS_UNREADABLE);
+    }
+
+    /** An account accepted new permissions for the GitHub App, so checks it refused before may be readable now. */
+    public function permissionsAccepted(int $installationId): void
+    {
+        if ($installationId === 0) {
+            return;
+        }
+
+        $onInstallation = fn ($repository) => $repository->whereHas('installation', fn ($installation) => $installation->where('installation_id', $installationId));
+
+        Task::query()->whereNotIn('status', Task::FINISHED)->whereHas('project')
+            ->where(fn ($query) => $query
+                ->where(fn ($own) => $own->where('checks_state', Task::CHECKS_UNREADABLE)->whereHas('repository', $onInstallation))
+                ->orWhereIn('id', TaskRepository::query()->where('checks_state', Task::CHECKS_UNREADABLE)->whereHas('repository', $onInstallation)->select('task_id')))
+            ->get()->each(fn (Task $task) => $this->recheck($task));
     }
 
     /**

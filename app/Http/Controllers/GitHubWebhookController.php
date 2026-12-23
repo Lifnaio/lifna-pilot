@@ -43,6 +43,12 @@ class GitHubWebhookController extends Controller
             HandlePullRequestFeedback::dispatchAfterResponse($event, $request->all());
         }
 
+        // GitHub sends this to every App without subscribing. Checking each pull request takes longer than it waits for a reply.
+        if ($event === 'installation' && $request->input('action') === 'new_permissions_accepted') {
+            $installationId = (int) $request->input('installation.id');
+            dispatch(fn () => app(PullRequestSync::class)->permissionsAccepted($installationId))->afterResponse();
+        }
+
         return response()->noContent();
     }
 }

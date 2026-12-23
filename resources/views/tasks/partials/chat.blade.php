@@ -52,7 +52,7 @@
         @if ($message->isFromGitHub())
             {{-- Pull request activity from GitHub folds to a line; the newest one, and a conflict that needs someone, stay open. --}}
             @php($needsAction = $message->id === ($conflictMessageId ?? null))
-            <x-lifna::activity-summary :title="$activityTitle('GitHub', $message->body)" icon="lucide:github" :meta="$ago($message->created_at)" :open="$needsAction || $message->id === $latestId" data-github-activity>
+            <x-lifna::activity-summary :title="$activityTitle('GitHub', $message->body)" icon="lucide:github" :meta="$ago($message->created_at)" :open="$needsAction || $message->id === $latestId" data-github-activity :data-message="$message->id">
                 @foreach ($withLogs($message->body) as $part)
                     @if ($loop->odd)
                         @if (trim($part) !== '')
@@ -77,11 +77,11 @@
                 @endif
             </x-lifna::activity-summary>
         @elseif ($message->isFromJira())
-            <x-lifna::activity-summary :title="$activityTitle('Jira', $message->body)" icon="lucide:ticket" :meta="$ago($message->created_at)" :open="$message->id === $latestId" data-jira-activity>
+            <x-lifna::activity-summary :title="$activityTitle('Jira', $message->body)" icon="lucide:ticket" :meta="$ago($message->created_at)" :open="$message->id === $latestId" data-jira-activity :data-message="$message->id">
                 <div class="pilot-prose leading-6">{!! $markdown($message->body) !!}</div>
             </x-lifna::activity-summary>
         @elseif ($message->role === TaskMessage::ROLE_USER)
-            <x-task.message :author="$message->user?->name ?? 'A former member'" :user="$message->user" :time="$ago($message->created_at)">
+            <x-task.message :author="$message->user?->name ?? 'A former member'" :user="$message->user" :time="$ago($message->created_at)" :data-message="$message->id">
                 @if ($message->fix_and_push)
                     <x-slot:meta><span class="inline-flex items-center gap-1 font-medium text-fg" data-fix-and-push-message><iconify-icon icon="lucide:git-commit-horizontal" aria-hidden="true"></iconify-icon> Fix and push</span></x-slot:meta>
                 @endif
@@ -109,7 +109,7 @@
                 @endif
             </x-task.message>
         @else
-            <x-task.message author="Lifna Pilot" pilot :time="$ago($message->created_at)">
+            <x-task.message author="Lifna Pilot" pilot :time="$ago($message->created_at)" :data-message="$message->id" :data-message-pending="$message->isPending()">
                 @if ($message->isPending() && $task->status === \App\Models\Task::STATUS_IMPLEMENTING && ! str_starts_with((string) $message->external_id, ConflictResolver::PROGRESS_MARKER))
                     @include('tasks.partials.building')
                 @elseif ($message->isPending())

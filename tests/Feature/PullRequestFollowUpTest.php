@@ -161,9 +161,11 @@ beforeEach(function () {
         // Passing unless a test sets testing.check_runs (see failingChecks()).
         'api.github.com/repos/acme/shop/commits/head456/check-runs*' => fn () => config('testing.checks_forbidden')
             ? Http::response(['message' => 'Resource not accessible by integration'], 403)
-            : Http::response(['check_runs' => config('testing.check_runs', [
+            : (config('testing.checks_limited') ? Http::response(['message' => 'API rate limit exceeded'], 403, ['x-ratelimit-remaining' => '0']) : Http::response(['check_runs' => config('testing.check_runs', [
                 ['id' => 72, 'name' => 'lint', 'status' => 'completed', 'conclusion' => 'success', 'app' => ['slug' => 'github-actions'], 'output' => []],
-            ])]),
+            ])])),
+        'api.github.com/app' => fn () => Http::response(['slug' => 'pilot', 'owner' => ['login' => 'lifna', 'type' => 'Organization'], 'permissions' => config('testing.app_permissions', ['checks' => 'read'])]),
+        'api.github.com/app/installations/*' => fn () => Http::response(['html_url' => 'https://github.com/organizations/acme/settings/installations/42', 'permissions' => config('testing.installation_permissions', ['checks' => 'read'])]),
         'api.github.com/repos/acme/shop/check-runs/71/annotations*' => Http::response([
             ['path' => 'tests/DocsTest.php', 'start_line' => 12, 'annotation_level' => 'failure', 'message' => 'Failed asserting that CLAUDE.md mentions composer test.'],
         ]),
@@ -1006,6 +1008,36 @@ test('when the GitHub App can\'t read checks, the task says which permission is 
         ->assertSee('read-only Checks access');
 
     expect($task->fresh()->checks_state)->toBe(Task::CHECKS_UNREADABLE);
+});
+
+test('the task says who has to allow Checks, and links to the page on GitHub', function (array $permissions, string $says, string $url) {
+    [$user, $project, $task] = followUpTeam();
+    $task->repository->installation->update(['account_login' => 'acme', 'account_type' => 'Organization']);
+    config()->set('testing', [...config('testing', []), 'checks_forbidden' => true, ...$permissions]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('data-unreadable-checks', false)
+        ->assertSee($says)
+        ->assertSee('href="'.$url.'"', false)
+        ->assertSee('/pull/7/checks"', false);
+})->with([
+    'the App doesn\'t ask for it' => [['app_permissions' => ['contents' => 'write'], 'installation_permissions' => []],
+        "Pilot's GitHub App doesn't ask for access to checks.", 'https://github.com/organizations/lifna/settings/apps/pilot/permissions'],
+    'the account hasn\'t accepted it' => [['installation_permissions' => ['contents' => 'write']],
+        "acme hasn't given Pilot access to checks yet. An owner of acme needs to accept", 'https://github.com/organizations/acme/settings/installations/42'],
+    'both allow it' => [[], 'GitHub refused to let Pilot read the checks on acme.', 'https://github.com/organizations/acme/settings/installations/42'],
+]);
+
+test('a GitHub rate limit isn\'t mistaken for a missing permission', function () {
+    [$user, $project, $task] = followUpTeam();
+    $task->update(['checks_state' => Task::CHECKS_PENDING]);
+    config()->set('testing.checks_limited', true);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()
+        ->assertDontSee('data-unreadable-checks', false);
+
+    expect($task->fresh()->checks_state)->toBe(Task::CHECKS_PENDING);
 });
 
 test('the sidebar marks a task whose checks are failing', function () {

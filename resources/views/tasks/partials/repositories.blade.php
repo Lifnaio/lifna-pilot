@@ -124,6 +124,15 @@
                         <x-lifna::button size="sm" variant="ghost" icon="lucide:scroll-text" class="max-sm:h-10" :href="$row['url'].($gitlab ? '/pipelines' : '/checks')" target="_blank" rel="noopener noreferrer">View logs</x-lifna::button>
                     @endif
                 </div>
+            @elseif ($row['checks'] === \App\Models\Task::CHECKS_UNREADABLE && $repository->installation)
+                @php($access = app(\App\Services\GitHub\ChecksAccess::class)->explain($repository->installation))
+                <p class="px-3.5 pb-1.5 pl-10 text-xs text-fg-muted" data-unreadable-checks>{{ $access['text'] }}</p>
+                <div class="flex flex-wrap items-center gap-2 px-3.5 pb-3 pl-10">
+                    @if ($access['url'])
+                        <x-lifna::button size="sm" variant="secondary" icon="lucide:external-link" class="max-sm:h-10" :href="$access['url']" target="_blank" rel="noopener noreferrer">{{ $access['action'] }}</x-lifna::button>
+                    @endif
+                    <x-lifna::button size="sm" variant="ghost" icon="lucide:list-checks" class="max-sm:h-10" :href="$row['url'].'/checks'" target="_blank" rel="noopener noreferrer">See checks</x-lifna::button>
+                </div>
             @endif
         </div>
     @empty

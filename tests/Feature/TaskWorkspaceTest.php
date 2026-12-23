@@ -442,13 +442,13 @@ test('a reply that finishes is marked as a new message, and the button that lead
     $reply = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING, 'body' => '']);
 
     $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
-        ->assertSeeHtml('data-message="'.$reply->id.'-pending" data-message-pending')
-        ->assertSeeHtmlInOrder(['role="status"', 'data-new-message hidden', 'New message']);
+        ->assertSeeHtml('data-message="'.$reply->id.'" data-message-pending')
+        ->assertSeeHtmlInOrder(['role="status" data-new-message-status', 'data-new-message hidden', 'New message']);
 
     $reply->update(['status' => TaskMessage::STATUS_COMPLETE, 'body' => 'Done']);
 
     $this->get(route('projects.tasks.messages', [$project, $task]), ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()
-        ->assertSeeHtml('data-message="'.$reply->id.'-complete"')
+        ->assertSeeHtml('data-message="'.$reply->id.'"')
         ->assertDontSeeHtml('data-message-pending')
         ->assertDontSeeHtml('data-new-message');
 });

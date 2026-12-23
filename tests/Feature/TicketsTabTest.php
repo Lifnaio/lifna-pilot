@@ -318,3 +318,89 @@ test('the tickets tab narrows each Jira project by its own saved filters only', 
     Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
         && str_contains($r['jql'], 'project in ("SHOP", "HELP") AND (project != "SHOP" OR (labels = "AUC" AND status not in (10010)))'));
 });
+
+/** @return list<string> The values the source filter offers, or none when there is no filter. */
+function ticketSourceOptions(string $html): array
+{
+    if (! preg_match('/<select[^>]*name="source".*?<\/select>/s', $html, $select)) {
+        return [];
+    }
+    preg_match_all('/<option value="([^"]*)"/', $select[0], $options);
+
+    return $options[1];
+}
+
+test('the source filter offers only the connected sources', function () {
+    [$user, $project] = ticketsTeam();
+
+    $html = $this->actingAs($user)->get(route('projects.tickets', $project))->assertOk()->getContent();
+
+    expect(ticketSourceOptions($html))->toBe(['all', 'jira', 'github']);
+});
+
+test('with one connected source there is no source filter', function () {
+    [$user, $project] = ticketsTeam(jira: false);
+
+    $html = $this->actingAs($user)->get(route('projects.tickets', $project))->assertOk()->assertSee('Gift wrap option')->getContent();
+
+    expect(ticketSourceOptions($html))->toBe([]);
+});
+
+test('a Jira-only page doesn\'t explain GitHub and GitLab statuses', function () {
+    [$user, $project, $repository] = ticketsTeam();
+    $repository->update(['show_issues' => false]);
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'status' => 'todo']))
+        ->assertOk()->assertSee('Fix VAT rounding')->assertDontSee('GitHub and GitLab issues are only open or closed');
+});
+
+test('with no connected source the page says how to set one up', function () {
+    [$user, $project, $repository] = ticketsTeam(jira: false);
+    $repository->update(['show_issues' => false]);
+
+    $html = $this->actingAs($user)->get(route('projects.tickets', [$project, 'source' => 'jira']))
+        ->assertOk()->assertSee('No ticket sources set up')->assertDontSee('data-missing-source', false)->getContent();
+
+    expect(ticketSourceOptions($html))->toBe([]);
+});
+
+test('a link to a source that was disconnected shows the connected ones and says so', function () {
+    [$user, $project] = ticketsTeam();
+    $link = route('projects.tickets', [$project, 'source' => 'jira']);
+    $this->actingAs($user)->get($link)->assertSee('Fix VAT rounding')->assertDontSee('data-missing-source', false);
+
+    $project->organisation->update(['jira_cloud_id' => null]);
+
+    $this->actingAs($user)->get($link)
+        ->assertOk()
+        ->assertSee("Jira isn't set up as a ticket source here, so this shows tickets from GitHub.", false)
+        ->assertSee(route('settings.jira'), false)
+        ->assertSee('Gift wrap option');
+});
+
+test('a made-up source is ignored without a notice', function () {
+    [$user, $project] = ticketsTeam();
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'source' => 'trello']))
+        ->assertOk()->assertSee('Fix VAT rounding')->assertSee('Gift wrap option')->assertDontSee('data-missing-source', false);
+});
+
+test('GitLab leaves the source filter when its token is removed', function () {
+    [$user, $project] = ticketsTeam();
+    $connection = $project->organisation->gitlabConnections()->create([
+        'user_id' => $user->id, 'host' => 'git.drupalcode.org', 'gitlab_username' => 'sam', 'token' => 'glpat-test', 'token_hint' => 'test',
+        'gitlab_user_id' => 501, 'scopes' => ['api'], 'verified_at' => now(),
+    ]);
+    ProjectRepository::factory()->for($project)->create([
+        'provider' => ProjectRepository::PROVIDER_GITLAB, 'github_installation_id' => null, 'github_repository_id' => null,
+        'gitlab_connection_id' => $connection->id, 'gitlab_host' => 'git.drupalcode.org', 'gitlab_project_id' => 77, 'full_name' => 'project/pathauto_extra',
+    ]);
+    Http::fake(['git.drupalcode.org/*' => Http::response([])]);
+    $url = route('projects.tickets', $project);
+
+    expect(ticketSourceOptions($this->actingAs($user)->get($url)->assertOk()->getContent()))->toBe(['all', 'jira', 'github', 'gitlab']);
+
+    $connection->delete();
+
+    expect(ticketSourceOptions($this->actingAs($user)->get($url)->assertOk()->getContent()))->toBe(['all', 'jira', 'github']);
+});

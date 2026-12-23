@@ -1,34 +1,44 @@
+import { livePatch } from './live-patch';
+import { initNewMessages } from './new-message';
 import { initQuestionCards } from './question-card';
 
 // Refreshes the chat while the agent is replying, and sends on Enter.
 export function initTaskChat() {
     document.querySelectorAll('form[data-chat-composer] [data-lifna-composer-input]').forEach(sendOnEnter);
 
-    const poll = async () => {
-        const chat = document.getElementById('task-chat');
-        const url = chat?.dataset.pollUrl;
-        if (!url) return;
+    const chat = document.getElementById('task-chat');
+    if (!chat?.dataset.pollUrl) return;
 
+    const keepPlace = initNewMessages();
+    // The chat, and the parts of the header and the details that keep up with it.
+    const parts = new Map(['task-chat', 'task-progress', 'task-status']
+        .map((id) => [id, document.getElementById(id)])
+        .filter(([, element]) => element)
+        .map(([id, element]) => [id, livePatch(element)]));
+
+    const refresh = (html) => {
+        const page = new DOMParser().parseFromString(html, 'text/html');
+        const fresh = page.getElementById('task-chat');
+        // Not the chat, such as the sign-in page once a session has ended: keep what is on screen.
+        if (!fresh) return;
+
+        const extras = [...fresh.querySelectorAll('template[data-progress], template[data-task-status]')].map((template) => {
+            template.remove();
+            return template.content.firstElementChild;
+        });
+        const restore = keepWork(chat);
+        [fresh, ...extras].forEach((element) => parts.get(element?.id)?.(element));
+        initQuestionCards(chat);
+        restore();
+    };
+
+    const poll = async () => {
         try {
-            const response = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            const response = await fetch(chat.dataset.pollUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
             if (response.ok) {
-                chat.outerHTML = await response.text();
-                const fresh = document.getElementById('task-chat');
-                const progress = fresh?.querySelector('template[data-progress]');
-                if (progress) {
-                    document.getElementById('task-progress')?.replaceWith(progress.content.cloneNode(true));
-                    progress.remove();
-                }
-                const status = fresh?.querySelector('template[data-task-status]');
-                if (status) {
-                    document.getElementById('task-status')?.replaceWith(status.content.cloneNode(true));
-                    status.remove();
-                }
-                if (fresh) initQuestionCards(fresh);
-                if (!fresh?.dataset.pollUrl) {
-                    document.getElementById('latest')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    return;
-                }
+                const html = await response.text();
+                keepPlace(() => refresh(html));
+                if (!chat.dataset.pollUrl) return;
             }
         } catch {
             // Network blip: try again on the next tick.
@@ -37,6 +47,37 @@ export function initTaskChat() {
     };
 
     setTimeout(poll, 2500);
+}
+
+// For when the card someone is using is itself replaced, such as by a new version of the plan: what they had typed moves to
+// the same form in the new card, and focus is never dropped at the top of the page.
+function keepWork(chat) {
+    const active = chat.contains(document.activeElement) ? document.activeElement : null;
+    const message = active?.closest('[data-message]');
+    const drafts = [...chat.querySelectorAll('[data-plan-panel]:not([hidden]) textarea')]
+        .filter((field) => field.value !== field.defaultValue)
+        .map((field) => ({ field, panel: field.closest('[data-plan-panel]').dataset.planPanel, value: field.value, selection: [field.selectionStart, field.selectionEnd] }));
+
+    return () => {
+        drafts.filter(({ field }) => !field.isConnected).forEach(({ field, panel, value, selection }) => {
+            const form = [...chat.querySelectorAll(`[data-plan-panel="${panel}"]`)].find((candidate) => candidate.elements[field.name]);
+            if (!form) return;
+            form.hidden = false;
+            const buttons = form.parentElement.querySelector('[data-plan-buttons]');
+            if (buttons) buttons.hidden = true;
+            form.elements[field.name].value = value;
+            if (field === active) {
+                form.elements[field.name].focus({ preventScroll: true });
+                form.elements[field.name].setSelectionRange(...selection);
+            }
+        });
+
+        if (!active || active.isConnected || chat.contains(document.activeElement)) return;
+        // Not to the new card's own button: a press meant for the old plan would then approve the new one.
+        const target = message?.isConnected ? message : chat.closest('[data-task-thread]');
+        if (target === message) message.tabIndex = -1;
+        target?.focus({ preventScroll: true });
+    };
 }
 
 function sendOnEnter(field) {

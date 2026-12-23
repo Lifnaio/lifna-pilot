@@ -286,7 +286,7 @@ test('a task can\'t be started on another team\'s workflow', function () {
     [$outsider, $theirs] = builderTeam(OrganisationRole::Owner);
     $foreign = app(WorkflowService::class)->defaultFor($theirs);
 
-    $this->actingAs($user)->post(route('tasks.store'), ['description' => 'Use their rules.', 'repository_id' => $shop->id, 'workflow_id' => $foreign->id])->assertNotFound();
+    $this->actingAs($user)->post(route('tasks.store'), ['description' => 'Use their rules.', 'repository_id' => $shop->id, 'workflow_id' => $foreign->id])->assertSessionHasErrors(['workflow_id' => WorkflowService::UNAVAILABLE]);
 
     expect(Task::count())->toBe(0)
         ->and(fn () => app(WorkflowService::class)->versionForTask($shop, [], $foreign))->toThrow(InvalidArgumentException::class, 'another team');

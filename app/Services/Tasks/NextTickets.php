@@ -60,7 +60,7 @@ class NextTickets
             'total' => $tickets->count(),
             'errors' => array_values(array_unique($result['errors'])),
             'projects' => $projects->count(),
-            'more' => $projects->first() ? route('projects.tickets', $projects->first()) : null,
+            'more' => $projects->first() ? route('tasks.new') : null,
         ];
     }
 }

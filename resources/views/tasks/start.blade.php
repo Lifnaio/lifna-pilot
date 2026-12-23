@@ -1,5 +1,5 @@
 <x-layouts.app title="New task" width="max-w-3xl">
-    <x-lifna::page-header title="New task" subtitle="Describe the work. Pilot asks about anything unclear, then proposes a plan for you to approve." />
+    <x-lifna::page-header title="New task" :subtitle="($sources !== [] ? 'Start from a ticket or describe the work.' : 'Describe the work.').' Pilot asks about anything unclear, then proposes a plan for you to approve.'" />
 
     @if ($planLimit && ! session('plan_limit'))
         <x-plan-limit :message="$planLimit" :organisation="$organisation" class="mb-6" />
@@ -10,6 +10,10 @@
             Add a Claude API key under Settings, AI providers first. You can still create the task now.
         </x-lifna::alert>
     @endunless
+
+    @if ($sources !== [])
+        @include('tasks.partials.start-tabs', ['on' => 'describe', 'repositoryId' => request()->integer('repository')])
+    @endif
 
     @if ($repositories->isEmpty())
         <x-lifna::card padding="p-0">
@@ -39,7 +43,7 @@
                         empty-label="No repository matches"
                         :value="$chosen->pluck('id')->all()"
                         :options="$repositories->map(fn ($repository) => ['value' => $repository->id, 'label' => $repository->full_name, 'group' => $repository->owner()])->all()"
-                        :error="[...$errors->get('repository_id'), ...$errors->get('also')]"
+                        :error="[...$errors->get('repository_id'), ...$errors->get('also'), ...\Illuminate\Support\Arr::flatten($errors->get('also.*'))]"
                         hint="The first is the main repository: its settings apply. Pilot plans and writes the change in each one. Everyone on the task needs access to all of them." />
                     <ul class="mt-2 flex flex-wrap gap-1.5 empty:hidden" aria-label="Chosen repositories" data-repository-chips>
                         @foreach ($chosen as $repository)
@@ -96,15 +100,5 @@
             </form>
         </x-lifna::card>
 
-        @if ($ticketGroups->isNotEmpty())
-            {{-- The same list as the Overview's "Pick up next", loaded after the page because it searches Jira, GitHub and GitLab. --}}
-            <x-lifna::card :level="2" class="mt-6" title="Or start from a ticket assigned to you" padding="p-0" data-start-tickets>
-                <div data-lazy-fragment="{{ route('dashboard.tickets') }}" data-lazy-error="Your tickets could not be loaded. Try again in a moment.">
-                    <p class="flex items-center gap-2 px-6 pb-5 text-sm text-fg-muted" data-lazy-loading>
-                        <iconify-icon icon="lucide:loader-circle" class="animate-spin" aria-hidden="true"></iconify-icon> Looking for your tickets…
-                    </p>
-                </div>
-            </x-lifna::card>
-        @endif
     @endif
 </x-layouts.app>

@@ -23,8 +23,8 @@
 
 <h2>Your first task</h2>
 <ol>
-    <li>Choose <strong>New task</strong> at the top of the sidebar, or <strong>Pick up a ticket</strong> in a repository's menu to start from one (see <a href="{{ route('help.show', 'pick-up-tickets') }}">Pick up tickets</a>).</li>
-    <li>Describe what needs doing and choose the repository. The agent reads the repository and replies in the task chat.</li>
+    <li>Choose <strong>New task</strong> at the top of the sidebar, then pick up a ticket (see <a href="{{ route('help.show', 'pick-up-tickets') }}">Pick up tickets</a>) or describe the work yourself.</li>
+    <li>Check the repository. The agent reads the repository and replies in the task chat.</li>
     <li>Answer any questions it asks, then review its plan. Approve it, or ask for changes.</li>
     <li>Once a plan is approved, Pilot writes the change and opens a pull request in GitHub. Review and merge it there as you would any other.</li>
 </ol>

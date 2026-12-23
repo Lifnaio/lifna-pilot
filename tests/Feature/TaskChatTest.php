@@ -526,7 +526,7 @@ test('the sidebar lists tasks and offers a new one', function () {
 
     $this->actingAs($user)->get(route('dashboard'))
         ->assertSee('Fix the basket')
-        ->assertSee(route('tasks.create'))
+        ->assertSee(route('tasks.new'))
         ->assertSee(route('projects.tasks.show', [$project, $task]));
 });
 

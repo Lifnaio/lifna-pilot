@@ -1,8 +1,9 @@
 // Keeps the task page on the part of the screen that a phone's keyboard leaves free. iOS and Android put the keyboard
 // over the page without resizing it, and iOS also moves the page up to show the focused field.
 
-// Browser toolbars and a tablet's shortcut bar also take height, but less than this.
-const KEYBOARD = 150;
+// Browser toolbars and a tablet's shortcut bar also take height, but less than this share of it. A share, because Safari's
+// page zoom makes everything measure smaller, the keyboard included.
+const KEYBOARD = 0.22;
 // Below this many rem the message box and the task header don't both fit: a phone on its side, or very large text.
 const SHORT = 16.25;
 
@@ -21,7 +22,8 @@ export function keyboardTracker() {
         }
         tallest = Math.max(tallest, viewport.height);
         // The page's own height tells a phone that was turned with its keyboard open from one that is simply shorter.
-        if (Math.max(tallest, pageHeight) - viewport.height <= KEYBOARD) return { open: false };
+        const full = Math.max(tallest, pageHeight);
+        if (full - viewport.height <= full * KEYBOARD) return { open: false };
 
         // pageTop counts both ways iOS moves: scrolling the page, and sliding the visible area down it.
         return { open: true, short: viewport.height < SHORT * rem, height: viewport.height, top: Math.max(0, viewport.pageTop) };
@@ -34,6 +36,14 @@ export function initKeyboard() {
 
     const root = document.documentElement;
     const read = keyboardTracker();
+    const dock = document.querySelector('[data-composer-dock]');
+    let size = '';
+
+    // With large text even the message box and its buttons can be taller than what the keyboard leaves. The tools give way
+    // then, so Send stays on screen. They come back when the room changes, not while someone is typing.
+    const fit = () => {
+        if (root.hasAttribute('data-keyboard') && dock.offsetHeight > viewport.height) root.setAttribute('data-keyboard-tight', '');
+    };
 
     const update = () => {
         const area = read(viewport, root.clientHeight, parseFloat(getComputedStyle(root).fontSize));
@@ -46,12 +56,19 @@ export function initKeyboard() {
             root.style.removeProperty('--pilot-vh');
             root.style.removeProperty('--pilot-vv-top');
         }
+
+        const now = area.open ? `${Math.round(viewport.width)}x${Math.round(area.height)}` : '';
+        if (now === size) return;
+        size = now;
+        root.removeAttribute('data-keyboard-tight');
+        if (dock) fit();
     };
 
     viewport.addEventListener('resize', update);
     viewport.addEventListener('scroll', update);
     window.addEventListener('resize', update);
     window.addEventListener('scroll', update, { passive: true });
+    if (dock) new ResizeObserver(fit).observe(dock);
     update();
 }
 

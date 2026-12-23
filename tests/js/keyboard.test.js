@@ -57,3 +57,9 @@ test('zooming in is not a keyboard', () => {
     assert.deepEqual(read(phone({ width: 195, height: 332, scale: 2, pageTop: 100 }), 664), { open: false });
     assert.deepEqual(read(phone(), 664), { open: false });
 });
+
+test("Safari's page zoom doesn't hide the keyboard from it", () => {
+    const read = keyboardTracker();
+    assert.equal(read(phone({ width: 130, height: 221 }), 221).open, false);
+    assert.equal(read(phone({ width: 130, height: 110, pageTop: 111 }), 221).open, true);
+});

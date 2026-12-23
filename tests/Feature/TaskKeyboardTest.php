@@ -6,7 +6,7 @@ test('the task page follows the visible area while a phone keyboard is open', fu
     $script = file_get_contents(resource_path('js/keyboard.js'));
     $styles = file_get_contents(resource_path('css/app.css'));
 
-    foreach (['data-keyboard', 'data-keyboard-short', '--pilot-vh', '--pilot-vv-top'] as $name) {
+    foreach (['data-keyboard', 'data-keyboard-short', 'data-keyboard-tight', '--pilot-vh', '--pilot-vv-top'] as $name) {
         expect($script)->toContain("'{$name}'")->and($styles)->toContain($name);
     }
 

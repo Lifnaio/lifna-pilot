@@ -53,7 +53,7 @@ html[data-keyboard-short] [data-composer-dock] {
     padding-block: 0.25rem;
 }
 
-@media (min-width: 30em) {
+@media (min-width: 480px) {
     html[data-keyboard-short] form[data-chat-composer] {
         display: flex;
         flex-wrap: wrap;
@@ -77,6 +77,21 @@ html[data-keyboard-short] [data-composer-dock] {
         flex-wrap: nowrap;
         margin-left: auto;
         padding-block: 0;
+    }
+}
+
+/* With large text the tools give way as well, as they do while the box is empty on a phone, so Send stays on screen. */
+html[data-keyboard-tight] form[data-chat-composer] [data-lifna-composer-tools] {
+    display: none;
+}
+
+html[data-keyboard-tight] form[data-chat-composer] textarea {
+    flex-basis: 4rem;
+}
+
+@media (max-width: 639.98px) {
+    html[data-keyboard-tight] form[data-chat-composer] [data-fix-and-push] {
+        display: none;
     }
 }
 

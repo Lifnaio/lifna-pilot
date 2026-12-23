@@ -42,7 +42,7 @@ class TaskService
     /**
      * @param  iterable<ProjectRepository>  $also  other repositories of the same team the task works on (see TaskRepositories)
      */
-    public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false, iterable $also = [], ?Workflow $workflow = null): Task
+    public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false, iterable $also = [], ?Workflow $workflow = null, ?TaskMessage $fromJira = null): Task
     {
         if ($repository && $repository->project_id !== $project->id) {
             throw new InvalidArgumentException('That repository is not part of this project.');
@@ -65,7 +65,7 @@ class TaskService
             'title' => $needsName ? Str::limit(Str::squish($description), 80) : trim($title),
             'description' => $description,
             'source' => Task::SOURCE_MANUAL,
-        ], $needsName, $overnight, also: $also->all(), workflow: $workflow);
+        ], $needsName, $overnight, also: $also->all(), workflow: $workflow, fromJira: $fromJira);
     }
 
     /**
@@ -133,7 +133,7 @@ class TaskService
      * @param  array<string, mixed>  $attributes
      * @param  list<ProjectRepository>  $also
      */
-    private function start(Project $project, User $actor, array $attributes, bool $needsName = false, bool $overnight = false, bool $plannedAhead = false, array $also = [], ?Workflow $workflow = null): Task
+    private function start(Project $project, User $actor, array $attributes, bool $needsName = false, bool $overnight = false, bool $plannedAhead = false, array $also = [], ?Workflow $workflow = null, ?TaskMessage $fromJira = null): Task
     {
         // A plan-ahead task counts towards the plan's limit when someone picks it up, not when it's planned.
         if (! $plannedAhead) {
@@ -143,7 +143,7 @@ class TaskService
         // Worked out before anything is saved, so a workflow the task may not follow stops it starting at all.
         $versionId = $this->workflowVersionId($project, $attributes['project_repository_id'] ?? null, $also, $workflow);
 
-        $task = DB::transaction(function () use ($project, $actor, $attributes, $plannedAhead, $also, $versionId): Task {
+        $task = DB::transaction(function () use ($project, $actor, $attributes, $plannedAhead, $also, $versionId, $fromJira): Task {
             $task = $project->tasks()->create([
                 ...$attributes,
                 'workflow_version_id' => $versionId,
@@ -159,6 +159,11 @@ class TaskService
             // Before the agent is asked, so its first reply already knows every repository.
             foreach ($also as $repository) {
                 $this->repositories->add($task, $repository, $actor);
+            }
+
+            // Ticket comments the task is about come in as they do on any task: Jira's words, not the team's.
+            if ($fromJira) {
+                $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'source' => TaskMessage::SOURCE_JIRA, 'external_id' => $fromJira->external_id, 'body' => $fromJira->body]);
             }
 
             return $task;
@@ -232,9 +237,15 @@ class TaskService
             throw new InvalidArgumentException('Plan v'.$task->latestPlan()->version.' is waiting for approval. Approve it or ask for changes first.');
         }
 
+        if ($fixAndPush && $task->partBuiltPlan() !== null) {
+            throw new InvalidArgumentException('Part of the plan is still to build. Build the rest or review it as it is first, or send this as a message for a plan that covers both.');
+        }
+
         if ($fixAndPush && ! $this->canFixAndPush($task, $actor)) {
             throw new InvalidArgumentException('Fix and push is for plan approvers on a task with an open pull request.');
         }
+
+        $typed = trim($body) !== '' || $images !== [] || $files !== [];
 
         // Pressing Fix and push with nothing typed is a go-ahead in itself, so it mustn't be refused as an empty message.
         if ($fixAndPush && trim($body) === '' && $images === [] && $files === []) {
@@ -257,7 +268,7 @@ class TaskService
         $prepared = $this->images->prepare($images);
         $preparedFiles = app(ChatFiles::class)->prepare($files);
 
-        $message = DB::transaction(function () use ($task, $actor, $body, $fixAndPush, $prepared, $preparedFiles): TaskMessage {
+        $message = DB::transaction(function () use ($task, $actor, $body, $fixAndPush, $prepared, $preparedFiles, $typed): TaskMessage {
             // The lock decides between "still replying" and "just finished", so a message never waits for a reply that has ended.
             Task::query()->whereKey($task->id)->lockForUpdate()->first();
             $wait = $task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists();
@@ -281,6 +292,11 @@ class TaskService
             ]);
             $this->images->store($message, $actor, $prepared);
             app(ChatFiles::class)->store($message, $actor, $preparedFiles);
+
+            // Writing here answers a ticket comment that was waiting for someone. A press of Fix and push alone doesn't.
+            if ($typed) {
+                $task->jiraCommentRead();
+            }
 
             if ($fixAndPush) {
                 $this->audit->record($task->project->organisation, $actor, 'task.fix_and_push_requested', $task, ['pull_request' => $task->pull_request_number]);
@@ -334,9 +350,10 @@ class TaskService
         $this->audit->record($task->project->organisation, $actor, 'task.model_changed', $task, ['from' => $from, 'to' => $model]);
     }
 
+    /** Not while part of a plan is still to build: the fix's plan would replace that one, and what it leaves out would be forgotten. */
     public function canFixAndPush(Task $task, User $actor): bool
     {
-        return $this->mayFixAndPush($task, $actor) && ! $this->hasPlanToDecide($task);
+        return $this->mayFixAndPush($task, $actor) && ! $this->hasPlanToDecide($task) && $task->partBuiltPlan() === null;
     }
 
     /** Whether this person's click can stand as an approval on this task, checked again when the plan it asked for arrives. */

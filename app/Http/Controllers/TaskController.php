@@ -17,8 +17,11 @@ use App\Services\Hosting\PreviewFinder;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Jira\JiraTicketStatus;
 use App\Services\Tasks\ConflictResolver;
+use App\Services\Tasks\JiraCommentAlerts;
+use App\Services\Tasks\MergeReadiness;
 use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PlanReviewers;
+use App\Services\Tasks\PlanSections;
 use App\Services\Tasks\PlanService;
 use App\Services\Tasks\PullRequestReview;
 use App\Services\Tasks\PullRequestSync;
@@ -143,6 +146,8 @@ class TaskController extends Controller
     private function repositoryRows(Task $task): Collection
     {
         $legs = $task->legs();
+        $readiness = app(MergeReadiness::class);
+        $conflicted = $task->status === Task::STATUS_PR_OPEN ? $readiness->conflictedHead($task) : null;
 
         if ($legs->count() === 1) {
             return $task->repositories->map(fn ($repository) => [
@@ -153,6 +158,7 @@ class TaskController extends Controller
                 'url' => $task->pull_request_url,
                 'checks' => $task->hasOpenPullRequest() ? $task->checks_state : null,
                 'failing' => $task->checks_failing,
+                'conflicts' => $readiness->isConflicted($task, $conflicted),
                 'merged' => $task->status === Task::STATUS_MERGED,
                 'closed' => $task->status === Task::STATUS_PR_CLOSED,
                 'unchanged' => false,
@@ -163,7 +169,7 @@ class TaskController extends Controller
         // Merging stays with people, so the order is advice: each repository names the one to merge before it.
         $waiting = $legs->filter(fn (Task $leg) => $leg->leg->status === null || $leg->leg->status === Task::STATUS_PR_OPEN)->values();
 
-        return $legs->map(function (Task $leg) use ($waiting) {
+        return $legs->map(function (Task $leg) use ($waiting, $readiness, $conflicted) {
             $place = $waiting->search(fn (Task $other) => $other->leg->id === $leg->leg->id);
 
             return [
@@ -174,6 +180,7 @@ class TaskController extends Controller
                 'url' => $leg->pull_request_url,
                 'checks' => $leg->hasOpenPullRequest() ? $leg->checks_state : null,
                 'failing' => $leg->checks_failing,
+                'conflicts' => $leg->hasOpenPullRequest() && $readiness->isConflicted($leg, $conflicted),
                 'merged' => $leg->leg->status === Task::STATUS_MERGED,
                 'closed' => $leg->leg->status === Task::STATUS_PR_CLOSED,
                 'unchanged' => $leg->leg->status === TaskRepository::STATUS_UNCHANGED,
@@ -205,7 +212,10 @@ class TaskController extends Controller
         return [
             'project' => $project,
             'task' => $task,
-            'attention' => $this->attention->forUser($request->user(), collect([$task]))->first(),
+            'attention' => $attention = $this->attention->forUser($request->user(), collect([$task]))->first(),
+            // The ticket comment to act on, when that is what this person's task waits for.
+            'jiraCommentId' => $attention['state']['reason'] === TaskAttention::JIRA_COMMENT ? $task->jira_comment_message_id : null,
+            'jiraUnreadable' => app(JiraCommentAlerts::class)->unreadable($task, $request->user()),
             // Pilot stops fixing failed checks on its own at the workflow's limit and says so on the plan it is holding (A45).
             'checkFixPause' => $task->status === Task::STATUS_PLAN_READY && $task->hasFailingChecks() ? app(PlanService::class)->checkFixPause($task) : null,
             'ticketSuggestions' => $task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)->oldest('id')->get()->each->setRelation('task', $task),
@@ -260,6 +270,7 @@ class TaskController extends Controller
             'canPostNotes' => $this->jira->canPostTestSteps($task),
             'canAssignTester' => $this->jira->canAssignTester($task),
             ...$this->reviewData($task, $request->user()),
+            ...$this->buildData($task, $request->user()),
             'conflictMessageId' => $this->conflicts->openNotice($task, $messages),
             'jiraComments' => $task->jiraComments()->with('poster:id,name')->get()->keyBy('task_message_id'),
             'steps' => $this->progress->steps($task, $request->user()),
@@ -302,6 +313,26 @@ class TaskController extends Controller
             'reviewNotes' => $this->jira->testStepsPlan($task),
             'reviewCanPost' => $this->jira->canPostTestSteps($task),
             'reviewPostsByDefault' => $this->jira->postsTestSteps($task),
+        ];
+    }
+
+    /**
+     * The parts a long plan will be built in, while it waits for approval, and what an earlier build left out.
+     *
+     * @return array{planParts: array<string, list<array{title: string, files: list<string>}>>, partBuilt: ?TaskPlan, stillToBuild: array<string, list<string>>, canBuildRest: bool}
+     */
+    private function buildData(Task $task, User $user): array
+    {
+        $latest = $task->latestPlan();
+        $waiting = $latest?->status === TaskPlan::STATUS_PROPOSED && ($task->hasOpenPullRequest() || app(WorkflowService::class)->settingsFor($task)->build);
+        $partBuilt = $task->status === Task::STATUS_PR_OPEN && ! $task->isArchived() && $user->can('approvePlan', $task->project) ? $task->partBuiltPlan() : null;
+
+        return [
+            'planParts' => $waiting ? PlanSections::partsIn($latest->body, $task->legs()->map(fn (Task $leg) => (string) $leg->repository?->full_name)->all()) : [],
+            'partBuilt' => $partBuilt,
+            'stillToBuild' => $partBuilt ? $task->unbuiltFiles($partBuilt) : [],
+            // A plan that a newer one replaced isn't approved any more, so its rest needs a plan of its own.
+            'canBuildRest' => $partBuilt !== null && $partBuilt->is($latest) && $latest->status === TaskPlan::STATUS_APPROVED,
         ];
     }
 

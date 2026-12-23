@@ -136,7 +136,7 @@
     @else
         @php
             $money = fn (float $amount) => \App\Services\Reports\AiCurrency::format($amount);
-            $actions = ['plan' => 'Review plan', 'questions' => 'Answer', 'comment' => 'Review comment', 'testing' => 'Record result', 'test_ready' => 'Test', 'failed' => 'Open', 'stopped' => 'Open', 'merge' => 'Open'];
+            $actions = ['plan' => 'Review plan', 'rest' => 'Open', 'questions' => 'Answer', 'comment' => 'Review comment', 'testing' => 'Record result', 'test_ready' => 'Test', 'failed' => 'Open', 'stopped' => 'Open', 'merge' => 'Open', 'jira_comment' => 'Read'];
             $row = 'flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3';
             $list = 'divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-surface';
         @endphp

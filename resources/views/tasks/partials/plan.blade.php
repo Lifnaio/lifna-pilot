@@ -102,7 +102,8 @@
                     @foreach ($parts['sections'] as $section)
                         {{-- Shown open beside Approve plan while the plan is waiting. --}}
                         @continue($current && $decide && strcasecmp($section['title'], \App\Services\Tasks\PlanSections::CONCERNS) === 0)
-                        <details class="group/fold" data-plan-section>
+                        {{-- Nobody should approve a deletion without having had it in front of them. --}}
+                        <details class="group/fold" data-plan-section @if ($section['deletes']) data-plan-deletes @if ($current && $decide) open @endif @endif>
                             <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-left text-sm sm:min-h-10 [&::-webkit-details-marker]:hidden">
                                 <iconify-icon icon="lucide:chevron-right" class="text-sm text-fg-muted transition-transform group-open/fold:rotate-90" aria-hidden="true"></iconify-icon>
                                 <span @class(['min-w-0 flex-1 truncate font-medium text-fg', 'font-mono text-xs' => $section['repository']])>{{ $section['title'] }}</span>
@@ -232,6 +233,24 @@
                 </div>
             </div>
         @endif
+        @if ($isLatest && ($planParts ?? []) !== [])
+            @php($count = collect($planParts)->map(fn ($parts) => count($parts)))
+            {{-- Said before approval, because approving once starts every part. --}}
+            <div class="flex items-start gap-3 border-t border-line px-4 py-3.5 text-sm" data-plan-parts>
+                <iconify-icon icon="lucide:layers" class="mt-0.5 flex-shrink-0 text-base text-fg-muted" aria-hidden="true"></iconify-icon>
+                <div class="min-w-0 flex-1">
+                    @foreach ($planParts as $name => $parts)
+                        <p class="font-medium text-fg [overflow-wrap:anywhere] {{ $loop->first ? '' : 'mt-3' }}">Pilot builds {{ $repositories->count() > 1 ? $name : 'this' }} in {{ count($parts) }} parts</p>
+                        <ol class="mt-1.5 space-y-1 text-fg">
+                            @foreach ($parts as $part)
+                                <li class="flex gap-2"><span class="flex-shrink-0 font-mono text-xs leading-5 text-fg-muted" aria-hidden="true">{{ $loop->iteration }}</span><span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ $part['title'] }}</span><span class="flex-shrink-0 font-mono text-xs leading-5 tabular-nums text-fg-muted">{{ count($part['files']) }} {{ count($part['files']) === 1 ? 'file' : 'files' }}</span></li>
+                            @endforeach
+                        </ol>
+                    @endforeach
+                    <p class="mt-1.5 text-fg-muted">You approve once. Each part is its own commit on the same pull request, and it is ready for review when {{ $count->sum() === 2 ? 'both' : 'all' }} are in.</p>
+                </div>
+            </div>
+        @endif
         @if ($decide)
             {{-- Pinned to the bottom of the conversation while the plan is on screen, so the decision is never under the composer. --}}
             <footer class="sticky bottom-0 z-10 rounded-b-card border-t border-line bg-subtle px-4 py-3" data-plan-actions>
@@ -334,6 +353,9 @@
                         <div><dt class="text-xs text-fg-muted">Pull request</dt><dd class="font-medium text-fg [overflow-wrap:anywhere]">{{ $targetLabel }} {{ $target['title'] }}</dd></div>
                         <div><dt class="text-xs text-fg-muted">Branch</dt><dd class="font-mono text-xs text-fg [overflow-wrap:anywhere]">{{ $target['branch'] }}</dd></div>
                         <div><dt class="text-xs text-fg-muted">Repository</dt><dd class="font-mono text-xs text-fg [overflow-wrap:anywhere]">{{ $targetRepository?->full_name }}</dd></div>
+                        @if ($targetDeletes = count(\App\Services\Tasks\PlanSections::deletions((string) $plan->body, $repositories->count() > 1 ? $targetRepository?->full_name : null)))
+                            <div data-target-deletes><dt class="text-xs text-fg-muted">Files deleted</dt><dd class="font-medium text-fg">{{ $targetDeletes }}, listed in the plan</dd></div>
+                        @endif
                     </dl>
                     <p class="mt-3 text-fg-muted">{{ $targetNote }}</p>
                 </x-slot:extra>

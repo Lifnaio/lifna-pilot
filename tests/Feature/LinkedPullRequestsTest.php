@@ -296,3 +296,46 @@ test('a build can read a pull request the team named, and still writes nothing t
         ->and($progress->fresh()->body)->toContain('Already there.');
     Http::assertNotSent(fn (Request $r) => $r->method() !== 'GET' && ! str_contains($r->url(), 'access_tokens'));
 });
+
+test('a task can always read its own branch and pull request, though nobody named them', function () {
+    [, $task, $repository] = linkedTeam(['branch' => 'feature/other', 'pull_request_number' => 2775]);
+    $tools = app(RepositoryTools::class)->start($repository, 'feature/other')->orVersions(linkedReader($task));
+
+    expect($tools->run('read_file', ['path' => 'src/Thumbnail.php', 'version' => 'feature/other'])['content'])->toContain('// from other')
+        ->and($tools->run('read_file', ['path' => 'src/Thumbnail.php', 'version' => '#2775'])['content'])->toContain('// from 2775')
+        // Another branch still has to be named, and its own doesn't count as named, which is what lets a plan add to one.
+        ->and($tools->run('read_file', ['path' => 'src/Thumbnail.php', 'version' => 'feature/thumbs'])['content'])->toContain('nobody has named feature/thumbs')
+        ->and(linkedReader($task)->names($repository, 2775))->toBeFalse();
+});
+
+test('Fix and push reads the task\'s own pull request without asking anyone to name it', function (string $body) {
+    [$user, $task] = linkedTeam([
+        'branch' => 'feature/other', 'pull_request_number' => 2775, 'pull_request_url' => 'https://github.com/acme/shop/pull/2775', 'status' => Task::STATUS_PR_OPEN,
+    ]);
+    $sent = linkedClaude([
+        ['read_file', ['path' => 'src/Thumbnail.php', 'version' => '#2775']],
+        ['read_file', ['path' => 'src/Thumbnail.php', 'version' => 'feature/other']],
+        'The frame is already captured.',
+    ]);
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$task->project, $task]), ['body' => $body, 'fix_and_push' => '1'])->assertSessionHasNoErrors()->assertSessionMissing('composer_error');
+
+    $bodies = collect($sent)->map(fn ($each) => json_decode((string) $each['request']->getBody(), true));
+    $result = fn (int $i) => $bodies[$i]['messages'][array_key_last($bodies[$i]['messages'])]['content'][0]['content'];
+    expect($bodies[0]['system'][0]['text'])->toContain('This task\'s own branch and pull request never need naming')
+        ->toContain('Nobody has named another one yet')
+        ->and($result(1))->toContain('// from 2775')
+        ->and($result(2))->toContain('// from other');
+})->with([
+    'with a message' => ['Capture the first frame instead.'],
+    'with nothing typed, as Fix with Pilot sends it' => [''],
+]);
+
+test('a code search on a pull request\'s branch says it covered only the default branch', function () {
+    [, , $repository] = linkedTeam();
+    Http::fake(['api.github.com/search/code*' => Http::response(['total_count' => 0, 'items' => []])]);
+
+    expect(app(RepositoryTools::class)->start($repository, 'feature/other')->run('search_code', ['query' => 'runLive'])['content'])
+        ->toContain('This searched only main. You are working on feature/other')
+        ->and(app(RepositoryTools::class)->start($repository)->run('search_code', ['query' => 'runLive'])['content'])->not->toContain('This searched only');
+});

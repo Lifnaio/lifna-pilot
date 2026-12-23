@@ -48,6 +48,7 @@ class PullRequestReview
             $task->status !== Task::STATUS_PR_OPEN || $task->isArchived() || $task->isTriage() || $task->isWaitingForPickup() => 'This pull request isn\'t waiting for a review right now.',
             $task->tester_id === $user->id => 'You\'ve been asked to test this change. Record the result of your test instead.',
             default => match ($this->readiness->of($task)) {
+                MergeReadiness::UNBUILT => 'Part of the approved plan isn\'t built yet. Build the rest, or choose to review it as it is.',
                 MergeReadiness::CHECKS => 'Its checks are failing, so another commit is needed before a review.',
                 MergeReadiness::CONFLICTS => 'It has merge conflicts to resolve before a review.',
                 MergeReadiness::CHANGES => 'Someone asked for changes on it, so another commit is needed before a review.',

@@ -48,10 +48,14 @@ class TaskActivity
             ->where('action', 'task.reviewed')->with('actor:id,name')->oldest('id')->get()
             ->map(fn (AuditEvent $event) => ['at' => $event->created_at, 'text' => $name($event->actor).' reviewed the change at '.PullRequestReview::commitLabel($event->metadata['commits'] ?? []).'.']);
 
+        $rest = AuditEvent::query()->where('subject_type', (new TaskPlan)->getMorphClass())->whereIn('subject_id', $task->plans()->pluck('id'))
+            ->whereIn('action', ['task.plan_rest_requested', 'task.plan_accepted_part_built'])->with('actor:id,name')->oldest('id')->get()
+            ->map(fn (AuditEvent $event) => ['at' => $event->created_at, 'text' => $name($event->actor).($event->action === 'task.plan_rest_requested' ? ' asked Pilot to build the rest of plan v' : ' chose to go on without the rest of plan v').($event->metadata['version'] ?? '').'.']);
+
         $posted = AuditEvent::query()->where('subject_type', $task->getMorphClass())->where('subject_id', $task->id)
             ->where('action', 'jira.test_steps_commented')->oldest('id')->get()
             ->map(fn (AuditEvent $event) => ['at' => $event->created_at, 'text' => 'The testing notes were posted to '.($event->metadata['key'] ?? 'Jira').'.']);
 
-        return $tests->merge($reviews)->merge($reviewed)->merge($posted)->sortBy('at')->values();
+        return $tests->merge($reviews)->merge($reviewed)->merge($rest)->merge($posted)->sortBy('at')->values();
     }
 }

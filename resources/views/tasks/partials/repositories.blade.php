@@ -1,80 +1,97 @@
 @php
-    $verdict = match (true) {
-        $repositoryRows->contains(fn ($row) => $row['checks'] === \App\Models\Task::CHECKS_FAILING) => ['danger', $repositoryRows->where('checks', \App\Models\Task::CHECKS_FAILING)->count().' needs attention'],
-        $repositoryRows->contains(fn ($row) => $row['closed']) => ['neutral', 'Closed without merging'],
-        $repositoryRows->contains(fn ($row) => $row['merged']) && $repositoryRows->every(fn ($row) => $row['merged'] || $row['unchanged']) => ['success', 'Merged'],
-        $repositoryRows->contains(fn ($row) => $row['merged']) => ['neutral', $repositoryRows->where('merged', true)->count().' of '.$repositoryRows->where('number', '!==', null)->count().' merged'],
-        $repositoryRows->isNotEmpty() && $repositoryRows->every(fn ($row) => $row['checks'] === \App\Models\Task::CHECKS_PASSING) => ['success', $repositoryRows->count() === 1 ? 'Ready' : ($repositoryRows->count() === 2 ? 'Both ready' : 'All ready')],
-        $repositoryRows->contains(fn ($row) => $row['number'] !== null) => ['neutral', 'In review'],
-        default => null,
+    $several = $repositoryRows->count() > 1;
+    // One status per repository, said once: how its pull request stands, in the order it matters to a person.
+    $statuses = $repositoryRows->map(function ($row) {
+        // A matrix check such as "tests (8.3, mysql)" is one check. The saved list is cut when it is very long, so then nothing is counted.
+        $failed = array_values(array_filter(preg_split('/, (?![^(]*\))/', (string) $row['failing'])));
+        $cut = str_ends_with((string) $row['failing'], '...');
+
+        return ['failed' => $failed, 'cut' => $cut] + array_combine(['tone', 'icon', 'text'], match (true) {
+            $row['merged'] => ['success', 'lucide:git-merge', 'Merged'],
+            $row['closed'] => ['neutral', 'lucide:git-pull-request-closed', 'Closed without merging'],
+            $row['unchanged'] => ['neutral', 'lucide:minus', 'No change needed'],
+            $row['checks'] === \App\Models\Task::CHECKS_FAILING => ['danger', 'lucide:circle-x', $failed === [] || $cut ? 'Checks failed' : trans_choice('{1} :count check failed|[2,*] :count checks failed', count($failed))],
+            $row['conflicts'] => ['warning', 'lucide:triangle-alert', 'Merge conflicts'],
+            $row['checks'] === \App\Models\Task::CHECKS_PASSING => ['success', 'lucide:circle-check', 'Checks passed'],
+            $row['checks'] === \App\Models\Task::CHECKS_PENDING => ['running', 'lucide:loader-circle', 'Checks running'],
+            $row['checks'] === \App\Models\Task::CHECKS_UNREADABLE => ['neutral', 'lucide:circle-help', 'Checks can\'t be read'],
+            $row['number'] !== null => ['neutral', 'lucide:circle-dashed', 'No checks yet'],
+            default => ['neutral', 'lucide:circle-dashed', 'No '.($row['repository']->isGitLab() ? 'merge' : 'pull').' request yet'],
+        });
+    });
+    $stuck = $statuses->whereIn('tone', ['danger', 'warning'])->count();
+    // Folded, the title row stands for the repositories. Open, their own rows speak and it says nothing twice.
+    $folded = match (true) {
+        $repositoryRows->isEmpty() => null,
+        ! $several => $statuses->first(),
+        $stuck > 0 => ['tone' => 'danger', 'icon' => 'lucide:circle-x', 'text' => $stuck.' of '.$repositoryRows->count().' '.($stuck === 1 ? 'needs' : 'need').' attention'],
+        $statuses->pluck('text')->unique()->count() === 1 => ['text' => $statuses[0]['text'].' on '.($repositoryRows->count() === 2 ? 'both' : 'all')] + $statuses[0],
+        $repositoryRows->contains(fn ($row) => $row['closed']) => ['tone' => 'neutral', 'icon' => 'lucide:git-pull-request-closed', 'text' => $repositoryRows->where('closed', true)->count().' closed without merging'],
+        $repositoryRows->contains(fn ($row) => $row['merged']) && $repositoryRows->every(fn ($row) => $row['merged'] || $row['unchanged']) => ['tone' => 'success', 'icon' => 'lucide:git-merge', 'text' => 'Merged'],
+        $repositoryRows->contains(fn ($row) => $row['merged']) => ['tone' => 'neutral', 'icon' => 'lucide:git-merge', 'text' => $repositoryRows->where('merged', true)->count().' of '.$repositoryRows->where('number', '!==', null)->count().' merged'],
+        default => ['tone' => 'neutral', 'icon' => 'lucide:circle-dashed', 'text' => $repositoryRows->contains(fn ($row) => $row['number'] !== null) ? 'In review' : 'Not started'],
     };
+    $ink = ['danger' => 'font-medium text-danger-fg', 'warning' => 'font-medium text-warning-fg', 'success' => 'text-success-fg', 'running' => 'text-accent-fg', 'neutral' => 'text-fg-muted'];
 @endphp
-{{-- Folded to its verdict unless a repository needs someone: then it opens, so Fix with Pilot is in view. --}}
-<x-task.details-card title="Repositories" id="task-repositories" data-task-repositories collapsible
-    :open="($verdict[0] ?? null) === 'danger' || $repositoryRows->isEmpty()"
-    :summary="$repositoryRows->count() === 1 ? $repositoryRows->first()['repository']->full_name : $repositoryRows->count().' repositories'">
-    <x-slot:verdict>
-        @php
-            [$verdictIcon, $verdictClass] = match ($verdict[0] ?? 'quiet') { 'danger' => ['lucide:circle-x', 'text-danger-fg'], 'success' => ['lucide:circle-check', 'text-success-fg'], default => ['lucide:circle-dashed', 'text-fg-muted'] };
-        @endphp
-        <span class="flex items-center gap-1.5 text-xs {{ $verdictClass }}"><iconify-icon icon="{{ $verdictIcon }}" aria-hidden="true"></iconify-icon>{{ $verdict[1] ?? 'Not started' }}</span>
-    </x-slot:verdict>
+{{-- Folded to one status unless a repository needs someone: then it opens, so Fix with Pilot is in view. --}}
+<x-task.details-card :title="$several ? 'Repositories' : 'Repository'" id="task-repositories" data-task-repositories collapsible
+    :open="$stuck > 0 || $repositoryRows->isEmpty()" :summary="$several ? $repositoryRows->count() : null">
+    @if ($folded)
+        <x-slot:verdict>
+            <span class="flex items-center gap-1.5 text-xs group-open/card:hidden {{ $ink[$folded['tone']] }}"><iconify-icon icon="{{ $folded['icon'] }}" class="text-sm" aria-hidden="true"></iconify-icon>{{ $folded['text'] }}</span>
+        </x-slot:verdict>
+    @endif
     <div class="divide-y divide-line">
     @forelse ($repositoryRows as $row)
         @php
             $repository = $row['repository'];
             $gitlab = $repository->isGitLab();
-            [$dot, $word] = match (true) {
-                $row['merged'] => ['success', 'Merged'],
-                $row['closed'] => ['danger', 'Closed without merging'],
-                $row['unchanged'] => ['neutral', 'No change needed'],
-                $row['checks'] === \App\Models\Task::CHECKS_FAILING => ['danger', 'Checks failing'],
-                $row['checks'] === \App\Models\Task::CHECKS_PASSING => ['success', 'Checks passing'],
-                $row['checks'] === \App\Models\Task::CHECKS_PENDING => ['running', 'Checks running'],
-                $row['checks'] === \App\Models\Task::CHECKS_UNREADABLE => ['neutral', 'Checks can\'t be read'],
-                $row['number'] !== null => ['neutral', $gitlab ? 'Merge request open' : 'Pull request open'],
-                $row['branch'] !== null => ['neutral', 'Branch created'],
-                default => ['pending', 'Not started'],
-            };
-        @endphp
-        @php
-            $pr = $row['number'] === null ? 'No '.($gitlab ? 'merge' : 'pull').' request' : ($gitlab ? '!' : '#').$row['number'].' '.match (true) { $row['merged'] => 'merged', $row['closed'] => 'closed', default => 'open' };
-            [$ciIcon, $ciText] = match ($row['checks']) {
-                \App\Models\Task::CHECKS_FAILING => ['lucide:circle-x', 'Checks failed'],
-                \App\Models\Task::CHECKS_PASSING => ['lucide:circle-check', 'Checks passed'],
-                \App\Models\Task::CHECKS_PENDING => ['lucide:loader-circle', 'CI running'],
-                \App\Models\Task::CHECKS_UNREADABLE => ['lucide:circle-help', 'CI can\'t be read'],
-                default => ['lucide:circle-dashed', $row['merged'] ? 'CI done' : 'CI not run'],
-            };
+            $status = $statuses[$loop->index];
         @endphp
         <div data-task-repository="{{ $repository->id }}" data-checks="{{ $row['checks'] ?? 'none' }}">
             <details class="group/repo">
-                <summary class="flex min-h-11 cursor-pointer list-none items-start gap-2 px-3.5 py-2.5 text-left [&::-webkit-details-marker]:hidden">
-                    <iconify-icon icon="lucide:chevron-right" class="mt-0.5 text-sm text-fg-muted transition-transform group-open/repo:rotate-90" aria-hidden="true"></iconify-icon>
+                <summary class="flex min-h-11 cursor-pointer list-none items-start gap-2 px-3.5 py-2.5 text-left hover:bg-subtle/60 [&::-webkit-details-marker]:hidden">
+                    <iconify-icon icon="lucide:chevron-right" class="mt-0.5 flex-shrink-0 text-sm text-fg-muted transition-transform group-open/repo:rotate-90" aria-hidden="true"></iconify-icon>
                     <span class="min-w-0 flex-1">
-                        <span class="flex items-center gap-2">
-                            <span class="min-w-0 flex-1 truncate font-mono text-xs font-medium text-fg">{{ $repository->full_name }}</span>
-                            <span class="flex flex-shrink-0 items-center gap-1.5 text-xs text-fg-muted"><x-lifna::status-dot :tone="$dot" aria-hidden="true" /><span @class(['font-medium text-danger-fg' => $dot === 'danger'])>{{ $word }}</span></span>
-                        </span>
-                        <span class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
-                            <span class="flex items-center gap-1.5"><iconify-icon icon="lucide:git-pull-request" class="text-sm" aria-hidden="true"></iconify-icon>{{ $pr }}</span>
-                            <span class="flex items-center gap-1.5"><iconify-icon icon="{{ $ciIcon }}" @class(['text-sm', 'text-danger' => $ciIcon === 'lucide:circle-x', 'text-success' => $ciIcon === 'lucide:circle-check', 'text-accent motion-safe:animate-spin' => $ciIcon === 'lucide:loader-circle']) aria-hidden="true"></iconify-icon><span @class(['font-medium text-danger-fg' => $ciIcon === 'lucide:circle-x'])>{{ $ciText }}</span></span>
+                        <span class="block font-mono text-xs font-medium leading-5 text-fg [overflow-wrap:anywhere]">{{ $repository->full_name }}</span>
+                        <span class="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
+                            <span class="flex items-center gap-1.5 {{ $ink[$status['tone']] }}" data-repository-status><iconify-icon icon="{{ $status['icon'] }}" @class(['text-sm', 'motion-safe:animate-spin' => $status['tone'] === 'running']) aria-hidden="true"></iconify-icon>{{ $status['text'] }}</span>
+                            @if ($row['number'] !== null)
+                                <span>{{ $gitlab ? '!' : '#' }}{{ $row['number'] }}{{ $row['merged'] || $row['closed'] ? '' : ' open' }}</span>
+                            @endif
                             @if ($row['order'])
                                 <span data-merge-order>{{ $row['order'] }}</span>
                             @endif
                         </span>
                     </span>
                 </summary>
-                <ul class="space-y-1.5 px-3.5 pb-3 pl-10 text-xs text-fg-muted">
-                    <li class="flex items-start gap-2"><x-lifna::brand-logo :brand="$gitlab ? 'gitlab' : 'github'" size="xs" class="mt-[0.1875rem]" /><a href="{{ $repository->webUrl() }}" target="_blank" rel="noopener noreferrer" class="min-w-0 break-all font-medium text-fg underline decoration-fg/30 underline-offset-[3px] hover:decoration-current">{{ $repository->full_name }}</a>
-                        @if ($row['primary'] && $repositoryRows->count() > 1)
-                            <span class="flex-shrink-0">· Main</span>
-                        @endif
-                    </li>
-                    <li class="flex items-start gap-2"><iconify-icon icon="lucide:git-branch" class="mt-0.5 flex-shrink-0 text-sm" aria-hidden="true"></iconify-icon><span class="min-w-0 break-all font-mono">{{ $row['branch'] ?? 'No branch yet' }}</span></li>
-                    @if ($row['url'])
-                        <li class="flex items-start gap-2"><iconify-icon icon="lucide:git-pull-request" class="mt-0.5 flex-shrink-0 text-sm" aria-hidden="true"></iconify-icon><a href="{{ $row['url'] }}" target="_blank" rel="noopener noreferrer" class="font-medium text-fg underline decoration-fg/30 underline-offset-[3px] hover:decoration-current">{{ $gitlab ? 'Merge request !' : 'Pull request #' }}{{ $row['number'] }}</a></li>
+                <ul class="space-y-1.5 px-3.5 pb-3 pl-9 text-xs text-fg-muted">
+                    @if ($status['failed'] !== [] && $row['checks'] === \App\Models\Task::CHECKS_FAILING)
+                        <li data-failing-checks>
+                            <ul class="space-y-1" aria-label="Failed checks">
+                                @foreach ($status['failed'] as $check)
+                                    <li class="flex items-start gap-2 text-fg"><iconify-icon icon="lucide:x" class="mt-0.5 flex-shrink-0 text-sm text-danger-fg" aria-hidden="true"></iconify-icon><span class="min-w-0 [overflow-wrap:anywhere]">{{ $check }}</span></li>
+                                @endforeach
+                            </ul>
+                        </li>
+                    @elseif ($row['conflicts'] && $row['checks'] === \App\Models\Task::CHECKS_PASSING)
+                        <li class="flex items-start gap-2"><iconify-icon icon="lucide:circle-check" class="mt-0.5 flex-shrink-0 text-sm" aria-hidden="true"></iconify-icon>Checks passed</li>
                     @endif
+                    @if ($row['primary'] && $several)
+                        <li class="flex items-start gap-2"><iconify-icon icon="lucide:star" class="mt-0.5 flex-shrink-0 text-sm" aria-hidden="true"></iconify-icon>Main repository</li>
+                    @endif
+                    <li class="flex items-start gap-2"><iconify-icon icon="lucide:git-branch" class="mt-0.5 flex-shrink-0 text-sm" aria-hidden="true"></iconify-icon><span class="min-w-0 break-all font-mono">{{ $row['branch'] ?? 'No branch yet' }}</span></li>
+                    <li class="flex items-start gap-2"><x-lifna::brand-logo :brand="$gitlab ? 'gitlab' : 'github'" size="xs" class="mt-[0.1875rem]" />
+                        <span class="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
+                            @if ($row['url'])
+                                <a href="{{ $row['url'] }}" target="_blank" rel="noopener noreferrer" class="font-medium text-fg underline decoration-fg/30 underline-offset-[3px] hover:decoration-current">{{ $gitlab ? 'Merge' : 'Pull' }} request</a>
+                            @endif
+                            <a href="{{ $repository->webUrl() }}" target="_blank" rel="noopener noreferrer" class="font-medium text-fg underline decoration-fg/30 underline-offset-[3px] hover:decoration-current">Repository</a>
+                            @if ($row['url'] && $row['checks'] === \App\Models\Task::CHECKS_UNREADABLE)
+                                <a href="{{ $row['url'].($gitlab ? '/pipelines' : '/checks') }}" target="_blank" rel="noopener noreferrer" class="font-medium text-fg underline decoration-fg/30 underline-offset-[3px] hover:decoration-current">Checks</a>
+                            @endif
+                        </span>
+                    </li>
                     @if (isset($removableRepositories[$repository->id]))
                         <li class="-ml-2">
                             <x-lifna::button type="button" size="sm" variant="ghost" icon="lucide:x" class="max-sm:h-10" data-lifna-open="remove-repository-{{ $repository->id }}" data-remove-repository>Remove from task</x-lifna::button>
@@ -102,11 +119,8 @@
                 </ul>
             </details>
             @if ($row['checks'] === \App\Models\Task::CHECKS_FAILING)
-                {{-- The failure is shown once, here: which checks failed in this repository, and the two things a person can do about it. --}}
-                <p class="px-3.5 pb-1.5 pl-10 text-xs text-fg-muted" data-failing-checks>
-                    <span class="font-medium text-danger-fg">{{ $row['failing'] ? 'Failing:' : 'A check failed' }}</span>@if ($row['failing']) <span class="break-words font-mono text-fg">{{ $row['failing'] }}</span>@endif
-                </p>
-                <div class="flex flex-wrap items-center gap-2 px-3.5 pb-3 pl-10">
+                {{-- The status above says what failed; these are the two things a person can do about it. --}}
+                <div class="flex flex-wrap items-center gap-2 px-3.5 pb-3 pl-9">
                     @if ($canFixAndPush)
                         <form method="POST" action="{{ route('projects.tasks.messages.store', [$project, $task]) }}" data-fix-with-pilot>
                             @csrf
@@ -124,14 +138,21 @@
                         <x-lifna::button size="sm" variant="ghost" icon="lucide:scroll-text" class="max-sm:h-10" :href="$row['url'].($gitlab ? '/pipelines' : '/checks')" target="_blank" rel="noopener noreferrer">View logs</x-lifna::button>
                     @endif
                 </div>
+            @elseif ($row['conflicts'] && $conflictMessageId)
+                <div class="flex flex-wrap items-center gap-2 px-3.5 pb-3 pl-9">
+                    <x-lifna::button size="sm" variant="secondary" icon="lucide:git-merge" class="max-sm:h-10" href="#conflicts" data-lifna-drawer-close>See conflicts</x-lifna::button>
+                </div>
             @elseif ($row['checks'] === \App\Models\Task::CHECKS_UNREADABLE && $repository->installation)
                 @php($access = app(\App\Services\GitHub\ChecksAccess::class)->explain($repository->installation))
-                <p class="px-3.5 pb-1.5 pl-10 text-xs text-fg-muted" data-unreadable-checks>{{ $access['text'] }}</p>
-                <div class="flex flex-wrap items-center gap-2 px-3.5 pb-3 pl-10">
+                <p class="px-3.5 pb-1.5 pl-9 text-xs text-fg-muted" data-unreadable-checks>{{ $access['text'] }}</p>
+                <div class="flex flex-wrap items-center gap-2 px-3.5 pb-3 pl-9">
                     @if ($access['url'])
                         <x-lifna::button size="sm" variant="secondary" icon="lucide:external-link" class="max-sm:h-10" :href="$access['url']" target="_blank" rel="noopener noreferrer">{{ $access['action'] }}</x-lifna::button>
                     @endif
-                    <x-lifna::button size="sm" variant="ghost" icon="lucide:list-checks" class="max-sm:h-10" :href="$row['url'].'/checks'" target="_blank" rel="noopener noreferrer">See checks</x-lifna::button>
+                    <form method="POST" action="{{ route('projects.tasks.checks', [$project, $task]) }}" data-check-again>
+                        @csrf
+                        <x-lifna::button size="sm" variant="ghost" icon="lucide:refresh-cw" class="max-sm:h-10">Check again</x-lifna::button>
+                    </form>
                 </div>
             @endif
         </div>

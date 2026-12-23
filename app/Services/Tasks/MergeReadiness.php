@@ -12,12 +12,15 @@ use App\Services\Workflows\WorkflowService;
  * Overview, the sidebar, the task list, the task header, Task details, notifications and the chat,
  * so no two places disagree (a task once said "ready to merge" beside a chat saying testing came first).
  *
- * Ready means: checks are not failing, every pull request is approved, and, when the workflow tests
+ * Ready means: the whole plan is built (or a person chose to go on without the rest), checks are not failing, every pull request is approved, and, when the workflow tests
  * before merging, a pass was recorded on the commits now on the task. Merging itself stays with people.
  */
 class MergeReadiness
 {
     public const READY = 'ready';
+
+    /** Files the approved plan needs aren't written yet, so there is nothing whole to review, test or merge. */
+    public const UNBUILT = 'unbuilt';
 
     public const CHECKS = 'checks';
 
@@ -38,6 +41,11 @@ class MergeReadiness
     {
         if ($task->status !== Task::STATUS_PR_OPEN) {
             return null;
+        }
+
+        // Before the checks: half a change often fails them, and building the rest is what helps.
+        if ($task->partBuiltPlan() !== null) {
+            return self::UNBUILT;
         }
 
         if ($task->hasFailingChecks()) {
@@ -66,19 +74,29 @@ class MergeReadiness
      */
     public function hasOpenConflicts(Task $task): bool
     {
+        $head = $this->conflictedHead($task);
+
+        return $head !== null && $task->legs()->contains(fn (Task $leg) => $this->isConflicted($leg, $head));
+    }
+
+    /** The commit of the last conflict notice, while Pilot hasn't resolved it. */
+    public function conflictedHead(Task $task): ?string
+    {
         $notice = $task->messages()->where('external_id', 'like', 'conflicts:%')->reorder('id', 'desc')->first(['id', 'external_id']);
         if (! $notice) {
-            return false;
+            return null;
         }
 
-        $head = strtok(substr((string) $notice->external_id, strlen('conflicts:')), ':#');
-        $current = $task->legs()->pluck('checks_sha')->filter()->all();
-        if (! in_array($head, $current, true)) {
-            return false;
-        }
-
-        return ! $task->messages()->where('id', '>', $notice->id)->where('status', TaskMessage::STATUS_COMPLETE)
+        $resolved = $task->messages()->where('id', '>', $notice->id)->where('status', TaskMessage::STATUS_COMPLETE)
             ->where('external_id', 'like', ConflictResolver::PROGRESS_MARKER.'%')->exists();
+
+        return $resolved ? null : (strtok(substr((string) $notice->external_id, strlen('conflicts:')), ':#') ?: null);
+    }
+
+    /** Whether one repository's pull request is the one that conflicts, given conflictedHead(). */
+    public function isConflicted(Task $leg, ?string $head): bool
+    {
+        return $head !== null && $leg->checks_sha === $head;
     }
 
     /** Whether the task's workflow wants testing to pass before anyone merges. */

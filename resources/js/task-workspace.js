@@ -92,7 +92,7 @@ function initTesting() {
 function initPlanCard() {
     // The review card opens Make changes the same way. Delegated, because the chat (and the plan card in it) is replaced each time it refreshes.
     document.addEventListener('click', (event) => {
-        const card = event.target.closest('[data-plan-card], [data-review-card]');
+        const card = event.target.closest('[data-plan-card], [data-review-card], [data-part-built]');
         if (!card) return;
         const show = event.target.closest('[data-plan-show]');
         if (show) {

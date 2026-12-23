@@ -52,6 +52,10 @@
         @if ($message->isFromGitHub())
             {{-- Pull request activity from GitHub folds to a line; the newest one, and a conflict that needs someone, stay open. --}}
             @php($needsAction = $message->id === ($conflictMessageId ?? null))
+            @if ($needsAction)
+                {{-- See conflicts in Task details comes here. --}}
+                <span id="conflicts" class="sr-only scroll-mt-4"></span>
+            @endif
             <x-lifna::activity-summary :title="$activityTitle('GitHub', $message->body)" icon="lucide:github" :meta="$ago($message->created_at)" :open="$needsAction || $message->id === $latestId" data-github-activity :data-message="$message->id">
                 @foreach ($withLogs($message->body) as $part)
                     @if ($loop->odd)
@@ -76,6 +80,8 @@
                     </div>
                 @endif
             </x-lifna::activity-summary>
+        @elseif ($message->id === ($jiraCommentId ?? null))
+            @include('tasks.partials.ticket-comment')
         @elseif ($message->isFromJira())
             <x-lifna::activity-summary :title="$activityTitle('Jira', $message->body)" icon="lucide:ticket" :meta="$ago($message->created_at)" :open="$message->id === $latestId" data-jira-activity :data-message="$message->id">
                 <div class="pilot-prose leading-6">{!! $markdown($message->body) !!}</div>
@@ -173,6 +179,9 @@
     @if (isset($repositoryRows) && ! $pending && $task->status === \App\Models\Task::STATUS_PR_OPEN && $task->hasFailingChecks())
         @include('tasks.partials.check-failing')
     @endif
+    @if (($partBuilt ?? null) && ! $pending)
+        @include('tasks.partials.part-built')
+    @endif
     @if (($reviewDue ?? false) && ! $pending)
         @include('tasks.partials.review')
     @endif
@@ -210,6 +219,9 @@
                 </button>
             @endforeach
         </div>
+    @endif
+    @if ($jiraUnreadable ?? null)
+        @include('tasks.partials.ticket-unreadable')
     @endif
     @include('tasks.partials.waiting-messages')
     @include('tasks.partials.remove-repository')

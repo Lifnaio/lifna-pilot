@@ -34,7 +34,7 @@ class Dashboard
 
         $open = Task::query()->pickedUp()->notArchived()->whereIn('project_id', $projectIds)
             ->openWork()
-            ->with(['latestMessage:id,task_id,role,status,error', 'creator:id,name', 'planReviewer:id,name', 'tester:id,name'])->withSharedCount()
+            ->with(['latestMessage:id,task_id,role,status,error,questions', 'creator:id,name', 'planReviewer:id,name', 'tester:id,name'])->withSharedCount()
             ->latest('updated_at')->limit(500)->get()
             ->each(fn (Task $task) => $task->setRelation('project', $projects->firstWhere('id', $task->project_id)));
         $items = $this->attention->forUser($user, $open);

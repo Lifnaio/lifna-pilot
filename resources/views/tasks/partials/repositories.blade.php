@@ -75,6 +75,11 @@
                     @if ($row['url'])
                         <li class="flex items-start gap-2"><iconify-icon icon="lucide:git-pull-request" class="mt-0.5 flex-shrink-0 text-sm" aria-hidden="true"></iconify-icon><a href="{{ $row['url'] }}" target="_blank" rel="noopener noreferrer" class="font-medium text-fg underline decoration-fg/30 underline-offset-[3px] hover:decoration-current">{{ $gitlab ? 'Merge request !' : 'Pull request #' }}{{ $row['number'] }}</a></li>
                     @endif
+                    @if (isset($removableRepositories[$repository->id]))
+                        <li class="-ml-2">
+                            <x-lifna::button type="button" size="sm" variant="ghost" icon="lucide:x" class="max-sm:h-10" data-lifna-open="remove-repository-{{ $repository->id }}" data-remove-repository>Remove from task</x-lifna::button>
+                        </li>
+                    @endif
                     @if ($row['order'] && ($canOrderRepositories ?? false))
                         <li>
                             <form method="POST" action="{{ route('projects.tasks.repositories.move', [$project, $task]) }}" class="flex items-center gap-1" data-move-repository>

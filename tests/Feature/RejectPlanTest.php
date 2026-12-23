@@ -244,3 +244,37 @@ test('only people who can approve plans can reject one or finish its task, and o
     }
     expect($plan->fresh()->status)->toBe(TaskPlan::STATUS_PROPOSED);
 });
+
+test('the plan card offers to reject the plan, with a comment where one can take its place', function () {
+    Http::fake();
+    [$owner, $project, $task, $plan] = rejectTeam();
+    $page = fn () => $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+
+    $page()->assertSee(route('projects.tasks.plans.reject', [$project, $task, $plan]))->assertSee('Comment on SHOP-12')->assertSee('Finish without a comment');
+
+    $task->update(['branch' => 'pilot/task-1', 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
+    $page()->assertSee('Reject plan')->assertSee('the open pull request stays as it is')->assertDontSee('Comment on SHOP-12');
+
+    $task->update(['branch' => null, 'pull_request_number' => null, 'pull_request_url' => null, 'source' => Task::SOURCE_MANUAL]);
+    $page()->assertSee('Nothing is built, and the task is done.')->assertDontSee('Comment on SHOP-12');
+});
+
+test('people who cannot approve plans are not offered to reject one', function () {
+    [, $project, $task] = rejectTeam();
+    $viewer = User::factory()->create();
+    $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+
+    $this->actingAs($viewer)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('data-reject-plan', false);
+});
+
+test('the page says who rejected the plan and why, and offers the draft to post or drop', function () {
+    [$owner, $project, $task, $plan] = rejectTeam();
+    rejectForComment($owner, $project, $task, $plan);
+    $page = fn () => $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+
+    $page()->assertSee('Rejected by Sam Picker: “It is a setting.”', false)->assertSee('Post to Jira')->assertSee('Finish without posting')
+        ->assertDontSee('data-reject-plan', false)->assertDontSee('Replaced by v1');
+
+    app(PlanService::class)->finishWithoutComment($plan, $owner);
+    $page()->assertSee('Not posted')->assertSee('No change needed')->assertSee('Finished without a change.')->assertDontSee('Finish without posting');
+});

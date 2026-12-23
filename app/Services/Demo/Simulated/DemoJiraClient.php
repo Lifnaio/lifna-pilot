@@ -162,6 +162,22 @@ class DemoJiraClient extends JiraClient
         $this->moveTo($key, $status);
     }
 
+    public function assignTo(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key, string $accountId): void
+    {
+        $this->assign($key, $accountId);
+    }
+
+    /** Demo people are their own account ids. */
+    public function ownAccountId(JiraConnection $connection, string $cloudId): ?string
+    {
+        return $this->personFor($connection);
+    }
+
+    public function peopleOn(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $projectKey): array
+    {
+        return collect(DemoWorld::people())->map(fn (array $person, string $id) => ['id' => $id, 'name' => $person['name'], 'email' => DemoWorld::email($id)])->values()->all();
+    }
+
     public function isAdmin(JiraConnection $connection, string $cloudId): bool
     {
         return true;

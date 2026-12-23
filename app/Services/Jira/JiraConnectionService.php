@@ -85,6 +85,7 @@ class JiraConnectionService
         DB::transaction(function () use ($organisation, $actor) {
             $site = $organisation->jira_site_name;
             $organisation->jiraConnections()->delete();
+            $organisation->jiraAccountMatches()->delete();
             $organisation->update(['jira_cloud_id' => null, 'jira_site_url' => null, 'jira_site_name' => null, 'jira_app_enabled_by' => null, 'jira_app_enabled_at' => null]);
             $this->audit->record($organisation, $actor, 'jira.site_disconnected', $organisation, ['site' => $site]);
         });

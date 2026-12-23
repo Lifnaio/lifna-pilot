@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -385,9 +386,25 @@ class JiraFollowThrough
         }
 
         $last = AuditEvent::where('subject_type', $task->getMorphClass())->where('subject_id', $task->id)
-            ->whereIn('action', ['jira.assign_requested', 'jira.assigned', 'jira.assign_failed'])->latest('id')->first();
+            ->whereIn('action', ['jira.assign_requested', 'jira.assigned', 'jira.assign_failed', 'jira.assign_left'])->latest('id')->first();
 
-        return $last !== null && $last->action !== 'jira.assigned' && ($last->metadata['tester_id'] ?? null) === $task->tester_id ? User::find($task->tester_id) : null;
+        return $last !== null && ! in_array($last->action, ['jira.assigned', 'jira.assign_left'], true) && ($last->metadata['tester_id'] ?? null) === $task->tester_id ? User::find($task->tester_id) : null;
+    }
+
+    /**
+     * The Jira accounts to choose from when Pilot couldn't tell which is the tester's.
+     *
+     * @return Collection<int, array{id: string, name: string, on: string, as: string, updated: ?string}>
+     */
+    public function accountChoices(Task $task, User $tester): Collection
+    {
+        return $this->people->choices($task, $tester);
+    }
+
+    /** Someone will assign the ticket in Jira themselves, so Pilot stops asking about it for this tester. */
+    public function leaveAssignment(Task $task, User $actor, User $tester): void
+    {
+        $this->audit->record($task->project->organisation, $actor, 'jira.assign_left', $task, ['key' => $task->external_id, 'tester_id' => $tester->id]);
     }
 
     /**
@@ -607,7 +624,7 @@ class JiraFollowThrough
         }
 
         if ($accountId === null) {
-            $this->assignFailed($task, $user, $tester, 'I couldn\'t tell for certain which Jira account is theirs, and I don\'t go by name. If they link their Atlassian account on Pilot\'s Jira page, I can usually find it.');
+            $this->assignFailed($task, $user, $tester, 'I couldn\'t tell for certain which Jira account is theirs, and I don\'t go by name. Someone who approves plans can choose it below, or they can link their Atlassian account on Pilot\'s Jira page.');
 
             return false;
         }

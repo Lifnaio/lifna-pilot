@@ -455,23 +455,30 @@ class JiraClient
     }
 
     /**
-     * The people on a Jira project's 100 most recently updated tickets, once each. Jira leaves out an email its owner hides.
+     * The people on a Jira project's 100 most recently updated tickets, once each, with the latest ticket each was on.
+     * Jira leaves out an email its owner hides.
      *
-     * @return list<array{id: string, name: string, email: ?string}>
+     * @return list<array{id: string, name: string, email: ?string, on: string, as: 'assignee'|'reporter', updated: ?string}>
      */
     public function peopleOn(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $projectKey): array
     {
         $issues = $this->site($connection, $cloudId)
-            ->post('/rest/api/3/search/jql', ['jql' => 'project = "'.addcslashes($projectKey, '"\\').'" ORDER BY updated DESC', 'fields' => ['assignee', 'reporter'], 'maxResults' => 100])
+            ->post('/rest/api/3/search/jql', ['jql' => 'project = "'.addcslashes($projectKey, '"\\').'" ORDER BY updated DESC', 'fields' => ['assignee', 'reporter', 'updated'], 'maxResults' => 100])
             ->throw()
             ->json('issues') ?? [];
 
         return collect($issues)
-            ->flatMap(fn (array $issue) => [$issue['fields']['assignee'] ?? null, $issue['fields']['reporter'] ?? null])
+            ->flatMap(fn (array $issue) => array_map(fn (string $as) => [
+                'person' => $issue['fields'][$as] ?? null, 'on' => (string) ($issue['key'] ?? ''), 'as' => $as, 'updated' => $issue['fields']['updated'] ?? null,
+            ], ['assignee', 'reporter']))
             // Apps and service desk customers have accounts too, but can't be given a ticket.
-            ->filter(fn ($person) => isset($person['accountId'], $person['displayName']) && ($person['accountType'] ?? 'atlassian') === 'atlassian' && ($person['active'] ?? true))
-            ->unique('accountId')
-            ->map(fn (array $person) => ['id' => (string) $person['accountId'], 'name' => (string) $person['displayName'], 'email' => filled($person['emailAddress'] ?? null) ? (string) $person['emailAddress'] : null])
+            ->filter(fn (array $seen) => isset($seen['person']['accountId'], $seen['person']['displayName']) && ($seen['person']['accountType'] ?? 'atlassian') === 'atlassian' && ($seen['person']['active'] ?? true))
+            ->unique('person.accountId')
+            ->map(fn (array $seen) => [
+                'id' => (string) $seen['person']['accountId'], 'name' => (string) $seen['person']['displayName'],
+                'email' => filled($seen['person']['emailAddress'] ?? null) ? (string) $seen['person']['emailAddress'] : null,
+                'on' => $seen['on'], 'as' => $seen['as'], 'updated' => $seen['updated'],
+            ])
             ->values()->all();
     }
 

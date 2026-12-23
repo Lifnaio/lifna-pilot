@@ -2,6 +2,7 @@
 
 use App\Enums\OrganisationRole;
 use App\Models\AuditEvent;
+use App\Models\JiraAccountMatch;
 use App\Models\JiraDelivery;
 use App\Models\JiraProjectLink;
 use App\Models\Organisation;
@@ -11,9 +12,12 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
+use App\Services\Accounts\AccountEraser;
 use App\Services\Jira\JiraClient;
+use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Jira\JiraPeople;
+use App\Services\OrganisationService;
 use App\Services\Tasks\PullRequestSync;
 use App\Services\Tasks\TaskTesting;
 use Illuminate\Http\Client\ConnectionException;
@@ -70,7 +74,7 @@ function handoverJira(array $people = [], ?string $own = null, int|Closure $comm
         'api.atlassian.com/ex/jira/cloud-1/rest/api/3/search/jql' => fn (Request $request) => Http::response(['issues' => match (true) {
             str_contains($request['jql'], 'assignee = currentUser()') => [],
             str_contains($request['jql'], 'reporter = currentUser()') => $own ? [['fields' => ['reporter' => jiraPerson($own, 'Someone')]]] : [],
-            default => array_map(fn (array $person) => ['fields' => ['assignee' => $person, 'reporter' => null]], $people),
+            default => array_map(fn (array $person, int $i) => ['key' => 'SHOP-'.(40 + $i), 'fields' => ['assignee' => $person, 'reporter' => null, 'updated' => '2026-12-18T09:00:00.000+0000']], $people, array_keys($people)),
         }]),
         '*' => Http::response([], 404),
     ]);
@@ -366,3 +370,116 @@ test('tickets from a support project, and tasks not from Jira, are not offered i
     $task->update(['source' => Task::SOURCE_MANUAL, 'external_id' => null]);
     expect(app(JiraFollowThrough::class)->canAssignTester($task->fresh()))->toBeFalse();
 });
+
+/** Asks Priya to test with nobody certain in Jira, leaving two accounts to choose from. */
+function unmatchedHandover(int|Closure $assign = 204): array
+{
+    $made = handoverTask();
+    handoverJira([jiraPerson('acc-lee', 'Lee Other'), jiraPerson('acc-priya', 'Priya T')], assign: $assign);
+    askToTest($made[0], $made[2], $made[3], $made[1]);
+
+    return $made;
+}
+
+function chooseAccount(User $by, Project $project, Task $task, User $tester, string $account)
+{
+    return test()->actingAs($by)->post(route('projects.tasks.jira.assign', [$project, $task]), ['tester_id' => $tester->id, 'account' => $account]);
+}
+
+test('a person says which Jira account is the tester\'s, and Pilot remembers it for the team', function () {
+    [$owner, $tester, $project, $task, $organisation] = unmatchedHandover();
+    $html = $this->actingAs($owner)->get(route('projects.tasks.messages', [$project, $task]))->assertOk()
+        ->assertSeeInOrder(['Which Jira account is Priya Tester', 'Priya T', 'Assigned to SHOP-41, updated 18 Dec', 'Lee Other', 'None of these', 'Confirm and assign', 'Retry without choosing'])->getContent();
+    // Nothing is chosen for them, however alike the names are.
+    preg_match_all('/<input[^>]*name="account"[^>]*>/s', $html, $radios);
+    expect($radios[0])->toHaveCount(3)->and(implode('', $radios[0]))->not->toContain('checked');
+
+    chooseAccount($owner, $project, $task, $tester, 'acc-priya')->assertSessionHas('status', 'SHOP-12 is now assigned to Priya Tester in Jira.');
+
+    expect(array_map(fn (string $write) => strtok($write, ' '), ticketWrites()))->toBe(['notes:', 'assign:'])
+        ->and(ticketWrites()[1])->toBe('assign: acc-priya')
+        ->and($organisation->jiraAccountMatches()->sole()->only(['user_id', 'account_id', 'account_name', 'cloud_id', 'confirmed_by']))
+        ->toBe(['user_id' => $tester->id, 'account_id' => 'acc-priya', 'account_name' => 'Priya T', 'cloud_id' => 'cloud-1', 'confirmed_by' => $owner->id])
+        ->and(AuditEvent::where('action', 'jira.account_confirmed')->sole()->actor_id)->toBe($owner->id);
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-ticket-unassigned', false);
+
+    // The next task needs no question.
+    $task->forceFill(['tester_id' => null, 'ticket_assignee' => null, 'ticket_assignee_user_id' => null])->save();
+    askToTest($owner, $project, $task, $tester)->assertSessionHas('status', fn (string $status) => str_ends_with($status, 'SHOP-12 is assigned to them in Jira.'));
+});
+
+test('only an account that was offered can be confirmed', function () {
+    [$owner, $tester, $project, $task, $organisation] = unmatchedHandover();
+
+    chooseAccount($owner, $project, $task, $tester, 'acc-made-up')->assertSessionHas('error');
+
+    // An account that is already someone else's isn't offered, nor accepted from an old page.
+    $organisation->jiraAccountMatches()->create(['user_id' => $owner->id, 'cloud_id' => 'cloud-1', 'account_id' => 'acc-priya', 'account_name' => 'Priya T', 'confirmed_by' => $owner->id]);
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('value="acc-priya"', false)->assertSee('value="acc-lee"', false);
+    chooseAccount($owner, $project, $task, $tester, 'acc-priya')->assertSessionHas('error');
+
+    expect($organisation->jiraAccountMatches()->where('user_id', $tester->id)->exists())->toBeFalse()
+        ->and(ticketWrites())->toHaveCount(1);
+});
+
+test('only plan approvers of the team can confirm an account', function () {
+    [$owner, $tester, $project, $task, $organisation] = unmatchedHandover();
+    $developer = User::factory()->create();
+    $organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer]);
+    $outsider = User::factory()->create();
+    Organisation::factory()->create()->members()->attach($outsider->id, ['role' => OrganisationRole::Owner]);
+
+    chooseAccount($developer, $project, $task, $tester, 'acc-priya')->assertForbidden();
+    expect(chooseAccount($outsider, $project, $task, $tester, 'acc-priya')->status())->toBeIn([403, 404])
+        ->and(JiraAccountMatch::count())->toBe(0);
+});
+
+test('None of these leaves the ticket to a person and stops asking', function () {
+    [$owner, $tester, $project, $task] = unmatchedHandover();
+
+    chooseAccount($owner, $project, $task, $tester, 'none')->assertSessionHas('status', 'Left as it is. Assign SHOP-12 in Jira yourself. Priya Tester is still the tester in Pilot.');
+
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-ticket-unassigned', false);
+    expect($task->fresh()->tester_id)->toBe($tester->id)->and(JiraAccountMatch::count())->toBe(0)->and(ticketWrites())->toHaveCount(1);
+});
+
+test('when Jira refuses a confirmed account, the retry no longer asks whose it is', function () {
+    [$owner, $tester, $project, $task] = unmatchedHandover(assign: 400);
+
+    chooseAccount($owner, $project, $task, $tester, 'acc-priya')->assertSessionHas('error');
+
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-ticket-unassigned', false)->assertSee('Retry assigning in Jira')->assertDontSee('Confirm and assign');
+});
+
+test('a confirmed account is removed on the Jira page by an approver or the person themself', function () {
+    config(['services.atlassian.client_id' => 'client', 'services.atlassian.client_secret' => 'secret']);
+    [$owner, $tester, , , $organisation] = handoverTask();
+    $confirm = fn () => $organisation->jiraAccountMatches()->create(['user_id' => $tester->id, 'cloud_id' => 'cloud-1', 'account_id' => 'acc-priya', 'account_name' => 'Priya T', 'confirmed_by' => $owner->id]);
+    $match = $confirm();
+    $developer = User::factory()->create();
+    $organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer]);
+    $outsider = User::factory()->create();
+    Organisation::factory()->create()->members()->attach($outsider->id, ['role' => OrganisationRole::Owner]);
+
+    $this->actingAs($developer)->get(route('settings.jira'))->assertSee('Priya Tester is Priya T in Jira')->assertDontSee(route('settings.jira.accounts.destroy', $match));
+    $this->delete(route('settings.jira.accounts.destroy', $match))->assertForbidden();
+    $this->actingAs($outsider)->get(route('settings.jira'))->assertDontSee('Priya T in Jira');
+    $this->delete(route('settings.jira.accounts.destroy', $match))->assertNotFound();
+    $this->actingAs($tester)->delete(route('settings.jira.accounts.destroy', $match))->assertRedirect(route('settings.jira'));
+    $this->actingAs($owner)->delete(route('settings.jira.accounts.destroy', $confirm()))->assertRedirect(route('settings.jira'));
+
+    expect(JiraAccountMatch::count())->toBe(0)->and(AuditEvent::where('action', 'jira.account_unconfirmed')->count())->toBe(2);
+});
+
+test('a confirmed account goes when the person leaves, is erased, or the site is disconnected', function (Closure $end) {
+    [$owner, $tester, , , $organisation] = handoverTask();
+    $organisation->jiraAccountMatches()->create(['user_id' => $tester->id, 'cloud_id' => 'cloud-1', 'account_id' => 'acc-priya', 'account_name' => 'Priya T', 'confirmed_by' => $owner->id]);
+
+    $end($organisation, $owner, $tester);
+
+    expect(JiraAccountMatch::count())->toBe(0);
+})->with([
+    'leaves' => [fn ($organisation, $owner, $tester) => app(OrganisationService::class)->removeMember($organisation, $owner, $tester)],
+    'erased' => [fn ($organisation, $owner, $tester) => app(AccountEraser::class)->erase(User::factory()->create(), $tester)],
+    'disconnected' => [fn ($organisation, $owner) => app(JiraConnectionService::class)->disconnectSite($organisation, $owner)],
+]);

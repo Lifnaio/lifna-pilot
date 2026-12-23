@@ -279,7 +279,8 @@ class TaskController extends Controller
         // Offered beside the review as well: notes can also be asked for by handing the task to a tester, before anyone reviews it.
         $unsent = [
             'notesUnsent' => $user->can('approvePlan', $task->project) && $this->jira->testStepsUnsent($task),
-            'awaitingTicket' => $user->can('approvePlan', $task->project) ? $this->jira->testerAwaitingTicket($task) : null,
+            'awaitingTicket' => $awaiting = $user->can('approvePlan', $task->project) ? $this->jira->testerAwaitingTicket($task) : null,
+            'accountChoices' => $awaiting ? $this->jira->accountChoices($task, $awaiting) : collect(),
         ];
 
         if (! $review->isDue($task, $user)) {

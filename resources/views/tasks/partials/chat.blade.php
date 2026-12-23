@@ -201,16 +201,7 @@
             </x-slot:actions>
         </x-task.decision>
     @elseif ($awaitingTicket ?? null)
-        <x-task.decision kicker="Not assigned in Jira" tone="danger" :title="$task->external_id.' isn\'t assigned to '.$awaitingTicket->name"
-            :lead="$awaitingTicket->name.' is still the tester in Pilot. Retrying only assigns the ticket. It doesn\'t post the testing notes again.'" data-ticket-unassigned>
-            <x-slot:actions>
-                <form method="POST" action="{{ route('projects.tasks.jira.assign', [$project, $task]) }}">
-                    @csrf
-                    <input type="hidden" name="tester_id" value="{{ $awaitingTicket->id }}">
-                    <x-lifna::button icon="lucide:rotate-ccw" class="max-sm:h-10">Retry assigning in Jira</x-lifna::button>
-                </form>
-            </x-slot:actions>
-        </x-task.decision>
+        @include('tasks.partials.ticket-unassigned')
     @endif
     @if (($openTest ?? null) || ($testingReady ?? null))
         @include('tasks.partials.testing')

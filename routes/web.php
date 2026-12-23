@@ -278,6 +278,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/settings/jira/site', [JiraConnectionController::class, 'chooseSite'])->name('settings.jira.site');
     Route::delete('/settings/jira/site', [JiraConnectionController::class, 'disconnectSite'])->name('settings.jira.site.destroy');
     Route::delete('/settings/jira/link', [JiraConnectionController::class, 'unlink'])->name('settings.jira.unlink');
+    Route::delete('/settings/jira/accounts/{match}', [JiraConnectionController::class, 'removeMatch'])->name('settings.jira.accounts.destroy');
     Route::post('/settings/jira/app', [JiraAppController::class, 'enable'])->middleware('verified')->name('settings.jira.app');
     Route::delete('/settings/jira/app', [JiraAppController::class, 'disable'])->name('settings.jira.app.destroy');
     Route::post('/integrations/jira/connect', [JiraConnectionController::class, 'connect'])->middleware('verified')->name('jira.connect');

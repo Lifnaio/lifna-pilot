@@ -181,7 +181,20 @@ class DemoJiraClient extends JiraClient
 
     public function peopleOn(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $projectKey): array
     {
-        return collect(DemoWorld::people())->map(fn (array $person, string $id) => ['id' => $id, 'name' => $person['name'], 'email' => DemoWorld::email($id)])->values()->all();
+        $people = [];
+
+        foreach (collect($this->tickets())->where(fn (array $ticket) => Str::before($ticket['key'], '-') === $projectKey)->sortByDesc('updated') as $ticket) {
+            foreach (['assignee', 'reporter'] as $as) {
+                $id = $ticket[$as] ?? null;
+
+                if (isset(DemoWorld::people()[$id])) {
+                    // Sam hides their email, as many people do in Jira, so confirming an account by hand can be tried.
+                    $people[$id] ??= ['id' => $id, 'name' => DemoWorld::people()[$id]['name'], 'email' => $id === 'sam' ? null : DemoWorld::email($id), 'on' => $ticket['key'], 'as' => $as, 'updated' => $ticket['updated']];
+                }
+            }
+        }
+
+        return array_values($people);
     }
 
     public function isAdmin(JiraConnection $connection, string $cloudId): bool

@@ -5,7 +5,7 @@
 
 <h2>Ask someone to test</h2>
 <p>On the task, <strong>Test it on the preview</strong> shows where to test and the steps from the approved plan. Choose <strong>Delegate testing</strong> to ask a teammate, or <strong>I'll test it myself</strong>. A tester must be able to approve plans and open every repository on the task. People who can't are listed with the reason. The tester gets an email and the task moves to their <strong>Needs you</strong> list.</p>
-<p>If the task came from Jira and you can approve plans, two boxes start ticked: post the testing notes to the ticket, and assign the ticket to the tester. The notes go first. If Pilot can't tell which Jira account is the tester's, or Jira refuses, the conversation says so and the tester still has the task in Pilot. Linking their Atlassian account on the Jira page helps Pilot find them.</p>
+<p>If the task came from Jira and you can approve plans, two boxes start ticked: post the testing notes to the ticket, and assign the ticket to the tester. The notes go first. If Pilot can't tell which Jira account is the tester's, or Jira refuses, the conversation says so and the tester still has the task in Pilot. It never goes by name. You can choose their Jira account in the task, and Pilot remembers it for your team.</p>
 <p>When there's no preview yet, the task says so and lists the branch to check out for each repository instead.</p>
 
 <h2>Record a pass or a fail</h2>

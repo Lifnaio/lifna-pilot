@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\JiraAccountMatch;
 use App\Models\Organisation;
 use App\Services\CurrentOrganisation;
 use App\Services\Jira\JiraApp;
 use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraNeedsReconnect;
+use App\Services\Jira\JiraPeople;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
@@ -56,11 +58,24 @@ class JiraConnectionController extends Controller
             'connection' => $connection,
             'sites' => $sites,
             'projects' => $projects,
+            'accountMatches' => $organisation->jiraAccountMatches()->with(['user:id,name', 'confirmer:id,name'])->get()->sortBy('user.name'),
+            'canRemoveMatches' => $organisation->canApprovePlans($request->user()),
             'linkedCount' => $organisation->jiraConnections()->count(),
             'appConfigured' => $this->app->isConfigured(),
             'appInstallation' => $this->app->installationFor($organisation),
             'error' => $error,
         ]);
+    }
+
+    /** The people who can confirm an account can take it back, and so can the person it is about. */
+    public function removeMatch(Request $request, JiraAccountMatch $match, JiraPeople $people): RedirectResponse
+    {
+        $organisation = $this->organisation($request);
+        abort_unless($match->organisation_id === $organisation->id, 404);
+        abort_unless($organisation->canApprovePlans($request->user()) || $match->user_id === $request->user()->id, 403);
+        $people->remove($match, $request->user());
+
+        return redirect()->route('settings.jira')->with('status', "Removed. Pilot won't assign tickets to {$match->account_name} for {$match->user->name} any more.");
     }
 
     public function connect(Request $request): RedirectResponse

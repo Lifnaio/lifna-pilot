@@ -12,7 +12,9 @@ use App\Services\AuditLogger;
 use App\Services\Jira\JiraApp;
 use App\Services\Jira\JiraAppUnavailable;
 use App\Services\Jira\JiraClient;
+use App\Services\Jira\JiraDeliveries;
 use App\Services\Jira\JiraNeedsReconnect;
+use App\Services\Jira\JiraUnconfirmed;
 use App\Services\Reports\BudgetGuard;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -37,6 +39,7 @@ class PlanAhead
         private readonly JiraIssueImporter $importer,
         private readonly AuditLogger $audit,
         private readonly BudgetGuard $budget,
+        private readonly JiraDeliveries $deliveries,
     ) {}
 
     /** Why planning ahead isn't running for this link, or null when it is (or when it is off). */
@@ -190,10 +193,10 @@ class PlanAhead
             }
 
             if ($link->plan_ahead_comment && $text = $this->commentFor($task, $reply)) {
-                $id = $this->jira->addComment($connection, $organisation->jira_cloud_id, $task->external_id, $text);
-                $this->audit->record($organisation, $user, 'jira.plan_ahead_commented', $task, ['key' => $task->external_id, 'jira_comment_id' => $id]);
+                $this->deliveries->post($task, 'plan_ahead:'.$reply->id, $connection, $organisation->jira_cloud_id, $text,
+                    fn (string $id) => $this->audit->record($organisation, $user, 'jira.plan_ahead_commented', $task, ['key' => $task->external_id, 'jira_comment_id' => $id]));
             }
-        } catch (JiraNeedsReconnect|JiraAppUnavailable|RequestException|ConnectionException $e) {
+        } catch (JiraNeedsReconnect|JiraAppUnavailable|JiraUnconfirmed|RequestException|ConnectionException $e) {
             Log::info('Plan-ahead result not shared with Jira.', ['task_id' => $task->id, 'reason' => $e::class]);
         }
     }

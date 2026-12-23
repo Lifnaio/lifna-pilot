@@ -94,6 +94,7 @@ class TaskController extends Controller
             ...$data,
             'preview' => $this->previews->for($task),
             'jiraUpdate' => $this->jira->lastUpdate($task),
+            'planNotPosted' => $this->jira->planNotPosted($task),
             'canMoveToUat' => $this->jira->canMoveToUat($task),
             'collaborators' => $this->collaborators->current($task),
             'canArchive' => $request->user()->can('archive', $task),

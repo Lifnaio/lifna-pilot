@@ -28,8 +28,9 @@ class TaskReviewController extends Controller
 
         return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest')->with('status', 'Your review is recorded. '.match (true) {
             ! $result['steps'] => 'The approved plan has no testing notes, so there was nothing to post. You can ask Pilot to write some.',
-            $result['posted'] => "The testing notes are in the conversation and on {$task->external_id}.",
-            $result['failed'] => "The testing notes are in the conversation, but they didn't reach {$task->external_id}. You can retry without reviewing again.",
+            $result['jira'] === 'sent' => "The testing notes are in the conversation and on {$task->external_id}.",
+            $result['jira'] === 'waiting' => "The testing notes are in the conversation, and an earlier attempt may still be posting them to {$task->external_id}. Check back in two minutes.",
+            $result['jira'] === 'failed' => "The testing notes are in the conversation, but they didn't reach {$task->external_id}. You can retry without reviewing again.",
             default => 'The testing notes are in the conversation.',
         });
     }
@@ -44,10 +45,12 @@ class TaskReviewController extends Controller
             return back()->with('status', 'There are no testing notes waiting to go to Jira.');
         }
 
-        $posted = $jira->postTestSteps($task, $request->user());
+        $back = redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest');
 
-        return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest')->with($posted ? 'status' : 'error', $posted
-            ? "The testing notes are now on {$task->external_id}."
-            : "The testing notes still didn't reach {$task->external_id}. The conversation says why.");
+        return match ($jira->postTestSteps($task, $request->user())) {
+            true => $back->with('status', "The testing notes are now on {$task->external_id}."),
+            false => $back->with('error', "The testing notes still didn't reach {$task->external_id}. The conversation says why."),
+            null => $back->with('status', 'Jira hasn\'t confirmed the last attempt yet. Try again in two minutes: Pilot checks the ticket first, so nothing is posted twice.'),
+        };
     }
 }

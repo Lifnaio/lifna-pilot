@@ -17,7 +17,7 @@
                 <dd class="mt-0.5 text-xs text-fg-muted">Assigned to {{ $task->ticket_assignee }}{{ $task->ticket_in_uat ? ', in UAT' : '' }}</dd>
             @endif
             @if ($task->external_url)
-                <dd class="mt-1 text-xs text-fg-muted">The ticket keeps its own state. Pilot only suggests updates.</dd>
+                <dd class="mt-1 text-xs text-fg-muted">The ticket keeps its own state, separate from Pilot's.</dd>
             @endif
             @if ($ticketDestinations['options'] !== [])
                 @php($onlyChoice = count($ticketDestinations['options']) === 1 ? array_key_first($ticketDestinations['options']) : null)
@@ -53,7 +53,7 @@
                     @foreach ($ticketSuggestions as $suggestion)
                         <p class="flex items-start gap-1.5"><x-lifna::status-dot tone="warning" class="mt-1.5" /> <span>{{ $suggestion->summary() }}.</span></p>
                     @endforeach
-                    <a href="#ticket-suggestions" data-lifna-drawer-close class="mt-1 inline-block text-xs font-medium text-accent-fg hover:underline">Answer in the conversation</a>
+                    <a href="#ticket-suggestions" data-lifna-drawer-close class="mt-1 inline-block !h-auto !w-auto text-xs font-medium text-accent-fg hover:underline">Answer in the conversation</a>
                 </dd>
             </div>
         @endif
@@ -79,7 +79,10 @@
                             <p class="flex items-start gap-1.5"><iconify-icon icon="lucide:check" class="mt-0.5 shrink-0 text-success-fg" aria-hidden="true"></iconify-icon> <span>{{ $jiraUpdate['text'] }}</span></p>
                             <p class="text-xs text-fg-muted">{{ $jiraUpdate['at']->diffForHumans() }}</p>
                     @endswitch
-                    @if (in_array($jiraUpdate['state'], ['unlinked', 'off'], true) && auth()->user()->can('update', $project))
+                    @if ($planNotPosted)
+                        <p class="mt-1" data-plan-not-posted>{{ $planNotPosted['text'] }}</p>
+                    @endif
+                    @if ((in_array($jiraUpdate['state'], ['unlinked', 'off'], true) || ($planNotPosted['off'] ?? false)) && auth()->user()->can('update', $project))
                         <a href="{{ route('projects.settings', $project) }}#jira" class="text-xs font-medium text-accent-fg hover:underline">Choose Jira updates in Settings</a>
                     @endif
                     @if ($canMoveToUat && $canApprove)

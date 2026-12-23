@@ -11,6 +11,9 @@ use Illuminate\Support\Str;
  */
 class PlanSections
 {
+    /** The section where the agent lists what is still open, as AgentReplier asks for it. */
+    public const CONCERNS = 'check before approving';
+
     /**
      * @return array{summary: string, sections: list<array{title: string, body: string}>}
      */
@@ -142,6 +145,18 @@ class PlanSections
     {
         return preg_match('/^[\s*_>-]*(?:no (?:code |file )?changes?(?: (?:is|are))?(?: (?:needed|required|planned))?(?: (?:here|in this repository))?|nothing (?:to change|changes)(?: here)?)[\s*_]*(?:[.:;,]|$)/i', $section) === 1
             && preg_match('/\b(?:but|except|however|unless|apart from|other than|instead|although)\b/i', $section) !== 1;
+    }
+
+    /** What the plan says is still open, for the warning beside Approve plan, or null when nothing is. */
+    public static function concerns(string $markdown): ?string
+    {
+        foreach (self::split($markdown)['sections'] as $section) {
+            if (strcasecmp($section['title'], self::CONCERNS) === 0) {
+                return $section['body'];
+            }
+        }
+
+        return null;
     }
 
     /** How many files the plan names under this repository's heading. */

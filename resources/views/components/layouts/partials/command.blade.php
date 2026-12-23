@@ -10,7 +10,7 @@
             'hint' => $item['task']->ticketRef() ?? $item['state']['label'],
         ])->values()->all();
     if ($canStartTask) {
-        $commandItems[] = ['label' => 'New task', 'href' => route('tasks.create'), 'group' => 'Go to', 'icon' => 'lucide:plus'];
+        $commandItems[] = ['label' => 'New task', 'href' => route('tasks.new'), 'group' => 'Go to', 'icon' => 'lucide:plus'];
     }
     foreach ([
         // These belong to a team, and answer 404 to someone who is in none.

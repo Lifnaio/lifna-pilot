@@ -2,7 +2,7 @@
     <x-lifna::page-header title="Tasks" :subtitle="$organisation->name.' · tasks on repositories you can access'">
         @if ($canCreate)
             <x-slot:actions>
-                <x-lifna::button icon="lucide:plus" :href="route('tasks.create')">New task</x-lifna::button>
+                <x-lifna::button icon="lucide:plus" :href="route('tasks.new')">New task</x-lifna::button>
             </x-slot:actions>
         @endif
     </x-lifna::page-header>
@@ -68,7 +68,7 @@
                         :description="$canCreate ? 'Describe a change and talk it through with Pilot. You approve the plan before any code is written.' : 'Owners, admins and developers can start tasks.'">
                         @if ($canCreate)
                             <x-slot:action>
-                                <x-lifna::button icon="lucide:plus" :href="route('tasks.create')">New task</x-lifna::button>
+                                <x-lifna::button icon="lucide:plus" :href="route('tasks.new')">New task</x-lifna::button>
                             </x-slot:action>
                         @endif
                     </x-lifna::empty-state>

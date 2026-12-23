@@ -1,28 +1,29 @@
-<p>Most tasks start from a ticket someone has already written. Pilot can pick up Jira tickets and GitHub issues, or you can write a task yourself.</p>
+<p>Most tasks start from a ticket someone has already written. Pilot can pick up Jira tickets, GitHub issues and GitLab issues, or you can describe the work yourself.</p>
 
-<h2>The Tickets tab</h2>
-<p>On <strong>Repositories</strong>, open the menu beside a repository and choose <strong>Pick up a ticket</strong> to see Jira tickets and GitHub issues in one list. Choose <strong>Pick up</strong> beside a ticket to start a task from it. The task keeps the ticket's key and a link back to it, and Pilot brings in the ticket's description, files and links.</p>
-<p>You can filter the list:</p>
-<ul>
-    <li><strong>Source</strong>: Jira, GitHub or both.</li>
-    <li><strong>Show</strong>: tickets assigned to you, or everyone's tickets.</li>
-    <li><strong>Status</strong> and <strong>Label</strong>, using your Jira project's own statuses.</li>
-    <li><strong>Hide tickets already picked up</strong>, so you only see what's new.</li>
-</ul>
-<p>Choose a Jira ticket's title to preview it without leaving Pilot. Tickets that are already tasks show the task's status instead of a <strong>Pick up</strong> button.</p>
+<h2>Pick up a ticket</h2>
+<ol>
+    <li>Choose <strong>New task</strong> at the top of the sidebar. It opens on <strong>Pick up a ticket</strong>, with the tickets assigned to you.</li>
+    <li>Choose one, or search by title, number (such as SHOP-12 or #7) or a pasted link. A link opens its ticket straight away.</li>
+    <li>Check its status, assignee and repositories, then choose <strong>Pick up and start planning</strong>. The page says first whether the ticket will move in Jira.</li>
+</ol>
+<p>The task keeps the ticket's key and a link back to it, and Pilot brings in the ticket's description, files and links. If the ticket is already a task, Pilot offers to open that task instead of starting another.</p>
+<p>Only the sources your team has connected are shown. If none is, <strong>New task</strong> goes straight to describing the work.</p>
 
-<h2>Only Jira or only GitHub</h2>
-<p><strong>Pick up → Jira ticket</strong> and <strong>Pick up → GitHub issue</strong> list one source at a time, with more filters, such as the current sprint for Jira.</p>
-<p>To see GitHub issues assigned to you, Pilot needs your GitHub username. Enter it on the Tickets tab, or link your GitHub account under <strong>Settings</strong>, <strong>Account</strong> to confirm it with GitHub.</p>
+<h2>Tickets you can pick up</h2>
+<p>You see tickets your own accounts can see. Owners and admins can also search and pick up Jira tickets assigned to other people, once they are reassigned or unassigned. A ticket that is done, in review or in testing has to be moved back in Jira first.</p>
+<p>To see GitHub issues assigned to you, link your GitHub account under <strong>Settings</strong>, <strong>Your account</strong>.</p>
+
+<h2>More filters</h2>
+<p><strong>More filters</strong> opens the full ticket list, where you can filter by status and label, or hide tickets already picked up.</p>
 
 <h2>Which repository a ticket goes to</h2>
-<p>A ticket is sent to the repository you choose on the Tickets tab. If your team has set Jira labels for repositories, a ticket with one of those labels goes to that repository instead.</p>
+<p>A GitHub or GitLab issue goes to its own repository, and you can add others. For a Jira ticket, Pilot suggests a repository when your team has set labels or a default for it. Change it, or add more, before you pick the ticket up.</p>
 
 <h2>Plan overnight at half price</h2>
-<p>Choose <strong>Overnight</strong> instead of <strong>Pick up</strong>, or tick <strong>Plan overnight at half price</strong> on a new task. The agent's first reply goes through Anthropic's batch service, which costs half as much. It is usually ready within a few hours, and always within a day. While you wait, <strong>Reply now</strong> in the task chat gets an answer straight away at the normal price.</p>
+<p>Tick <strong>Plan overnight at half price</strong> under <strong>Advanced options</strong> when you start a task. The agent's first reply goes through Anthropic's batch service, which costs half as much. It is usually ready within a few hours, and always within a day. While you wait, <strong>Reply now</strong> in the task chat gets an answer straight away at the normal price.</p>
 
 <h2>Writing a task yourself</h2>
-<p>If the work isn't in Jira or GitHub, choose <strong>Write a task instead</strong> or <strong>New task</strong>. Describe what needs doing in plain words. A title is optional: Pilot suggests one.</p>
+<p>If the work isn't in a ticket, choose <strong>New task</strong>, then <strong>Describe a new task</strong>. Say what needs doing in plain words. A title is optional: Pilot suggests one.</p>
 
 <h2>Tickets Pilot picks up on its own</h2>
 <p>A team can have Pilot pick up Jira tickets automatically when they get a label or reach a status. See <a href="{{ route('help.show', 'jira') }}">Link Jira</a>.</p>

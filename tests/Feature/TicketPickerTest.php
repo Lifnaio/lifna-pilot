@@ -273,3 +273,166 @@ test('a bare number looks in every repository and linked Jira project', function
     $github = app(TicketPicker::class)->list($project, $sam, 'github', '7');
     expect(collect($github['tickets'])->pluck('reference')->all())->toBe(['acme/shop#7']);
 });
+
+test('New task opens on ticket pickup, with describing the work beside it', function () {
+    [$sam, $project] = pickerTeam();
+
+    $this->actingAs($sam)->get(route('tasks.new'))->assertOk()
+        ->assertSeeInOrder(['Pick up a ticket', 'Describe a new task'])
+        ->assertSee('Title, number or link')
+        ->assertSee('source=jira', false)->assertSee('source=github', false)->assertSee('source=gitlab', false)
+        ->assertSee(e(route('tasks.new.tickets')), false);
+    $this->get(route('tasks.create'))->assertOk()->assertSee('data-start-tabs', false)->assertSee('What do you want to achieve?');
+
+    // One button in the sidebar, and it opens the choice.
+    $this->get(route('tasks.index'))->assertSee('href="'.route('tasks.new').'"', false);
+});
+
+test('only connected sources are offered, and a team with none goes straight to describing the work', function () {
+    [$sam, $project, $shop, $api, $site] = pickerTeam();
+    $project->organisation->update(['jira_cloud_id' => null, 'jira_site_url' => null]);
+    $site->delete();
+
+    // One source left, so there is nothing to choose between.
+    $this->actingAs($sam)->get(route('tasks.new'))->assertOk()->assertDontSee('aria-label="Ticket source"', false);
+
+    ProjectRepository::query()->update(['show_issues' => false]);
+    $this->get(route('tasks.new', ['repository' => $shop->id]))->assertRedirect(route('tasks.create', ['repository' => $shop->id]));
+    $this->get(route('tasks.create'))->assertOk()->assertDontSee('data-start-tabs', false);
+});
+
+test('the list shows each ticket\'s status and assignee, and opens a task that already exists', function () {
+    [$sam, $project, $shop] = pickerTeam(OrganisationRole::Admin);
+    $task = Task::factory()->for($project)->create(['source' => Task::SOURCE_GITHUB_ISSUE, 'external_id' => 'acme/shop#7', 'project_repository_id' => $shop->id, 'created_by' => $sam->id]);
+    pickerServices();
+
+    $this->actingAs($sam)->get(route('tasks.new.tickets', ['q' => '7']))->assertOk()
+        ->assertSee('Gift wrap option')->assertSee('@sam-dev')->assertSee('Open')
+        ->assertSee(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Contact form')->assertSee('Unassigned');
+});
+
+test('a pasted link opens the ticket ready to pick up', function () {
+    [$sam, $project, $shop, $api] = pickerTeam();
+    $project->jiraLinks()->update(['default_repository_id' => $shop->id]);
+    pickerServices(['labels' => []]);
+
+    $this->actingAs($sam)->get(route('tasks.new', ['q' => 'https://acme.atlassian.net/browse/SHOP-12']))->assertOk()
+        ->assertSee('data-pick-up-ticket="SHOP-12"', false)->assertSee('Fix VAT rounding')->assertSee('Samuel O.')->assertSee('High')
+        ->assertSee('data-repository-chip="'.$shop->id.'"', false)
+        ->assertSee('Suggested because SHOP tickets go there.')
+        ->assertSee('Its status and assignee in Jira stay as they are.')
+        ->assertSee('Pick up and start planning');
+
+    $this->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $shop->id, 'also' => [$api->id]])
+        ->assertRedirect(route('projects.tasks.show', [$project, Task::sole()]));
+    expect(Task::sole()->repositories()->pluck('full_name')->all())->toBe(['acme/shop', 'acme/api']);
+});
+
+test('GitHub and GitLab issues are picked up in their own repository, whatever main repository is sent', function (string $text, string $source, string $reference) {
+    [$sam, $project, $shop, $api, $site] = pickerTeam();
+    pickerServices();
+
+    $this->actingAs($sam)->get(route('tasks.new', ['q' => $text]))->assertOk()->assertSee('data-main="'.($source === 'github' ? $shop : $site)->id.'"', false);
+    $this->post(route('tasks.new.store'), ['ticket' => $reference, 'source' => $source, 'repository_id' => $api->id])->assertRedirect();
+
+    $task = Task::sole();
+    expect($task->external_id)->toBe($reference)->and($task->project_repository_id)->toBe(($source === 'github' ? $shop : $site)->id);
+})->with([
+    'GitHub' => ['https://github.com/acme/shop/issues/7', 'github', 'acme/shop#7'],
+    'GitLab' => ['https://gitlab.com/acme/web/site/-/issues/7', 'gitlab', 'acme/web/site#7'],
+]);
+
+test('the page says what will happen to the Jira ticket before it is picked up', function () {
+    [$sam, $project, $shop] = pickerTeam();
+    $project->jiraLinks()->update(['default_repository_id' => $shop->id, 'status_moves' => json_encode(['picked_up' => '3'])]);
+    pickerServices();
+    Http::fake(['api.atlassian.com/ex/jira/cloud-1/rest/api/3/project/SHOP/statuses' => Http::response([['name' => 'Bug', 'statuses' => [['id' => '3', 'name' => 'Doing', 'statusCategory' => ['key' => 'indeterminate']]]]])]);
+    changeWorkflow($shop, $sam, ['tickets' => ['updates' => 'suggest']]);
+
+    $html = $this->actingAs($sam)->get(route('tasks.new', ['q' => 'SHOP-12']))->assertOk()->getContent();
+    expect($html)->toMatch('/data-ticket-updates="automatic"\s+hidden/')->toMatch('/data-ticket-updates="suggest"\s*>/');
+
+    changeWorkflow($shop, $sam, ['tickets' => ['updates' => 'automatic']]);
+    $html = $this->get(route('tasks.new', ['q' => 'SHOP-12']))->getContent();
+    expect($html)->toMatch('/data-ticket-updates="automatic"\s*>/')->toMatch('/data-ticket-updates="suggest"\s+hidden/');
+});
+
+test('a ticket that is already a task is offered as that task, and posting again makes no second one', function () {
+    [$sam, $project, $shop] = pickerTeam();
+    $task = Task::factory()->for($project)->create(['source' => Task::SOURCE_JIRA, 'external_id' => 'SHOP-12', 'project_repository_id' => $shop->id, 'created_by' => $sam->id]);
+    pickerServices();
+
+    $this->actingAs($sam)->get(route('tasks.new', ['q' => 'shop-12']))->assertOk()
+        ->assertSee('This ticket is already a task in Pilot')->assertSee(route('projects.tasks.show', [$project, $task]))->assertDontSee('Pick up and start planning');
+    $this->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $shop->id])
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]))->assertSessionHas('status');
+    expect(Task::query()->count())->toBe(1);
+});
+
+test('a plan made ahead overnight is handed over with its own repository', function () {
+    [$sam, $project, $shop, $api] = pickerTeam();
+    $task = Task::factory()->for($project)->create(['source' => Task::SOURCE_JIRA, 'external_id' => 'SHOP-12', 'project_repository_id' => $shop->id, 'planned_ahead_at' => now()]);
+    pickerServices();
+
+    $this->actingAs($sam)->get(route('tasks.new', ['q' => 'SHOP-12']))->assertOk()->assertSee('data-planned-ahead', false)->assertDontSee('data-start-repositories', false);
+    $this->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira'])->assertRedirect(route('projects.tasks.show', [$project, $task]));
+    expect($task->fresh())->picked_up_at->not->toBeNull()->created_by->toBe($sam->id)->project_repository_id->toBe($shop->id);
+});
+
+test('the server refuses what the page would not offer', function () {
+    [$sam, $project, $shop, $api] = pickerTeam();
+    pickerServices(['assignee' => ['displayName' => 'Priya Shah']], mine: false, github: ['state' => 'closed']);
+    $from = fn () => $this->actingAs($sam)->from(route('tasks.new'));
+
+    $from()->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $shop->id])->assertSessionHas('error');
+    $from()->post(route('tasks.new.store'), ['ticket' => 'acme/shop#7', 'source' => 'github'])->assertSessionHas('error');
+    $from()->post(route('tasks.new.store'), ['ticket' => 'acme/secret#7', 'source' => 'github'])->assertSessionHas('error');
+    expect(Task::query()->count())->toBe(0);
+
+    // A Jira ticket needs a repository, and one the person can't open doesn't exist for them.
+    Http::swap(new Factory);
+    pickerServices();
+    $from()->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira'])->assertSessionHas('error', 'Choose at least one repository.');
+    $project->organisation->forceFill(['repository_access' => 'provider'])->save();
+    DB::table('repository_access')->insert(['project_repository_id' => $shop->id, 'user_id' => $sam->id, 'permission' => 'write', 'allowed' => true, 'checked_at' => now()]);
+    $from()->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $api->id])->assertNotFound();
+    $this->get(route('tasks.new', ['q' => 'SHOP-12']))->assertOk()->assertDontSee('acme/api');
+    expect(Task::query()->count())->toBe(0);
+});
+
+test('people who cannot start tasks, and other teams, get nothing', function () {
+    [$sam, $project, $shop] = pickerTeam();
+    pickerServices();
+
+    foreach ([OrganisationRole::Viewer, OrganisationRole::Reviewer] as $role) {
+        $person = User::factory()->create();
+        $project->organisation->members()->attach($person->id, ['role' => $role]);
+        $this->actingAs($person)->get(route('tasks.new'))->assertForbidden();
+        $this->get(route('tasks.new.tickets'))->assertForbidden();
+        $this->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $shop->id])->assertForbidden();
+    }
+
+    [$rival] = pickerTeam();
+    $this->actingAs($rival)->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $shop->id])->assertNotFound();
+    expect(Task::query()->count())->toBe(0);
+});
+
+test('without a linked Atlassian account, a Jira link says how to link one', function () {
+    [$sam, $project] = pickerTeam();
+    $project->organisation->jiraConnections()->delete();
+    pickerServices();
+
+    $this->actingAs($sam)->get(route('tasks.new', ['q' => 'SHOP-12']))->assertOk()->assertSee('Link your Atlassian account')->assertSee(route('settings.jira'));
+    $this->get(route('tasks.new', ['q' => 'https://example.com/x']))->assertOk()->assertSee('That isn&#039;t a link to a ticket', false);
+});
+
+test('a repository\'s menu opens pickup for that repository', function () {
+    [$sam, $project, $shop] = pickerTeam();
+    pickerServices();
+
+    $this->actingAs($sam)->get(route('repositories.index'))->assertOk()->assertSee(route('tasks.new', ['repository' => $shop->id]));
+    $this->get(route('tasks.new', ['repository' => $shop->id]))->assertOk()->assertSee('data-pick-up-repository', false);
+    // The Jira ticket has no rule of its own, so the repository someone came from is the one offered.
+    $this->get(route('tasks.new', ['repository' => $shop->id, 'q' => 'SHOP-12']))->assertSee('data-repository-chip="'.$shop->id.'"', false);
+});

@@ -9,6 +9,7 @@ use App\Services\Billing\Billing;
 use App\Services\CurrentOrganisation;
 use App\Services\ProjectService;
 use App\Services\Tasks\TaskService;
+use App\Services\Tasks\TicketPicker;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -28,6 +29,7 @@ class TaskStartController extends Controller
         private readonly Billing $billing,
         private readonly ProjectService $projects,
         private readonly WorkflowService $workflows,
+        private readonly TicketPicker $tickets,
     ) {}
 
     public function create(Request $request): View
@@ -46,19 +48,9 @@ class TaskStartController extends Controller
             'selected' => $selected,
             'chosen' => collect([$selected?->id, ...array_map('intval', (array) old('also', []))])->filter()->unique()
                 ->map(fn (int $id) => $repositories->firstWhere('id', $id))->filter()->values(),
-            // What each repository's own workflow asks for, so the form can show the policy checks as people choose.
             // The server applies the same rule again when the task starts (WorkflowService::versionForTask).
-            'policies' => [
-                'repositories' => $repositories->mapWithKeys(function (ProjectRepository $repository) {
-                    $version = $this->workflows->currentVersionFor($repository);
-
-                    return [$repository->id => ['name' => $repository->full_name, 'workflow' => $version->workflow->name, 'version' => $version->version, 'approvals' => $version->settings()->planApprovals]];
-                }),
-                'workflows' => $workflows->filter->latestVersion->mapWithKeys(fn ($workflow) => [$workflow->id => [
-                    'name' => $workflow->name, 'version' => $workflow->latestVersion->version, 'approvals' => $workflow->latestVersion->settings()->planApprovals,
-                ]]),
-            ],
-            'ticketGroups' => $organisation->projects()->whereHas('repositories')->orderBy('name')->get(['id', 'name']),
+            'policies' => $this->workflows->policies($repositories, $workflows),
+            'sources' => $this->tickets->sources($organisation),
             'hasKey' => $organisation->aiCredentials()->exists(),
             'planLimit' => $this->billing->taskBlockReason($organisation),
             'canAddRepository' => $request->user()->can('createProject', $organisation),

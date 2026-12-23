@@ -11,6 +11,7 @@ use App\Models\WorkflowVersion;
 use App\Services\AuditLogger;
 use App\Services\Repositories\RepositoryAccess;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -93,6 +94,28 @@ class WorkflowService
         return $versions->first()->settings()->planApprovals >= $required
             ? $versions->first()
             : $versions->first(fn (WorkflowVersion $version) => $version->settings()->planApprovals === $required);
+    }
+
+    /**
+     * What each repository's own workflow asks for, and each workflow someone could choose instead, so a form can show
+     * the policy checks as people choose.
+     *
+     * @param  Collection<int, ProjectRepository>  $repositories
+     * @param  Collection<int, Workflow>  $workflows
+     * @return array{repositories: Collection<int, array<string, mixed>>, workflows: Collection<int, array<string, mixed>>}
+     */
+    public function policies(Collection $repositories, Collection $workflows): array
+    {
+        $rules = fn (WorkflowVersion $version) => ['version' => $version->version, 'approvals' => $version->settings()->planApprovals, 'tickets' => $version->settings()->ticketUpdates];
+
+        return [
+            'repositories' => $repositories->mapWithKeys(function (ProjectRepository $repository) use ($rules) {
+                $version = $this->currentVersionFor($repository);
+
+                return [$repository->id => ['name' => $repository->full_name, 'workflow' => $version->workflow->name, ...$rules($version)]];
+            }),
+            'workflows' => $workflows->filter->latestVersion->mapWithKeys(fn (Workflow $workflow) => [$workflow->id => ['name' => $workflow->name, ...$rules($workflow->latestVersion)]]),
+        ];
     }
 
     public function currentVersionFor(ProjectRepository $repository): WorkflowVersion

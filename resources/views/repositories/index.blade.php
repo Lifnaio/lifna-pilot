@@ -81,7 +81,7 @@
                         <x-lifna::dropdown :id="'repository-'.$repository->id" icon="lucide:ellipsis" :ariaLabel="'Actions for '.$repository->full_name" align="right" variant="ghost" size="sm">
                             @if ($canCreateTask)
                                 <x-lifna::dropdown-item :href="route('tasks.create', ['repository' => $repository->id])" icon="lucide:plus">New task here</x-lifna::dropdown-item>
-                                <x-lifna::dropdown-item :href="route('projects.tickets', $repository->project_id)" icon="lucide:ticket">Pick up a ticket</x-lifna::dropdown-item>
+                                <x-lifna::dropdown-item :href="route('tasks.new', ['repository' => $repository->id])" icon="lucide:ticket">Pick up a ticket</x-lifna::dropdown-item>
                             @endif
                             <x-lifna::dropdown-item :href="route('projects.repositories.notes', [$repository->project_id, $repository])" icon="lucide:notebook-pen">Repository notes</x-lifna::dropdown-item>
                             <x-lifna::dropdown-item :href="route('projects.repositories.index', ['project' => $repository->project_id, 'repository' => $repository->id]).'#repository-'.$repository->id" icon="lucide:activity">Site and health</x-lifna::dropdown-item>

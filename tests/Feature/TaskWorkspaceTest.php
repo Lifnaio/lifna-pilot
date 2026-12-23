@@ -263,8 +263,7 @@ test('the new task form picks repositories as chips and shows what each reposito
         ->assertSee('data-repository-chip="'.$shop->id.'"', false)
         ->assertSee('<input type="hidden" name="repository_id" value="'.$shop->id.'">', false)
         ->assertSee('No ticket needed. You can link or create one later.')
-        ->assertSee('Or start from a ticket assigned to you')
-        ->assertSee(route('dashboard.tickets'), false);
+        ->assertSee(route('tasks.new', ['repository' => $shop->id]), false);
 
     preg_match('/<script type="application\/json" data-workflow-policies>(.*?)<\/script>/s', $response->getContent(), $json);
     $policies = json_decode($json[1], true);

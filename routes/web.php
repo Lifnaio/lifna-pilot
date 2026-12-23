@@ -28,6 +28,7 @@ use App\Http\Controllers\JiraIssueController;
 use App\Http\Controllers\LifnaConnectionController;
 use App\Http\Controllers\LogSettingsController;
 use App\Http\Controllers\MemberController;
+use App\Http\Controllers\NotificationSettingsController;
 use App\Http\Controllers\OnboardingWorkflowController;
 use App\Http\Controllers\OrganisationSwitchController;
 use App\Http\Controllers\PricingController;
@@ -36,6 +37,7 @@ use App\Http\Controllers\ProjectGitLabController;
 use App\Http\Controllers\ProjectJiraController;
 use App\Http\Controllers\ProjectRepositoryController;
 use App\Http\Controllers\PullRequestConflictController;
+use App\Http\Controllers\PushDeviceController;
 use App\Http\Controllers\RepositoryAccessController;
 use App\Http\Controllers\RepositoryHealthController;
 use App\Http\Controllers\RepositoryHostingController;
@@ -44,6 +46,7 @@ use App\Http\Controllers\RepositoryLogsController;
 use App\Http\Controllers\RepositoryNotesController;
 use App\Http\Controllers\RepositorySecurityController;
 use App\Http\Controllers\RepositorySettingsController;
+use App\Http\Controllers\ServiceWorkerController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SiteWatchController;
 use App\Http\Controllers\SpendReportController;
@@ -80,6 +83,9 @@ Route::get('/', HomeController::class)->name('home');
 Route::get('/pricing', PricingController::class)->name('pricing');
 Route::view('/privacy', 'privacy')->name('privacy');
 Route::view('/terms', 'terms')->name('terms');
+
+// The worker behind push notifications. Public and the same for everyone, so it needs no session.
+Route::get('/service-worker.js', ServiceWorkerController::class)->withoutMiddleware('web')->name('service-worker');
 
 // GitHub signs every delivery, so this needs neither a session nor a CSRF token.
 Route::post('/github/webhook', GitHubWebhookController::class)
@@ -131,9 +137,18 @@ Route::middleware('auth')->group(function () {
     Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
     Route::get('/settings/account', [AccountController::class, 'show'])->name('settings.account');
     Route::get('/settings/security', [AccountController::class, 'security'])->name('settings.security');
-    Route::get('/settings/notifications', [AccountController::class, 'notifications'])->name('settings.notifications');
+    Route::get('/settings/notifications', [NotificationSettingsController::class, 'show'])->name('settings.notifications');
     Route::get('/settings/integrations', [SettingsController::class, 'integrations'])->name('settings.integrations');
-    Route::put('/settings/account/emails', [AccountController::class, 'updateEmails'])->name('settings.account.emails');
+    Route::put('/settings/notifications', [NotificationSettingsController::class, 'update'])->name('settings.notifications.update');
+    Route::put('/settings/notifications/devices', [NotificationSettingsController::class, 'updateDevices'])->name('settings.notifications.devices');
+    Route::put('/settings/notifications/teams', [NotificationSettingsController::class, 'updateTeams'])->name('settings.notifications.teams');
+
+    // The installed app and its settings page talk to these (docs/notifications.md). Each acts on the browser that asks.
+    Route::get('/notifications/state', [PushDeviceController::class, 'state'])->name('push.state');
+    Route::post('/notifications/device', [PushDeviceController::class, 'store'])->middleware('throttle:20,1')->name('push.device');
+    Route::delete('/notifications/device', [PushDeviceController::class, 'destroyCurrent'])->name('push.device.destroy-current');
+    Route::delete('/notifications/devices/{device}', [PushDeviceController::class, 'destroy'])->whereNumber('device')->name('push.device.destroy');
+    Route::post('/notifications/test', [PushDeviceController::class, 'test'])->middleware('throttle:6,1')->name('push.test');
     Route::post('/settings/account/github', [AccountGitHubController::class, 'start'])->middleware('verified')->name('settings.account.github');
     Route::get('/settings/account/github/callback', [AccountGitHubController::class, 'callback'])->middleware('verified')->name('settings.account.github.callback');
     Route::delete('/settings/account/github', [AccountGitHubController::class, 'destroy'])->name('settings.account.github.destroy');

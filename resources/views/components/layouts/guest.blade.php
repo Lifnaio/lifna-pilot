@@ -29,5 +29,6 @@
         </p>
     </main>
     <x-form-errors />
+    <x-notification-sync />
 </body>
 </html>

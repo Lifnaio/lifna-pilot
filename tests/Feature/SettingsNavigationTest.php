@@ -33,7 +33,7 @@ test('settings is one list, Personal then Team, in a sidebar that takes the task
     $this->get(route('settings.notifications'))->assertOk()
         ->assertSee('data-settings-back', false)
         ->assertSee('data-settings-sidebar', false)
-        ->assertSee('In Pilot')->assertSee('Failures on my tasks');
+        ->assertSee('Push notifications')->assertSee('Failures on my tasks');
     expect($this->get(route('settings.notifications'))->getContent())->toMatch('/settings\/notifications" data-nav-item\s+aria-current="page"/');
     $this->get(route('settings.security'))->assertOk()->assertSee('Password')->assertSee('Two-factor authentication');
     expect($this->get(route('members.index'))->assertOk()->getContent())->toMatch('/settings\/members" data-nav-item\s+aria-current="page"/');

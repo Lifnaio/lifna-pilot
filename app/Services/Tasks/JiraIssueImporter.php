@@ -12,6 +12,7 @@ use App\Models\Task;
 use App\Models\User;
 use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraFollowThrough;
+use App\Services\Repositories\RepositoryAccess;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -358,6 +359,37 @@ class JiraIssueImporter
 
         return $labels === [] ? null : $project->repositories()->whereNotNull('jira_labels')->orderBy('full_name')->get()
             ->first(fn (ProjectRepository $repository) => array_intersect(array_map('mb_strtolower', $repository->jiraLabels()), $labels) !== []);
+    }
+
+    /**
+     * The repository a ticket belongs to by the team's own settings: its labels, its Jira project's repository, the team's
+     * default, or the only one there is. Null when nothing says, so the person is asked instead of being given the first by name.
+     */
+    public function repositoryFor(Project $project, JiraConnection $connection, string $key): ?ProjectRepository
+    {
+        // Already a task: picking it up opens that one, whichever repository it is on.
+        if ($task = $project->tasks()->where('source', Task::SOURCE_JIRA)->where('external_id', $key)->first()) {
+            return $task->repository;
+        }
+
+        // import() still lets the ticket's labels send it elsewhere.
+        if ($default = $this->defaultRepositoryFor($project, $key)) {
+            return $default;
+        }
+
+        $issue = $project->repositories()->whereNotNull('jira_labels')->exists() ? $this->jira->issue($connection, $project->organisation->jira_cloud_id, $key) : null;
+
+        return $issue ? $this->routedRepository($project, $issue['labels']) : null;
+    }
+
+    /** Where this Jira project's tickets go when no label says otherwise, or null when the team hasn't said. */
+    public function defaultRepositoryFor(Project $project, string $key): ?ProjectRepository
+    {
+        $link = $project->jiraLinks()->where('jira_project_key', explode('-', $key)[0])->first();
+
+        return $link?->defaultRepository
+            ?? $project->repositories()->where('jira_default', true)->first()
+            ?? (RepositoryAccess::unrestricted(fn () => $project->repositories()->count()) === 1 ? $project->repositories()->first() : null);
     }
 
     /** @param  array<string, mixed>  $issue */

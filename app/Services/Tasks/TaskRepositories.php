@@ -4,11 +4,14 @@ namespace App\Services\Tasks;
 
 use App\Models\Project;
 use App\Models\ProjectRepository;
+use App\Models\Scopes\RepositoryAccessScope;
 use App\Models\Task;
+use App\Models\TaskPlan;
 use App\Models\TaskRepository;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
@@ -54,8 +57,56 @@ class TaskRepositories
         }
 
         $task->repositories()->attach($repository->id, ['primary' => false, 'added_by' => $actor->id]);
+        DB::table('task_removed_repositories')->where('task_id', $task->id)->where('project_repository_id', $repository->id)->delete();
 
         $this->audit->record($task->project->organisation, $actor, 'task.repository_added', $task, ['repository' => $repository->full_name]);
+    }
+
+    /**
+     * Takes a repository off a task. When it was the main one, the next in merge order takes its place. The workflow stays
+     * as it is, so removing a repository never loosens what the task has to pass, and the people who could not open the
+     * task because of this repository still can't: the conversation may quote its code. PlanService::removeRepository()
+     * decides whether it may go and what happens to the plan.
+     */
+    public function remove(Task $task, ProjectRepository $repository, User $actor): void
+    {
+        $rows = TaskRepository::query()->where('task_id', $task->id)->with(['repository' => fn ($query) => $query->withoutGlobalScope(RepositoryAccessScope::class)])
+            ->orderByRaw('merge_order is null')->orderBy('merge_order')->orderByDesc('primary')->orderBy('id')->get();
+        $row = $rows->firstWhere('project_repository_id', $repository->id);
+        $rest = $rows->reject(fn (TaskRepository $other) => $other->project_repository_id === $repository->id);
+        $main = null;
+
+        if ($task->project_repository_id === $repository->id) {
+            $main = $rest->first(fn (TaskRepository $other) => $other->repository?->project_id === $task->project_id)
+                ?? throw new InvalidArgumentException('Add the right repository first, then remove this one.');
+            $main->update(['primary' => true]);
+            // The main repository's branch and pull request are also on the task (see WorksAcrossRepositories).
+            $task->update(['project_repository_id' => $main->project_repository_id, ...$main->only(TaskRepository::OWN)]);
+        }
+
+        $row->delete();
+        // A task with one repository keeps its pull request on itself, and this count at nought.
+        $task->update(['open_pull_requests' => $rest->count() > 1 ? $rest->filter(fn (TaskRepository $other) => $other->isOpen())->count() : 0]);
+
+        DB::table('task_removed_repositories')->insertOrIgnore(['task_id' => $task->id, 'project_repository_id' => $repository->id, 'removed_by' => $actor->id, 'created_at' => now()]);
+
+        $this->audit->record($task->project->organisation, $actor, 'task.repository_removed', $task, array_filter([
+            'repository' => $repository->full_name, 'pull_request' => $row->pull_request_number, 'main_is_now' => $main?->repository?->full_name,
+        ]));
+    }
+
+    /**
+     * The repositories a plan changes where Pilot already knows it can't open a pull request, so people hear it before they
+     * approve and not after.
+     *
+     * @return Collection<int, ProjectRepository>
+     */
+    public function cannotWrite(Task $task, TaskPlan $plan): Collection
+    {
+        $repositories = $task->repositories()->with('gitlabConnection.user')->get();
+
+        return $repositories->filter(fn (ProjectRepository $repository) => $repository->isGitLab() && $repository->gitlabConnection?->onlyReads()
+            && ($repositories->count() === 1 || PlanSections::filesIn($plan->body, $repository->full_name) > 0))->values();
     }
 
     /**

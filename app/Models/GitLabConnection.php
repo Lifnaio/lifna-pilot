@@ -35,6 +35,12 @@ class GitLabConnection extends Model
         ];
     }
 
+    /** A token GitLab says lacks the api scope only reads. Older GitLab doesn't say, so that is found out by trying. */
+    public function onlyReads(): bool
+    {
+        return $this->scopes !== null && ! in_array('api', $this->scopes, true);
+    }
+
     /** @return BelongsTo<Organisation, $this> */
     public function organisation(): BelongsTo
     {

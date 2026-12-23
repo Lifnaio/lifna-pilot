@@ -34,13 +34,12 @@ class NextTickets
             $backlog = $this->backlog->list($project, $user, [
                 'source' => 'all', 'scope' => 'mine', 'status' => 'open', 'label' => '', 'hide_imported' => false, 'use_saved' => true,
             ]);
-            $repository = $project->repositories->firstWhere('jira_default', true) ?? $project->repositories->first();
-
             $tickets = $tickets->merge(array_map(fn (array $ticket) => [
                 ...$ticket,
                 'details' => $ticket['details'],
                 'project' => $project,
-                'repository' => $repository,
+                // Nobody sees a repository in this list, so none is picked for them: the ticket's own Jira project and labels decide.
+                'repository' => null,
             ], $backlog['tickets']));
 
             $result['errors'] = [...$result['errors'], ...array_values($backlog['errors'])];

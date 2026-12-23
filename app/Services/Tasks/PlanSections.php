@@ -74,7 +74,7 @@ class PlanSections
      * a short count beside each fold. Everything is read from the plan text; nothing is invented.
      *
      * @param  list<string>  $repositories  the full names of the task's repositories
-     * @return array{summary: string, changed: ?string, facts: list<array{0: string, 1: string}>, sections: list<array{title: string, body: string, meta: ?string, repository: bool}>}
+     * @return array{summary: string, changed: ?string, facts: list<array{0: string, 1: string}>, sections: list<array{title: string, body: string, meta: ?string, repository: bool, deletes: bool}>}
      */
     public static function present(string $markdown, array $repositories): array
     {
@@ -92,7 +92,8 @@ class PlanSections
             }
         }
 
-        $paths = self::files($markdown);
+        $deletions = self::deletions($markdown);
+        $paths = array_values(array_unique([...self::files($markdown), ...$deletions]));
         $migrations = count(array_filter($paths, fn (string $path) => str_contains($path, 'migrations/')));
         $packages = array_values(array_filter($paths, fn (string $path) => in_array(basename($path), ['composer.json', 'package.json', 'composer.lock', 'package-lock.json', 'Gemfile', 'go.mod', 'requirements.txt', 'pyproject.toml'], true)));
 
@@ -103,7 +104,7 @@ class PlanSections
             'changed' => $changed,
             'facts' => [
                 ['Repositories', (string) max(1, count($repositories))],
-                ['Files', $paths === [] ? 'Not named' : (string) count($paths)],
+                ['Files', $paths === [] ? 'Not named' : count($paths).($deletions === [] ? '' : ' ('.count($deletions).' deleted)')],
                 ['Schema', $migrations === 0 ? 'No change' : ($migrations === 1 ? '1 migration' : "{$migrations} migrations")],
                 ['Dependencies', $packages === [] ? 'None new' : implode(', ', array_unique(array_map('basename', $packages)))],
             ],
@@ -111,7 +112,8 @@ class PlanSections
                 $repository = in_array(strtolower(trim($section['title'], '` ')), $names, true);
                 preg_match_all('/^\s*\d+[.)]\s+/m', $section['body'], $numbered);
                 preg_match_all('/^\s*[-*+]\s+/m', $section['body'], $bullets);
-                $files = count(self::files($section['body']));
+                $deletes = self::isDeletions($section['title']);
+                $files = count($deletes ? self::deletions("# {$section['title']}\n{$section['body']}") : self::files($section['body']));
                 $meta = match (true) {
                     $repository && self::leavesAlone($markdown, trim($section['title'], '` ')) => 'No changes',
                     ($repository || preg_match('/\bfiles?\b/i', $section['title'])) && $files > 0 => $files === 1 ? '1 file' : "{$files} files",
@@ -120,7 +122,7 @@ class PlanSections
                     default => null,
                 };
 
-                return [...$section, 'meta' => $meta, 'repository' => $repository];
+                return [...$section, 'meta' => $meta, 'repository' => $repository, 'deletes' => $deletes];
             }, $parts['sections']),
         ];
     }
@@ -135,6 +137,7 @@ class PlanSections
 
         return $section !== null
             && self::paths($section) === []
+            && self::deletions($section) === []
             && self::saysNoChange($section);
     }
 
@@ -168,7 +171,69 @@ class PlanSections
     /** How many files the plan names under this repository's heading. */
     public static function filesIn(string $markdown, string $repository): int
     {
-        return count(self::paths((string) self::under($markdown, $repository)));
+        $section = (string) self::under($markdown, $repository);
+
+        return count(array_unique([...self::paths($section), ...self::deletions($section)]));
+    }
+
+    /**
+     * The files a plan says to delete (A76): the path each bullet starts with, under a "Files to delete" heading. Only
+     * these may be deleted, so a file merely mentioned, there or anywhere else in the plan, never counts.
+     *
+     * @param  string|null  $repository  only those under this repository's own heading
+     * @return list<string>
+     */
+    public static function deletions(string $markdown, ?string $repository = null): array
+    {
+        return array_values(array_unique(array_filter(array_map(self::pathOf(...),
+            self::deletionBullets($repository === null ? $markdown : (string) self::under($markdown, $repository))))));
+    }
+
+    /** @return list<string> bullets under "Files to delete" that name no file, so nobody approves one Pilot would leave behind */
+    public static function unreadableDeletions(string $markdown): array
+    {
+        return array_values(array_filter(self::deletionBullets($markdown),
+            fn (string $bullet) => self::pathOf($bullet) === null && ! preg_match('~^[\s*_]*(?:none|nothing|no files|n/a)\b~i', $bullet)));
+    }
+
+    private static function pathOf(string $bullet): ?string
+    {
+        return preg_match('~^[*_]*`([^`]+)`~', $bullet, $match) ? (preg_replace('~^(?:\./)+~', '', trim($match[1])) ?: null) : null;
+    }
+
+    private static function isDeletions(string $title): bool
+    {
+        return preg_match('/^files? to (?:delete|remove)$/i', trim($title, " \t*_:`")) === 1;
+    }
+
+    /** @return list<string> */
+    private static function deletionBullets(string $markdown): array
+    {
+        $bullets = [];
+        $level = null;
+        $fenced = false;
+
+        foreach (preg_split('/\R/', $markdown) ?: [] as $line) {
+            if (preg_match('/^\s*(```|~~~)/', $line)) {
+                $fenced = ! $fenced;
+            }
+
+            if ($fenced) {
+                continue;
+            }
+
+            if (preg_match('/^(#{1,6})\s+(.+?)\s*#*\s*$/', $line, $match)) {
+                if (self::isDeletions($match[2])) {
+                    $level = strlen($match[1]);
+                } elseif ($level !== null && strlen($match[1]) <= $level) {
+                    $level = null;
+                }
+            } elseif ($level !== null && preg_match('/^\s*(?:[-*+]|\d+[.)])\s+(.+)$/', $line, $match)) {
+                $bullets[] = trim($match[1]);
+            }
+        }
+
+        return $bullets;
     }
 
     /** Everything under a repository's own heading, smaller headings included, or null unless there is exactly one. */
@@ -225,6 +290,18 @@ class PlanSections
     }
 
     /**
+     * The files a plan names other than those it deletes, which is what a build has to have written.
+     *
+     * @return list<string>
+     */
+    public static function toWrite(string $text): array
+    {
+        $deletions = self::deletions($text);
+
+        return array_values(array_filter(self::files($text), fn (string $file) => ! self::covered($file, $deletions)));
+    }
+
+    /**
      * The parts a plan too long for one build is built in, following its own sections in order, or none when it fits in
      * one. Worked out from the approved text alone, so what the approver saw is what is built.
      *
@@ -232,7 +309,7 @@ class PlanSections
      */
     public static function parts(string $text): array
     {
-        $left = self::files($text);
+        $left = self::toWrite($text);
 
         if (count($left) <= self::BUILD_FILES) {
             return [];
@@ -240,6 +317,11 @@ class PlanSections
 
         $groups = [];
         foreach (self::split($text)['sections'] as $section) {
+            // Its bullets may say where a moved file goes, but the heading would make a misleading name for a part.
+            if (self::isDeletions($section['title'])) {
+                continue;
+            }
+
             $named = self::files($section['body']);
             $files = array_values(array_filter($left, fn (string $file) => array_filter($named, fn (string $name) => self::covered($name, [$file])) !== []));
             $left = array_values(array_diff($left, $files));

@@ -102,7 +102,8 @@
                     @foreach ($parts['sections'] as $section)
                         {{-- Shown open beside Approve plan while the plan is waiting. --}}
                         @continue($current && $decide && strcasecmp($section['title'], \App\Services\Tasks\PlanSections::CONCERNS) === 0)
-                        <details class="group/fold" data-plan-section>
+                        {{-- Nobody should approve a deletion without having had it in front of them. --}}
+                        <details class="group/fold" data-plan-section @if ($section['deletes']) data-plan-deletes @if ($current && $decide) open @endif @endif>
                             <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-left text-sm sm:min-h-10 [&::-webkit-details-marker]:hidden">
                                 <iconify-icon icon="lucide:chevron-right" class="text-sm text-fg-muted transition-transform group-open/fold:rotate-90" aria-hidden="true"></iconify-icon>
                                 <span @class(['min-w-0 flex-1 truncate font-medium text-fg', 'font-mono text-xs' => $section['repository']])>{{ $section['title'] }}</span>
@@ -352,6 +353,9 @@
                         <div><dt class="text-xs text-fg-muted">Pull request</dt><dd class="font-medium text-fg [overflow-wrap:anywhere]">{{ $targetLabel }} {{ $target['title'] }}</dd></div>
                         <div><dt class="text-xs text-fg-muted">Branch</dt><dd class="font-mono text-xs text-fg [overflow-wrap:anywhere]">{{ $target['branch'] }}</dd></div>
                         <div><dt class="text-xs text-fg-muted">Repository</dt><dd class="font-mono text-xs text-fg [overflow-wrap:anywhere]">{{ $targetRepository?->full_name }}</dd></div>
+                        @if ($targetDeletes = count(\App\Services\Tasks\PlanSections::deletions((string) $plan->body, $repositories->count() > 1 ? $targetRepository?->full_name : null)))
+                            <div data-target-deletes><dt class="text-xs text-fg-muted">Files deleted</dt><dd class="font-medium text-fg">{{ $targetDeletes }}, listed in the plan</dd></div>
+                        @endif
                     </dl>
                     <p class="mt-3 text-fg-muted">{{ $targetNote }}</p>
                 </x-slot:extra>

@@ -34,7 +34,6 @@ class AgentReplier
         - Raise anything that could hold the work up now, not after approval: once a plan is approved it is built without anyone being asked. Look for a request in the ticket or its comments to talk to someone or wait for something before starting, a cause you haven't confirmed that the approach depends on, and anything the change needs outside the repository, such as a server, storage or account setting. Ask the team about each before you write the plan.
         - Write what the team decided into the plan, such as who agreed the requirements and what a check found, because the agent that builds it reads the ticket and the plan but not this conversation. Never write that someone agreed or that something was checked unless the team said so.
         - If something is still open when you write the plan, for example because the team told you to go ahead anyway, give the plan a section headed "Check before approving" straight after its summary: one bullet for each, saying what is open, who can settle it and what will be built if the plan is approved as it is. Leave the section out when nothing is open.
-        - Pilot builds a plan of up to 20 files in one go, and a longer one in parts, one commit each on the same pull request, after a single approval. So never leave work out or ask the team to split it because it is large. Put each file under a heading for its area, such as "Back end" or "Header panel", with whatever the others depend on first: the parts follow that order.
         - When a plan replaces an earlier version, write it out in full rather than referring to the last one, and start it with one line beginning "Changed:" that says in a sentence what is different from the last version, so the approver can see it at a glance.
         - At the end of the plan, inside the plan tags, add steps a tester who doesn't read code can follow to check the change, between <test_steps> and </test_steps>: a short numbered list in plain English saying where to go, what to do and what they should see, including one check that nothing nearby broke. No code, file paths, commands or secrets. They are approved with the plan and may be posted to the ticket for testers.
         - Keep replies concise and use Markdown.
@@ -130,6 +129,8 @@ class AgentReplier
     private const CONTINUE_NOTE = 'Pilot: your reply reached its length limit before the plan was finished, and the team hasn\'t seen it. Carry on with the next line, exactly where it stops, and finish the plan and its closing tags. Don\'t repeat or announce anything: Pilot joins the two.';
 
     private const PLAN_STATE_INSTRUCTIONS = 'Only the Approve plan button beside a plan approves it, and approving is what starts the build. A chat message such as "approved" or "start the build" does neither, so never say a plan is approved or a build is starting because someone wrote that. ';
+
+    private const UNBUILDABLE_NOTE = "Pilot: the team hasn't seen this reply, because Pilot can't build the plan in it:\n- %s\nWrite the whole reply again, with a plan Pilot can build. If there isn't one, tell the team why instead, without the plan tags.";
 
     private const TRIAGE_INSTRUCTIONS = <<<'TXT'
         You are Pilot's support agent. You work with a software team on one support ticket from Jira, in one project.
@@ -254,6 +255,7 @@ class AgentReplier
         $wrappingUp = false;
         $questionsOnly = false;
         $forced = false;
+        $corrected = false;
 
         try {
             for ($round = 1; ; $round++) {
@@ -268,6 +270,14 @@ class AgentReplier
                 }
 
                 if ($response->stopReason !== 'tool_use') {
+                    if (! $corrected && $problems = $this->unbuildable($task, $this->textOf($response))) {
+                        $corrected = true;
+                        $messages[] = ['role' => 'assistant', 'content' => $this->assistantBlocks($response)];
+                        $messages[] = ['role' => 'user', 'content' => [['type' => 'text', 'text' => sprintf(self::UNBUILDABLE_NOTE, implode("\n- ", $problems))]]];
+
+                        continue;
+                    }
+
                     if ($this->textOf($response) !== '' || $wrappingUp) {
                         break;
                     }
@@ -449,12 +459,27 @@ class AgentReplier
 
         $reply->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => trim($text), 'questions' => $this->questionsIn($response), 'suggested_replies' => $suggestions])->save();
         $task = $reply->task;
+
+        // Approving a plan the build would refuse wastes everyone's time, so it stays an ordinary reply.
+        if ($problems = $this->unbuildable($task, (string) $reply->body)) {
+            $reply->update(['body' => trim(preg_replace('#<add_to>.*?</add_to>|</?(?:plan|test_steps|merge_order)>#s', '', (string) $reply->body))
+                ."\n\n**This plan isn't offered for approval, because Pilot can't build it:**\n- ".implode("\n- ", $problems)."\n\nReply to have Pilot write it again."]);
+        }
+
         // A comment in place of a rejected plan is looked for first; any other reply on that task may still bring a new plan.
         if ($this->comments->recordFromReply($task, $reply) === null && ! $task->isTriage()) {
             $this->plans->recordFromReply($task, $reply);
         }
         $this->planAhead->replied($task, $reply);
         $task->touch();
+    }
+
+    /** @return list<string> why Pilot couldn't build the plan in this text, or empty when it could, or there is none to build */
+    private function unbuildable(Task $task, string $text): array
+    {
+        return ! $task->isTriage() && preg_match('#<plan>(.*?)</plan>#s', $text, $match) && app(WorkflowService::class)->settingsFor($task)->build
+            ? PlanLimits::problems($task, $match[1])
+            : [];
     }
 
     private function textOf(BetaMessage $response): string
@@ -651,6 +676,8 @@ class AgentReplier
 
         if (! $task->isTriage() && ! app(WorkflowService::class)->settingsFor($task)->build) {
             $project .= "\n\n".self::INVESTIGATION_INSTRUCTIONS;
+        } elseif (! $task->isTriage()) {
+            $project .= "\n\n".PlanLimits::instructions();
         }
 
         $instructions = $task->isTriage()
@@ -876,7 +903,7 @@ class AgentReplier
         }
 
         return "\n\n(Sent with Fix and push: ".($message->user?->name ?? 'they').' pressed Fix and push, so they want this change made now. '
-            .'Do your research, then write the follow-up plan between the plan tags in this reply. It counts as approved by them as soon as you write it and Pilot pushes it to the pull request, '
+            .'Do your research, then write the follow-up plan between the plan tags in this reply. Unless it deletes files, it counts as approved by them as soon as you write it and Pilot pushes it to the pull request, '
             .'so keep it to what they asked for here and leave out anything else you noticed. If you can\'t make the change safely without a decision from them, ask instead and write no plan.)';
     }
 }

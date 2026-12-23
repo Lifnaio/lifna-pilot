@@ -76,7 +76,7 @@ class TaskPlan extends Model
     public function builtFiles(int $unbuilt): array
     {
         $written = collect($this->build['repositories'] ?? [])->pluck('written')->flatten()->all();
-        $built = count(array_filter(PlanSections::files($this->body), fn (string $file) => PlanSections::covered($file, $written)));
+        $built = count(array_filter(PlanSections::toWrite($this->body), fn (string $file) => PlanSections::covered($file, $written)));
 
         return [$built, $built + $unbuilt];
     }

@@ -104,11 +104,7 @@ class AttentionEmails
         return match (true) {
             $reason === 'testing' => null,
             $reason === 'plan' && $task->plan_reviewer_id !== null => null,
-            in_array($reason, ['failed', 'checks'], true) => 'email_failures',
-            // Pilot used up its automatic fixes for failing checks and is waiting with a plan (A45).
-            $reason === 'plan' && $task->hasOpenPullRequest() && $task->hasFailingChecks() => 'email_failures',
-            $reason === 'test_ready' => 'email_testing_requests',
-            default => 'email_when_needed',
+            default => 'email_'.TaskAttention::kind($task, $reason),
         };
     }
 

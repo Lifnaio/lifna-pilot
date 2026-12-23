@@ -13,6 +13,6 @@ class Membership extends Pivot
 
     protected function casts(): array
     {
-        return ['role' => OrganisationRole::class, 'approves_plans' => 'boolean'];
+        return ['role' => OrganisationRole::class, 'approves_plans' => 'boolean', 'push_muted' => 'boolean'];
     }
 }

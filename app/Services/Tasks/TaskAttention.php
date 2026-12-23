@@ -136,6 +136,23 @@ class TaskAttention
     }
 
     /**
+     * Which of a person's notification switches covers a reason: `email_` or `push_` followed by this.
+     *
+     * @return 'when_needed'|'review_requests'|'testing_requests'|'failures'
+     */
+    public static function kind(Task $task, string $reason): string
+    {
+        return match (true) {
+            in_array($reason, ['failed', 'checks'], true) => 'failures',
+            $reason === 'plan' && $task->plan_reviewer_id !== null => 'review_requests',
+            // Pilot used up its automatic fixes for failing checks and is waiting with a plan (A45).
+            $reason === 'plan' && $task->hasOpenPullRequest() && $task->hasFailingChecks() => 'failures',
+            in_array($reason, ['testing', 'test_ready'], true) => 'testing_requests',
+            default => 'when_needed',
+        };
+    }
+
+    /**
      * Whether this person can deal with the reason a task is waiting. Project abilities are cached
      * per project; only a reviewer added to a task needs the per-task check.
      *

@@ -308,6 +308,29 @@ test('a task can always read its own branch and pull request, though nobody name
         ->and(linkedReader($task)->names($repository, 2775))->toBeFalse();
 });
 
+test('Fix and push reads the task\'s own pull request without asking anyone to name it', function (string $body) {
+    [$user, $task] = linkedTeam([
+        'branch' => 'feature/other', 'pull_request_number' => 2775, 'pull_request_url' => 'https://github.com/acme/shop/pull/2775', 'status' => Task::STATUS_PR_OPEN,
+    ]);
+    $sent = linkedClaude([
+        ['read_file', ['path' => 'src/Thumbnail.php', 'version' => '#2775']],
+        ['read_file', ['path' => 'src/Thumbnail.php', 'version' => 'feature/other']],
+        'The frame is already captured.',
+    ]);
+
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$task->project, $task]), ['body' => $body, 'fix_and_push' => '1'])->assertSessionHasNoErrors()->assertSessionMissing('composer_error');
+
+    $bodies = collect($sent)->map(fn ($each) => json_decode((string) $each['request']->getBody(), true));
+    $result = fn (int $i) => $bodies[$i]['messages'][array_key_last($bodies[$i]['messages'])]['content'][0]['content'];
+    expect($bodies[0]['system'][0]['text'])->toContain('This task\'s own branch and pull request never need naming')
+        ->toContain('Nobody has named another one yet')
+        ->and($result(1))->toContain('// from 2775')
+        ->and($result(2))->toContain('// from other');
+})->with([
+    'with a message' => ['Capture the first frame instead.'],
+    'with nothing typed, as Fix with Pilot sends it' => [''],
+]);
+
 test('a code search on a pull request\'s branch says it covered only the default branch', function () {
     [, , $repository] = linkedTeam();
     Http::fake(['api.github.com/search/code*' => Http::response(['total_count' => 0, 'items' => []])]);

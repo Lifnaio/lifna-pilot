@@ -175,7 +175,7 @@ class LinkedPullRequests
         return [
             'name' => self::TOOL,
             'description' => 'Read a pull request or merge request a team member linked or named in the chat: its description, branches, changed files with their changes, and its reviews and comments. '
-                .'Only ones people named can be read, now: '.$this->listing().'. To read the code around a change, use the repository tools with version set to its number, such as "#12".',
+                .'Only this task\'s own and ones people named can be read, now: '.$this->listing().'. To read the code around a change, use the repository tools with version set to its number, such as "#12".',
             'inputSchema' => ['type' => 'object', 'properties' => $properties, 'required' => ['number']],
         ];
     }

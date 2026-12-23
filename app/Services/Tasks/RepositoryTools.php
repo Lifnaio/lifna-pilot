@@ -167,7 +167,7 @@ class RepositoryTools
                 if ($definition['name'] !== 'search_code') {
                     $definition['inputSchema']['properties']['version'] = [
                         'type' => 'string',
-                        'description' => 'Another version of the code to read: a pull request or merge request number such as "#12", or a branch name, that a team member named in the chat. Leave it out for the branch this task works from.',
+                        'description' => 'Another version of the code to read: a pull request or merge request number such as "#12", or a branch name, that a team member named in the chat, or this task\'s own. Leave it out for the branch this task works from.',
                     ];
                 }
             }

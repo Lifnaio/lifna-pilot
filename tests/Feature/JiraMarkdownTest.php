@@ -52,3 +52,12 @@ test('agent markdown cannot add script links or HTML, and headings inside lists 
         ['type' => 'bulletList', 'content' => [['type' => 'listItem', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Big', 'marks' => [['type' => 'strong']]]]]]]]],
     ]);
 });
+
+test('a quote inside a list or another quote keeps its text without the quote, which Jira would refuse', function () {
+    $words = fn (string $text) => ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]];
+
+    expect(adf("- Rule\n\n  > Only once\n\n> Outer\n>\n> > Inner"))->toBe([
+        ['type' => 'bulletList', 'content' => [['type' => 'listItem', 'content' => [$words('Rule'), $words('Only once')]]]],
+        ['type' => 'blockquote', 'content' => [$words('Outer'), $words('Inner')]],
+    ]);
+});

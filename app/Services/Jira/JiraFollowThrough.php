@@ -393,6 +393,34 @@ class JiraFollowThrough
     }
 
     /**
+     * Why the plan a person approved isn't on the ticket, for the task page. Null when it is, when there is no such plan,
+     * or when lastUpdate() already says why nothing is sent.
+     */
+    public function planNotPosted(Task $task): ?string
+    {
+        $link = $this->linkFor($task);
+
+        if (! $link || ! $link->followsThrough() || $link->purpose === JiraProjectLink::PURPOSE_SUPPORT) {
+            return null;
+        }
+
+        $plan = $this->planToPost($task);
+
+        return match (true) {
+            ! $plan || $this->posted($task, 'jira.plan_commented', $plan->version) => null,
+            ! $link->commentsOnPlanApproved() => "Plan v{$plan->version} wasn't posted: plan comments are off for {$link->jira_project_key}.",
+            default => "Plan v{$plan->version} hasn't been posted to the ticket yet.",
+        };
+    }
+
+    /** The latest plan worth posting. Plans Pilot approved itself only fix failing checks, which testers and ticket watchers don't need. */
+    private function planToPost(Task $task): ?TaskPlan
+    {
+        return $this->approvedPlans($task)->where(fn ($query) => $query->whereNotNull('decided_by')->orWhere('decision_note', '!=', TaskPlan::AUTOMATIC_CHECKS_NOTE))
+            ->reorder('version', 'desc')->first();
+    }
+
+    /**
      * The comments this Jira project asked for at a stage, as [audit action, text, plan].
      *
      * @return list<array{0: string, 1: string, 2: ?TaskPlan}>
@@ -402,9 +430,7 @@ class JiraFollowThrough
         $comments = [];
 
         if ($stage === JiraProjectLink::STAGE_PLAN_APPROVED && $link->commentsOnPlanApproved()) {
-            // Plans Pilot approved itself only fix failing checks, which testers and ticket watchers don't need.
-            $plan = $this->approvedPlans($task)->where(fn ($query) => $query->whereNotNull('decided_by')->orWhere('decision_note', '!=', TaskPlan::AUTOMATIC_CHECKS_NOTE))
-                ->reorder('version', 'desc')->first();
+            $plan = $this->planToPost($task);
 
             if ($plan && ! $this->posted($task, 'jira.plan_commented', $plan->version)) {
                 $comments[] = ['jira.plan_commented', $this->clip("Plan v{$plan->version} was approved in Pilot by {$plan->approverName()}.\n\n{$plan->body}"), $plan];

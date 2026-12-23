@@ -79,7 +79,10 @@
                             <p class="flex items-start gap-1.5"><iconify-icon icon="lucide:check" class="mt-0.5 shrink-0 text-success-fg" aria-hidden="true"></iconify-icon> <span>{{ $jiraUpdate['text'] }}</span></p>
                             <p class="text-xs text-fg-muted">{{ $jiraUpdate['at']->diffForHumans() }}</p>
                     @endswitch
-                    @if (in_array($jiraUpdate['state'], ['unlinked', 'off'], true) && auth()->user()->can('update', $project))
+                    @if ($planNotPosted)
+                        <p class="mt-1" data-plan-not-posted>{{ $planNotPosted }}</p>
+                    @endif
+                    @if ((in_array($jiraUpdate['state'], ['unlinked', 'off'], true) || $planNotPosted) && auth()->user()->can('update', $project))
                         <a href="{{ route('projects.settings', $project) }}#jira" class="text-xs font-medium text-accent-fg hover:underline">Choose Jira updates in Settings</a>
                     @endif
                     @if ($canMoveToUat && $canApprove)

@@ -489,6 +489,26 @@ test('send to Jira says when plan comments are off, and plans Pilot approved its
     expect(jiraCommentsSent())->toBe([]);
 });
 
+test('the task page says why an approved plan is not on the ticket', function () {
+    [$owner, $organisation, $project, $task, $link] = planCommentsTeam(['comment_on_pull_request' => true]);
+    $page = fn () => $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+    $page()->assertDontSee('data-plan-not-posted', false);
+
+    approvedPlan($task);
+    $page()->assertSee('Plan v1 wasn&#039;t posted: plan comments are off for SHOP.', false)->assertSee('Choose Jira updates in Settings');
+    $developer = User::factory()->create();
+    $organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer]);
+    $this->actingAs($developer)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('data-plan-not-posted', false)->assertDontSee('Choose Jira updates in Settings');
+
+    $link->update(['comment_on_plan_approved' => true]);
+    $page()->assertSee('Plan v1 hasn&#039;t been posted to the ticket yet.', false);
+
+    fakeJiraComments();
+    app(JiraFollowThrough::class)->move($task, 'plan_approved');
+    $page()->assertDontSee('data-plan-not-posted', false)->assertSee('Commented with plan v1.');
+});
+
 test('an approved plan is posted to Jira formatted, not as raw markdown', function () {
     [, , , $task] = planCommentsTeam(['comment_on_plan_approved' => true]);
     $plan = approvedPlan($task);

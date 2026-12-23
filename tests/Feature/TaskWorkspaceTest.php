@@ -7,6 +7,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
+use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AI\AnthropicChat;
@@ -433,4 +434,21 @@ test('the conversation keeps its hidden text to itself, so a link into it can\'t
 
     $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
         ->assertSeeHtmlInOrder(['class="relative min-h-0 flex-1 overflow-y-auto', 'data-task-thread']);
+});
+
+test('a reply that finishes is marked as a new message, and the button that leads to it starts hidden', function () {
+    [$sam, , $project, $shop] = workspaceTeam();
+    $task = workspaceTask($project, $shop, $sam, 'Basket idea');
+    $reply = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING, 'body' => '']);
+
+    $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertSeeHtml('data-message="'.$reply->id.'-pending" data-message-pending')
+        ->assertSeeHtmlInOrder(['role="status"', 'data-new-message hidden', 'New message']);
+
+    $reply->update(['status' => TaskMessage::STATUS_COMPLETE, 'body' => 'Done']);
+
+    $this->get(route('projects.tasks.messages', [$project, $task]), ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()
+        ->assertSeeHtml('data-message="'.$reply->id.'-complete"')
+        ->assertDontSeeHtml('data-message-pending')
+        ->assertDontSeeHtml('data-new-message');
 });

@@ -69,6 +69,16 @@
         </div>
     </div>
 
+    {{-- Floats over the end of the conversation when a message arrives while someone is reading further up (new-message.js).
+         The status region is always here, so screen readers announce the button when it appears. --}}
+    <div class="relative flex-shrink-0">
+        <div class="pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center" role="status">
+            <div class="pointer-events-auto rounded-control bg-canvas shadow-overlay" data-new-message hidden>
+                <x-lifna::button type="button" variant="secondary" icon="lucide:arrow-down" class="max-sm:h-10">New message</x-lifna::button>
+            </div>
+        </div>
+    </div>
+
     @if ($canChat)
         <div class="flex-shrink-0 bg-canvas px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-2 md:px-8" data-composer-dock>
             <div class="mx-auto max-w-3xl">

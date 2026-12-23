@@ -1,8 +1,11 @@
+import { initNewMessages } from './new-message';
 import { initQuestionCards } from './question-card';
 
 // Refreshes the chat while the agent is replying, and sends on Enter.
 export function initTaskChat() {
     document.querySelectorAll('form[data-chat-composer] [data-lifna-composer-input]').forEach(sendOnEnter);
+
+    const keepPlace = initNewMessages() ?? ((refresh) => refresh());
 
     const poll = async () => {
         const chat = document.getElementById('task-chat');
@@ -12,7 +15,8 @@ export function initTaskChat() {
         try {
             const response = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
             if (response.ok) {
-                chat.outerHTML = await response.text();
+                const html = await response.text();
+                keepPlace(() => { chat.outerHTML = html; });
                 const fresh = document.getElementById('task-chat');
                 const progress = fresh?.querySelector('template[data-progress]');
                 if (progress) {
@@ -25,10 +29,7 @@ export function initTaskChat() {
                     status.remove();
                 }
                 if (fresh) initQuestionCards(fresh);
-                if (!fresh?.dataset.pollUrl) {
-                    document.getElementById('latest')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    return;
-                }
+                if (!fresh?.dataset.pollUrl) return;
             }
         } catch {
             // Network blip: try again on the next tick.

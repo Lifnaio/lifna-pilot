@@ -49,10 +49,11 @@ composer install
 cp .env.example .env && php artisan key:generate
 php artisan migrate
 ./vendor/bin/pest
+npm test
 ./vendor/bin/pint
 ```
 
-CI runs Pint, `composer audit` and Pest against SQLite and MySQL 8.
+CI runs Pint, `composer audit`, `npm test` (the conversation's scripts, in `tests/js/`) and Pest against SQLite and MySQL 8.
 
 ## Code map
 

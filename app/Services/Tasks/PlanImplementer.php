@@ -121,6 +121,7 @@ class PlanImplementer
         private readonly ComposerLocks $composer,
         private readonly GitProviders $providers,
         private readonly SitePhpVersion $sitePhp,
+        private readonly LinkedPullRequests $linked,
     ) {}
 
     /** Said to the team when Composer regenerated a lock during this run. */
@@ -339,7 +340,8 @@ class PlanImplementer
         $base = $followUp ? $task->branch : $repository->pullRequestBase();
 
         if ($followUp) {
-            $planText .= "\n\nThis is a follow-up to pull request #{$task->pull_request_number}. The files below are as they are on its branch, {$base}, and your changes become a new commit on that branch.";
+            $planText .= "\n\nThis is a follow-up to pull request #{$task->pull_request_number}. The files below are as they are on its branch, {$base}, and your changes become a new commit on that branch."
+                .($task->pull_request_author ? " {$task->pull_request_author} opened it, not Pilot, so leave the work already there as it is except where the plan changes it." : '');
         }
 
         $noBase = fn () => new PlanImplementationFailed($followUp
@@ -360,7 +362,8 @@ class PlanImplementer
         }
 
         // Step 1: look around the repository, then say which files to read and which to write.
-        $tools = $this->tools->start($repository, $base);
+        // The plan may bring in work from a pull request the team named, so the files can be read there too.
+        $tools = $this->tools->start($repository, $base)->orVersions($this->linked->start($task));
         $choice = $this->chooseFiles($credential, $system, $planText, $tools, $usage);
 
         $write = array_slice(array_values(array_unique(array_filter(array_map(fn ($p) => $this->cleanPath((string) $p), $choice['write'])))), 0, self::MAX_FILES);

@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'plan_reviewer_id', 'tester_id', 'title', 'description', 'source', 'mode', 'chat_model', 'live_site', 'external_id', 'external_url', 'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'open_pull_requests', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'testing_passed_at', 'merged_before_testing_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since'])]
+#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'plan_reviewer_id', 'tester_id', 'title', 'description', 'source', 'mode', 'chat_model', 'live_site', 'external_id', 'external_url', 'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'pull_request_author', 'pull_request_followed_at', 'open_pull_requests', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'testing_passed_at', 'merged_before_testing_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -324,7 +324,7 @@ class Task extends Model
     {
         return [
             'merged_at' => 'datetime', 'testing_passed_at' => 'datetime', 'merged_before_testing_at' => 'datetime', 'archived_at' => 'datetime', 'planned_ahead_at' => 'datetime', 'picked_up_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime',
-            'pull_request_reviews' => 'array', 'attention_since' => 'datetime', 'jira_comments_since' => 'datetime',
+            'pull_request_reviews' => 'array', 'pull_request_followed_at' => 'datetime', 'attention_since' => 'datetime', 'jira_comments_since' => 'datetime',
             'ticket_in_uat' => 'boolean', 'ticket_checked_at' => 'datetime',
             'live_site' => 'boolean', 'pull_request_draft' => 'boolean',
         ];

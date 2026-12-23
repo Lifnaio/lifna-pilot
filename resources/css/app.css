@@ -211,7 +211,20 @@ html[data-keyboard] .pilot-workspace-main .sticky {
 /* The approved design keeps the composer's tools and Send on one row: on a phone the model menu shrinks to its arrow
    instead of pushing Send onto a second row, as the shared composer's wrapping would. */
 @layer components {
-    form[data-chat-composer] :is([data-lifna-composer-bar], [data-lifna-composer-tools]) { flex-wrap: nowrap; }
+    form[data-chat-composer] :is([data-lifna-composer-bar], [data-lifna-composer-tools]) { flex-wrap: wrap; }
+    /* The row only breaks when the tools don't fit even with the menu at its smallest, as with large text, where Send
+       otherwise covered them or left the screen. */
+    form[data-chat-composer] [data-lifna-composer-tools] { flex: 1 1 14.25rem; }
+    form[data-chat-composer] [data-lifna-composer-tools] > :has(> #chat-model-button) { flex: 1 1 4.75rem; max-width: max-content; }
+    form[data-chat-composer] [data-lifna-composer-actions] { flex-shrink: 1; flex-wrap: wrap; justify-content: flex-end; }
+
+    @media (max-width: 359.98px) {
+        form[data-chat-composer]:not(:has([data-fix-and-push])) [data-lifna-composer-tools] { flex-basis: 12rem; }
+        form[data-chat-composer]:not(:has([data-fix-and-push])) [data-lifna-composer-tools] > :has(> #chat-model-button) { flex-basis: 2.75rem; }
+        form[data-chat-composer]:not(:has([data-fix-and-push])) #chat-model-button { min-width: 2.75rem; justify-content: center; }
+        /* Down to its arrow, but still named for screen readers. */
+        form[data-chat-composer]:not(:has([data-fix-and-push])) [data-chat-model-name] { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+    }
 }
 
 /* On a phone the message box is one row until someone uses it, so the conversation keeps the screen. chat-composer.js
@@ -238,7 +251,6 @@ html:not([data-js]) [data-testing-delegate] { display: none; }
 html[data-js] [data-decision] > div:has(> [data-testing-picker]:only-child:not([data-open])) { display: none; }
 /* Fix and push is a third action on phones: the model menu keeps a readable width and the actions take their own row. */
 form[data-chat-composer] #chat-model-button { min-width: 4.75rem; }
-form[data-chat-composer]:has([data-fix-and-push]) [data-lifna-composer-bar] { flex-wrap: wrap; }
 
 /* New task: the chips under the repository field already list the choice, so the combobox's own summary is kept for screen readers only. */
 [data-start-repositories] [data-combobox-summary] {

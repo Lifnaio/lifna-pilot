@@ -37,18 +37,21 @@ export function initKeyboard() {
     const root = document.documentElement;
     const read = keyboardTracker();
     const dock = document.querySelector('[data-composer-dock]');
+    const header = document.querySelector('[data-task-header]');
     let size = '';
 
-    // With large text even the message box and its buttons can be taller than what the keyboard leaves. The tools give way
-    // then, so Send stays on screen. They come back when the room changes, not while someone is typing.
+    // Large text can make the task header and the message box taller together than what the keyboard leaves, or the message
+    // box alone. The header gives way first, then the tools, so Send stays on screen. They come back when the room changes,
+    // not while someone is typing.
     const fit = () => {
-        if (root.hasAttribute('data-keyboard') && dock.offsetHeight > viewport.height) root.setAttribute('data-keyboard-tight', '');
+        if (!dock || !root.hasAttribute('data-keyboard')) return;
+        if (dock.offsetHeight + (header?.offsetHeight ?? 0) > viewport.height) root.setAttribute('data-keyboard-short', '');
+        if (dock.offsetHeight > viewport.height) root.setAttribute('data-keyboard-tight', '');
     };
 
     const update = () => {
         const area = read(viewport, root.clientHeight, parseFloat(getComputedStyle(root).fontSize));
         root.toggleAttribute('data-keyboard', area.open);
-        root.toggleAttribute('data-keyboard-short', Boolean(area.short));
         if (area.open) {
             root.style.setProperty('--pilot-vh', `${area.height}px`);
             root.style.setProperty('--pilot-vv-top', `${area.top}px`);
@@ -60,8 +63,9 @@ export function initKeyboard() {
         const now = area.open ? `${Math.round(viewport.width)}x${Math.round(area.height)}` : '';
         if (now === size) return;
         size = now;
+        root.toggleAttribute('data-keyboard-short', Boolean(area.short));
         root.removeAttribute('data-keyboard-tight');
-        if (dock) fit();
+        fit();
     };
 
     viewport.addEventListener('resize', update);

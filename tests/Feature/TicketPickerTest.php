@@ -352,8 +352,9 @@ test('GitHub and GitLab issues are picked up in their own repository, with whate
 test('the page says what will happen to the Jira ticket before it is picked up', function () {
     [$sam, $project, $shop] = pickerTeam();
     $project->jiraLinks()->update(['default_repository_id' => $shop->id, 'status_moves' => json_encode(['picked_up' => '3'])]);
-    pickerServices();
+    // First, because pickerServices() ends with an answer for anything else.
     Http::fake(['api.atlassian.com/ex/jira/cloud-1/rest/api/3/project/SHOP/statuses' => Http::response([['name' => 'Bug', 'statuses' => [['id' => '3', 'name' => 'Doing', 'statusCategory' => ['key' => 'indeterminate']]]]])]);
+    pickerServices();
     // A move always waits for a person (A69), so the page says the same whatever the workflow does with comments.
     foreach (['suggest', 'automatic'] as $updates) {
         changeWorkflow($shop, $sam, ['tickets' => ['updates' => $updates]]);

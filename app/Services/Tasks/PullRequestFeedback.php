@@ -5,6 +5,7 @@ namespace App\Services\Tasks;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Services\AuditLogger;
+use App\Services\GitHub\ChecksAccess;
 use App\Services\GitHub\GitHubApp;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -37,6 +38,7 @@ class PullRequestFeedback
         private readonly WorkflowService $workflows,
         private readonly PullRequestAuthors $authors,
         private readonly PullRequestChecks $checks,
+        private readonly ChecksAccess $access,
     ) {}
 
     /** @param array<string, mixed> $payload a pull_request_review webhook */
@@ -261,7 +263,8 @@ class PullRequestFeedback
         try {
             $runs = collect($this->github->checkRuns($installationId, $repository->full_name, $sha));
         } catch (RequestException $e) {
-            if (in_array($e->response->status(), [403, 404], true)) {
+            if (in_array($e->response->status(), [403, 404], true) && ! GitHubApp::isRateLimited($e->response)) {
+                $this->access->look($repository->installation);
                 $task->update(['checks_state' => Task::CHECKS_UNREADABLE, 'checks_sha' => $sha, 'checks_failing' => null]);
             }
             Log::info('Could not read checks', ['task_id' => $task->id, 'status' => $e->response->status()]);

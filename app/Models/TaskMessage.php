@@ -30,6 +30,12 @@ class TaskMessage extends Model
     /** Waiting on the Message Batches API ("Plan overnight"), billed at half price. */
     public const STATUS_QUEUED = 'queued';
 
+    /**
+     * Written while Pilot was busy, and not part of the conversation yet: Task::messages() leaves it out, and
+     * WaitingMessages sends it once Pilot is free.
+     */
+    public const STATUS_WAITING = 'waiting';
+
     public const BATCH_DISCOUNT = 0.5;
 
     /** A reply in the task chat, live or overnight. */
@@ -101,7 +107,7 @@ class TaskMessage extends Model
             return collect($messages)->max('id') === $this->id;
         }
 
-        return ! self::where('task_id', $this->task_id)->where('id', '>', $this->id)->exists();
+        return ! self::where('task_id', $this->task_id)->where('id', '>', $this->id)->where('status', '!=', self::STATUS_WAITING)->exists();
     }
 
     public function isFromGitHub(): bool
@@ -128,6 +134,11 @@ class TaskMessage extends Model
     public function isQueued(): bool
     {
         return $this->status === self::STATUS_QUEUED;
+    }
+
+    public function isWaiting(): bool
+    {
+        return $this->status === self::STATUS_WAITING;
     }
 
     public function wasBatched(): bool

@@ -33,6 +33,7 @@ use App\Services\Tasks\TaskService;
 use App\Services\Tasks\TaskTesting;
 use App\Services\Tasks\TestingPlace;
 use App\Services\Tasks\TicketCreator;
+use App\Services\Tasks\WaitingMessages;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -227,6 +228,11 @@ class TaskController extends Controller
             'repositoryCandidates' => $canAdd ? app(TaskRepositories::class)->candidates($task) : collect(),
             'canShare' => $this->collaborators->canShare($task, $request->user()),
             'messages' => $messages,
+            'waitingMessages' => $waiting = $task->waitingMessages()->with('user:id,name,github_user_id', 'images', 'files')->get(),
+            'waitingHeldBy' => $held = $waiting->isEmpty() ? null : app(WaitingMessages::class)->heldBy($task),
+            // Between a reply ending and the waiting messages going, nothing is pending, but more is about to happen.
+            'waitingToGo' => $held === null && $waiting->contains(fn ($message) => app(WaitingMessages::class)->mayStillSend($task, $message)),
+            'canClearWaiting' => $request->user()->can('update', $project),
             'notes' => $notes,
             'activity' => app(TaskActivity::class)->for($task, $request->user()),
             'noteNames' => User::whereIn('id', $notes->pluck('mentioned_user_ids')->flatten()->unique())->pluck('name', 'id')->all(),

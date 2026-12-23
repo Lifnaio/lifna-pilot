@@ -13,7 +13,7 @@
     $activityTitle = fn (string $source, ?string $text) => new \Illuminate\Support\HtmlString('<span class="font-medium text-fg">'.e($source).'</span> '.e(Str::limit(Str::squish(strip_tags($markdown($text))), 90)));
     $latestId = $messages->last()?->id;
 @endphp
-<div id="task-chat" data-poll-url="{{ $pending ? route('projects.tasks.messages', [$project, $task]) : '' }}" class="space-y-5">
+<div id="task-chat" data-poll-url="{{ $pending || $waitingToGo ? route('projects.tasks.messages', [$project, $task]) : '' }}" class="space-y-5">
     @php($opening = app(\App\Services\Tasks\TaskDescription::class)->present($task))
     <x-task.message :author="$task->planned_ahead_at ? 'Planned ahead overnight' : ($task->creator?->name ?? 'A former member')" :user="$task->planned_ahead_at ? null : $task->creator" :time="$ago($task->created_at)">
         @if ($task->planned_ahead_at || $task->isImported())
@@ -88,25 +88,7 @@
                 @if (filled($message->body))
                     <div class="whitespace-pre-line break-words">{{ $message->body }}</div>
                 @endif
-                @if ($message->files->isNotEmpty())
-                    <div class="mt-1.5 flex flex-wrap gap-1.5" data-message-files>
-                        @foreach ($message->files as $file)
-                            <a href="{{ route('projects.tasks.files.show', [$project, $task, $file]) }}" class="inline-flex h-7 max-w-full items-center gap-1.5 rounded-control border border-line bg-surface px-2 font-mono text-xs text-fg-muted hover:border-line-strong hover:text-fg" download>
-                                <iconify-icon icon="lucide:paperclip" class="flex-shrink-0 text-xs" aria-hidden="true"></iconify-icon><span class="truncate">{{ $file->filename }}</span><span class="sr-only">, download</span>
-                            </a>
-                        @endforeach
-                    </div>
-                @endif
-                @if ($message->images->isNotEmpty())
-                    <div class="mt-2 flex flex-wrap gap-2" data-chat-images-shown>
-                        @foreach ($message->images as $image)
-                            @php($url = route('projects.tasks.images.show', [$project, $task, $image]))
-                            <a href="{{ $url }}" target="_blank" rel="noopener" class="block overflow-hidden rounded-control border border-line bg-subtle hover:border-line-strong" title="{{ $image->filename }}">
-                                <img src="{{ $url }}" alt="Screenshot {{ $image->filename }}" loading="lazy" width="{{ $image->width }}" height="{{ $image->height }}" class="h-32 w-auto max-w-[16rem] object-cover object-top">
-                            </a>
-                        @endforeach
-                    </div>
-                @endif
+                @include('tasks.partials.message-attachments')
             </x-task.message>
         @else
             <x-task.message author="Lifna Pilot" pilot :time="$ago($message->created_at)" :data-message="$message->id" :data-message-pending="$message->isPending()">
@@ -229,6 +211,7 @@
             @endforeach
         </div>
     @endif
+    @include('tasks.partials.waiting-messages')
     @include('tasks.partials.remove-repository')
     @if (request()->ajax())
         {{-- The poller swaps these in so the header and the details keep up with the chat. --}}

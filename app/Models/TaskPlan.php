@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['task_id', 'task_message_id', 'version', 'body', 'test_steps', 'test_steps_posted_at', 'status', 'decided_by', 'decided_at', 'decision_note'])]
+#[Fillable(['task_id', 'task_message_id', 'version', 'body', 'test_steps', 'test_steps_posted_at', 'status', 'decided_by', 'decided_at', 'decision_note', 'target'])]
 class TaskPlan extends Model
 {
     public const STATUS_PROPOSED = 'proposed';
@@ -28,7 +28,7 @@ class TaskPlan extends Model
 
     protected function casts(): array
     {
-        return ['decided_at' => 'datetime', 'test_steps_posted_at' => 'datetime', 'version' => 'integer'];
+        return ['decided_at' => 'datetime', 'test_steps_posted_at' => 'datetime', 'version' => 'integer', 'target' => 'array'];
     }
 
     /**
@@ -44,6 +44,22 @@ class TaskPlan extends Model
     public function wasApprovedAutomatically(): bool
     {
         return $this->status === self::STATUS_APPROVED && $this->decided_by === null && $this->decision_note === self::AUTOMATIC_CHECKS_NOTE;
+    }
+
+    /** The pull request somebody else opened that this plan adds to, as people write it, such as #12. */
+    public function targetLabel(): ?string
+    {
+        if ($this->target === null) {
+            return null;
+        }
+
+        if ($this->target['number'] === null) {
+            return 'that pull request';
+        }
+
+        $repository = $this->task->legs()->first(fn (Task $leg) => $leg->project_repository_id === $this->target['repository_id'])?->repository;
+
+        return ($repository?->isGitLab() ? '!' : '#').$this->target['number'];
     }
 
     /** Who approved it, in words, for the task page and pull request comments. */

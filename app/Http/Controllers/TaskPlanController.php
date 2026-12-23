@@ -19,9 +19,11 @@ class TaskPlanController extends Controller
     public function approve(Request $request, Project $project, Task $task, TaskPlan $plan): RedirectResponse
     {
         $this->authorizePlan($project, $task, $plan);
+        $data = $request->validate(['pull_request' => ['sometimes', 'integer'], 'branch' => ['required_with:pull_request', 'string', 'max:255']]);
+        $confirmed = isset($data['pull_request']) ? ['number' => (int) $data['pull_request'], 'branch' => $data['branch']] : null;
 
         try {
-            $this->plans->approve($plan, $request->user());
+            $this->plans->approve($plan, $request->user(), confirmed: $confirmed);
         } catch (InvalidArgumentException $e) {
             return back()->with('error', $e->getMessage());
         }

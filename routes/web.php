@@ -210,7 +210,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/tasks/{task}/archive', [TaskArchiveController::class, 'store'])->scopeBindings()->name('projects.tasks.archive');
     Route::delete('/projects/{project}/tasks/{task}/archive', [TaskArchiveController::class, 'destroy'])->scopeBindings()->name('projects.tasks.restore');
     Route::post('/projects/{project}/tasks/{task}/retry', [TaskMessageController::class, 'retry'])->scopeBindings()->name('projects.tasks.retry');
-    Route::post('/projects/{project}/tasks/{task}/review', TaskReviewController::class)->scopeBindings()->name('projects.tasks.review');
+    Route::post('/projects/{project}/tasks/{task}/review', [TaskReviewController::class, 'store'])->scopeBindings()->middleware('throttle:20,1')->name('projects.tasks.review');
+    Route::post('/projects/{project}/tasks/{task}/review/jira', [TaskReviewController::class, 'retry'])->scopeBindings()->middleware('throttle:20,1')->name('projects.tasks.review.jira');
     Route::post('/projects/{project}/tasks/{task}/testing', [TaskTestingController::class, 'store'])->scopeBindings()->name('projects.tasks.testing.store');
     Route::post('/projects/{project}/tasks/{task}/testing/{run}', [TaskTestingController::class, 'record'])->name('projects.tasks.testing.record');
     Route::post('/projects/{project}/tasks/{task}/stop', [TaskMessageController::class, 'stop'])->scopeBindings()->name('projects.tasks.stop');

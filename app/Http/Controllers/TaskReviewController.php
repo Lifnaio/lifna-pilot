@@ -4,14 +4,16 @@ namespace App\Http\Controllers;
 
 use App\Models\Project;
 use App\Models\Task;
+use App\Services\Jira\JiraFollowThrough;
 use App\Services\Tasks\PullRequestReview;
+use App\Services\Tasks\PullRequestUnavailable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
 
 class TaskReviewController extends Controller
 {
-    public function __invoke(Request $request, Project $project, Task $task, PullRequestReview $review): RedirectResponse
+    public function store(Request $request, Project $project, Task $task, PullRequestReview $review): RedirectResponse
     {
         $this->authorize('view', $project);
         // A review can post to the ticket, so it is the same people's call as Move to UAT: those who approve plans.
@@ -20,15 +22,32 @@ class TaskReviewController extends Controller
 
         try {
             $result = $review->record($task, $request->user(), $data['commits'], $request->boolean('post_to_jira'));
-        } catch (InvalidArgumentException $e) {
+        } catch (InvalidArgumentException|PullRequestUnavailable $e) {
             return back()->with('error', $e->getMessage());
         }
 
         return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest')->with('status', 'Your review is recorded. '.match (true) {
             ! $result['steps'] => 'The approved plan has no testing notes, so there was nothing to post. You can ask Pilot to write some.',
             $result['posted'] => "The testing notes are in the conversation and on {$task->external_id}.",
-            $result['failed'] => "The testing notes are in the conversation, but Jira didn't take them. The conversation says why.",
+            $result['failed'] => "The testing notes are in the conversation, but they didn't reach {$task->external_id}. You can retry without reviewing again.",
             default => 'The testing notes are in the conversation.',
         });
+    }
+
+    /** Sends testing notes that didn't reach Jira when they were asked for. The review they came with stands, so it isn't asked for again. */
+    public function retry(Request $request, Project $project, Task $task, JiraFollowThrough $jira): RedirectResponse
+    {
+        $this->authorize('view', $project);
+        $this->authorize('approvePlan', $project);
+
+        if (! $jira->testStepsUnsent($task)) {
+            return back()->with('status', 'There are no testing notes waiting to go to Jira.');
+        }
+
+        $posted = $jira->postTestSteps($task, $request->user());
+
+        return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest')->with($posted ? 'status' : 'error', $posted
+            ? "The testing notes are now on {$task->external_id}."
+            : "The testing notes still didn't reach {$task->external_id}. The conversation says why.");
     }
 }

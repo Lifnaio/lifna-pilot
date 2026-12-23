@@ -267,7 +267,7 @@ class TaskController extends Controller
     }
 
     /**
-     * Reviewed and Make changes on Pilot's pull request, for the people who approve plans. Someone testing the task has that to do first.
+     * Reviewed and Make changes on Pilot's pull request, or testing notes that still have to reach the ticket after a review.
      *
      * @return array<string, mixed>
      */
@@ -275,8 +275,8 @@ class TaskController extends Controller
     {
         $review = app(PullRequestReview::class);
 
-        if ($task->isWaitingForPickup() || $task->tester_id === $user->id || ! $user->can('approvePlan', $task->project) || ! $review->isDue($task)) {
-            return ['reviewDue' => false];
+        if (! $review->isDue($task, $user)) {
+            return ['reviewDue' => false, 'notesUnsent' => $user->can('approvePlan', $task->project) && $this->jira->testStepsUnsent($task)];
         }
 
         return [

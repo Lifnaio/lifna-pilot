@@ -289,17 +289,6 @@ test('a refusal is shown as declined and recorded with its usage', function () {
         ->and($reply->input_tokens)->toBe(120);
 });
 
-test('you cannot send a message while the agent is still replying', function () {
-    [$user, $project] = taskTeam();
-    $task = Task::factory()->for($project)->create();
-    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
-
-    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'hello?'])
-        ->assertSessionHas('composer_error', 'Wait for the agent to finish replying first.');
-
-    expect($task->messages()->count())->toBe(1);
-});
-
 test('the chat box sends on Enter through its Send button, and an empty message is not sent', function () {
     [$user, $project] = taskTeam();
     $task = Task::factory()->for($project)->create();

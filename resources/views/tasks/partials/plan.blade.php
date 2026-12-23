@@ -147,6 +147,36 @@
             </div>
         @endforeach
 
+        @if ($decide && ($cannotWrite ?? collect())->isNotEmpty())
+            <div class="space-y-3 border-t border-line p-4" data-cannot-write>
+                @foreach ($cannotWrite as $repository)
+                    <x-lifna::alert tone="warning" :live="false" :title="'Pilot can\'t open a merge request in '.$repository->full_name">
+                        This plan changes files there, but its GitLab token can only read. {{ $repository->gitlabConnection->user->name }} can replace it with a token that has the api scope{{ isset($removableRepositories[$repository->id]) ? ', or you can take the repository off this task' : '' }}. If you approve now, Pilot stops when it reaches this repository.
+                        <x-slot:actions>
+                            @can('createProject', $project->organisation)
+                                <x-lifna::button size="sm" variant="secondary" icon="lucide:key-round" class="max-sm:h-10" :href="route('projects.repositories.create', $project)">Replace token</x-lifna::button>
+                            @endcan
+                            @isset($removableRepositories[$repository->id])
+                                <x-lifna::button type="button" size="sm" variant="ghost" icon="lucide:x" class="max-sm:h-10" data-lifna-open="remove-repository-{{ $repository->id }}">Remove from task</x-lifna::button>
+                            @endisset
+                        </x-slot:actions>
+                    </x-lifna::alert>
+                @endforeach
+            </div>
+        @endif
+        {{-- Offered, never done by itself: the plan is the agent's words, and only a person takes a repository off a task. --}}
+        @if ($isLatest && ($leftAlone = collect($removableRepositories ?? [])->filter(fn ($removable) => \App\Services\Tasks\PlanSections::leavesAlone((string) $plan->body, $removable['name'])))->isNotEmpty())
+            <div class="space-y-3 border-t border-line p-4" data-left-alone>
+                @foreach ($leftAlone as $id => $removable)
+                    <x-lifna::alert tone="info" :live="false" :title="'Nothing changes in '.$removable['name']">
+                        Take it off this task if it isn't needed. This plan stays as it is.
+                        <x-slot:actions>
+                            <x-lifna::button type="button" size="sm" variant="secondary" icon="lucide:x" class="max-sm:h-10" data-lifna-open="remove-repository-{{ $id }}">Remove from task</x-lifna::button>
+                        </x-slot:actions>
+                    </x-lifna::alert>
+                @endforeach
+            </div>
+        @endif
         @if ($decide)
             {{-- Pinned to the bottom of the conversation while the plan is on screen, so the decision is never under the composer. --}}
             <footer class="sticky bottom-0 z-10 rounded-b-card border-t border-line bg-subtle px-4 py-3" data-plan-actions>

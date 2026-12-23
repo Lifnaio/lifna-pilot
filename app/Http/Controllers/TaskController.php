@@ -222,6 +222,8 @@ class TaskController extends Controller
                 && $task->repositories->count() < TaskRepositories::LIMIT && $task->project_repository_id !== null,
             // People can set which repository merges first until the first pull request says so.
             'canOrderRepositories' => $canAdd && $task->pull_request_number === null && $task->open_pull_requests === 0,
+            'removableRepositories' => $request->user()->can('createTask', $project) ? app(PlanService::class)->removable($task) : [],
+            'cannotWrite' => $task->status === Task::STATUS_PLAN_READY && ($latest = $task->latestPlan()) ? app(TaskRepositories::class)->cannotWrite($task, $latest) : collect(),
             'repositoryCandidates' => $canAdd ? app(TaskRepositories::class)->candidates($task) : collect(),
             'canShare' => $this->collaborators->canShare($task, $request->user()),
             'messages' => $messages,

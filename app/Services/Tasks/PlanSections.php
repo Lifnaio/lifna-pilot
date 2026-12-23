@@ -95,12 +95,13 @@ class PlanSections
                 ['Schema', $migrations === 0 ? 'No change' : ($migrations === 1 ? '1 migration' : "{$migrations} migrations")],
                 ['Dependencies', $packages === [] ? 'None new' : implode(', ', array_unique(array_map('basename', $packages)))],
             ],
-            'sections' => array_map(function (array $section) use ($names): array {
+            'sections' => array_map(function (array $section) use ($names, $markdown): array {
                 $repository = in_array(strtolower(trim($section['title'], '` ')), $names, true);
                 preg_match_all('/^\s*\d+[.)]\s+/m', $section['body'], $numbered);
                 preg_match_all('/^\s*[-*+]\s+/m', $section['body'], $bullets);
                 $files = count(self::paths($section['body']));
                 $meta = match (true) {
+                    $repository && self::leavesAlone($markdown, trim($section['title'], '` ')) => 'No changes',
                     ($repository || preg_match('/\bfiles?\b/i', $section['title'])) && $files > 0 => $files === 1 ? '1 file' : "{$files} files",
                     count($numbered[0]) > 0 => count($numbered[0]) === 1 ? '1 step' : count($numbered[0]).' steps',
                     count($bullets[0]) > 0 => count($bullets[0]) === 1 ? '1 note' : count($bullets[0]).' notes',

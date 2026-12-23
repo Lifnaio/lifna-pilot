@@ -306,7 +306,7 @@ test('the task is done only when every pull request has merged', function () {
         ->and(AuditEvent::where('action', 'task.merged')->latest('id')->value('metadata'))->toMatchArray(['repository' => 'acme/api', 'task_finished' => 'no'])
         ->and(AuditEvent::where('action', 'task.archived')->exists())->toBeFalse();
 
-    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee('Merged')->assertSee('Pull request open');
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee('Merged')->assertSee('#7 open');
 
     legsClosed($repositories['shop']->github_repository_id, 7)->assertNoContent();
 
@@ -383,7 +383,7 @@ test('a failing check in one repository shows there with its own Fix with Pilot'
 
     $page->assertSee('data-task-repository="'.$repositories['api']->id.'" data-checks="failing"', false)
         ->assertSee('data-task-repository="'.$repositories['shop']->id.'" data-checks="passing"', false)
-        ->assertSeeText('Failing: tests')->assertSee('data-failing-checks', false);
+        ->assertSeeText('1 check failed')->assertSee('data-failing-checks', false);
     expect(substr_count($page->getContent(), 'data-fix-with-pilot'))->toBe(1);
 
     legsClaude(legsText('Looking.'));

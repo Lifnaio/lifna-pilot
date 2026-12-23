@@ -100,6 +100,8 @@
 
                 <div class="divide-y divide-line border-t border-line">
                     @foreach ($parts['sections'] as $section)
+                        {{-- Shown open beside Approve plan while the plan is waiting. --}}
+                        @continue($current && $decide && strcasecmp($section['title'], \App\Services\Tasks\PlanSections::CONCERNS) === 0)
                         <details class="group/fold" data-plan-section>
                             <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-left text-sm sm:min-h-10 [&::-webkit-details-marker]:hidden">
                                 <iconify-icon icon="lucide:chevron-right" class="text-sm text-fg-muted transition-transform group-open/fold:rotate-90" aria-hidden="true"></iconify-icon>
@@ -157,6 +159,17 @@
             </div>
         @endforeach
 
+        @if ($decide && ($concerns = \App\Services\Tasks\PlanSections::concerns((string) $plan->body)))
+            <div class="border-t border-line p-4" data-plan-concerns>
+                <x-lifna::alert tone="warning" :live="false" title="Check before approving">
+                    <div class="pilot-prose text-sm leading-6">{!! $markdown($concerns) !!}</div>
+                    {{-- An investigation ends when it is approved: nothing is built. --}}
+                    @if (app(\App\Services\Workflows\WorkflowService::class)->settingsFor($task)->build)
+                        <p class="mt-2">If you approve now, Pilot builds the plan as it is and notes this in the pull request.</p>
+                    @endif
+                </x-lifna::alert>
+            </div>
+        @endif
         @if ($decide && ($cannotWrite ?? collect())->isNotEmpty())
             <div class="space-y-3 border-t border-line p-4" data-cannot-write>
                 @foreach ($cannotWrite as $repository)

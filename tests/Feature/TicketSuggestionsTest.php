@@ -183,16 +183,20 @@ test('only people who can start tasks in the team answer a suggestion, and never
     Http::assertNotSent(fn (Request $request) => $request->method() !== 'GET');
 });
 
-test('a workflow set to automatic sends ticket updates straight away, and workflows saved before suggestions still do', function () {
-    [$sam, , , $task] = suggestTeam();
+test('a workflow set to automatic, as those saved before suggestions are, sends comments straight away but still only suggests moves', function () {
+    [$sam, , , $task] = suggestTeam(['status_moves' => ['picked_up' => '10002'], 'comment_on_pull_request' => true]);
+    $task->update(['pull_request_url' => 'https://github.com/acme/shop/pull/7']);
     changeWorkflow($task->repository, $sam, ['tickets' => ['updates' => 'automatic']]);
     Bus::fake([MoveJiraTicket::class]);
 
     app(JiraFollowThrough::class)->finishing();
     app(JiraFollowThrough::class)->reached($task, JiraProjectLink::STAGE_PICKED_UP);
 
-    Bus::assertDispatched(MoveJiraTicket::class);
-    expect($task->ticketSuggestions()->count())->toBe(0)
+    Bus::assertNotDispatched(MoveJiraTicket::class);
+    app(JiraFollowThrough::class)->reached($task, JiraProjectLink::STAGE_PR_OPENED);
+
+    Bus::assertDispatched(MoveJiraTicket::class, fn (MoveJiraTicket $job) => $job->stage === JiraProjectLink::STAGE_PR_OPENED);
+    expect($task->ticketSuggestions()->sole()->target)->toBe('10002')
         ->and(WorkflowSettings::fromArray(['uat' => ['enabled' => true]])->ticketUpdates)->toBe('automatic')
         ->and((new WorkflowSettings)->ticketUpdates)->toBe('suggest');
 });
@@ -251,3 +255,27 @@ test('approving a plan posts it without a second go-ahead, in a workflow that su
     Http::assertSentCount(1);
     expect($task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)->sole()->stage)->toBe(JiraProjectLink::STAGE_PR_OPENED);
 });
+
+test('accepting an old suggestion never puts a ticket back, unless the person picks the status themselves', function (array $task, string $category) {
+    [$sam, , $project, $picked] = suggestTeam();
+    app(JiraFollowThrough::class)->reached($picked, JiraProjectLink::STAGE_PICKED_UP);
+    $suggestion = $picked->ticketSuggestions()->sole();
+    $picked->update($task);
+    Http::fake([
+        SUGGEST_API.'/issue/SHOP-12/transitions' => fn (Request $request) => Http::response($request->method() === 'GET' ? ['transitions' => [['id' => 't2', 'name' => 'Back', 'to' => ['id' => '10002', 'name' => 'In progress']]]] : null),
+        SUGGEST_API.'/issue/SHOP-12*' => Http::response(['fields' => ['status' => ['id' => '10007', 'name' => 'Elsewhere', 'statusCategory' => ['key' => $category]]]]),
+    ]);
+    $accept = fn (array $data = []) => $this->actingAs($sam)->post(route('projects.tasks.ticket-suggestions.accept', [$project, $picked, $suggestion]), $data);
+
+    $accept();
+    expect(suggestMovesSent())->toBe([]);
+
+    $suggestion->fresh()->update(['status' => TicketSuggestion::STATUS_PENDING]);
+    $accept(['target' => '10002']);
+    expect(suggestMovesSent())->toBe(['t2']);
+})->with([
+    'the ticket is done' => [[], 'done'],
+    'in progress with a pull request' => [['pull_request_url' => 'https://github.com/acme/shop/pull/7'], 'indeterminate'],
+    'the task is merged' => [['merged_at' => '2026-12-23 10:00:00'], 'new'],
+    'the task is archived' => [['archived_at' => '2026-12-23 10:00:00'], 'new'],
+]);

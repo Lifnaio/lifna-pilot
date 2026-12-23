@@ -6,6 +6,7 @@ use App\Models\AuditEvent;
 use App\Models\ChatFile;
 use App\Models\ChatImage;
 use App\Models\GitLabConnection;
+use App\Models\JiraAccountMatch;
 use App\Models\JiraConnection;
 use App\Models\PushDevice;
 use App\Models\SupportRequest;
@@ -51,6 +52,12 @@ class PersonalDataExport
                 'jira' => JiraConnection::with('organisation')->where('user_id', $user->id)->get()->map(fn ($c) => [
                     'team' => $c->organisation?->name,
                     'connected_at' => $date($c->created_at),
+                ])->all(),
+                'jira_accounts_confirmed_by_hand' => JiraAccountMatch::with('organisation')->where('user_id', $user->id)->get()->map(fn ($m) => [
+                    'team' => $m->organisation?->name,
+                    'account_id' => $m->account_id,
+                    'account_name' => $m->account_name,
+                    'confirmed_at' => $date($m->updated_at),
                 ])->all(),
                 'gitlab' => GitLabConnection::with('organisation')->where('user_id', $user->id)->get()->map(fn ($c) => [
                     'team' => $c->organisation?->name,

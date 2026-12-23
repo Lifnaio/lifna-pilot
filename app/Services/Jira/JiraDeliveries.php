@@ -133,6 +133,13 @@ class JiraDeliveries
         return JiraDelivery::where('task_id', $task->id)->where('name', $name)->value('status');
     }
 
+    /** Whether an attempt may still put the comment on the ticket, so another would only be told to wait. */
+    public function inProgress(Task $task, string $name): bool
+    {
+        return JiraDelivery::where('task_id', $task->id)->where('name', $name)->where('status', JiraDelivery::STATUS_SENDING)
+            ->where('claimed_at', '>', now()->subSeconds(self::CLAIM_SECONDS))->exists();
+    }
+
     /**
      * Each claim raises the count, so of two that read the same row one finds it changed, and an attempt that was taken
      * over can tell. With a submission, that becomes the comment this delivery sends; without one the earlier attempt's

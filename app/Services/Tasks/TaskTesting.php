@@ -112,6 +112,11 @@ class TaskTesting
         }
 
         $run = DB::transaction(function () use ($task, $actor, $tester, $email): TaskTestRun {
+            // Two people asking at once choose one tester, so the ticket can't be handed to a second person either.
+            if (Task::query()->whereKey($task->id)->lockForUpdate()->value('tester_id') !== null) {
+                throw new InvalidArgumentException('Someone has just been asked to test this.');
+            }
+
             $run = $task->testRuns()->create(['tester_id' => $tester->id, 'requested_by' => $actor->id, 'commits' => $this->commits($task)]);
             $task->update(['tester_id' => $tester->id]);
             if ($tester->id !== $task->created_by && ! $task->collaborators()->whereKey($tester->id)->exists()) {

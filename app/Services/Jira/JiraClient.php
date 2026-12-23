@@ -426,6 +426,62 @@ class JiraClient
             ->throw();
     }
 
+    /** Gives the ticket to someone by their Atlassian account id. Needs Jira's "Assign issues" permission, not "Edit issues". */
+    public function assignTo(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key, string $accountId): void
+    {
+        $this->site($connection, $cloudId)
+            ->put('/rest/api/3/issue/'.rawurlencode($key).'/assignee', ['accountId' => $accountId])
+            ->throw();
+    }
+
+    /**
+     * The Atlassian account id behind this sign-in, read from a ticket they are assigned to or reported, because asking
+     * Jira directly needs the read:jira-user scope. Null when they have neither.
+     */
+    public function ownAccountId(JiraConnection $connection, string $cloudId): ?string
+    {
+        foreach (['assignee', 'reporter'] as $field) {
+            $id = $this->site($connection, $cloudId)
+                ->post('/rest/api/3/search/jql', ['jql' => "{$field} = currentUser()", 'fields' => [$field], 'maxResults' => 1])
+                ->throw()
+                ->json("issues.0.fields.{$field}.accountId");
+
+            if (filled($id)) {
+                return (string) $id;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The people on a Jira project's 100 most recently updated tickets, once each, with the latest ticket each was on.
+     * Jira leaves out an email its owner hides.
+     *
+     * @return list<array{id: string, name: string, email: ?string, on: string, as: 'assignee'|'reporter', updated: ?string}>
+     */
+    public function peopleOn(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $projectKey): array
+    {
+        $issues = $this->site($connection, $cloudId)
+            ->post('/rest/api/3/search/jql', ['jql' => 'project = "'.addcslashes($projectKey, '"\\').'" ORDER BY updated DESC', 'fields' => ['assignee', 'reporter', 'updated'], 'maxResults' => 100])
+            ->throw()
+            ->json('issues') ?? [];
+
+        return collect($issues)
+            ->flatMap(fn (array $issue) => array_map(fn (string $as) => [
+                'person' => $issue['fields'][$as] ?? null, 'on' => (string) ($issue['key'] ?? ''), 'as' => $as, 'updated' => $issue['fields']['updated'] ?? null,
+            ], ['assignee', 'reporter']))
+            // Apps and service desk customers have accounts too, but can't be given a ticket.
+            ->filter(fn (array $seen) => isset($seen['person']['accountId'], $seen['person']['displayName']) && ($seen['person']['accountType'] ?? 'atlassian') === 'atlassian' && ($seen['person']['active'] ?? true))
+            ->unique('person.accountId')
+            ->map(fn (array $seen) => [
+                'id' => (string) $seen['person']['accountId'], 'name' => (string) $seen['person']['displayName'],
+                'email' => filled($seen['person']['emailAddress'] ?? null) ? (string) $seen['person']['emailAddress'] : null,
+                'on' => $seen['on'], 'as' => $seen['as'], 'updated' => $seen['updated'],
+            ])
+            ->values()->all();
+    }
+
     /** True when this sign-in is a Jira admin on the site, the same people who can install apps there. */
     public function isAdmin(JiraConnection $connection, string $cloudId): bool
     {

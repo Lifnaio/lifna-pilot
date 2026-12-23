@@ -136,7 +136,8 @@ class DemoGitLabClient extends GitLabClient
     {
         $mr = $this->store->get("gl:mr:{$projectId}:{$iid}");
 
-        return $mr ? ['state' => $mr['state'], 'merged_at' => $mr['merged_at'], 'merged_by' => $mr['merged_by'], 'draft' => $mr['draft']] : null;
+        return $mr ? ['state' => $mr['state'], 'merged_at' => $mr['merged_at'], 'merged_by' => $mr['merged_by'], 'draft' => $mr['draft'],
+            'head_sha' => $this->branchHead($connection, $projectId, $mr['source']), 'mergeable' => null, 'checks_failed' => false] : null;
     }
 
     public function access(GitLabConnection $connection, int $projectId): ?string

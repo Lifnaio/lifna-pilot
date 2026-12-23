@@ -62,6 +62,7 @@ use App\Http\Controllers\TaskLiveSiteController;
 use App\Http\Controllers\TaskMessageController;
 use App\Http\Controllers\TaskPlanController;
 use App\Http\Controllers\TaskRepositoryController;
+use App\Http\Controllers\TaskReviewController;
 use App\Http\Controllers\TaskStartController;
 use App\Http\Controllers\TaskTestingController;
 use App\Http\Controllers\TaskTicketController;
@@ -205,6 +206,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/approve', [TaskPlanController::class, 'approve'])->scopeBindings()->name('projects.tasks.plans.approve');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/reviewer', [TaskPlanController::class, 'reviewer'])->scopeBindings()->name('projects.tasks.plans.reviewer');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/changes', [TaskPlanController::class, 'requestChanges'])->scopeBindings()->name('projects.tasks.plans.changes');
+    Route::post('/projects/{project}/tasks/{task}/plans/{plan}/reject', [TaskPlanController::class, 'reject'])->scopeBindings()->name('projects.tasks.plans.reject');
+    Route::post('/projects/{project}/tasks/{task}/plans/{plan}/finish', [TaskPlanController::class, 'finish'])->scopeBindings()->name('projects.tasks.plans.finish');
     Route::post('/projects/{project}/tasks/{task}/jira-comments/{jiraComment}', [JiraCommentController::class, 'post'])->scopeBindings()->name('projects.tasks.jira-comments.post');
     Route::get('/projects/{project}/tasks/{task}/deploys', [TaskDeployController::class, 'show'])->scopeBindings()->name('projects.tasks.deploys');
     Route::get('/projects/{project}/tasks/{task}/checks/{repository}/logs', [TaskCheckLogController::class, 'show'])->scopeBindings()->whereNumber('repository')->name('projects.tasks.check-logs');
@@ -217,6 +220,7 @@ Route::middleware('auth')->group(function () {
     Route::put('/projects/{project}/tasks/{task}/live-site', [TaskLiveSiteController::class, 'update'])->scopeBindings()->name('projects.tasks.live-site');
     Route::post('/projects/{project}/tasks/{task}/jira', [TaskJiraController::class, 'store'])->scopeBindings()->name('projects.tasks.jira');
     Route::post('/projects/{project}/tasks/{task}/jira/uat', [TaskJiraController::class, 'uat'])->scopeBindings()->name('projects.tasks.jira.uat');
+    Route::post('/projects/{project}/tasks/{task}/jira/assign', [TaskJiraController::class, 'assign'])->scopeBindings()->middleware('throttle:20,1')->name('projects.tasks.jira.assign');
     Route::get('/projects/{project}/tasks/{task}/ticket-suggestions/{ticketSuggestion}', [TicketSuggestionController::class, 'edit'])->scopeBindings()->name('projects.tasks.ticket-suggestions.edit');
     Route::post('/projects/{project}/tasks/{task}/ticket-suggestions/{ticketSuggestion}/accept', [TicketSuggestionController::class, 'accept'])->scopeBindings()->name('projects.tasks.ticket-suggestions.accept');
     Route::post('/projects/{project}/tasks/{task}/ticket-suggestions/{ticketSuggestion}/decline', [TicketSuggestionController::class, 'decline'])->scopeBindings()->name('projects.tasks.ticket-suggestions.decline');
@@ -224,6 +228,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/tasks/{task}/archive', [TaskArchiveController::class, 'store'])->scopeBindings()->name('projects.tasks.archive');
     Route::delete('/projects/{project}/tasks/{task}/archive', [TaskArchiveController::class, 'destroy'])->scopeBindings()->name('projects.tasks.restore');
     Route::post('/projects/{project}/tasks/{task}/retry', [TaskMessageController::class, 'retry'])->scopeBindings()->name('projects.tasks.retry');
+    Route::post('/projects/{project}/tasks/{task}/review', [TaskReviewController::class, 'store'])->scopeBindings()->middleware('throttle:20,1')->name('projects.tasks.review');
+    Route::post('/projects/{project}/tasks/{task}/review/jira', [TaskReviewController::class, 'retry'])->scopeBindings()->middleware('throttle:20,1')->name('projects.tasks.review.jira');
     Route::post('/projects/{project}/tasks/{task}/testing', [TaskTestingController::class, 'store'])->scopeBindings()->name('projects.tasks.testing.store');
     Route::post('/projects/{project}/tasks/{task}/testing/{run}', [TaskTestingController::class, 'record'])->name('projects.tasks.testing.record');
     Route::post('/projects/{project}/tasks/{task}/stop', [TaskMessageController::class, 'stop'])->scopeBindings()->name('projects.tasks.stop');
@@ -289,6 +295,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/settings/jira/site', [JiraConnectionController::class, 'chooseSite'])->name('settings.jira.site');
     Route::delete('/settings/jira/site', [JiraConnectionController::class, 'disconnectSite'])->name('settings.jira.site.destroy');
     Route::delete('/settings/jira/link', [JiraConnectionController::class, 'unlink'])->name('settings.jira.unlink');
+    Route::delete('/settings/jira/accounts/{match}', [JiraConnectionController::class, 'removeMatch'])->name('settings.jira.accounts.destroy');
     Route::post('/settings/jira/app', [JiraAppController::class, 'enable'])->middleware('verified')->name('settings.jira.app');
     Route::delete('/settings/jira/app', [JiraAppController::class, 'disable'])->name('settings.jira.app.destroy');
     Route::post('/integrations/jira/connect', [JiraConnectionController::class, 'connect'])->middleware('verified')->name('jira.connect');

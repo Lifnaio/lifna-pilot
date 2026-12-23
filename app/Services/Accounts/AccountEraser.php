@@ -5,6 +5,7 @@ namespace App\Services\Accounts;
 use App\Enums\OrganisationRole;
 use App\Jobs\SyncBillingSeats;
 use App\Models\GitLabConnection;
+use App\Models\JiraAccountMatch;
 use App\Models\JiraConnection;
 use App\Models\Organisation;
 use App\Models\OrganisationInvitation;
@@ -78,6 +79,7 @@ class AccountEraser
             GitLabConnection::where('user_id', $user->id)->delete();
             PushDevice::where('user_id', $user->id)->delete();
             DB::table('notification_badges')->where('user_id', $user->id)->delete();
+            JiraAccountMatch::where('user_id', $user->id)->delete();
             DB::table('task_collaborators')->where('user_id', $user->id)->delete();
             OrganisationInvitation::where('email', $user->email)->whereNull('accepted_at')->delete();
             DB::table('password_reset_tokens')->where('email', $user->email)->delete();

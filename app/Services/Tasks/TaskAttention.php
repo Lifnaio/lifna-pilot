@@ -51,6 +51,7 @@ class TaskAttention
             $task->status === Task::STATUS_PR_CLOSED => $this->state(self::DONE, 'closed', 'Closed without merging', 'lucide:git-pull-request-closed'),
             $task->status === Task::STATUS_COMMENT_POSTED => $this->state(self::DONE, 'posted', 'Comment posted', 'lucide:circle-check'),
             $task->status === Task::STATUS_INVESTIGATED => $this->state(self::DONE, 'investigated', 'Investigation complete', 'lucide:circle-check'),
+            $task->status === Task::STATUS_NOT_NEEDED => $this->state(self::DONE, 'not_needed', 'No change needed', 'lucide:circle-check'),
 
             $task->status === Task::STATUS_IMPLEMENTING => $this->state(self::WORKING, 'building', $followUp ? 'Updating the pull request' : 'Writing the change', 'lucide:loader-circle'),
             $last?->status === TaskMessage::STATUS_QUEUED => $this->state(self::WORKING, 'overnight', $task->isTriage() ? 'Triaging overnight' : 'Planning overnight', 'lucide:moon'),

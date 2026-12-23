@@ -58,11 +58,33 @@ Repositories show their open findings and link to these screens. The search box 
 | Exposed credentials | Repository files | No | Values must never be stored or shown |
 | Site security settings, SEO | The public website | No | A limited number of requests, only to verified sites |
 | Unusual activity | Application logs | No | Counts only |
-| Queues, scheduled jobs, site search, catalogue | A connector in the application | No | Hosting platforms don't report them. A schedule isn't proof that a job ran |
+| Queues, scheduled jobs, site search, catalogue | The site, through the reporting API below | No | Hosting platforms don't report them. A schedule isn't proof that a job ran |
 | Privacy and cookies, accessibility | A test browser | No | Finds possible problems. Can't certify compliance |
 | Revenue, user behaviour, customer service | Commerce, analytics, help desk | No | Totals only |
 | PHPUnit, Pest, PHPStan, JavaScript, API tests | The repository's CI | The checks on Pilot's pull requests | Pilot reads results and never runs them |
 | Browser journeys, visual comparison | A worker or CI | No | See O21 |
+
+## Where data comes from and how it is linked
+
+Proposed, not built (O20, O24).
+
+**A website is the link.** Today a repository holds its hosting site and log filter, so it can have only one site. A website would hold a name, an address for each environment, one or more repositories, its hosting site, its log filter and any analytics account. A repository can serve several websites. Accounts are connected once for the team, and each website picks its own part. Existing repository links become websites. A finding belongs to a website and environment, or only to a repository for vulnerable packages.
+
+| Route | Gives | Needs |
+| --- | --- | --- |
+| Connections the team already has (GitHub, Upsun, Logz.io) | Vulnerable packages, resource use, error groups | Nothing new to connect |
+| The public website | Security settings, SEO | Proof that the team owns the address |
+| The reporting API | Queues, scheduled jobs, site search, any figure | A key, and something on the site that sends |
+| A test browser in the repository's CI | Journeys, accessibility, cookies | O21 |
+| Other accounts (Search Console, analytics, shop, help desk) | Search traffic, business figures | O19, O22, and one connection each |
+
+**The reporting API** lets any site or script send its own data, whatever it is built with. The Drupal module and Laravel package are clients of the same API, with no private route.
+
+- Each website and environment has its own key: send only, for that site only, stored hashed, and it can be replaced or revoked.
+- Four kinds of report: a queue's state, a scheduled job's start and end, a named measurement with an optional limit, and a problem the sender found itself. A scheduled job that doesn't report when it should raises a finding.
+- Numbers and short text only, with size and rate limits, and masked with the same rules as logs. Senders are told not to send personal data.
+- Reports are untrusted. One can raise a finding, but it can't start a task, approve anything or change a setting.
+- Order: the API with a `curl` example, the Drupal module, then the Laravel package.
 
 ## Proposed data model
 
@@ -71,7 +93,8 @@ Not built, and there are no migrations. For approval with O20:
 - `findings`: one table for every check, owned by an organisation, with a fingerprint unique to the site and check so that a repeat updates one row. It would replace `site_findings`, and `repository_vulnerabilities` would feed it.
 - `finding_events`: an append-only history of what each person or check did.
 - `finding_repository`: which repositories a finding names, for access.
-- `monitored_sites` and `monitor_checks`: a site, its environments, and each check's setting, last result and last success.
+- `websites`, `website_environments`, `website_repository` and `monitor_checks`: the website record above, and each check's setting, last result and last success.
+- `site_report_keys`: a website environment's key for the reporting API.
 - `browser_journeys` and `browser_journey_versions`: an approval belongs to one version.
 - `test_runs`: result, commit, environment and where its files are kept, with an expiry date.
 

@@ -32,9 +32,9 @@ Preview provider interface, manual URL provider, Lifna Core provider, signed int
 Each step waits for the project owner's approval of the one before (`docs/monitoring.md`).
 
 1. Screens and demonstration, behind `PILOT_MONITORING`. In review.
-2. Findings in one table with history (O20), fed by the checks that already work: vulnerability alerts, site watching.
+2. The website record, and findings in one table with history (O20), fed by the checks that already work: vulnerability alerts, site watching.
 3. Checks that need no new access: error log groups, site security settings, SEO.
-4. A connector for queues, scheduled jobs and site search.
+4. The reporting API for queues, scheduled jobs, site search and a team's own figures (O24), then the Drupal module and Laravel package.
 5. Browser journeys and regressions, where O21 decides they run.
 6. Business figures (O19, O22, O23).
 

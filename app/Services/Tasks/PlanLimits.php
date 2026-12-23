@@ -13,8 +13,9 @@ use App\Services\Repositories\RepositoryPaths;
 class PlanLimits
 {
     private const INSTRUCTIONS = <<<'TXT'
-        Only plan what Pilot can build. Once a plan is approved, Pilot carries it out as one commit in each repository, by editing files and nothing else:
-        - It can create text files, change existing ones, and delete files. It writes at most %1$d files and deletes at most %2$d in each repository.
+        Only plan what Pilot can build. Once a plan is approved, Pilot carries it out by editing files and nothing else:
+        - It can create text files, change existing ones, and delete files. In each repository it writes up to %1$d files in one commit, and a longer plan in parts, one commit each on the same pull request, after a single approval. So never leave work out or ask the team to split it because it is large. It deletes at most %2$d.
+        - Put each file under a heading for its area, such as "Back end" or "Header panel", with whatever the others depend on first: the parts follow that order. Files are deleted with the last part.
         - It deletes only the files the plan lists. When the plan deletes anything, add a section headed "Files to delete" with one bullet per file, starting with its full path in backticks, then why. List every file, never just a folder. With several repositories, put that section under the repository's own heading, one heading level lower. Leave the section out when nothing is deleted.
         - To move or rename a file, list the old path under "Files to delete" and say where the new file goes. Pilot writes the new file out in full, so it can't move images, other binary files or files over 60 KB.
         - Before you plan a deletion, search for what still uses the file, and include those changes. When a running site has to do something first, such as uninstalling a Drupal module before its code goes, say so at the top of the plan, with who has to do it.

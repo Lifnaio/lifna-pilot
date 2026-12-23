@@ -38,7 +38,14 @@ export function initTaskChat() {
             if (response.ok) {
                 const html = await response.text();
                 keepPlace(() => refresh(html));
-                if (!chat.dataset.pollUrl) return;
+                if (!chat.dataset.pollUrl) {
+                    // The message box isn't refreshed, and Stop has nothing left to stop.
+                    const stop = document.querySelector('[data-composer-stop]');
+                    const input = stop?.closest('form')?.querySelector('[data-lifna-composer-input]');
+                    stop?.remove();
+                    input?.dispatchEvent(new Event('input', { bubbles: true }));
+                    return;
+                }
             }
         } catch {
             // Network blip: try again on the next tick.

@@ -139,7 +139,7 @@ class TaskRepositories
         $repositories = $task->repositories()->with('gitlabConnection.user')->get();
 
         return $repositories->filter(fn (ProjectRepository $repository) => $repository->isGitLab() && $repository->gitlabConnection?->onlyReads()
-            && ($repositories->count() === 1 || PlanSections::filesIn($plan->body, $repository->full_name) > 0))->values();
+            && ($repositories->count() === 1 || PlanSections::expectsChange($plan->body, $repository->full_name)))->values();
     }
 
     /**

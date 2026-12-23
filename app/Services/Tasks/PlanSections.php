@@ -122,7 +122,21 @@ class PlanSections
 
         return $section !== null
             && self::paths($section) === []
-            && preg_match('/^[\s*_>-]*(?:no (?:code |file )?changes?(?: (?:is|are))?(?: (?:needed|required|planned))?(?: (?:here|in this repository))?|nothing (?:to change|changes)(?: here)?)[\s*_]*(?:[.:;,]|$)/i', $section) === 1
+            && self::saysNoChange($section);
+    }
+
+    /**
+     * Whether the plan names files to change in this repository, so an agent that writes nothing there hasn't carried it
+     * out. A section that opens by saying nothing changes may still name a file, to say why.
+     */
+    public static function expectsChange(string $markdown, string $repository): bool
+    {
+        return self::filesIn($markdown, $repository) > 0 && ! self::saysNoChange((string) self::under($markdown, $repository));
+    }
+
+    private static function saysNoChange(string $section): bool
+    {
+        return preg_match('/^[\s*_>-]*(?:no (?:code |file )?changes?(?: (?:is|are))?(?: (?:needed|required|planned))?(?: (?:here|in this repository))?|nothing (?:to change|changes)(?: here)?)[\s*_]*(?:[.:;,]|$)/i', $section) === 1
             && preg_match('/\b(?:but|except|however|unless|apart from|other than|instead|although)\b/i', $section) !== 1;
     }
 

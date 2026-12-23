@@ -75,7 +75,7 @@ class JiraConnectionController extends Controller
         abort_unless($organisation->canApprovePlans($request->user()) || $match->user_id === $request->user()->id, 403);
         $people->remove($match, $request->user());
 
-        return redirect()->route('settings.jira')->with('status', "Removed. Pilot won't assign tickets to {$match->account_name} for {$match->user->name} any more.");
+        return redirect()->route('settings.jira')->with('status', "Removed. Pilot no longer uses that Jira account for {$match->user->name}.");
     }
 
     public function connect(Request $request): RedirectResponse

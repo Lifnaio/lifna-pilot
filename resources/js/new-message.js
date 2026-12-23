@@ -115,6 +115,9 @@ export function initNewMessages() {
         } else {
             putBack();
             arrived.forEach((message) => unseen.add(message.dataset.message));
+            // Beside a form in use the button takes its own row, so it can't cover the form's Send. It keeps that row until it
+            // goes: moving when the field loses focus would shift Send from under the finger pressing it.
+            if (flag.hidden) flag.parentElement.toggleAttribute('data-docked', Boolean(usedField()));
             track();
         }
         if (arrived.length) {

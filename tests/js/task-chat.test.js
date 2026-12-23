@@ -37,7 +37,7 @@ const total = () => blocks().reduce((sum, block) => sum + Number(block.dataset.h
 function open(html) {
     const { window } = new JSDOM(`<body><p id="task-status" role="status">Working</p>
         <div data-task-thread tabindex="0">${html}</div>
-        <p role="status" data-new-message-status></p><div data-new-message hidden><button type="button">New message</button></div>
+        <p role="status" data-new-message-status></p><div><div data-new-message hidden><button type="button">New message</button></div></div>
         <textarea id="composer"></textarea></body>`, { url: 'https://pilot.test/' });
     Object.assign(globalThis, { window, document: window.document, Node: window.Node, DOMParser: window.DOMParser });
     globalThis.fetch = async () => ({ ok: true, text: async () => served });
@@ -247,6 +247,8 @@ test('someone typing in a card at the end isn\'t moved, and pressing the button 
     await refresh(chat([...long(3), message(4, planCard(1), { height: 0 }), message(5, 'Long', { height: 900 }), message(6, 'Next', { height: 900 })], { pending: false }));
     assert.equal(scrollTop, at);
     assert.equal(flagged(), true);
+    const dock = $('[data-new-message]').parentElement;
+    assert.equal(dock.hasAttribute('data-docked'), true, 'the button has its own row, clear of the form');
 
     $('#composer').focus();
     const press = new window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
@@ -254,6 +256,7 @@ test('someone typing in a card at the end isn\'t moved, and pressing the button 
     assert.equal(press.defaultPrevented, true);
     $('[data-new-message] button').click();
     assert.equal(document.activeElement, $('#composer'));
+    assert.equal(dock.hasAttribute('data-docked'), true, 'and nothing shifted while focus moved');
 });
 
 test('someone reading keeps their place when something above them changes height', async () => {

@@ -72,8 +72,8 @@
     {{-- Floats over the end of the conversation when a message arrives while someone is reading further up (new-message.js). --}}
     <div class="relative flex-shrink-0">
         <p class="sr-only" role="status" data-new-message-status></p>
-        <div class="pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center">
-            <div class="pointer-events-auto rounded-control bg-canvas shadow-overlay" data-new-message hidden>
+        <div class="pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center data-[docked]:static">
+            <div class="pointer-events-auto rounded-control bg-canvas shadow-overlay [[data-docked]>&]:mt-2 [[data-docked]>&]:shadow-none" data-new-message hidden>
                 <x-lifna::button type="button" variant="secondary" icon="lucide:arrow-down" class="max-sm:h-10">New message</x-lifna::button>
             </div>
         </div>

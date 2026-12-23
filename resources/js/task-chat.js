@@ -44,6 +44,7 @@ export function initTaskChat() {
                     const input = stop?.closest('form')?.querySelector('[data-lifna-composer-input]');
                     stop?.remove();
                     input?.dispatchEvent(new Event('input', { bubbles: true }));
+                    document.dispatchEvent(new Event('pilot:settled'));
                     return;
                 }
             }

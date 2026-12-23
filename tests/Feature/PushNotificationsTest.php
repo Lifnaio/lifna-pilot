@@ -300,7 +300,7 @@ test('the count is unique tasks needing the person across their teams, the same 
 
     $badge = app(NotificationBadge::class);
     expect($badge->current($sam)['count'])->toBe(2);
-    $this->actingAs($sam)->get(route('dashboard'))->assertSee('data-needs-you-count="1"', false);
+    $this->actingAs($sam)->get(route('dashboard'))->assertSee('data-needs-you-count="2"', false);
 
     $this->put(route('settings.notifications.teams'), ['teams' => [$organisation->id => '1']]);
     expect($badge->current($sam->fresh())['count'])->toBe(1);
@@ -840,4 +840,65 @@ test('devices get names people recognise', function (string $agent, bool $touch,
 
 test('the key command prints a pair and saves nothing', function () {
     $this->artisan('pilot:push-keys')->expectsOutputToContain('VAPID_PRIVATE_KEY=')->assertSuccessful();
+});
+
+test('a page left open can ask for its bell again, and gets what the number counts', function () {
+    [$sam, $acme, $project] = pushTeam();
+    $task = pushTask($project, $sam);
+
+    $this->actingAs($sam)->get(route('needs-you', $acme))->assertOk()->assertSee('Nothing needs you')->assertHeader('Cache-Control', 'no-store, private');
+
+    // Pilot asks something while the page stays open.
+    pushQuestion($task);
+    $this->get(route('needs-you', $acme))->assertSee('1 task needs you')->assertSee('Secret basket fix')->assertSee('Questions to answer');
+    expect(app(NotificationBadge::class)->current($sam)['count'])->toBe(1);
+    $this->get(route('settings.notifications'))->assertSee('data-bell="'.route('needs-you', $acme, absolute: false).'"', false);
+});
+
+test('the bell can\'t be asked for about a team the person isn\'t in', function () {
+    [$sam] = pushTeam();
+    [$alex, $other, $project] = pushTeam(name: 'Other');
+    pushQuestion(pushTask($project, $alex));
+
+    $this->actingAs($sam)->get(route('needs-you', $other))->assertNotFound()->assertDontSee('Secret basket fix');
+    auth()->logout();
+    $this->get(route('needs-you', $other))->assertRedirect(route('login'));
+});
+
+test('the bell lists what waits in every team, under its name, and matches the number', function () {
+    [$sam, $acme, $project] = pushTeam();
+    $other = Organisation::factory()->create(['name' => 'Westbrook']);
+    $other->members()->attach($sam->id, ['role' => OrganisationRole::Developer]);
+    pushQuestion(pushTask(pushProject($other), $sam, extra: ['title' => 'Contact form']));
+
+    // The page itself and what it asks for later say the same.
+    foreach ([route('settings.notifications'), route('needs-you', $acme)] as $url) {
+        $this->actingAs($sam)->withSession(['current_organisation_id' => $acme->id])->get($url)->assertOk()
+            ->assertSee('1 task needs you')->assertSeeInOrder(['Acme', 'Nothing is waiting on you.', 'data-needs-you-team="'.$other->id.'"', 'Westbrook', 'Contact form', 'Questions to answer'], false);
+    }
+
+    pushQuestion(pushTask($project, $sam));
+    $this->get(route('needs-you', $acme))->assertSee('2 tasks need you')->assertSeeInOrder(['Secret basket fix', 'Contact form']);
+    expect(app(NotificationBadge::class)->current($sam)['count'])->toBe(2);
+
+    // Muting a team takes it off both.
+    $sam->organisations()->updateExistingPivot($other->id, ['push_muted' => true]);
+    $this->get(route('needs-you', $acme))->assertSee('1 task needs you')->assertDontSee('Contact form')->assertDontSee('data-needs-you-team', false);
+    expect(app(NotificationBadge::class)->current($sam)['count'])->toBe(1);
+});
+
+test('the bell never lists a team the person has left, or a task in their other team that isn\'t theirs to answer', function () {
+    [$sam, $acme] = pushTeam();
+    [$alex, $other, $project] = pushTeam(name: 'Other');
+    pushQuestion(pushTask($project, $alex));
+
+    $this->actingAs($sam)->get(route('needs-you', $acme))->assertSee('Nothing needs you')->assertDontSee('Secret basket fix');
+
+    $other->members()->attach($sam->id, ['role' => OrganisationRole::Viewer]);
+    $this->get(route('needs-you', $acme))->assertSee('Nothing needs you')->assertDontSee('Secret basket fix');
+
+    $sam->organisations()->updateExistingPivot($other->id, ['role' => OrganisationRole::Developer]);
+    $this->get(route('needs-you', $acme))->assertSee('Secret basket fix');
+    $sam->organisations()->detach($other->id);
+    $this->get(route('needs-you', $acme))->assertDontSee('Secret basket fix');
 });

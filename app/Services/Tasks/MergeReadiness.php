@@ -74,19 +74,29 @@ class MergeReadiness
      */
     public function hasOpenConflicts(Task $task): bool
     {
+        $head = $this->conflictedHead($task);
+
+        return $head !== null && $task->legs()->contains(fn (Task $leg) => $this->isConflicted($leg, $head));
+    }
+
+    /** The commit of the last conflict notice, while Pilot hasn't resolved it. */
+    public function conflictedHead(Task $task): ?string
+    {
         $notice = $task->messages()->where('external_id', 'like', 'conflicts:%')->reorder('id', 'desc')->first(['id', 'external_id']);
         if (! $notice) {
-            return false;
+            return null;
         }
 
-        $head = strtok(substr((string) $notice->external_id, strlen('conflicts:')), ':#');
-        $current = $task->legs()->pluck('checks_sha')->filter()->all();
-        if (! in_array($head, $current, true)) {
-            return false;
-        }
-
-        return ! $task->messages()->where('id', '>', $notice->id)->where('status', TaskMessage::STATUS_COMPLETE)
+        $resolved = $task->messages()->where('id', '>', $notice->id)->where('status', TaskMessage::STATUS_COMPLETE)
             ->where('external_id', 'like', ConflictResolver::PROGRESS_MARKER.'%')->exists();
+
+        return $resolved ? null : (strtok(substr((string) $notice->external_id, strlen('conflicts:')), ':#') ?: null);
+    }
+
+    /** Whether one repository's pull request is the one that conflicts, given conflictedHead(). */
+    public function isConflicted(Task $leg, ?string $head): bool
+    {
+        return $head !== null && $leg->checks_sha === $head;
     }
 
     /** Whether the task's workflow wants testing to pass before anyone merges. */

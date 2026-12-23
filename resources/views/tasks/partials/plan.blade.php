@@ -7,6 +7,16 @@
     // A comment can only take the plan's place where there is a ticket to comment on and no pull request still to finish.
     $canComment = $decide && $task->source === \App\Models\Task::SOURCE_JIRA && $project->organisation->hasJiraSite() && ! $task->hasOpenPullRequest();
     $reviewer = $decide ? $task->planReviewer : null;
+    // Somebody else's pull request this plan adds to, if any (A75).
+    $target = $decide ? $plan->target : null;
+    $targetLabel = $target ? $plan->targetLabel() : null;
+    $targetRepository = $target ? $repositories->firstWhere('id', $target['repository_id']) : null;
+    // GitLab checks and conflicts aren't followed, so nothing is fixed there without a plan.
+    $automatic = $target && ! $targetRepository?->isGitLab() ? app(\App\Services\Workflows\WorkflowService::class)->settingsFor($task) : null;
+    $fixes = $automatic ? implode(' and ', array_filter([$automatic->fixFailedChecks ? 'failed checks' : null, $automatic->resolveConflicts ? 'merge conflicts' : null])) : '';
+    $targetNote = ($fixes === '' ? '' : "After this, Pilot also fixes {$fixes} there without asking. ").'It adds new commits only, and never force-pushes or merges.';
+    $ownPullRequest = $target ? ($task->legIn((int) $target['repository_id']) ?? $task) : null;
+    $ownPullRequest = $ownPullRequest?->hasOpenPullRequest() ? ($targetRepository?->isGitLab() ? '!' : '#').$ownPullRequest->pull_request_number : null;
     $badgeFor = fn ($version) => match ($version->status) {
         'proposed' => $task->planReviewer ? ['neutral', 'With '.$task->planReviewer->name.' for review'] : ['warning', 'Awaiting approval'],
         'approved' => ['success', 'Approved'],
@@ -191,6 +201,38 @@
                 @endforeach
             </div>
         @endif
+        @if ($target && $target['blocked'])
+            <div class="border-t border-line p-4" data-plan-target-blocked>
+                <x-lifna::alert tone="warning" :live="false" :title="'Pilot can\'t add commits to '.$targetLabel">
+                    {{ $target['blocked'] }}{{ $target['temporary'] ? '' : ' Pilot can put this work in '.($ownPullRequest ?? 'a new pull request').' instead.' }}
+                    @if ($canApprove)
+                        <x-slot:actions>
+                            @if ($target['temporary'])
+                                <form method="POST" action="{{ route('projects.tasks.plans.approve', [$project, $task, $plan]) }}">
+                                    @csrf
+                                    <x-lifna::button size="sm" variant="secondary" icon="lucide:refresh-cw" class="max-sm:h-10">Check again</x-lifna::button>
+                                </form>
+                            @else
+                                <form method="POST" action="{{ route('projects.tasks.plans.changes', [$project, $task, $plan]) }}">
+                                    @csrf
+                                    <input type="hidden" name="note" value="Pilot can't push to {{ $targetLabel }}, so plan this for {{ $ownPullRequest ? "{$ownPullRequest}, this task's own pull request," : 'a new pull request' }} instead.">
+                                    <x-lifna::button size="sm" variant="secondary" icon="lucide:git-pull-request" class="max-sm:h-10">{{ $ownPullRequest ? "Add to {$ownPullRequest} instead" : 'Open a new one instead' }}</x-lifna::button>
+                                </form>
+                            @endif
+                        </x-slot:actions>
+                    @endif
+                </x-lifna::alert>
+            </div>
+        @elseif ($target)
+            <div class="flex items-start gap-3 border-t border-line px-4 py-3.5 text-sm" data-plan-target>
+                <iconify-icon icon="lucide:git-pull-request-arrow" class="mt-0.5 flex-shrink-0 text-base text-fg-muted" aria-hidden="true"></iconify-icon>
+                <div class="min-w-0 flex-1">
+                    <p class="font-medium text-fg [overflow-wrap:anywhere]">Adds to <a href="{{ $target['url'] }}" target="_blank" rel="noopener" class="underline underline-offset-2">{{ $targetLabel }} {{ $target['title'] }}</a></p>
+                    <p class="mt-0.5 text-fg-muted">Opened by {{ $target['author'] }}, not by this task. Branch <span class="font-mono text-xs text-fg [overflow-wrap:anywhere]">{{ $target['branch'] }}</span> into <span class="font-mono text-xs text-fg [overflow-wrap:anywhere]">{{ $target['base'] }}</span>.</p>
+                    <p class="mt-0.5 text-fg-muted">This task then follows {{ $targetLabel }}.{{ $ownPullRequest ? " {$ownPullRequest} stays open for you to close." : '' }}</p>
+                </div>
+            </div>
+        @endif
         @if ($decide)
             {{-- Pinned to the bottom of the conversation while the plan is on screen, so the decision is never under the composer. --}}
             <footer class="sticky bottom-0 z-10 rounded-b-card border-t border-line bg-subtle px-4 py-3" data-plan-actions>
@@ -199,6 +241,9 @@
                         <p class="mb-2 text-xs text-fg-muted" data-plan-reviewer>{{ $reviewer->is(auth()->user()) ? 'You were asked to review this version. Approve it or ask for changes.' : $reviewer->name.' can approve this version or ask for changes. You can still approve it yourself.' }}</p>
                     @endif
                     <div class="flex flex-wrap items-center gap-2" data-plan-buttons>
+                        @if ($target && ! $target['blocked'])
+                            <x-lifna::button type="button" icon="lucide:git-pull-request" class="max-sm:h-10" data-lifna-open="add-to-pull-request-{{ $plan->id }}">Approve and add to {{ $targetLabel }}</x-lifna::button>
+                        @elseif (! $target)
                         <form method="POST" action="{{ route('projects.tasks.plans.approve', [$project, $task, $plan]) }}">
                             @csrf
                             @if ($task->hasOpenPullRequest())
@@ -208,6 +253,7 @@
                                 <x-lifna::button icon="lucide:check" class="max-sm:h-10">Approve plan</x-lifna::button>
                             @endif
                         </form>
+                        @endif
                         <x-lifna::button variant="secondary" icon="lucide:pencil" class="max-sm:h-10" data-plan-mode="changes" aria-expanded="false" aria-controls="plan-changes-{{ $plan->id }}">Request changes</x-lifna::button>
                         <x-lifna::button variant="ghost" icon="lucide:circle-x" class="max-sm:h-10" data-plan-mode="reject" aria-expanded="false" aria-controls="plan-reject-{{ $plan->id }}">Reject plan</x-lifna::button>
                         @if (($reviewCandidates ?? collect())->isNotEmpty() && ! $reviewer)
@@ -278,4 +324,28 @@
             <p class="border-t border-line px-4 py-2 text-sm text-fg-muted" data-plan-rejected>Rejected by {{ $plan->decider?->name ?? 'a former member' }}{{ $plan->decision_note ? ': “'.$plan->decision_note.'”' : '' }}</p>
         @endif
     </section>
+    @if ($target && ! $target['blocked'] && $canApprove)
+        {{-- In a box of its own, as for removing a repository, so the conversation's spacing leaves the dialog centred. --}}
+        <div>
+            <x-lifna::confirm-modal :id="'add-to-pull-request-'.$plan->id" :title="'Add commits to '.$targetLabel.'?'" confirm-tone="warning"
+                :message="$target['author'].' opened this pull request, not this task. Approving plan v'.$plan->version.' lets Pilot push to its branch.'"
+                :confirm-label="'Approve and push to '.$targetLabel" :action="route('projects.tasks.plans.approve', [$project, $task, $plan])">
+                <x-slot:extra>
+                    <dl class="space-y-2 rounded-control border border-line bg-subtle px-3 py-2.5">
+                        <div><dt class="text-xs text-fg-muted">Pull request</dt><dd class="font-medium text-fg [overflow-wrap:anywhere]">{{ $targetLabel }} {{ $target['title'] }}</dd></div>
+                        <div><dt class="text-xs text-fg-muted">Branch</dt><dd class="font-mono text-xs text-fg [overflow-wrap:anywhere]">{{ $target['branch'] }}</dd></div>
+                        <div><dt class="text-xs text-fg-muted">Repository</dt><dd class="font-mono text-xs text-fg [overflow-wrap:anywhere]">{{ $targetRepository?->full_name }}</dd></div>
+                        @if ($targetDeletes = count(\App\Services\Tasks\PlanSections::deletions((string) $plan->body, $repositories->count() > 1 ? $targetRepository?->full_name : null)))
+                            <div data-target-deletes><dt class="text-xs text-fg-muted">Files deleted</dt><dd class="font-medium text-fg">{{ $targetDeletes }}, listed in the plan</dd></div>
+                        @endif
+                    </dl>
+                    <p class="mt-3 text-fg-muted">{{ $targetNote }}</p>
+                </x-slot:extra>
+                <x-slot:form>
+                    <input type="hidden" name="pull_request" value="{{ $target['number'] }}">
+                    <input type="hidden" name="branch" value="{{ $target['branch'] }}">
+                </x-slot:form>
+            </x-lifna::confirm-modal>
+        </div>
+    @endif
 @endif

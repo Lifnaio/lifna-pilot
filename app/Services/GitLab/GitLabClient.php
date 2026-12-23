@@ -286,6 +286,11 @@ class GitLabClient
         return (string) $response->json('commit.id');
     }
 
+    public function isBranchProtected(GitLabConnection $connection, int $projectId, string $branch): bool
+    {
+        return (bool) $this->answered($this->for($connection)->get("/projects/{$projectId}/repository/branches/".rawurlencode($branch)))->json('protected');
+    }
+
     /**
      * Commits whole files in one commit through GitLab's commits API, so nothing is cloned or pushed.
      * With $startSha the branch is created from that commit; without it the commit goes on top of the
@@ -358,6 +363,110 @@ class GitLabClient
             // Only a pipeline for the commit at the head says anything about it.
             'checks_failed' => ($mergeRequest['head_pipeline']['status'] ?? null) === 'failed' && ($mergeRequest['head_pipeline']['sha'] ?? null) === ($mergeRequest['sha'] ?? null),
         ];
+    }
+
+    /**
+     * A merge request as someone reading it sees it, whoever opened it.
+     *
+     * @return array{number: int, title: string, body: string, author: string, state: string, draft: bool, head_ref: string, head_sha: string, base_ref: string, fork: bool, url: string}|null
+     */
+    public function mergeRequestDetails(GitLabConnection $connection, int $projectId, int $iid): ?array
+    {
+        $response = $this->for($connection)->get("/projects/{$projectId}/merge_requests/{$iid}");
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        $mergeRequest = $this->answered($response)->json();
+
+        return [
+            'number' => $iid,
+            'title' => (string) ($mergeRequest['title'] ?? ''),
+            'body' => (string) ($mergeRequest['description'] ?? ''),
+            'author' => (string) ($mergeRequest['author']['username'] ?? 'unknown'),
+            'state' => $mergeRequest['state'] === 'opened' ? 'open' : (string) $mergeRequest['state'],
+            'draft' => (bool) ($mergeRequest['draft'] ?? false),
+            'head_ref' => (string) $mergeRequest['source_branch'],
+            'head_sha' => (string) $mergeRequest['sha'],
+            'base_ref' => (string) $mergeRequest['target_branch'],
+            'url' => (string) ($mergeRequest['web_url'] ?? ''),
+            'fork' => (int) ($mergeRequest['source_project_id'] ?? 0) !== $projectId,
+        ];
+    }
+
+    /** @return list<array{path: string, previous: ?string, status: string, additions: int, deletions: int, patch: ?string}> */
+    public function mergeRequestFiles(GitLabConnection $connection, int $projectId, int $iid): array
+    {
+        return array_map(function (array $file) {
+            $patch = (string) ($file['diff'] ?? '');
+
+            return [
+                'path' => (string) $file['new_path'],
+                'previous' => ($file['renamed_file'] ?? false) ? (string) $file['old_path'] : null,
+                'status' => match (true) {
+                    (bool) ($file['new_file'] ?? false) => 'added',
+                    (bool) ($file['deleted_file'] ?? false) => 'removed',
+                    (bool) ($file['renamed_file'] ?? false) => 'renamed',
+                    default => 'modified',
+                },
+                'additions' => (int) preg_match_all('/^\+/m', $patch),
+                'deletions' => (int) preg_match_all('/^-/m', $patch),
+                // GitLab leaves the diff empty for binary files and ones it finds too large.
+                'patch' => $patch === '' ? null : $patch,
+            ];
+        }, $this->pages($connection, "/projects/{$projectId}/merge_requests/{$iid}/diffs"));
+    }
+
+    /**
+     * What people wrote on a merge request, oldest first, without the notes GitLab writes itself.
+     *
+     * @return list<array{author: string, author_id: int, bot: bool, body: string, path: ?string, line: ?int}>
+     */
+    public function mergeRequestNotes(GitLabConnection $connection, int $projectId, int $iid): array
+    {
+        return collect($this->pages($connection, "/projects/{$projectId}/merge_requests/{$iid}/notes", ['sort' => 'asc', 'order_by' => 'created_at']))
+            ->reject(fn (array $note) => (bool) ($note['system'] ?? false))
+            ->map(fn (array $note) => [
+                'author' => (string) ($note['author']['username'] ?? 'unknown'),
+                'author_id' => (int) ($note['author']['id'] ?? 0),
+                // GitLab names the accounts behind project and group access tokens this way.
+                'bot' => (bool) ($note['author']['bot'] ?? false) || (bool) preg_match('/^(project|group)_\d+_bot/', (string) ($note['author']['username'] ?? '')),
+                'body' => (string) ($note['body'] ?? ''),
+                'path' => $note['position']['new_path'] ?? null,
+                'line' => $note['position']['new_line'] ?? $note['position']['old_line'] ?? null,
+            ])->values()->all();
+    }
+
+    /** Whether someone may change a project's code: a Developer or above, directly or through a group. */
+    public function isDeveloper(GitLabConnection $connection, int $projectId, int $userId): bool
+    {
+        $response = $this->for($connection)->get("/projects/{$projectId}/members/all/{$userId}");
+
+        return $response->successful() && (int) $response->json('access_level') >= 30;
+    }
+
+    /** @return list<array<string, mixed>> at most 1,000 */
+    private function pages(GitLabConnection $connection, string $path, array $query = []): array
+    {
+        $items = [];
+
+        for ($page = 1; $page <= 10; $page++) {
+            $response = $this->answered($this->for($connection)->get($path, [...$query, 'per_page' => 100, 'page' => $page]));
+            array_push($items, ...$response->json());
+
+            if (! $this->hasNextPage($response)) {
+                break;
+            }
+        }
+
+        return $items;
+    }
+
+    /** A redirect means the host blocks this call; it must fail rather than read as an empty answer. */
+    private function answered(Response $response): Response
+    {
+        return $response->successful() ? $response : throw new RequestException($response);
     }
 
     /**

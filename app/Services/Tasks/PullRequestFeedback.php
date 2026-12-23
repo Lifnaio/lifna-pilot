@@ -10,6 +10,7 @@ use App\Services\GitHub\GitHubApp;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -135,11 +136,15 @@ class PullRequestFeedback
             return 0;
         }
 
+        // On a pull request somebody else opened, what was said before the task followed it was settled without Pilot.
+        $since = $task->pull_request_followed_at;
+        $old = fn (?string $at) => $since !== null && $at !== null && Carbon::parse($at)->lt($since);
+
         $known = $task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->whereNotNull('external_id')->pluck('external_id')->flip();
         $new = collect();
 
         foreach ($reviews as $review) {
-            if (isset($known['review:'.$review['id']]) || ! in_array($review['state'], ['approved', 'changes_requested', 'commented'], true)) {
+            if ($old($review['submitted_at']) || isset($known['review:'.$review['id']]) || ! in_array($review['state'], ['approved', 'changes_requested', 'commented'], true)) {
                 continue;
             }
 
@@ -151,7 +156,7 @@ class PullRequestFeedback
         }
 
         foreach ($conversation as $comment) {
-            if (isset($known['comment:'.$comment['id']]) || trim($comment['body']) === '') {
+            if ($old($comment['created_at']) || isset($known['comment:'.$comment['id']]) || trim($comment['body']) === '') {
                 continue;
             }
 
@@ -443,8 +448,8 @@ class PullRequestFeedback
     }
 
     /**
-     * Pilot only follows up on pull requests it opened itself: those are the ones recorded on a
-     * task in a project that still exists. The head branch, when GitHub sends it, must still be the task's own.
+     * Pilot only follows up on pull requests it opened, or that a person told it to add to: those are
+     * the ones recorded on a task in a project that still exists. The head branch, when GitHub sends it, must still be the task's own.
      */
     private function openTask(int $githubRepositoryId, int $number, ?string $headRef = null): ?Task
     {

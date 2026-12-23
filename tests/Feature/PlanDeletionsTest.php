@@ -309,3 +309,13 @@ test('a file deleted on both branches is no conflict and isn\'t deleted twice', 
 
     expect($survey['blocker'])->toBeNull()->and($survey['both'])->toBe(['both.php'])->and(array_column($survey['base_changes'], 'path'))->toBe(['both.php']);
 });
+
+test('confirming a push to a pull request somebody else opened says how many files it deletes', function () {
+    [$user, $project, $task] = deletionTask();
+    $reply = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'Here is the plan.']);
+    $task->latestPlan()->update(['task_message_id' => $reply->id, 'target' => ['repository_id' => $task->project_repository_id, 'number' => 2775, 'title' => 'Video thumbnails', 'url' => 'https://github.com/acme/shop/pull/2775',
+        'author' => 'alex', 'branch' => 'feature/thumbs', 'base' => 'develop', 'blocked' => null, 'temporary' => false]]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertSee('Approve and push to #2775')->assertSee('2, listed in the plan');
+});

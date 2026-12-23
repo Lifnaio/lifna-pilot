@@ -20,6 +20,7 @@ use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PlanReviewers;
 use App\Services\Tasks\PlanService;
+use App\Services\Tasks\PullRequestReview;
 use App\Services\Tasks\PullRequestSync;
 use App\Services\Tasks\TaskActivity;
 use App\Services\Tasks\TaskAttention;
@@ -247,6 +248,7 @@ class TaskController extends Controller
                 ? app(PlanReviewers::class)->candidates($task, $request->user()) : collect(),
             // Testing inside Pilot: offered when the workflow's testing step is due, and the open test for the tester.
             ...$this->testingData($task, $request->user()),
+            ...$this->reviewData($task, $request->user()),
             'conflictMessageId' => $this->conflicts->openNotice($task, $messages),
             'jiraComments' => $task->jiraComments()->with('poster:id,name')->get()->keyBy('task_message_id'),
             'steps' => $this->progress->steps($task, $request->user()),
@@ -259,6 +261,28 @@ class TaskController extends Controller
             'liveSiteShortLabel' => $this->liveSite->shortLabel($task),
             'logsNotSetUp' => $this->liveSite->logsNotSetUp($task),
             'canSetUpLogs' => $request->user()->can('manageIntegrations', $project->organisation),
+        ];
+    }
+
+    /**
+     * Reviewed and Make changes on Pilot's pull request, or testing notes that still have to reach the ticket after a review.
+     *
+     * @return array<string, mixed>
+     */
+    private function reviewData(Task $task, User $user): array
+    {
+        $review = app(PullRequestReview::class);
+
+        if (! $review->isDue($task, $user)) {
+            return ['reviewDue' => false, 'notesUnsent' => $user->can('approvePlan', $task->project) && $this->jira->testStepsUnsent($task)];
+        }
+
+        return [
+            'reviewDue' => true,
+            'reviewCommits' => $review->fingerprint($task),
+            'reviewNotes' => $this->jira->testStepsPlan($task),
+            'reviewCanPost' => $this->jira->canPostTestSteps($task),
+            'reviewPostsByDefault' => $this->jira->postsTestSteps($task),
         ];
     }
 

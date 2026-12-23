@@ -464,7 +464,14 @@ class Task extends Model
     /** Whether a test run was for the commits now on the task: a later push means its result no longer describes the preview. */
     public function isTestedOnLatest(TaskTestRun $run): bool
     {
-        return array_filter($run->commits ?? []) === array_filter($this->latestCommits());
+        $tested = array_filter($run->commits ?? []);
+        $latest = array_filter($this->latestCommits());
+        // MySQL doesn't keep the order of JSON keys.
+        ksort($tested);
+        ksort($latest);
+
+        // GitLab runs from before Pilot kept its commits name none, so they stand as they did when they were recorded.
+        return $tested === $latest || ($tested === [] && ($this->repository?->isGitLab() ?? false));
     }
 
     /** Merged, but its workflow still wants testing to pass before the task is done, including a merge made before required testing passed. */

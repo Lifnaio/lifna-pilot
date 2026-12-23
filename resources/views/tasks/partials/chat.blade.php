@@ -187,6 +187,20 @@
     @if (isset($repositoryRows) && ! $pending && $task->status === \App\Models\Task::STATUS_PR_OPEN && $task->hasFailingChecks())
         @include('tasks.partials.check-failing')
     @endif
+    @if (($reviewDue ?? false) && ! $pending)
+        @include('tasks.partials.review')
+    @endif
+    @if ($notesUnsent ?? false)
+        <x-task.decision kicker="Not in Jira yet" tone="danger" :title="'The testing notes didn\'t reach '.$task->external_id"
+            lead="Retrying doesn't need another review, and never posts them twice." data-notes-unsent>
+            <x-slot:actions>
+                <form method="POST" action="{{ route('projects.tasks.review.jira', [$project, $task]) }}">
+                    @csrf
+                    <x-lifna::button icon="lucide:rotate-ccw" class="max-sm:h-10">Retry posting to Jira</x-lifna::button>
+                </form>
+            </x-slot:actions>
+        </x-task.decision>
+    @endif
     @if (($openTest ?? null) || ($testingReady ?? null))
         @include('tasks.partials.testing')
     @endif

@@ -2,14 +2,17 @@
 
 namespace App\Services\Tasks;
 
+use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Services\GitHub\GitHubApp;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Str;
 use Throwable;
 
 /**
  * Lets the agent read the reviews and comments on the task's open pull request while it replies,
- * so it never has to ask the team to paste them. Read-only, and only Pilot's own pull request.
+ * so it never has to ask the team to paste them. Read-only. Ones people link in the chat are read through LinkedPullRequests.
  */
 class PullRequestComments
 {
@@ -52,23 +55,32 @@ class PullRequestComments
     public function run(): array
     {
         $this->read = true;
-        $repository = $this->task->repository;
-        $installationId = (int) $repository->installation->installation_id;
         $number = (int) $this->task->pull_request_number;
 
         try {
-            $reviews = collect($this->github->pullRequestReviews($installationId, $repository->full_name, $number));
-            $code = collect($this->github->pullRequestCodeComments($installationId, $repository->full_name, $number));
-            $conversation = collect($this->github->pullRequestConversation($installationId, $repository->full_name, $number));
+            return ['content' => Str::limit($this->on($this->task->repository, $number), self::MAX_CHARS, "\n…(cut short)"), 'error' => false];
         } catch (Throwable) {
             return ['content' => "Pilot couldn't read the comments on pull request #{$number} from GitHub just now.", 'error' => true];
         }
+    }
+
+    /**
+     * Every review and comment on one GitHub pull request, oldest first, from people who can change the repository.
+     *
+     * @throws RequestException|ConnectionException when GitHub can't be read
+     */
+    public function on(ProjectRepository $repository, int $number): string
+    {
+        $installationId = (int) $repository->installation->installation_id;
+        $reviews = collect($this->github->pullRequestReviews($installationId, $repository->full_name, $number));
+        $code = collect($this->github->pullRequestCodeComments($installationId, $repository->full_name, $number));
+        $conversation = collect($this->github->pullRequestConversation($installationId, $repository->full_name, $number));
 
         $entries = collect();
         $left = 0;
 
         foreach ($reviews as $review) {
-            if (! $this->fromPerson($review)) {
+            if (! $this->authors->trusted($review, $repository)) {
                 $left++;
 
                 continue;
@@ -80,7 +92,7 @@ class PullRequestComments
         }
 
         foreach ($code as $comment) {
-            if (! $this->fromPerson($comment)) {
+            if (! $this->authors->trusted($comment, $repository)) {
                 $left++;
 
                 continue;
@@ -91,7 +103,7 @@ class PullRequestComments
         }
 
         foreach ($conversation as $comment) {
-            if (! $this->fromPerson($comment)) {
+            if (! $this->authors->trusted($comment, $repository)) {
                 $left++;
 
                 continue;
@@ -107,19 +119,13 @@ class PullRequestComments
             $content .= "\n\n({$left} from bots, including Pilot itself, or from people outside the repository left out.)";
         }
 
-        return ['content' => Str::limit($content, self::MAX_CHARS, "\n…(cut short)"), 'error' => false];
+        return $content;
     }
 
     /** Short summary of what this reply read, for the team to see. */
     public function summary(): ?string
     {
         return $this->read ? 'read the pull request comments' : null;
-    }
-
-    /** @param array<string, mixed> $item a review or comment */
-    private function fromPerson(array $item): bool
-    {
-        return $this->authors->trusted($item, $this->task->repository);
     }
 
     private function body(string $body): string

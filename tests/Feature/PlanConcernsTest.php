@@ -13,6 +13,7 @@ use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AI\AnthropicChat;
 use App\Services\GitHub\GitHubApp;
+use App\Services\Tasks\PlanSections;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -84,4 +85,31 @@ test('the build is told that approval accepted what the plan lists as open, and 
         ->toContain('The ticket asks to speak to Alex first.')
         ->and($progress->fresh()->status)->toBe(TaskMessage::STATUS_FAILED)
         ->and($progress->fresh()->body)->toBe('src/shop.php does not exist.');
+});
+
+test('what is still open is a warning beside Approve plan, and an ordinary section once the plan is decided', function () {
+    [$task, $user, $project] = concernsTask();
+    $plan = $task->plans()->create(['version' => 1, 'body' => CONCERNS_PLAN, 'status' => TaskPlan::STATUS_PROPOSED,
+        'task_message_id' => concernsMessage($task, TaskMessage::STATUS_COMPLETE, 'Here is the plan.')->id]);
+    $task->update(['status' => Task::STATUS_PLAN_READY]);
+    $page = fn () => $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+
+    // Once, in the warning: not also folded away in the list of sections.
+    expect(substr_count($page()->assertSee('data-plan-concerns', false)->assertSee('If you approve now')->getContent(), 'The ticket asks to speak to Alex first.'))->toBe(1);
+
+    $plan->update(['status' => TaskPlan::STATUS_APPROVED, 'decided_by' => $user->id, 'decided_at' => now()]);
+    $task->update(['status' => Task::STATUS_APPROVED]);
+    $page()->assertDontSee('data-plan-concerns', false)->assertSee('The ticket asks to speak to Alex first.');
+});
+
+test('a plan with nothing open shows no warning, and the agent\'s text can\'t bring its own HTML', function () {
+    expect(PlanSections::concerns("Summary.\n\n## Changes\nChange `src/shop.php`."))->toBeNull()
+        ->and(PlanSections::concerns("Summary.\n\n## CHECK BEFORE APPROVING\n- One thing."))->toBe('- One thing.');
+
+    [$task, $user, $project] = concernsTask();
+    $task->plans()->create(['version' => 1, 'body' => "Summary.\n\n## Check before approving\n- <script>bad()</script>Open.", 'status' => TaskPlan::STATUS_PROPOSED,
+        'task_message_id' => concernsMessage($task, TaskMessage::STATUS_COMPLETE, 'Here is the plan.')->id]);
+    $task->update(['status' => Task::STATUS_PLAN_READY]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-plan-concerns', false)->assertDontSee('<script>bad()', false);
 });

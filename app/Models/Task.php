@@ -15,8 +15,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 
-#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'plan_reviewer_id', 'tester_id', 'title', 'description', 'source', 'mode', 'chat_model', 'live_site', 'external_id', 'external_url', 'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'pull_request_author', 'pull_request_followed_at', 'open_pull_requests', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'testing_passed_at', 'merged_before_testing_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since'])]
+#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'plan_reviewer_id', 'tester_id', 'title', 'description', 'source', 'mode', 'chat_model', 'live_site', 'external_id', 'external_url', 'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'pull_request_author', 'pull_request_followed_at', 'open_pull_requests', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'testing_passed_at', 'merged_before_testing_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since', 'jira_comment_message_id', 'jira_comment_author', 'jira_comment_user_id', 'jira_comments_read_at', 'jira_unreadable'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -137,7 +138,8 @@ class Task extends Model
 
     /**
      * Work that isn't over: not finished, or merged under a workflow that tests after merging and not yet passed.
-     * The second half keeps those tasks in the open lists until their tester records a pass.
+     * The second half keeps those tasks in the open lists until their tester records a pass. A merged task with a new
+     * comment on its ticket is open too, until someone deals with it.
      *
      * @param  Builder<Task>  $query
      */
@@ -147,7 +149,8 @@ class Task extends Model
         $query->where(fn (Builder $open) => $open->whereNotIn('status', [...self::FINISHED, ...self::DONE_WITHOUT_CHANGE])
             ->when($versions !== [], fn (Builder $q) => $q->orWhere(fn (Builder $waiting) => $waiting->where('status', self::STATUS_MERGED)
                 ->whereNull('testing_passed_at')->whereIn('workflow_version_id', $versions)))
-            ->orWhere(fn (Builder $bypassed) => $bypassed->where('status', self::STATUS_MERGED)->whereNull('testing_passed_at')->whereNotNull('merged_before_testing_at')));
+            ->orWhere(fn (Builder $bypassed) => $bypassed->where('status', self::STATUS_MERGED)->whereNull('testing_passed_at')->whereNotNull('merged_before_testing_at'))
+            ->orWhere(fn (Builder $commented) => $commented->where('status', self::STATUS_MERGED)->whereNotNull('jira_comment_message_id')));
     }
 
     /** @param  Builder<Task>  $query */
@@ -157,7 +160,8 @@ class Task extends Model
         $query->whereIn('status', [...self::FINISHED, ...self::DONE_WITHOUT_CHANGE])
             ->when($versions !== [], fn (Builder $q) => $q->whereNot(fn (Builder $waiting) => $waiting->where('status', self::STATUS_MERGED)
                 ->whereNull('testing_passed_at')->whereIn('workflow_version_id', $versions)))
-            ->whereNot(fn (Builder $bypassed) => $bypassed->where('status', self::STATUS_MERGED)->whereNull('testing_passed_at')->whereNotNull('merged_before_testing_at'));
+            ->whereNot(fn (Builder $bypassed) => $bypassed->where('status', self::STATUS_MERGED)->whereNull('testing_passed_at')->whereNotNull('merged_before_testing_at'))
+            ->whereNot(fn (Builder $commented) => $commented->where('status', self::STATUS_MERGED)->whereNotNull('jira_comment_message_id'));
     }
 
     /**
@@ -303,6 +307,7 @@ class Task extends Model
     private const BOOKKEEPING = [
         'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'ticket_files', 'ticket_files_checked_at',
         'pull_request_draft', 'open_pull_requests', 'jira_comments_since', 'attention_key', 'attention_since', 'attention_emailed_key',
+        'jira_comment_message_id', 'jira_comment_author', 'jira_comment_user_id', 'jira_comments_read_at', 'jira_unreadable',
     ];
 
     protected function performUpdate(Builder $query)
@@ -325,7 +330,7 @@ class Task extends Model
     {
         return [
             'merged_at' => 'datetime', 'testing_passed_at' => 'datetime', 'merged_before_testing_at' => 'datetime', 'archived_at' => 'datetime', 'planned_ahead_at' => 'datetime', 'picked_up_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime',
-            'pull_request_reviews' => 'array', 'pull_request_followed_at' => 'datetime', 'attention_since' => 'datetime', 'jira_comments_since' => 'datetime',
+            'pull_request_reviews' => 'array', 'pull_request_followed_at' => 'datetime', 'attention_since' => 'datetime', 'jira_comments_since' => 'datetime', 'jira_comments_read_at' => 'datetime', 'jira_comment_message_id' => 'integer', 'jira_comment_user_id' => 'integer',
             'ticket_in_uat' => 'boolean', 'ticket_checked_at' => 'datetime',
             'live_site' => 'boolean', 'pull_request_draft' => 'boolean',
         ];
@@ -378,6 +383,27 @@ class Task extends Model
     public static function lockRow(int $id): self
     {
         return static::withoutGlobalScope(RepositoryAccessScope::class)->whereKey($id)->lockForUpdate()->firstOrFail();
+    }
+
+    /**
+     * Somebody dealt with the ticket comment that was waiting, so a merged task that came back for it is tidied away again.
+     *
+     * @param  int|null  $before  only one that came before this message, for a decision about what Pilot said then
+     */
+    public function jiraCommentRead(?int $before = null): void
+    {
+        DB::transaction(function () use ($before): void {
+            $task = self::lockRow($this->id);
+
+            if ($task->jira_comment_message_id === null || ($before !== null && $task->jira_comment_message_id > $before)) {
+                return;
+            }
+
+            $task->update([
+                'jira_comment_message_id' => null, 'jira_comment_author' => null, 'jira_comment_user_id' => null,
+                ...($task->status === self::STATUS_MERGED && ! $task->awaitsTestingAfterMerge() ? ['archived_at' => $task->archived_at ?? now()] : []),
+            ]);
+        });
     }
 
     /** The team decided the latest plan isn't needed, so Pilot may draft a comment for the ticket in its place (A65). */

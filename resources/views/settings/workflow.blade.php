@@ -211,7 +211,7 @@
 
                     <x-lifna::card :level="2" id="step-tickets" title="Ticket updates" subtitle="What happens to the task's Jira ticket as the task moves on. Pilot's own states never depend on the ticket." data-step-panel="tickets">
                         <div class="space-y-0.5">
-                            <x-lifna::radio id="ticket-updates-suggest" name="ticket_updates" value="suggest" :checked="$settings->ticketUpdates === 'suggest'" data-step-input label="Suggest each update" description="A person accepts, changes or declines every status move and comment." />
+                            <x-lifna::radio id="ticket-updates-suggest" name="ticket_updates" value="suggest" :checked="$settings->ticketUpdates === 'suggest'" data-step-input label="Suggest each update" description="A person accepts, changes or declines each one. An approved plan is posted without asking again, if plan comments are on for its Jira project." />
                             <x-lifna::radio id="ticket-updates-automatic" name="ticket_updates" value="automatic" :checked="$settings->ticketUpdates === 'automatic'" data-step-input label="Send updates automatically" description="Uses the moves and comments chosen for each Jira project in the repository defaults." />
                         </div>
                     </x-lifna::card>

@@ -262,6 +262,7 @@ function showSending(form, text, files) {
         return img;
     }));
     chat.append(message);
-    // The template's bottom scroll margin keeps it clear of the message box, which sticks to the bottom of the screen.
-    message.scrollIntoView({ block: 'end' });
+    // Scrolls the conversation only: scrollIntoView would also move the page while a phone's keyboard is open.
+    const thread = chat.closest('[data-task-thread]');
+    if (thread) thread.scrollTop = thread.scrollHeight;
 }

@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\OrganisationRole;
+use App\Jobs\ImplementApprovedPlan;
 use App\Jobs\MoveJiraTicket;
 use App\Models\AuditEvent;
 use App\Models\JiraProjectLink;
@@ -227,3 +228,26 @@ test('a ticket that is finished, or already in review, isn\'t offered a move bac
 
     expect($task->ticketSuggestions()->sole()->status)->toBe(TicketSuggestion::STATUS_REPLACED);
 })->with(['finished' => ['done', 'Done'], 'in review' => ['indeterminate', 'In Review']]);
+
+test('approving a plan posts it without a second go-ahead, in a workflow that suggests other updates', function () {
+    [$sam, $organisation, $project, $task] = suggestTeam(['comment_on_plan_approved' => true, 'comment_on_pull_request' => true]);
+    $organisation->members()->updateExistingPivot($sam->id, ['approves_plans' => true]);
+    $plan = $task->plans()->create(['version' => 1, 'body' => 'Change the VAT rate.']);
+    $task->update(['status' => Task::STATUS_PLAN_READY]);
+    $old = $task->ticketSuggestions()->create(['stage' => JiraProjectLink::STAGE_PLAN_APPROVED, 'comments' => true]);
+    Bus::fake([ImplementApprovedPlan::class]);
+    suggestFakeJira();
+
+    $this->actingAs($sam)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
+
+    Http::assertSentCount(1);
+    Http::assertSent(fn (Request $request) => $request->method() === 'POST' && str_ends_with($request->url(), '/issue/SHOP-12/comment'));
+    expect(AuditEvent::query()->where('action', 'jira.plan_commented')->sole()->metadata)->toMatchArray(['key' => 'SHOP-12', 'version' => 1])
+        ->and($old->refresh()->status)->toBe(TicketSuggestion::STATUS_REPLACED);
+
+    // The pull request link still waits for a person.
+    $task->update(['pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
+    app(JiraFollowThrough::class)->reached($task, JiraProjectLink::STAGE_PR_OPENED);
+    Http::assertSentCount(1);
+    expect($task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)->sole()->stage)->toBe(JiraProjectLink::STAGE_PR_OPENED);
+});

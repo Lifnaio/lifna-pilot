@@ -1,5 +1,7 @@
 // The task page: a conversation that scrolls inside the viewport and a details panel that people can close on
 // wide screens. The message box grows by itself (lifna-ui's composer).
+import { initKeyboard, keepPlaceOnResize } from './keyboard';
+
 const DETAILS_KEY = 'pilot-task-details';
 
 export function initTaskWorkspace() {
@@ -19,6 +21,7 @@ export function initTaskWorkspace() {
         if (decision) thread.scrollTop += (decision.closest('[data-plan]') ?? decision).getBoundingClientRect().top - thread.getBoundingClientRect().top - 16;
         else thread.scrollTop = thread.scrollHeight;
     }
+    keepPlaceOnResize(thread);
 }
 
 function initDetails() {
@@ -64,31 +67,6 @@ function initMentionButton() {
             body.dispatchEvent(new Event('input', { bubbles: true }));
         });
     });
-}
-
-// A phone's on-screen keyboard covers the bottom of the page without resizing it. Sizing the workspace
-// to what is actually visible keeps the message box above the keyboard, and the header gives its row
-// back while someone is typing.
-function initKeyboard() {
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-
-    let tallest = viewport.height;
-    let width = viewport.width;
-
-    const update = () => {
-        if (viewport.width !== width) {
-            width = viewport.width;
-            tallest = viewport.height;
-        }
-        tallest = Math.max(tallest, viewport.height);
-        const keyboard = tallest - viewport.height > 150;
-        document.documentElement.toggleAttribute('data-keyboard', keyboard);
-        document.documentElement.style.setProperty('--pilot-vh', `${viewport.height}px`);
-    };
-
-    viewport.addEventListener('resize', update);
-    update();
 }
 
 // The plan card: a version switcher that shows one version at a time, and Request changes or Ask someone to review

@@ -58,6 +58,8 @@ class JiraMarkdown
                 $node instanceof ListBlock => $this->list($node),
                 $node instanceof FencedCode => $this->code($node->getLiteral(), $node->getInfoWords()[0] ?? null),
                 $node instanceof IndentedCode => $this->code($node->getLiteral()),
+                // Jira refuses the whole comment if a quote sits inside a list or another quote, so its text is kept without the quote.
+                $node instanceof BlockQuote && ! $topLevel => $this->blocks($node),
                 $node instanceof BlockQuote => ['type' => 'blockquote', 'content' => $this->blocks($node) ?: [['type' => 'paragraph', 'content' => []]]],
                 $node instanceof ThematicBreak && $topLevel => ['type' => 'rule'],
                 $node instanceof HtmlBlock => ['type' => 'paragraph', 'content' => $this->text(rtrim($node->getLiteral()))],
@@ -65,7 +67,7 @@ class JiraMarkdown
             };
 
             if ($block !== null) {
-                $blocks[] = $block;
+                array_push($blocks, ...(array_is_list($block) ? $block : [$block]));
             }
         }
 

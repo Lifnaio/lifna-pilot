@@ -262,6 +262,12 @@ class JiraFollowThrough
         return $this->linkFor($task)?->commentsTestSteps() ?? false;
     }
 
+    /** Whether a reviewer asked for these test steps to go to the ticket and they never arrived, for any reason, a crash included. */
+    public function testStepsUnsent(Task $task): bool
+    {
+        return $this->canPostTestSteps($task) && $this->posted($task, 'jira.test_steps_requested', $this->testStepsPlan($task)->version);
+    }
+
     /** A person reviewed the pull request and chose to post its test steps. True when Jira took them; otherwise the chat says why. */
     public function postTestSteps(Task $task, User $actor): bool
     {
@@ -462,10 +468,10 @@ class JiraFollowThrough
             $comments[] = ['jira.pull_request_commented', "Pilot opened a pull request for this ticket: {$task->pull_request_url}", null];
         }
 
-        if ($stage === JiraProjectLink::STAGE_UAT && $link->commentsTestSteps() && ! $task->plans()->whereNotNull('test_steps_posted_at')->exists()) {
+        if ($stage === JiraProjectLink::STAGE_UAT && $link->commentsTestSteps()) {
             $plan = $this->testStepsPlan($task);
 
-            if ($plan) {
+            if ($plan && $plan->test_steps_posted_at === null) {
                 $comments[] = $this->testStepsComment($task, $plan);
             }
         }

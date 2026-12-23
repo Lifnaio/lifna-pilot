@@ -4,7 +4,6 @@ namespace App\Services\Tasks;
 
 use App\Jobs\LearnFromMergedTask;
 use App\Models\JiraProjectLink;
-use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Services\AuditLogger;
@@ -95,19 +94,81 @@ class PullRequestSync
             return;
         }
 
-        $repository = $task->repository->loadMissing('installation');
+        try {
+            $this->follow($task, $this->read($task));
+        } catch (Throwable $e) {
+            // Only a convenience check; the page must still load if the provider is slow or down.
+            Log::info('Pull request check failed', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+        }
+    }
 
-        if ($repository->isGitLab()) {
-            $this->refreshMergeRequest($task, $repository);
+    /**
+     * Asks GitHub or GitLab about every open pull request of a task right now, and brings the task in line with the
+     * answers. Unlike refresh(), it never skips a recent check and never carries on when one can't be read.
+     *
+     * @return string|null what stops these pull requests being reviewed, in words for the reviewer, or null when nothing does
+     *
+     * @throws PullRequestUnavailable when any of them can't be read, or doesn't say which commit it is at
+     */
+    public function verify(Task $task): ?string
+    {
+        $blocked = null;
+        $legs = $task->openLegs();
 
-            return;
+        if ($legs->isEmpty()) {
+            return 'There is no open pull request to review.';
         }
 
-        try {
-            $pr = $this->github->pullRequest((int) $repository->installation->installation_id, $repository->full_name, $task->pull_request_number);
-        } catch (Throwable $e) {
-            // Only a convenience check; the page must still load if GitHub is slow or down.
-            Log::info('Pull request check failed', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+        foreach ($legs as $leg) {
+            $pr = null;
+
+            try {
+                if ($leg->repository && ($leg->repository->isGitLab() || $this->github->isConfigured())) {
+                    $pr = $this->read($leg);
+                }
+            } catch (Throwable $e) {
+                Log::info('Pull request could not be verified', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+            }
+
+            if (! $pr || ($pr['state'] !== 'closed' && $pr['state'] !== 'merged' && blank($pr['head_sha']))) {
+                throw new PullRequestUnavailable($leg);
+            }
+
+            // Recorded first, so the task has the real commit even if reading its checks fails next.
+            if (filled($pr['head_sha']) && $leg->checks_sha !== $pr['head_sha']) {
+                $leg->update(['checks_sha' => $pr['head_sha'], ...($leg->repository->isGitLab() ? [] : ['checks_state' => Task::CHECKS_PENDING, 'checks_failing' => null])]);
+            }
+
+            $this->follow($leg, $pr);
+            $problem = match (true) {
+                in_array($pr['state'], ['closed', 'merged'], true) => 'has been merged or closed',
+                $pr['mergeable'] === false => 'has merge conflicts to resolve first',
+                $pr['checks_failed'] ?? false => 'has a failing pipeline',
+                default => null,
+            };
+            $blocked ??= $problem === null ? null : PullRequestUnavailable::nameOf($leg)." {$problem}.";
+        }
+
+        return $blocked;
+    }
+
+    /** @return array<string, mixed>|null the pull or merge request as its provider describes it, or null when it is gone */
+    private function read(Task $task): ?array
+    {
+        $repository = $task->repository->loadMissing('installation');
+
+        return $repository->isGitLab()
+            ? $this->gitlab->mergeRequest($this->gitlabRepositories->connection($repository), $repository->gitlab_project_id, $task->pull_request_number)
+            : $this->github->pullRequest((int) $repository->installation->installation_id, $repository->full_name, $task->pull_request_number);
+    }
+
+    /** @param  array<string, mixed>|null  $pr */
+    private function follow(Task $task, ?array $pr): void
+    {
+        $repository = $task->repository;
+
+        if ($repository->isGitLab()) {
+            $this->followMergeRequest($task, $pr);
 
             return;
         }
@@ -167,17 +228,13 @@ class PullRequestSync
         return $tasks->count();
     }
 
-    /** Merge conflicts are left to people on GitLab, so only merging and closing are picked up. */
-    private function refreshMergeRequest(Task $task, ProjectRepository $repository): void
+    /**
+     * Merge conflicts are left to people on GitLab, so only merging, closing and new commits are picked up.
+     *
+     * @param  array<string, mixed>|null  $mergeRequest
+     */
+    private function followMergeRequest(Task $task, ?array $mergeRequest): void
     {
-        try {
-            $mergeRequest = $this->gitlab->mergeRequest($this->gitlabRepositories->connection($repository), $repository->gitlab_project_id, $task->pull_request_number);
-        } catch (Throwable $e) {
-            Log::info('Merge request check failed', ['task_id' => $task->id, 'error' => $e->getMessage()]);
-
-            return;
-        }
-
         if ($mergeRequest && in_array($mergeRequest['state'], ['merged', 'closed'], true)) {
             $merged = $mergeRequest['state'] === 'merged';
             $this->finish($task, $merged, $merged && $mergeRequest['merged_at'] ? Carbon::parse($mergeRequest['merged_at']) : now(), $mergeRequest['merged_by']);
@@ -187,6 +244,11 @@ class PullRequestSync
 
         if ($mergeRequest) {
             $this->rememberDraft($task, $mergeRequest['draft']);
+
+            // Reviews and test results belong to a commit, on GitLab as on GitHub.
+            if (filled($mergeRequest['head_sha']) && $task->checks_sha !== $mergeRequest['head_sha']) {
+                $task->update(['checks_sha' => $mergeRequest['head_sha']]);
+            }
         }
     }
 

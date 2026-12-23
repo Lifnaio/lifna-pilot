@@ -5,11 +5,13 @@ namespace App\Services\Tasks;
 use App\Models\AuditEvent;
 use App\Models\Task;
 use App\Models\TaskMessage;
+use App\Models\TaskPlan;
 use App\Models\TaskTestRun;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Jira\JiraFollowThrough;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
@@ -21,16 +23,41 @@ class PullRequestReview
 {
     public function __construct(
         private readonly MergeReadiness $readiness,
+        private readonly PullRequestSync $pullRequests,
         private readonly JiraFollowThrough $jira,
         private readonly AuditLogger $audit,
     ) {}
 
-    /** Whether the open pull request waits for a review: not while another commit is on its way, nor once these commits were reviewed. */
-    public function isDue(Task $task): bool
+    /** Whether this person can review the open pull request now, from what Pilot last heard about it. */
+    public function isDue(Task $task, User $user): bool
     {
-        return $task->status === Task::STATUS_PR_OPEN && ! $task->isArchived() && ! $task->isTriage()
-            && ! in_array($this->readiness->of($task), [MergeReadiness::CHECKS, MergeReadiness::CONFLICTS, MergeReadiness::CHANGES], true)
-            && ! $this->isReviewed($task);
+        return $this->refusal($task, $user) === null;
+    }
+
+    /**
+     * Why this person can't record a review now, or null when they can. Asked for the page and again, on the server,
+     * when they press Reviewed.
+     */
+    private function refusal(Task $task, User $user): ?string
+    {
+        $plan = $task->latestPlan();
+
+        return match (true) {
+            ! $user->can('approvePlan', $task->project) => 'Only people who can approve plans can review this.',
+            $plan?->status === TaskPlan::STATUS_PROPOSED => "Plan v{$plan->version} is waiting for approval. Approve it or ask for changes first.",
+            $task->status !== Task::STATUS_PR_OPEN || $task->isArchived() || $task->isTriage() || $task->isWaitingForPickup() => 'This pull request isn\'t waiting for a review right now.',
+            $task->tester_id === $user->id => 'You\'ve been asked to test this change. Record the result of your test instead.',
+            default => match ($this->readiness->of($task)) {
+                MergeReadiness::CHECKS => 'Its checks are failing, so another commit is needed before a review.',
+                MergeReadiness::CONFLICTS => 'It has merge conflicts to resolve before a review.',
+                MergeReadiness::CHANGES => 'Someone asked for changes on it, so another commit is needed before a review.',
+                default => match (true) {
+                    $task->messages()->whereIn('status', [TaskMessage::STATUS_PENDING, TaskMessage::STATUS_QUEUED])->exists() => 'Pilot is still working on this task. Review it when Pilot has finished.',
+                    $this->isReviewed($task) => 'These commits have already been reviewed.',
+                    default => null,
+                },
+            },
+        };
     }
 
     /** Names the commits on the page someone is reading, so a review can't be recorded for a commit pushed after it loaded. */
@@ -40,39 +67,48 @@ class PullRequestReview
     }
 
     /**
+     * Records the review, against the commits GitHub or GitLab says are the latest right now and not the ones Pilot last
+     * heard about.
+     *
      * @return array{steps: bool, posted: bool, failed: bool} whether there were testing notes, and how sending them to Jira went
+     *
+     * @throws InvalidArgumentException|PullRequestUnavailable when nothing was recorded, with the reason for the reviewer
      */
     public function record(Task $task, User $actor, string $fingerprint, bool $postToJira): array
     {
-        $plan = $this->jira->testStepsPlan($task);
+        $refusal = $this->refusal($task, $actor) ?? $this->pullRequests->verify($task);
+        if ($refusal !== null) {
+            throw new InvalidArgumentException(Str::ucfirst($refusal));
+        }
 
-        $announce = DB::transaction(function () use ($task, $actor, $fingerprint, $plan): bool {
-            // Two people pressing Reviewed at once record one review and send the notes once.
+        $plan = DB::transaction(function () use ($task, $actor, $fingerprint): ?TaskPlan {
+            // Two people pressing Reviewed at once record one review: the second waits here, then finds the first.
             $locked = Task::query()->whereKey($task->id)->lockForUpdate()->firstOrFail();
 
             if (! hash_equals($this->fingerprint($locked), $fingerprint)) {
-                throw new InvalidArgumentException('A newer commit was pushed after you opened this page. Look at the latest changes, then record your review.');
+                throw new InvalidArgumentException('The code has changed since you opened this page. Look at the latest commits, then record your review.');
             }
-            if (! $this->isDue($locked)) {
-                throw new InvalidArgumentException('This pull request isn\'t waiting for a review right now.');
+            if ($refusal = $this->refusal($locked, $actor)) {
+                throw new InvalidArgumentException($refusal);
             }
 
-            $announced = $this->last($locked, fn (AuditEvent $event) => ($event->metadata['notes_version'] ?? null) === $plan?->version) !== null;
+            $plan = $this->jira->testStepsPlan($locked);
+            $announced = $plan === null || $this->last($locked, fn (AuditEvent $event) => ($event->metadata['notes_version'] ?? null) === $plan->version) !== null;
             $this->audit->record($locked->project->organisation, $actor, 'task.reviewed', $locked, array_filter([
                 'pull_request' => $locked->pull_request_number, 'commits' => $this->commits($locked), 'notes_version' => $plan?->version,
             ]));
 
-            return $plan !== null && ! $announced;
+            if (! $announced) {
+                $locked->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => "**Testing notes**\n\n{$plan->test_steps}"]);
+            }
+            $locked->touch();
+
+            return $plan;
         });
 
+        // After the review is saved: Jira failing never loses it, and Retry posting to Jira picks up from here.
         $wanted = $postToJira && $this->jira->canPostTestSteps($task);
         $posted = $wanted && $this->jira->postTestSteps($task, $actor);
-
-        if ($announce) {
-            $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE,
-                'body' => "**Testing notes**\n\n{$plan->test_steps}".($posted ? "\n\nPosted to {$task->external_id} in Jira." : '')]);
-        }
-        $task->touch();
 
         return ['steps' => $plan !== null, 'posted' => $posted, 'failed' => $wanted && ! $posted];
     }

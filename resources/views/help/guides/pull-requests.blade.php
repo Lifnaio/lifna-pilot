@@ -6,10 +6,10 @@
 <h2>Review it in Pilot</h2>
 <p>When the pull request is open, people who can approve plans see a review card in the task. Look at the change on GitHub or GitLab, then choose:</p>
 <ul>
-    <li><strong>Reviewed</strong> records your review and puts the testing notes in the conversation. If the task came from Jira, tick the box to post them to the ticket as well.</li>
+    <li><strong>Reviewed</strong> records your review and puts the testing notes in the conversation. If the task came from Jira, tick the box to post them to the ticket as well. If they don't reach Jira, your review still counts, and <strong>Retry posting to Jira</strong> sends them again.</li>
     <li><strong>Make changes</strong> asks what should change and sends it to Pilot, which answers with a plan. <strong>Fix and push</strong> skips the plan's approval and adds the change to the pull request.</li>
 </ul>
-<p>The review belongs to the commits you looked at. If another commit is added, the card comes back. It doesn't approve the pull request on GitHub or GitLab.</p>
+<p>The review belongs to the commits you looked at. Pilot checks them with GitHub or GitLab as you press Reviewed, and asks you to look again if the code has changed. If another commit is added later, the card comes back. It doesn't approve the pull request on GitHub or GitLab.</p>
 
 <h2>Reviews and comments</h2>
 <p>While the pull request is open, Pilot follows it. When someone with write access to the repository leaves a review or comment, it appears in the task chat and the agent answers. If the comment asks for a change, the agent proposes a follow-up plan, and the task needs you again. Approve it like any plan, and Pilot adds a new commit to the same pull request.</p>

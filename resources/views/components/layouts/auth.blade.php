@@ -34,5 +34,6 @@
         </x-slot:footer>
     </x-lifna::auth-shell>
     <x-form-errors />
+    <x-notification-sync />
 </body>
 </html>

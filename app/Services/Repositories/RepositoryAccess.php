@@ -68,6 +68,19 @@ class RepositoryAccess
         }
     }
 
+    /** Reads as this person would in the web app, for background work whose result goes to them. */
+    public static function asViewer(User $user, callable $work): mixed
+    {
+        $viewer = self::$viewer;
+        self::$viewer = $user->id;
+
+        try {
+            return $work();
+        } finally {
+            self::$viewer = $viewer;
+        }
+    }
+
     public function follows(Organisation $organisation): bool
     {
         return $organisation->repository_access === self::MODE_PROVIDER;

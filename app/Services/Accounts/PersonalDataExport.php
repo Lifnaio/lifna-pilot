@@ -8,6 +8,7 @@ use App\Models\ChatImage;
 use App\Models\GitLabConnection;
 use App\Models\JiraAccountMatch;
 use App\Models\JiraConnection;
+use App\Models\PushDevice;
 use App\Models\SupportRequest;
 use App\Models\Task;
 use App\Models\TaskMessage;
@@ -34,6 +35,7 @@ class PersonalDataExport
                 'email_review_requests' => (bool) $user->email_review_requests,
                 'email_testing_requests' => (bool) $user->email_testing_requests,
                 'email_failures' => (bool) $user->email_failures,
+                ...collect([...User::PUSH_PREFERENCES, 'push_task_names', 'app_badge'])->mapWithKeys(fn (string $field) => [$field => (bool) $user->{$field}])->all(),
                 'dashboard_layout' => $user->dashboard_layout,
                 'github_username' => $user->github_username,
                 'github_linked_at' => $date($user->github_linked_at),
@@ -64,6 +66,11 @@ class PersonalDataExport
                     'connected_at' => $date($c->created_at),
                 ])->all(),
             ],
+            'push_devices' => PushDevice::where('user_id', $user->id)->orderBy('id')->get()->map(fn ($d) => [
+                'name' => $d->name,
+                'added_at' => $date($d->created_at),
+                'last_used_at' => $date($d->last_used_at),
+            ])->all(),
             'tasks_started' => Task::withTrashed()->with('project')->where('created_by', $user->id)->orderBy('id')->get()->map(fn ($t) => [
                 'project' => $t->project?->name,
                 'title' => $t->title,

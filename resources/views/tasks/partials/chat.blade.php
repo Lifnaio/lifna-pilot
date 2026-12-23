@@ -192,7 +192,7 @@
     @endif
     @if ($notesUnsent ?? false)
         <x-task.decision kicker="Not in Jira yet" tone="danger" :title="'The testing notes didn\'t reach '.$task->external_id"
-            lead="Retrying doesn't need another review, and never posts them twice." data-notes-unsent>
+            :lead="'Retrying doesn\'t need another review, and never posts them twice.'.(($awaitingTicket ?? null) ? ' It then assigns the ticket to '.$awaitingTicket->name.'.' : '')" data-notes-unsent>
             <x-slot:actions>
                 <form method="POST" action="{{ route('projects.tasks.review.jira', [$project, $task]) }}">
                     @csrf
@@ -200,6 +200,8 @@
                 </form>
             </x-slot:actions>
         </x-task.decision>
+    @elseif ($awaitingTicket ?? null)
+        @include('tasks.partials.ticket-unassigned')
     @endif
     @if (($openTest ?? null) || ($testingReady ?? null))
         @include('tasks.partials.testing')

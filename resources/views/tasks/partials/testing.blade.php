@@ -53,6 +53,13 @@
                 @if (($canMoveToUat ?? false) && ($canApprove ?? false))
                     <x-lifna::checkbox id="testing-uat" name="move_to_uat" value="1" checked :label="'Move '.$task->external_id.' to UAT in Jira'" description="Suggested for this step. Pilot's own state doesn't depend on it." data-testing-uat />
                 @endif
+                {{-- Ticked even where the Jira project's own test step comments are off: that is only the default for new links, and handing over is the person's go-ahead (A63). --}}
+                @if (($canPostNotes ?? false) && ($canApprove ?? false))
+                    <x-lifna::checkbox id="testing-notes" name="post_notes" value="1" checked :label="'Post the testing notes to '.$task->external_id.' in Jira'" data-testing-notes />
+                @endif
+                @if (($canAssignTester ?? false) && ($canApprove ?? false))
+                    <x-lifna::checkbox id="testing-assign" name="assign_ticket" value="1" checked :label="'Assign '.$task->external_id.' to the tester in Jira'" :description="($canPostNotes ?? false) ? 'After the testing notes are posted.' : null" data-testing-assign />
+                @endif
             </div>
             <div class="flex flex-wrap gap-2"><x-lifna::button size="sm" icon="lucide:send" class="max-sm:h-10">Ask to test</x-lifna::button><x-lifna::button type="button" size="sm" variant="ghost" class="max-sm:h-10" data-testing-cancel>Cancel</x-lifna::button></div>
         </form>

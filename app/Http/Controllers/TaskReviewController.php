@@ -47,8 +47,10 @@ class TaskReviewController extends Controller
 
         $back = redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest');
 
+        $tester = $jira->testerAwaitingTicket($task);
+
         return match ($jira->postTestSteps($task, $request->user())) {
-            true => $back->with('status', "The testing notes are now on {$task->external_id}."),
+            true => $back->with('status', "The testing notes are now on {$task->external_id}".($tester && $task->fresh()->ticket_assignee_user_id === $tester->id ? ", and it's assigned to {$tester->name}." : '.')),
             false => $back->with('error', "The testing notes still didn't reach {$task->external_id}. The conversation says why."),
             null => $back->with('status', 'Jira hasn\'t confirmed the last attempt yet. Try again in two minutes: Pilot checks the ticket first, so nothing is posted twice.'),
         };

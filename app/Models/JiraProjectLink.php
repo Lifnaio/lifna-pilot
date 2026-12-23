@@ -141,6 +141,9 @@ class JiraProjectLink extends Model
     /** A person pressed Reviewed on the pull request. It never moves the ticket, so it isn't one of stages(). */
     public const STAGE_REVIEWED = 'reviewed';
 
+    /** A person asked someone to test and chose to pass the ticket on without moving it. Like STAGE_REVIEWED, not one of stages(). */
+    public const STAGE_TESTER_ASKED = 'tester_asked';
+
     /** Reached only when a person presses Move to UAT on the task: testers decide when a change is ready for them, not a pull request event. */
     public const STAGE_UAT = 'uat';
 
@@ -152,6 +155,7 @@ class JiraProjectLink extends Model
         self::STAGE_REVIEWED => 'Pull request reviewed',
         self::STAGE_MERGED => 'Pull request merged',
         self::STAGE_UAT => 'Moved to UAT',
+        self::STAGE_TESTER_ASKED => 'Asked someone to test',
         self::STAGE_COMMENT_POSTED => 'Reply posted to Jira',
     ];
 

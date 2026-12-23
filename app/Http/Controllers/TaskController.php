@@ -95,7 +95,6 @@ class TaskController extends Controller
             'preview' => $this->previews->for($task),
             'jiraUpdate' => $this->jira->lastUpdate($task),
             'planNotPosted' => $this->jira->planNotPosted($task),
-            'canMoveToUat' => $this->jira->canMoveToUat($task),
             'collaborators' => $this->collaborators->current($task),
             'canArchive' => $request->user()->can('archive', $task),
             'ticketDestinations' => $request->user()->can('createTask', $project) ? $this->ticketCreator->destinations($task, $request->user()) : ['options' => [], 'link_jira' => false],
@@ -248,6 +247,10 @@ class TaskController extends Controller
                 ? app(PlanReviewers::class)->candidates($task, $request->user()) : collect(),
             // Testing inside Pilot: offered when the workflow's testing step is due, and the open test for the tester.
             ...$this->testingData($task, $request->user()),
+            // Here and not only on the full page: the testing card often first appears when the chat refreshes itself.
+            'canMoveToUat' => $this->jira->canMoveToUat($task),
+            'canPostNotes' => $this->jira->canPostTestSteps($task),
+            'canAssignTester' => $this->jira->canAssignTester($task),
             ...$this->reviewData($task, $request->user()),
             'conflictMessageId' => $this->conflicts->openNotice($task, $messages),
             'jiraComments' => $task->jiraComments()->with('poster:id,name')->get()->keyBy('task_message_id'),
@@ -273,11 +276,19 @@ class TaskController extends Controller
     {
         $review = app(PullRequestReview::class);
 
+        // Offered beside the review as well: notes can also be asked for by handing the task to a tester, before anyone reviews it.
+        $unsent = [
+            'notesUnsent' => $user->can('approvePlan', $task->project) && $this->jira->testStepsUnsent($task),
+            'awaitingTicket' => $awaiting = $user->can('approvePlan', $task->project) ? $this->jira->testerAwaitingTicket($task) : null,
+            'accountChoices' => $awaiting ? $this->jira->accountChoices($task, $awaiting) : collect(),
+        ];
+
         if (! $review->isDue($task, $user)) {
-            return ['reviewDue' => false, 'notesUnsent' => $user->can('approvePlan', $task->project) && $this->jira->testStepsUnsent($task)];
+            return ['reviewDue' => false, ...$unsent];
         }
 
         return [
+            ...$unsent,
             'reviewDue' => true,
             'reviewCommits' => $review->fingerprint($task),
             'reviewNotes' => $this->jira->testStepsPlan($task),

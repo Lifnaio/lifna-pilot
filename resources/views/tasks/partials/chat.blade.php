@@ -192,11 +192,22 @@
     @endif
     @if ($notesUnsent ?? false)
         <x-task.decision kicker="Not in Jira yet" tone="danger" :title="'The testing notes didn\'t reach '.$task->external_id"
-            :lead="'Retrying doesn\'t need another review, and never posts them twice.'.(($assignAfterNotes ?? null) ? ' It then assigns the ticket to '.$assignAfterNotes->name.'.' : '')" data-notes-unsent>
+            :lead="'Retrying doesn\'t need another review, and never posts them twice.'.(($awaitingTicket ?? null) ? ' It then assigns the ticket to '.$awaitingTicket->name.'.' : '')" data-notes-unsent>
             <x-slot:actions>
                 <form method="POST" action="{{ route('projects.tasks.review.jira', [$project, $task]) }}">
                     @csrf
                     <x-lifna::button icon="lucide:rotate-ccw" class="max-sm:h-10">Retry posting to Jira</x-lifna::button>
+                </form>
+            </x-slot:actions>
+        </x-task.decision>
+    @elseif ($awaitingTicket ?? null)
+        <x-task.decision kicker="Not assigned in Jira" tone="danger" :title="$task->external_id.' isn\'t assigned to '.$awaitingTicket->name"
+            :lead="$awaitingTicket->name.' is still the tester in Pilot. Retrying only assigns the ticket. It doesn\'t post the testing notes again.'" data-ticket-unassigned>
+            <x-slot:actions>
+                <form method="POST" action="{{ route('projects.tasks.jira.assign', [$project, $task]) }}">
+                    @csrf
+                    <input type="hidden" name="tester_id" value="{{ $awaitingTicket->id }}">
+                    <x-lifna::button icon="lucide:rotate-ccw" class="max-sm:h-10">Retry assigning in Jira</x-lifna::button>
                 </form>
             </x-slot:actions>
         </x-task.decision>

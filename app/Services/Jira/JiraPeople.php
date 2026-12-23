@@ -18,9 +18,9 @@ class JiraPeople
     public function __construct(private readonly JiraClient $jira, private readonly JiraConnectionService $connections) {}
 
     /**
-     * The person's own Atlassian link says for certain who they are. Without it, they are looked for among the people on
-     * the Jira project's latest tickets: by email where Jira shares it, otherwise by a full name that only one person has.
-     * Null when nobody is a sure match, so a ticket is never given to a guess.
+     * The person's own Atlassian link says for certain who they are. Without it, their email decides: confirmed in Pilot,
+     * and the one that exactly one person on the Jira project's latest tickets has. A name never does, because two people can share one.
+     * Null when nobody is certain, so a ticket is never given to a guess.
      */
     public function accountId(Task $task, User $person, JiraConnection|JiraAppInstallation $connection): ?string
     {
@@ -37,18 +37,15 @@ class JiraPeople
             }
         }
 
-        $people = collect($this->jira->peopleOn($connection, $organisation->jira_cloud_id, (string) strstr($task->external_id, '-', true)));
-        $byEmail = $people->first(fn (array $one) => $one['email'] !== null && strcasecmp($one['email'], (string) $person->email) === 0);
-
-        if ($byEmail) {
-            return $byEmail['id'];
+        // Checked directly: hasVerifiedEmail() also passes an address nobody confirmed, where an operator turned confirmation off.
+        if ($person->email_verified_at === null) {
+            return null;
         }
 
-        $same = fn (?string $name) => mb_strtolower(trim((string) $name)) === mb_strtolower(trim((string) $person->name));
-        // Someone whose email Jira does share, and isn't this person's, only has the same name.
-        $named = $people->filter(fn (array $one) => $one['email'] === null && $same($one['name']));
-        $members = $organisation->members()->get(['users.id', 'users.name'])->filter(fn (User $member) => $same($member->name));
+        $ids = collect($this->jira->peopleOn($connection, $organisation->jira_cloud_id, (string) strstr($task->external_id, '-', true)))
+            ->filter(fn (array $one) => $one['email'] !== null && strcasecmp($one['email'], (string) $person->email) === 0)
+            ->pluck('id')->unique();
 
-        return $named->count() === 1 && $members->count() === 1 ? $named->first()['id'] : null;
+        return $ids->count() === 1 ? $ids->first() : null;
     }
 }

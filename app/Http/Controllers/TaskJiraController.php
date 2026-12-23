@@ -35,4 +35,23 @@ class TaskJiraController extends Controller
 
         return redirect()->route('projects.tasks.show', [$project, $task])->with('status', 'Sent to UAT. The Jira updates line shows how it went.');
     }
+
+    /** Tries again to give the ticket to the tester the page named, who must still be the tester. */
+    public function assign(Request $request, Project $project, Task $task): RedirectResponse
+    {
+        $this->authorize('view', $project);
+        $this->authorize('approvePlan', $project);
+        $data = $request->validate(['tester_id' => ['required', 'integer']]);
+        $tester = $this->jira->testerAwaitingTicket($task);
+
+        if ($tester?->id !== (int) $data['tester_id']) {
+            return back()->with('error', 'That person isn\'t waiting for this ticket any more, so nothing changed in Jira.');
+        }
+
+        $back = redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest');
+
+        return $this->jira->retryAssignment($task, $request->user(), $tester)
+            ? $back->with('status', "{$task->external_id} is now assigned to {$tester->name} in Jira.")
+            : $back->with('error', "{$task->external_id} still isn't assigned to {$tester->name} in Jira. The conversation says why.");
+    }
 }

@@ -13,10 +13,14 @@ use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraFollowThrough;
+use App\Services\Jira\JiraPeople;
 use App\Services\Tasks\PullRequestSync;
+use App\Services\Tasks\TaskTesting;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 
 /** A green pull request ready to hand to Priya, on the default workflow, which only suggests ticket updates, with test step comments off. */
@@ -54,12 +58,12 @@ function jiraPerson(string $id, string $name, ?string $email = null, string $typ
  * @param  list<array<string, mixed>>  $people  assignees on the Jira project's tickets
  * @param  ?string  $own  the account id behind the tester's own link
  */
-function handoverJira(array $people = [], ?string $own = null, int|Closure $comment = 201, int $assign = 204): void
+function handoverJira(array $people = [], ?string $own = null, int|Closure $comment = 201, int|Closure $assign = 204): void
 {
     $issue = 'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12';
     Http::fake([
         "{$issue}/comment" => is_int($comment) ? Http::response(['id' => '901'], $comment) : $comment,
-        "{$issue}/assignee" => Http::response(null, $assign),
+        "{$issue}/assignee" => is_int($assign) ? Http::response(null, $assign) : $assign,
         "{$issue}/transitions" => fn (Request $request) => $request->method() === 'GET'
             ? Http::response(['transitions' => [['id' => '31', 'to' => ['id' => '10003', 'name' => 'UAT']]]]) : Http::response(null, 204),
         "{$issue}*" => Http::response(['fields' => ['status' => ['id' => '10001', 'name' => 'In progress']]]),
@@ -153,19 +157,115 @@ test('the tester\'s own Atlassian link decides who they are in Jira', function (
     Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/assignee') && $request->hasHeader('Authorization', 'Bearer at-owner'));
 });
 
-test('a hidden email falls back to a full name only one person has', function (array $people, ?string $expected) {
+test('nobody is assigned by name, or by an email that is not certain', function (array $people, bool $verified = true) {
     [$owner, $tester, $project, $task] = handoverTask();
+    $tester->forceFill(['email_verified_at' => $verified ? now() : null])->save();
     handoverJira($people);
 
     askToTest($owner, $project, $task, $tester);
 
-    expect(ticketWrites()[1] ?? null)->toBe($expected);
+    expect(ticketWrites())->toHaveCount(1)->and(ticketWrites()[0])->toStartWith('notes')
+        ->and($task->fresh()->tester_id)->toBe($tester->id)
+        ->and($task->messages()->reorder('id', 'desc')->value('body'))->toContain("don't go by name");
 })->with([
-    'one match' => [[jiraPerson('acc-priya', 'priya tester')], 'assign: acc-priya'],
-    'two people with the name' => [[jiraPerson('acc-1', 'Priya Tester'), jiraPerson('acc-2', 'Priya Tester')], null],
-    'the name with someone else\'s email' => [[jiraPerson('acc-1', 'Priya Tester', 'other@acme.test')], null],
-    'an app with the name' => [[jiraPerson('acc-1', 'Priya Tester', type: 'app')], null],
+    'only the name matches' => [[jiraPerson('acc-priya', 'Priya Tester')]],
+    'the name with someone else\'s email' => [[jiraPerson('acc-1', 'Priya Tester', 'other@acme.test')]],
+    'two accounts with the email' => [[jiraPerson('acc-1', 'Priya Tester', 'priya@acme.test'), jiraPerson('acc-2', 'Priya T', 'priya@acme.test')]],
+    'an app with the email' => [[jiraPerson('acc-1', 'Priya Tester', 'priya@acme.test', 'app')]],
+    'an email never confirmed in Pilot' => [[jiraPerson('acc-1', 'Priya Tester', 'priya@acme.test')], false],
 ]);
+
+test('a failed assignment can be retried without posting the notes again', function () {
+    [$owner, $tester, $project, $task] = handoverTask();
+    $answer = 403;
+    handoverJira([jiraPerson('acc-priya', 'Priya Tester', 'priya@acme.test')], assign: function () use (&$answer) {
+        return Http::response(null, $answer);
+    });
+    askToTest($owner, $project, $task, $tester);
+    $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-ticket-unassigned', false)->assertSee('Retry assigning in Jira')->assertDontSee('data-notes-unsent', false);
+
+    $answer = 204;
+    $retry = fn () => $this->post(route('projects.tasks.jira.assign', [$project, $task]), ['tester_id' => $tester->id]);
+    $retry()->assertSessionHas('status', 'SHOP-12 is now assigned to Priya Tester in Jira.');
+    $retry()->assertSessionHas('error');
+
+    expect(array_map(fn (string $write) => strtok($write, ':'), ticketWrites()))->toBe(['notes', 'assign', 'assign'])
+        ->and($task->fresh()->ticket_assignee_user_id)->toBe($tester->id);
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-ticket-unassigned', false);
+});
+
+test('a retry from an old page never overrides a newer tester', function () {
+    [$owner, $tester, $project, $task, $organisation] = handoverTask();
+    handoverJira([jiraPerson('acc-priya', 'Priya Tester', 'priya@acme.test')], assign: 403);
+    askToTest($owner, $project, $task, $tester);
+    $newer = User::factory()->create(['name' => 'Noor Newer']);
+    $organisation->members()->attach($newer->id, ['role' => OrganisationRole::Developer, 'approves_plans' => true]);
+    $task->fresh()->update(['tester_id' => $newer->id]);
+
+    $this->actingAs($owner)->post(route('projects.tasks.jira.assign', [$project, $task]), ['tester_id' => $tester->id])->assertSessionHas('error', fn (string $error) => str_contains($error, 'nothing changed in Jira'));
+
+    expect(ticketWrites())->toHaveCount(2);
+});
+
+test('an attempt overtaken while it looks the tester up does not write', function () {
+    [$owner, $tester, $project, $task] = handoverTask();
+    handoverJira([jiraPerson('acc-priya', 'Priya Tester', 'priya@acme.test')]);
+    // The tester records a result, or someone else takes over, between the request and the write.
+    $this->mock(JiraPeople::class)->shouldReceive('accountId')->andReturnUsing(function () use ($task) {
+        Task::whereKey($task->id)->update(['tester_id' => null]);
+
+        return 'acc-priya';
+    });
+
+    askToTest($owner, $project, $task, $tester);
+
+    expect(array_filter(ticketWrites(), fn (string $write) => str_starts_with($write, 'assign')))->toBe([])
+        ->and($task->fresh()->ticket_assignee_user_id)->toBeNull();
+});
+
+test('when Jira never answers an assignment, the next one waits until it can no longer land', function () {
+    Sleep::fake(syncWithCarbon: true);
+    [$owner, $tester, $project, $task] = handoverTask();
+    $down = true;
+    handoverJira([jiraPerson('acc-priya', 'Priya Tester', 'priya@acme.test')], assign: function () use (&$down) {
+        return $down ? throw new ConnectionException('timed out') : Http::response(null, 204);
+    });
+    askToTest($owner, $project, $task, $tester);
+    $down = false;
+    $retry = fn () => $this->actingAs($owner)->post(route('projects.tasks.jira.assign', [$project, $task]), ['tester_id' => $tester->id]);
+
+    $retry()->assertSessionHas('error');
+    expect($task->fresh()->ticket_assignee_user_id)->toBeNull()
+        ->and($task->messages()->reorder('id', 'desc')->value('body'))->toContain("Another attempt hasn't finished");
+
+    $this->travel(46)->seconds();
+    $retry()->assertSessionHas('status');
+    expect($task->fresh()->ticket_assignee_user_id)->toBe($tester->id);
+});
+
+test('two people asking at once choose one tester', function () {
+    [$owner, $tester, , $task] = handoverTask();
+    $stale = $task->fresh();
+    app(TaskTesting::class)->request($task, $owner, $tester, email: false);
+
+    expect(fn () => app(TaskTesting::class)->request($stale, $owner, $owner, email: false))->toThrow(InvalidArgumentException::class, 'just been asked')
+        ->and($task->fresh()->tester_id)->toBe($tester->id)->and($task->testRuns()->count())->toBe(1);
+});
+
+test('only plan approvers of the team can retry the assignment', function () {
+    [$owner, $tester, $project, $task, $organisation] = handoverTask();
+    handoverJira([jiraPerson('acc-priya', 'Priya Tester', 'priya@acme.test')], assign: 403);
+    askToTest($owner, $project, $task, $tester);
+    $developer = User::factory()->create();
+    $organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer]);
+    $outsider = User::factory()->create();
+    Organisation::factory()->create()->members()->attach($outsider->id, ['role' => OrganisationRole::Owner]);
+
+    $this->actingAs($developer)->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-ticket-unassigned', false);
+    $this->post(route('projects.tasks.jira.assign', [$project, $task]), ['tester_id' => $tester->id])->assertForbidden();
+    expect($this->actingAs($outsider)->post(route('projects.tasks.jira.assign', [$project, $task]), ['tester_id' => $tester->id])->status())->toBeIn([403, 404])
+        ->and(ticketWrites())->toHaveCount(2);
+});
 
 test('someone with no Jira account that can be found is still the tester, and the conversation says the ticket was not assigned', function () {
     [$owner, $tester, $project, $task] = handoverTask();

@@ -502,7 +502,7 @@ test('the task page says why an approved plan is not on the ticket', function ()
         ->assertSee('data-plan-not-posted', false)->assertDontSee('Choose Jira updates in Settings');
 
     $link->update(['comment_on_plan_approved' => true]);
-    $page()->assertSee('Plan v1 hasn&#039;t been posted to the ticket yet.', false);
+    $page()->assertSee('Plan v1 hasn&#039;t been posted to the ticket yet.', false)->assertDontSee('Choose Jira updates in Settings');
 
     fakeJiraComments();
     app(JiraFollowThrough::class)->move($task, 'plan_approved');

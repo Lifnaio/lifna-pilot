@@ -46,6 +46,7 @@ class JiraFollowThrough
         private readonly JiraApp $app,
         private readonly AuditLogger $audit,
         private readonly WorkflowService $workflows,
+        private readonly JiraDeliveries $deliveries,
     ) {}
 
     /** Called as the request or command starts finishing, after its response has been sent. */
@@ -277,7 +278,11 @@ class JiraFollowThrough
         $comments = array_merge(...array_map(fn (string $stage) => $this->comments($task, $link, $stage), $reached));
 
         $this->audit->record($task->project->organisation, $actor, 'jira.caught_up', $task, ['key' => $task->external_id]);
-        $this->send($task, $link, $furthest, $link->statusFor($furthest), $comments);
+        $clear = $this->send($task, $link, $furthest, $link->statusFor($furthest), $comments);
+
+        if (! $clear) {
+            return 'Another attempt is still going or Jira hasn\'t confirmed it, so that comment was left alone for now. Try again in two minutes.';
+        }
 
         return in_array(JiraProjectLink::STAGE_PLAN_APPROVED, $reached, true) && ! $link->commentsOnPlanApproved()
             ? "The plan wasn't posted because plan comments are off for {$link->jira_project_key} in Settings."
@@ -295,11 +300,26 @@ class JiraFollowThrough
         return $task->plans()->whereIn('status', [TaskPlan::STATUS_APPROVED, TaskPlan::STATUS_SUPERSEDED])->whereNotNull('decided_at');
     }
 
-    /** @param  list<array{0: string, 1: string, 2: ?TaskPlan}>  $comments */
-    private function send(Task $task, JiraProjectLink $link, string $stage, ?string $target, array $comments): void
+    /** The name a comment is delivered under, once per task: each plan version's plan and test steps are comments of their own. */
+    public static function deliveryName(string $action, ?TaskPlan $plan = null): string
+    {
+        return match ($action) {
+            'jira.plan_commented' => 'plan:'.$plan->version,
+            'jira.test_steps_commented' => 'test_steps:'.$plan->version,
+            'jira.pull_request_commented' => 'pull_request',
+        };
+    }
+
+    /**
+     * The move and each comment are tried on their own, so a refused move never keeps the plan off the ticket.
+     *
+     * @param  list<array{0: string, 1: string, 2: ?TaskPlan}>  $comments
+     * @return bool false when a comment is held by an earlier attempt that may still succeed
+     */
+    private function send(Task $task, JiraProjectLink $link, string $stage, ?string $target, array $comments): bool
     {
         if ($target === null && $comments === []) {
-            return;
+            return true;
         }
 
         $organisation = $task->project->organisation;
@@ -317,42 +337,63 @@ class JiraFollowThrough
                 default => 'The person who picked it up is no longer in this team.',
             });
 
-            return;
+            return true;
         }
 
-        try {
-            if ($target !== null) {
-                $this->moveTo($task, $link, $user, $who, $connection, $stage, $target);
-            }
+        $steps = $target === null ? [] : [function () use ($task, $link, $user, $who, $connection, $stage, $target): bool {
+            $this->moveTo($task, $link, $user, $who, $connection, $stage, $target);
 
-            foreach ($comments as [$action, $text, $plan]) {
-                $id = $this->jira->addComment($connection, $organisation->jira_cloud_id, $task->external_id, $text);
-                $this->audit->record($organisation, $user, $action, $task, [...array_filter(['key' => $task->external_id, 'jira_comment_id' => $id, 'version' => $plan?->version]), ...$this->as($connection)]);
+            return true;
+        }];
 
-                if ($action === 'jira.test_steps_commented') {
-                    $plan->update(['test_steps_posted_at' => now()]);
-                }
-            }
-        } catch (JiraAppUnavailable) {
-            $this->failed($task, $user, $stage, $this->app->unavailableReason($organisation));
-        } catch (JiraNeedsReconnect) {
-            $this->connections->unlink($organisation, $user);
-            $this->failed($task, $user, $stage, "{$user->name} needs to link their Atlassian account again.");
-        } catch (RequestException $e) {
-            $this->failed($task, $user, $stage, match ($e->response->status()) {
-                401, 403 => $usesApp
-                    ? 'The Pilot app isn\'t allowed to change this ticket. A Jira admin can give it access to this Jira project.'
-                    : "{$user->name}'s Atlassian link isn't allowed to change this ticket. Linking again may help if it was linked before Pilot could write to Jira.",
-                404 => "{$who} can't see this ticket in Jira any more.",
-                default => 'Jira did not accept the change.',
-            });
-        } catch (ConnectionException) {
-            $this->failed($task, $user, $stage, 'Jira could not be reached.');
-        } catch (Throwable $e) {
-            // Anything else would only reach the error log, leaving the team to wonder why Jira didn't change.
-            report($e);
-            $this->failed($task, $user, $stage, 'Something went wrong while updating Jira.');
+        foreach ($comments as [$action, $text, $plan]) {
+            $steps[] = fn (): bool => $this->deliveries->post($task, self::deliveryName($action, $plan), $connection, $organisation->jira_cloud_id, $text,
+                function (string $id) use ($organisation, $user, $action, $task, $plan, $connection): void {
+                    $this->audit->record($organisation, $user, $action, $task, [...array_filter(['key' => $task->external_id, 'jira_comment_id' => $id, 'version' => $plan?->version]), ...$this->as($connection)]);
+
+                    if ($action === 'jira.test_steps_commented') {
+                        $plan->update(['test_steps_posted_at' => now()]);
+                    }
+                });
         }
+
+        $clear = true;
+        $reasons = [];
+
+        foreach ($steps as $step) {
+            try {
+                $clear = $step() && $clear;
+            } catch (JiraAppUnavailable) {
+                $reasons[] = $this->app->unavailableReason($organisation);
+                break;
+            } catch (JiraNeedsReconnect) {
+                $this->connections->unlink($organisation, $user);
+                $reasons[] = "{$user->name} needs to link their Atlassian account again.";
+                break;
+            } catch (JiraUnconfirmed) {
+                $reasons[] = 'Jira didn\'t confirm whether it took the comment. Leave it two minutes before trying again: Pilot checks the ticket first, so nothing is posted twice.';
+            } catch (RequestException $e) {
+                $reasons[] = match ($e->response->status()) {
+                    401, 403 => $usesApp
+                        ? 'The Pilot app isn\'t allowed to change this ticket. A Jira admin can give it access to this Jira project.'
+                        : "{$user->name}'s Atlassian link isn't allowed to change this ticket. Linking again may help if it was linked before Pilot could write to Jira.",
+                    404 => "{$who} can't see this ticket in Jira any more.",
+                    default => 'Jira did not accept the change.',
+                };
+            } catch (ConnectionException) {
+                $reasons[] = 'Jira could not be reached.';
+            } catch (Throwable $e) {
+                // Anything else would only reach the error log, leaving the team to wonder why Jira didn't change.
+                report($e);
+                $reasons[] = 'Something went wrong while updating Jira.';
+            }
+        }
+
+        foreach (array_unique($reasons) as $reason) {
+            $this->failed($task, $user, $stage, $reason);
+        }
+
+        return $clear;
     }
 
     /**
@@ -403,9 +444,11 @@ class JiraFollowThrough
 
     /**
      * Why the plan a person approved isn't on the ticket, for the task page. Null when it is, when there is no such plan,
-     * or when lastUpdate() already says why nothing is sent.
+     * or when lastUpdate() already says why nothing is sent. `off` when a setting is what keeps it off the ticket.
+     *
+     * @return array{text: string, off: bool}|null
      */
-    public function planNotPosted(Task $task): ?string
+    public function planNotPosted(Task $task): ?array
     {
         $link = $this->linkFor($task);
 
@@ -417,8 +460,8 @@ class JiraFollowThrough
 
         return match (true) {
             ! $plan || $this->posted($task, 'jira.plan_commented', $plan->version) => null,
-            ! $link->commentsOnPlanApproved() => "Plan v{$plan->version} wasn't posted: plan comments are off for {$link->jira_project_key}.",
-            default => "Plan v{$plan->version} hasn't been posted to the ticket yet.",
+            ! $link->commentsOnPlanApproved() => ['text' => "Plan v{$plan->version} wasn't posted: plan comments are off for {$link->jira_project_key}.", 'off' => true],
+            default => ['text' => "Plan v{$plan->version} hasn't been posted to the ticket yet.", 'off' => false],
         };
     }
 
@@ -464,6 +507,7 @@ class JiraFollowThrough
     /** True when Pilot already posted this comment to the ticket, so a repeated or caught-up stage never posts it twice. */
     private function posted(Task $task, string $action, ?int $version = null): bool
     {
+        // Comments from before deliveries were kept are known only from the audit trail.
         return AuditEvent::where('subject_type', $task->getMorphClass())->where('subject_id', $task->id)->where('action', $action)
             ->get(['metadata'])->contains(fn (AuditEvent $event) => $version === null || (int) ($event->metadata['version'] ?? 0) === $version);
     }
@@ -531,7 +575,7 @@ class JiraFollowThrough
         $task->messages()->create([
             'role' => TaskMessage::ROLE_ASSISTANT,
             'status' => TaskMessage::STATUS_COMPLETE,
-            'body' => "I couldn't update {$task->external_id} in Jira for \"".lcfirst(JiraProjectLink::STAGES[$stage])."\". {$reason} The task carries on as normal; move the ticket in Jira yourself if you need to.",
+            'body' => "I couldn't update {$task->external_id} in Jira for \"".lcfirst(JiraProjectLink::STAGES[$stage])."\". {$reason} The task carries on as normal. To try again, open Task details and press Send to Jira under Ticket.",
         ]);
     }
 

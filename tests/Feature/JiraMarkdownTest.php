@@ -61,3 +61,55 @@ test('a quote inside a list or another quote keeps its text without the quote, w
         ['type' => 'blockquote', 'content' => [$words('Outer'), $words('Inner')]],
     ]);
 });
+
+test('a plan with everything in it nests only what Jira allows', function () {
+    $plan = <<<'MD'
+    ## Summary
+    Change **`VatRate`** and see [the ticket](https://acme.atlassian.net/browse/SHOP-12).
+
+    1. Update the rate
+       - In `src/Vat.php`
+
+         ```php
+         return 0.2;
+         ```
+
+         > Only for the UK
+
+         ### Why
+         - Deeper still
+    2. Test it
+
+    > Risk: low
+    >
+    > - Old orders
+    >
+    > > Quoted twice
+
+    ---
+
+    | Repository | Change |
+    |---|---|
+    | acme/shop | Rate |
+    MD;
+    // What Atlassian's document schema lets each of these hold.
+    $allowed = [
+        'doc' => ['paragraph', 'heading', 'bulletList', 'orderedList', 'codeBlock', 'blockquote', 'rule'],
+        'listItem' => ['paragraph', 'bulletList', 'orderedList', 'codeBlock'],
+        'blockquote' => ['paragraph', 'bulletList', 'orderedList', 'codeBlock'],
+        'bulletList' => ['listItem'], 'orderedList' => ['listItem'],
+        'paragraph' => ['text', 'hardBreak'], 'heading' => ['text', 'hardBreak'], 'codeBlock' => ['text'],
+    ];
+    $check = function (array $node) use (&$check, $allowed): void {
+        foreach ($node['content'] ?? [] as $child) {
+            expect($allowed[$node['type']])->toContain($child['type']);
+            $check($child);
+        }
+    };
+
+    $document = (new JiraMarkdown)->toAdf($plan);
+    $check($document);
+
+    expect(array_column($document['content'], 'type'))->toBe(['heading', 'paragraph', 'orderedList', 'blockquote', 'rule', 'paragraph'])
+        ->and(json_encode($document))->toContain('Only for the UK')->toContain('Deeper still')->toContain('Quoted twice')->toContain('return 0.2;');
+});

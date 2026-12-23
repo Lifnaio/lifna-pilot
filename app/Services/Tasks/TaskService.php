@@ -43,7 +43,7 @@ class TaskService
     /**
      * @param  iterable<ProjectRepository>  $also  other repositories of the same team the task works on (see TaskRepositories)
      */
-    public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false, iterable $also = [], ?Workflow $workflow = null): Task
+    public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false, iterable $also = [], ?Workflow $workflow = null, ?TaskMessage $fromJira = null): Task
     {
         if ($repository && $repository->project_id !== $project->id) {
             throw new InvalidArgumentException('That repository is not part of this project.');
@@ -66,7 +66,7 @@ class TaskService
             'title' => $needsName ? Str::limit(Str::squish($description), 80) : trim($title),
             'description' => $description,
             'source' => Task::SOURCE_MANUAL,
-        ], $needsName, $overnight, also: $also->all(), workflow: $workflow);
+        ], $needsName, $overnight, also: $also->all(), workflow: $workflow, fromJira: $fromJira);
     }
 
     /**
@@ -134,7 +134,7 @@ class TaskService
      * @param  array<string, mixed>  $attributes
      * @param  list<ProjectRepository>  $also
      */
-    private function start(Project $project, User $actor, array $attributes, bool $needsName = false, bool $overnight = false, bool $plannedAhead = false, array $also = [], ?Workflow $workflow = null): Task
+    private function start(Project $project, User $actor, array $attributes, bool $needsName = false, bool $overnight = false, bool $plannedAhead = false, array $also = [], ?Workflow $workflow = null, ?TaskMessage $fromJira = null): Task
     {
         // A plan-ahead task counts towards the plan's limit when someone picks it up, not when it's planned.
         if (! $plannedAhead) {
@@ -144,7 +144,7 @@ class TaskService
         // Worked out before anything is saved, so a workflow the task may not follow stops it starting at all.
         $versionId = $this->workflowVersionId($project, $attributes['project_repository_id'] ?? null, $also, $workflow);
 
-        $task = DB::transaction(function () use ($project, $actor, $attributes, $plannedAhead, $also, $versionId): Task {
+        $task = DB::transaction(function () use ($project, $actor, $attributes, $plannedAhead, $also, $versionId, $fromJira): Task {
             $task = $project->tasks()->create([
                 ...$attributes,
                 'workflow_version_id' => $versionId,
@@ -163,6 +163,11 @@ class TaskService
             }
 
             app(TaskDesigns::class)->note($task, (string) $task->description, $actor, $task->source === Task::SOURCE_MANUAL ? TaskDesign::SOURCE_LINK : TaskDesign::SOURCE_TICKET);
+
+            // Ticket comments the task is about come in as they do on any task: Jira's words, not the team's.
+            if ($fromJira) {
+                $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'source' => TaskMessage::SOURCE_JIRA, 'external_id' => $fromJira->external_id, 'body' => $fromJira->body]);
+            }
 
             return $task;
         });
@@ -242,8 +247,10 @@ class TaskService
             throw new InvalidArgumentException('Fix and push is for plan approvers on a task with an open pull request.');
         }
 
+        $typed = trim($body) !== '' || $images !== [] || $files !== [] || $designs !== [];
+
         // Pressing Fix and push with nothing typed is a go-ahead in itself, so it mustn't be refused as an empty message.
-        if ($fixAndPush && trim($body) === '' && $images === [] && $files === [] && $designs === []) {
+        if ($fixAndPush && ! $typed) {
             $leg = $repositoryId !== null ? $task->legIn($repositoryId) : null;
             $body = match (true) {
                 $leg?->hasFailingChecks() => "Fix the failing checks on the pull request in {$leg->repository->full_name} and push the fix.",
@@ -263,7 +270,7 @@ class TaskService
         $prepared = $this->images->prepare($images);
         $preparedFiles = app(ChatFiles::class)->prepare($files);
 
-        $message = DB::transaction(function () use ($task, $actor, $body, $fixAndPush, $prepared, $preparedFiles, $designs): TaskMessage {
+        $message = DB::transaction(function () use ($task, $actor, $body, $fixAndPush, $prepared, $preparedFiles, $designs, $typed): TaskMessage {
             // The lock decides between "still replying" and "just finished", so a message never waits for a reply that has ended.
             Task::query()->whereKey($task->id)->lockForUpdate()->first();
             $wait = $task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists();
@@ -291,6 +298,11 @@ class TaskService
             // Links written in the text count too, once the message has gone.
             if (! $wait) {
                 app(TaskDesigns::class)->note($task, $body, $actor, message: $message);
+            }
+
+            // Writing here answers a ticket comment that was waiting for someone. A press of Fix and push alone doesn't.
+            if ($typed) {
+                $task->jiraCommentRead();
             }
 
             if ($fixAndPush) {

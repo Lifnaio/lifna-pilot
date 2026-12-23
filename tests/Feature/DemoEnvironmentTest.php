@@ -435,6 +435,11 @@ it('keeps the simulated Jira site to the team it belongs to', function () {
 
     $this->post('/demo/jira/browse/PIL-452', ['status' => 'In Progress', 'assignee' => 'sam'])->assertRedirect();
     $this->get('/demo/jira/browse/PIL-452')->assertSee('In Progress');
+
+    // Scheduled commands don't run here, so a comment on the simulated ticket is checked at once.
+    $task = Task::where('external_id', 'PIL-452')->where('status', Task::STATUS_PR_OPEN)->first() ?? Task::whereNotNull('external_id')->where('source', Task::SOURCE_JIRA)->where('status', Task::STATUS_PR_OPEN)->firstOrFail();
+    $this->post("/demo/jira/browse/{$task->external_id}/comments", ['author' => 'jordan', 'comment' => 'Still broken on tablets.'])->assertSessionHasNoErrors()->assertRedirect();
+    expect($task->fresh()->jira_comment_author)->toBe('Jordan Reyes');
 });
 
 it('shows each person only their own email in the outbox', function () {

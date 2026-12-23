@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\User;
+use App\Models\Workflow;
 use App\Services\GitLab\GitLabClient;
 use App\Services\GitLab\GitLabProvider;
 use Illuminate\Support\Str;
@@ -25,8 +26,12 @@ class GitLabIssueImporter
         return "{$repository->full_name}#{$iid}";
     }
 
-    /** Returns null when the issue doesn't exist or the linking token can't see it. Reads with the token that linked the repository. */
-    public function import(Project $project, User $actor, ProjectRepository $repository, int $iid, bool $overnight = false): ?Task
+    /**
+     * Returns null when the issue doesn't exist or the linking token can't see it. Reads with the token that linked the repository.
+     *
+     * @param  iterable<ProjectRepository>  $also
+     */
+    public function import(Project $project, User $actor, ProjectRepository $repository, int $iid, bool $overnight = false, iterable $also = [], ?Workflow $workflow = null): ?Task
     {
         $reference = self::reference($repository, $iid);
         $existing = $project->tasks()->where('source', Task::SOURCE_GITLAB_ISSUE)->where('external_id', $reference)->first();
@@ -51,6 +56,8 @@ class GitLabIssueImporter
             $issue['title'],
             $this->describe($reference, $issue),
             $overnight,
+            also: $also,
+            workflow: $workflow,
         );
     }
 

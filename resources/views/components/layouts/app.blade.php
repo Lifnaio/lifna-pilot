@@ -82,7 +82,7 @@
                     <section aria-label="Task list tools" class="contents">
                     <div class="flex items-center gap-2" data-sidebar-tools>
                         @if ($canStartTask)
-                            <x-lifna::button :href="route('tasks.create')" icon="lucide:plus" size="sm" class="min-w-0 flex-1" data-new-task><span data-sidebar-label>New task</span></x-lifna::button>
+                            <x-lifna::button :href="route('tasks.new')" icon="lucide:plus" size="sm" class="min-w-0 flex-1" data-new-task><span data-sidebar-label>New task</span></x-lifna::button>
                         @else
                             <p class="min-w-0 flex-1 truncate px-1 text-sm font-semibold text-fg" data-sidebar-label>Tasks</p>
                         @endif

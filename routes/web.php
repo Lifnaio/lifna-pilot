@@ -60,6 +60,7 @@ use App\Http\Controllers\TaskIndexController;
 use App\Http\Controllers\TaskJiraController;
 use App\Http\Controllers\TaskLiveSiteController;
 use App\Http\Controllers\TaskMessageController;
+use App\Http\Controllers\TaskPickUpController;
 use App\Http\Controllers\TaskPlanController;
 use App\Http\Controllers\TaskRepositoryController;
 use App\Http\Controllers\TaskReviewController;
@@ -177,6 +178,10 @@ Route::middleware('auth')->group(function () {
 
     // Tasks and repositories are the two things people work from; neither sits under a project in the interface.
     Route::get('/tasks', TaskIndexController::class)->name('tasks.index');
+    // New task opens here: pick up a ticket, or go on to /tasks/create to describe the work.
+    Route::get('/tasks/new', [TaskPickUpController::class, 'show'])->middleware('throttle:60,1')->name('tasks.new');
+    Route::get('/tasks/new/tickets', [TaskPickUpController::class, 'tickets'])->middleware('throttle:60,1')->name('tasks.new.tickets');
+    Route::post('/tasks/new', [TaskPickUpController::class, 'store'])->name('tasks.new.store');
     Route::get('/tasks/create', [TaskStartController::class, 'create'])->name('tasks.create');
     Route::post('/tasks', [TaskStartController::class, 'store'])->name('tasks.store');
     Route::get('/repositories', RepositoryIndexController::class)->name('repositories.index');

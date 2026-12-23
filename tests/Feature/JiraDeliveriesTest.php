@@ -194,11 +194,13 @@ test('a plan Jira refused is posted with Send to Jira, straight away and once', 
 })->with(['a personal connection' => false, 'the Pilot app' => true]);
 
 test('a refused status move doesn\'t keep the plan off the ticket', function () {
-    [$user, $project, $task] = deliveryTask(link: ['status_moves' => ['picked_up' => '10002']]);
+    [$user, , $task] = deliveryTask(link: ['status_moves' => ['picked_up' => '10002']]);
     $ticket = deliveryTicket();
     Http::fake([DELIVERY_API.'/issue/SHOP-12?*' => Http::response(null, 400)]);
 
-    $this->actingAs($user)->post(route('projects.tasks.jira', [$project, $task]));
+    // Accepting a suggestion can send both at once.
+    $suggestion = $task->ticketSuggestions()->create(['stage' => JiraProjectLink::STAGE_PLAN_APPROVED, 'target' => '10002', 'comments' => true]);
+    app(JiraFollowThrough::class)->accept($suggestion, $user);
 
     expect($ticket)->toHaveCount(1)->and(AuditEvent::where('action', 'jira.status_move_failed')->count())->toBe(1);
 });

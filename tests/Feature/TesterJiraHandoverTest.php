@@ -483,3 +483,16 @@ test('a confirmed account goes when the person leaves, is erased, or the site is
     'erased' => [fn ($organisation, $owner, $tester) => app(AccountEraser::class)->erase(User::factory()->create(), $tester)],
     'disconnected' => [fn ($organisation, $owner) => app(JiraConnectionService::class)->disconnectSite($organisation, $owner)],
 ]);
+
+test('Move to UAT is followed even on a ticket Jira counts as done, because someone ticked it', function () {
+    [$owner, $tester, $project, $task] = handoverTask(['status_moves' => ['uat' => '10003']]);
+    $issue = 'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12';
+    Http::fake([
+        "{$issue}/transitions" => fn (Request $request) => Http::response($request->method() === 'GET' ? ['transitions' => [['id' => '31', 'to' => ['id' => '10003', 'name' => 'UAT']]]] : null),
+        "{$issue}*" => Http::response(['fields' => ['status' => ['id' => '10009', 'name' => 'Merged', 'statusCategory' => ['key' => 'done']]]]),
+    ]);
+
+    askToTest($owner, $project, $task, $tester, ['move_to_uat' => '1']);
+
+    expect(ticketWrites())->toBe(['move']);
+});

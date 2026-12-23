@@ -10,6 +10,7 @@ use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\User;
+use App\Models\Workflow;
 use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Repositories\RepositoryAccess;
@@ -248,7 +249,8 @@ class JiraIssueImporter
     /**
      * A ticket to preview before picking it up. Only tickets from Jira projects linked to this Pilot project, the same
      * ones the Tickets tab lists, so the preview can't be used to read the rest of the Jira site. Returns null when the
-     * ticket isn't one of those, doesn't exist, or this person can't see it.
+     * ticket isn't one of those, doesn't exist, or this person can't see it. A team that has linked no Jira project lists
+     * every ticket the person can see, so there it previews them too.
      *
      * @return array<string, mixed>|null
      */
@@ -256,14 +258,14 @@ class JiraIssueImporter
     {
         $linked = $project->jiraLinks()->pluck('jira_project_key')->all();
 
-        if (! preg_match(self::KEY_PATTERN, $key) || ! in_array(explode('-', $key)[0], $linked, true)) {
+        if (! preg_match(self::KEY_PATTERN, $key) || ($linked !== [] && ! in_array(explode('-', $key)[0], $linked, true))) {
             return null;
         }
 
         $issue = $this->jira->issue($connection, $project->organisation->jira_cloud_id, $key);
 
         // A moved ticket answers under its new key, which may belong to a project that isn't linked.
-        if (! $issue || ! preg_match(self::KEY_PATTERN, $issue['key']) || ! in_array($issue['project'], $linked, true)) {
+        if (! $issue || ! preg_match(self::KEY_PATTERN, $issue['key']) || ($linked !== [] && ! in_array($issue['project'], $linked, true))) {
             return null;
         }
 
@@ -276,9 +278,14 @@ class JiraIssueImporter
         ];
     }
 
-    /** Returns null when the ticket doesn't exist or this person can't see it. */
-    /** @param  bool  $plannedAhead  started by the nightly plan-ahead run: nobody owns it until someone picks it up */
-    public function import(Project $project, User $actor, JiraConnection|JiraAppInstallation $connection, ProjectRepository $repository, string $key, bool $overnight = false, bool $plannedAhead = false): ?Task
+    /**
+     * Returns null when the ticket doesn't exist or this person can't see it.
+     *
+     * @param  bool  $plannedAhead  started by the nightly plan-ahead run: nobody owns it until someone picks it up
+     * @param  iterable<ProjectRepository>  $also
+     * @param  bool  $chosen  a person chose the repository for this ticket, so its labels don't send it elsewhere
+     */
+    public function import(Project $project, User $actor, JiraConnection|JiraAppInstallation $connection, ProjectRepository $repository, string $key, bool $overnight = false, bool $plannedAhead = false, iterable $also = [], ?Workflow $workflow = null, bool $chosen = false): ?Task
     {
         $existing = $project->tasks()->where('source', Task::SOURCE_JIRA)->where('external_id', $key)->first();
 
@@ -302,7 +309,7 @@ class JiraIssueImporter
         $task = $this->tasks->import(
             $project,
             $actor,
-            $this->routedRepository($project, $issue['labels']) ?? $repository,
+            $chosen ? $repository : ($this->routedRepository($project, $issue['labels']) ?? $repository),
             Task::SOURCE_JIRA,
             $issue['key'],
             $organisation->jira_site_url.'/browse/'.$issue['key'],
@@ -312,6 +319,8 @@ class JiraIssueImporter
             $this->isSupport($project, $issue['project']) ? Task::MODE_TRIAGE : Task::MODE_CHANGE,
             ['ticket_files' => self::files($issue), 'ticket_files_checked_at' => now()],
             $plannedAhead,
+            $also,
+            $workflow,
         );
 
         if ($task->wasRecentlyCreated && ! $plannedAhead) {

@@ -2,6 +2,7 @@
 
 namespace App\Services\Tasks;
 
+use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Scopes\RepositoryAccessScope;
@@ -10,6 +11,7 @@ use App\Models\TaskPlan;
 use App\Models\TaskRepository;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Repositories\RepositoryAccess;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -23,7 +25,38 @@ class TaskRepositories
     /** More than this and a task is too wide to plan or review as one piece of work. */
     public const LIMIT = 5;
 
-    public function __construct(private readonly AuditLogger $audit) {}
+    /** Says nothing about which one or why: a removed repository, a hidden one and another team's must read the same. */
+    public const UNAVAILABLE = 'One or more of the repositories you chose can\'t be used any more. They may have been removed, or your access may have changed. Check the repositories below, then try again.';
+
+    public function __construct(private readonly AuditLogger $audit, private readonly RepositoryAccess $access) {}
+
+    /**
+     * The repositories someone chose for a new task, in the order they chose them. All of them or none: a task never starts
+     * on part of what was asked for. The host is asked again when Pilot's answer is old, since the form may have been open a while.
+     *
+     * @param  iterable<int|string>  $ids
+     * @return Collection<int, ProjectRepository>
+     *
+     * @throws InvalidArgumentException
+     */
+    public function chosen(Organisation $organisation, User $user, iterable $ids): Collection
+    {
+        $ids = collect($ids)->map(fn ($id) => (int) $id)->unique()->values();
+        $found = ProjectRepository::query()->whereIn('project_id', $organisation->projects()->select('id'))->whereKey($ids->all())
+            ->with('project', 'installation')->get()
+            ->each(fn (ProjectRepository $repository) => $repository->project->setRelation('organisation', $organisation))
+            ->keyBy('id');
+
+        if ($found->count() !== $ids->count() || ! $found->every(fn (ProjectRepository $repository) => $this->access->verify($user, $repository))) {
+            throw new InvalidArgumentException(self::UNAVAILABLE);
+        }
+
+        if ($ids->count() > self::LIMIT) {
+            throw new InvalidArgumentException('A task can work on up to '.self::LIMIT.' repositories.');
+        }
+
+        return $ids->map(fn (int $id) => $found->get($id));
+    }
 
     /**
      * @param  iterable<ProjectRepository>  $repositories

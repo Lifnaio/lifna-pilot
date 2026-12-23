@@ -70,8 +70,10 @@ class TaskService
     /**
      * Starts a task from an issue or ticket elsewhere. Importing the same item again returns the
      * task that already exists, so the conversation and approvals stay in one place.
+     *
+     * @param  iterable<ProjectRepository>  $also  other repositories of the same team the task works on, as in create()
      */
-    public function import(Project $project, User $actor, ProjectRepository $repository, string $source, string $externalId, string $externalUrl, string $title, string $description, bool $overnight = false, string $mode = Task::MODE_CHANGE, array $extra = [], bool $plannedAhead = false): Task
+    public function import(Project $project, User $actor, ProjectRepository $repository, string $source, string $externalId, string $externalUrl, string $title, string $description, bool $overnight = false, string $mode = Task::MODE_CHANGE, array $extra = [], bool $plannedAhead = false, iterable $also = [], ?Workflow $workflow = null): Task
     {
         if ($repository->project_id !== $project->id) {
             throw new InvalidArgumentException('That repository is not part of this project.');
@@ -98,6 +100,9 @@ class TaskService
             return $task;
         }
 
+        $also = collect($also)->reject(fn (ProjectRepository $other) => $repository->is($other))->unique('id')->values();
+        $this->repositories->assertSameTeam($project, $also);
+
         try {
             return $this->start($project, $actor, [
                 'project_repository_id' => $repository->id,
@@ -108,7 +113,7 @@ class TaskService
                 'external_url' => $externalUrl,
                 'mode' => $mode,
                 ...$extra,
-            ], overnight: $overnight, plannedAhead: $plannedAhead);
+            ], overnight: $overnight, plannedAhead: $plannedAhead, also: $also->all(), workflow: $workflow);
         } catch (UniqueConstraintViolationException) {
             // Two people imported the same issue at once; both end up on the one task.
             return $existing() ?? throw new InvalidArgumentException(self::HIDDEN_TICKET_TASK);

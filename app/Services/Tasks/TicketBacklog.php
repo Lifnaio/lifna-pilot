@@ -34,7 +34,7 @@ class TicketBacklog
     public const GITHUB_USERNAME_PATTERN = '/^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/';
 
     /** A page with many repositories would otherwise make one GitHub call per repository on every load. */
-    private const MAX_REPOSITORIES = 10;
+    public const MAX_REPOSITORIES = 10;
 
     public function __construct(
         private readonly JiraClient $jira,
@@ -91,7 +91,7 @@ class TicketBacklog
     }
 
     /**
-     * @param  array{source: string, scope: string, status: string, label: string, text?: string, hide_imported: bool, use_saved?: bool, can_see_all?: bool}  $filters
+     * @param  array{source: string, scope: string, status: string, label: string, text?: string, hide_imported: bool, use_saved?: bool, can_see_all?: bool, repository?: ?int}  $filters
      * @return array{tickets: list<array<string, mixed>>, errors: array<string, string>, more: array<string, bool>, jira: ?string, github: ?string, gitlab: ?string}
      */
     public function list(Project $project, User $user, array $filters): array
@@ -202,6 +202,7 @@ class TicketBacklog
             'updated' => $this->date($issue['updated']),
             'key' => $issue['key'],
             'assignee' => $issue['assignee'] ?? null,
+            'labels' => $issue['labels'] ?? [],
             'status_category' => $issue['status_category'] ?? '',
         ]);
     }
@@ -216,7 +217,7 @@ class TicketBacklog
             return collect();
         }
 
-        $repositories = $project->repositories()->onGitHub()->where('show_issues', true)->with('installation')->orderBy('full_name')->limit(self::MAX_REPOSITORIES)->get();
+        $repositories = $project->repositories()->onGitHub()->where('show_issues', true)->when($filters['repository'] ?? null, fn ($query, $id) => $query->whereKey($id))->with('installation')->orderBy('full_name')->limit(self::MAX_REPOSITORIES)->get();
 
         // A project with only GitLab repositories shouldn't ask for a GitHub username.
         if ($repositories->isEmpty()) {
@@ -269,6 +270,8 @@ class TicketBacklog
                 ])),
                 'updated' => $this->date($issue['updated_at']),
                 'repository_id' => $repository->id,
+                'repository' => $repository->full_name,
+                'assignees' => $issue['assignees'],
                 'number' => $issue['number'],
             ], $page['issues']);
         });
@@ -284,7 +287,7 @@ class TicketBacklog
             return collect();
         }
 
-        $repositories = $project->repositories()->where('provider', ProjectRepository::PROVIDER_GITLAB)->where('show_issues', true)
+        $repositories = $project->repositories()->where('provider', ProjectRepository::PROVIDER_GITLAB)->where('show_issues', true)->when($filters['repository'] ?? null, fn ($query, $id) => $query->whereKey($id))
             ->with('gitlabConnection.organisation', 'gitlabConnection.user', 'project')->orderBy('full_name')->limit(self::MAX_REPOSITORIES)->get();
 
         return $repositories->flatMap(function (ProjectRepository $repository) use ($project, $user, $filters, &$result) {
@@ -335,6 +338,8 @@ class TicketBacklog
                 ])),
                 'updated' => $this->date($issue['updated_at']),
                 'repository_id' => $repository->id,
+                'repository' => $repository->full_name,
+                'assignees' => $issue['assignees'],
                 'number' => $issue['number'],
             ], $page['issues']);
         });
@@ -373,7 +378,7 @@ class TicketBacklog
      * @param  array<string, mixed>  $ticket
      * @return array{label: string, title: string}|null
      */
-    private function pickupBlocked(array $ticket, User $user, string $scope): ?array
+    public function pickupBlocked(array $ticket, User $user, string $scope): ?array
     {
         if ($ticket['hidden_task'] ?? false) {
             return ['label' => 'Already a task', 'title' => TaskService::HIDDEN_TICKET_TASK];

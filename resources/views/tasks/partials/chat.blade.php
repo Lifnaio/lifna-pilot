@@ -192,7 +192,7 @@
     @endif
     @if ($notesUnsent ?? false)
         <x-task.decision kicker="Not in Jira yet" tone="danger" :title="'The testing notes didn\'t reach '.$task->external_id"
-            lead="The review is recorded, so nobody has to review again. Retrying never posts them twice." data-notes-unsent>
+            :lead="'Retrying doesn\'t need another review, and never posts them twice.'.(($assignAfterNotes ?? null) ? ' It then assigns the ticket to '.$assignAfterNotes->name.'.' : '')" data-notes-unsent>
             <x-slot:actions>
                 <form method="POST" action="{{ route('projects.tasks.review.jira', [$project, $task]) }}">
                     @csrf

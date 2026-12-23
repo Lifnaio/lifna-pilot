@@ -7,6 +7,7 @@ use App\Models\JiraConnection;
 use App\Services\Demo\DemoStore;
 use App\Services\Demo\DemoWorld;
 use App\Services\Jira\JiraClient;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Str;
 
 /**
@@ -73,16 +74,21 @@ class DemoJiraClient extends JiraClient
         return collect(DemoWorld::jiraStatuses())->map(fn (array $status, $id) => ['id' => (string) $id, 'name' => $status['name'], 'category' => $status['category']])->values()->all();
     }
 
-    public function addComment(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key, string $text): string
+    public function addComment(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key, string $text, ?string $token = null): string
     {
         $id = (string) $this->store->next('jira:comment-id', 50001);
-        $this->change($key, function (array $state) use ($id, $text) {
-            $state['comments'][] = ['id' => $id, 'author' => 'Lifna Pilot', 'created' => now()->toIso8601String(), 'body' => $text, 'from_pilot' => true];
+        $this->change($key, function (array $state) use ($id, $text, $token) {
+            $state['comments'][] = ['id' => $id, 'author' => 'Lifna Pilot', 'created' => now()->toIso8601String(), 'body' => $text, 'from_pilot' => true, 'delivery' => $token];
 
             return $state;
         });
 
         return $id;
+    }
+
+    public function findComment(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key, string $token, CarbonInterface $since): ?string
+    {
+        return collect($this->tickets()[strtoupper($key)]['comments'] ?? [])->firstWhere('delivery', $token)['id'] ?? null;
     }
 
     public function createIssue(JiraConnection|JiraAppInstallation $connection, string $cloudId, array $ticket): string

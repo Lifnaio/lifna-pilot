@@ -94,6 +94,7 @@ class TaskController extends Controller
             ...$data,
             'preview' => $this->previews->for($task),
             'jiraUpdate' => $this->jira->lastUpdate($task),
+            'planNotPosted' => $this->jira->planNotPosted($task),
             'collaborators' => $this->collaborators->current($task),
             'canArchive' => $request->user()->can('archive', $task),
             'ticketDestinations' => $request->user()->can('createTask', $project) ? $this->ticketCreator->destinations($task, $request->user()) : ['options' => [], 'link_jira' => false],
@@ -275,11 +276,18 @@ class TaskController extends Controller
     {
         $review = app(PullRequestReview::class);
 
+        // Offered beside the review as well: notes can also be asked for by handing the task to a tester, before anyone reviews it.
+        $unsent = [
+            'notesUnsent' => $user->can('approvePlan', $task->project) && $this->jira->testStepsUnsent($task),
+            'assignAfterNotes' => $this->jira->testerAwaitingTicket($task),
+        ];
+
         if (! $review->isDue($task, $user)) {
-            return ['reviewDue' => false, 'notesUnsent' => $user->can('approvePlan', $task->project) && $this->jira->testStepsUnsent($task)];
+            return ['reviewDue' => false, ...$unsent];
         }
 
         return [
+            ...$unsent,
             'reviewDue' => true,
             'reviewCommits' => $review->fingerprint($task),
             'reviewNotes' => $this->jira->testStepsPlan($task),

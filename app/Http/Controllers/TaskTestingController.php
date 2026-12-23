@@ -37,19 +37,21 @@ class TaskTestingController extends Controller
 
         $ticket = $changesTicket
             ? $this->jira->handToTester($task, $request->user(), $tester, $moveToUat, $request->boolean('post_notes'), $request->boolean('assign_ticket'))
-            : ['posted' => false, 'assigned' => false, 'failed' => false];
+            : ['notes' => null, 'assigned' => null];
 
         return redirect()->to(route('projects.tasks.show', [$project, $task]).'#testing')->with('status', trim(($tester->is($request->user())
             ? 'Over to you: test it, then record the result here.'
             : "{$tester->name} has been asked to test it.".($request->boolean('email', true) && $tester->email_testing_requests ? ' They\'ve been emailed.' : ' They\'ll see it under Needs you.'))
             .($moveToUat ? ' The ticket is on its way to UAT: the Jira updates line shows how it went.' : '')
             .match (true) {
-                $ticket['posted'] && $ticket['assigned'] => " The testing notes are on {$task->external_id}, and it's assigned to them in Jira.",
-                $ticket['posted'] => " The testing notes are on {$task->external_id}.",
-                $ticket['assigned'] => " {$task->external_id} is assigned to them in Jira.",
+                $ticket['notes'] === 'sent' && $ticket['assigned'] => " The testing notes are on {$task->external_id}, and it's assigned to them in Jira.",
+                $ticket['notes'] === 'sent' => " The testing notes are on {$task->external_id}.",
+                $ticket['notes'] === 'waiting' => " An earlier attempt may still be posting the testing notes to {$task->external_id}. Check back in two minutes.",
+                $ticket['notes'] === 'failed' => " The testing notes didn't reach {$task->external_id}".($ticket['assigned'] === false ? ", so it isn't assigned to them yet" : '').'. You can retry from the conversation.',
+                (bool) $ticket['assigned'] => " {$task->external_id} is assigned to them in Jira.",
                 default => '',
             }
-            .($ticket['failed'] ? " Jira didn't take every update. The conversation says why." : '')));
+            .($ticket['assigned'] === false && $ticket['notes'] !== 'failed' ? " {$task->external_id} couldn't be assigned to them in Jira. The conversation says why." : '')));
     }
 
     public function record(Request $request, Project $project, Task $task, TaskTestRun $run): RedirectResponse

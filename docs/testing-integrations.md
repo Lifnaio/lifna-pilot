@@ -92,7 +92,7 @@ Set `ATLASSIAN_CLIENT_ID` and `ATLASSIAN_CLIENT_SECRET` on the test site. Leave 
 ### What to try
 
 - Connect the test site from **Jira**, link a Jira project on the team's settings, and import a ticket.
-- Ticket updates: in the workflow's settings, leave ticket updates as **Suggest**. Moving the task on should create suggestions you can accept, change or decline, and nothing should change in Jira until you accept.
+- Ticket updates: in the workflow's settings, leave ticket updates as **Suggest**. Moving the task on should create suggestions you can accept, change or decline, and nothing should change in Jira until you accept. The exception is an approved plan: with **Comment with the plan once someone approves it** on, it is posted straight away. Press **Send to Jira** twice afterwards and check that no comment is repeated.
 - Label pickup: turn on pickup for `PIL`, add the `lifna-pilot` label to a ticket, and run `php artisan pilot:pickup-jira` (or wait five minutes with the scheduler running).
 - Security tickets: in a security update workflow's ticket setting, try **Suggest creation** first, then **Create automatically**, and check that a second scan of the same vulnerability doesn't create a duplicate.
 

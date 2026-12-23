@@ -67,7 +67,14 @@ beforeEach(function () {
 
     Http::preventStrayRequests();
     Http::fake([
-        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/comment' => fn () => Http::response(['id' => '901'], config('testing.jira_status')),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/comment*' => function (Request $request) {
+            if ($request->method() === 'GET') {
+                return Http::response(['comments' => $found = config('testing.jira_comments', []), 'total' => count($found)]);
+            }
+            value(config('testing.jira_meanwhile'));
+
+            return Http::response(['id' => '901'], config('testing.jira_status'));
+        },
         'api.atlassian.com/*' => Http::response([], 404),
         'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'ghs_test'], 201),
         'api.github.com/repos/acme/*' => function (Request $request) {
@@ -308,7 +315,7 @@ test('two people pressing Reviewed at once record one review and post the notes 
 
 test('notes Jira refused can be retried without another review, and are never sent twice', function () {
     [$owner, $project, $task, $organisation] = reviewTask();
-    reviewFakeJira(503);
+    reviewFakeJira(400);
     pressReviewed($owner, $project, $task);
     reviewFakeJira();
     $page = fn () => $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
@@ -406,3 +413,36 @@ test('GitLab can rule a review out, and nothing is recorded when it can\'t be re
     'merged' => [['testing.mr' => ['state' => 'merged', 'merged_at' => '2026-12-23T10:00:00Z']], 'merged or closed'],
     'GitLab is down' => [['testing.gitlab_status' => 502], 'nothing was recorded'],
 ]);
+
+test('when Jira doesn\'t answer, a retry looks on the ticket before posting again', function () {
+    [$owner, $project, $task] = reviewTask();
+    reviewFakeJira(503);
+    pressReviewed($owner, $project, $task);
+    reviewFakeJira();
+
+    // Jira may still be saving the first one, so nothing is sent yet.
+    $retry = fn () => $this->actingAs($owner)->post(route('projects.tasks.review.jira', [$project, $task]));
+    $retry()->assertSessionHas('status', fn (string $status) => str_contains($status, 'Try again in two minutes'));
+    expect(reviewCommentsSent())->toHaveCount(1);
+
+    // It had saved it: the comment carries this delivery's token, so it is recorded and not posted again.
+    $this->travel(2)->minutes();
+    config()->set('testing.jira_comments', [['id' => '777', 'properties' => [['key' => JiraClient::PILOT_COMMENT_PROPERTY, 'value' => ['posted' => true, 'delivery' => $task->jiraDeliveries()->sole()->token]]]]]);
+    $retry()->assertSessionHas('status', 'The testing notes are now on SHOP-12.');
+    expect(reviewCommentsSent())->toHaveCount(1)->and($task->jiraDeliveries()->sole()->jira_comment_id)->toBe('777');
+});
+
+test('Reviewed, Move to UAT and Send to Jira together post the notes once', function () {
+    [$owner, $project, $task] = reviewTask();
+    $once = false;
+    config()->set('testing.jira_meanwhile', function () use ($task, $owner, &$once) {
+        if (! $once) {
+            $once = true;
+            app(JiraFollowThrough::class)->moveToUat($task->fresh(), $owner);
+            app(JiraFollowThrough::class)->catchUp($task->fresh(), $owner);
+        }
+    });
+
+    pressReviewed($owner, $project, $task)->assertSessionHas('status', 'Your review is recorded. The testing notes are in the conversation and on SHOP-12.');
+    expect($once)->toBeTrue()->and(reviewCommentsSent())->toHaveCount(1)->and($task->fresh()->messages()->where('body', 'like', '%couldn\'t update%')->exists())->toBeFalse();
+});

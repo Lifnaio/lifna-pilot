@@ -114,7 +114,7 @@
                     </label>
                 @endforeach
             </div>
-            <p class="text-xs text-fg-muted group-has-[[data-purpose-support]:checked]/link:hidden">Pilot only moves tickets on its own when it picks them up. Moving to UAT waits for someone to press Move to UAT on the task.</p>
+            <p class="text-xs text-fg-muted group-has-[[data-purpose-support]:checked]/link:hidden">Pilot moves a ticket when it is picked up, or suggests the move if the workflow says so. Moving to UAT waits for someone to press Move to UAT on the task.</p>
         @elseif ($link)
             @foreach ($moves as $stage => $id)
                 <input type="hidden" name="{{ $field }}[moves][{{ $stage }}]" value="{{ $id }}">

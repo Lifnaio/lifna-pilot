@@ -39,7 +39,7 @@ final class WorkflowSteps
             ['key' => 'done', 'title' => 'Done', 'steps' => array_values(array_filter([
                 $settings->uat && ! $settings->uatBeforeMerge ? ['key' => 'uat', 'title' => 'UAT', 'icon' => 'lucide:flask-conical', 'state' => 'on', 'gate' => true, 'detail' => 'Tested after merging'] : null,
                 ['key' => 'tickets', 'title' => 'Ticket updates', 'icon' => 'lucide:ticket', 'state' => 'on',
-                    'detail' => $settings->ticketUpdates === WorkflowSettings::TICKETS_SUGGEST ? 'Suggested for a person to accept' : 'Sent automatically'],
+                    'detail' => $settings->ticketUpdates === WorkflowSettings::TICKETS_SUGGEST ? 'Suggested for a person to accept, except approved plans' : 'Sent automatically'],
             ]))],
         ];
     }

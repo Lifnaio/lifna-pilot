@@ -4,7 +4,9 @@ namespace App\Services\Jira;
 
 use App\Models\JiraAppInstallation;
 use App\Models\JiraConnection;
+use Carbon\CarbonInterface;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -214,16 +216,17 @@ class JiraClient
     /**
      * Posts as the given person, or as the Pilot app. Marked internal, so on a service desk customers never see a comment their agent didn't mean to share.
      *
+     * @param  ?string  $token  kept on the comment, where only apps see it, so findComment() can tell whether it arrived
      * @return string the new comment's id
      */
-    public function addComment(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key, string $text): string
+    public function addComment(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key, string $text, ?string $token = null): string
     {
         return (string) $this->site($connection, $cloudId)
             ->post('/rest/api/3/issue/'.rawurlencode($key).'/comment', [
                 'body' => $this->textToAdf($text),
                 'properties' => [
                     ['key' => 'sd.public.comment', 'value' => ['internal' => true]],
-                    ['key' => self::PILOT_COMMENT_PROPERTY, 'value' => ['posted' => true]],
+                    ['key' => self::PILOT_COMMENT_PROPERTY, 'value' => ['posted' => true, ...($token !== null ? ['delivery' => $token] : [])]],
                 ],
             ])
             ->throw()
@@ -301,6 +304,51 @@ class JiraClient
         ], array_filter($response->throw()->json('comments') ?? [], fn ($comment) => isset($comment['id'])));
 
         return array_reverse(array_values($comments));
+    }
+
+    /**
+     * The id of the comment addComment() left this token on, looking no further back than $since. Null means it isn't
+     * on the ticket; when that can't be established it throws, because "not there" is what lets Pilot post again.
+     */
+    public function findComment(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key, string $token, CarbonInterface $since): ?string
+    {
+        // Jira's clock and Pilot's can differ.
+        $since = $since->copy()->subMinutes(10);
+        $startAt = 0;
+
+        do {
+            $body = $this->site($connection, $cloudId)
+                ->get('/rest/api/3/issue/'.rawurlencode($key).'/comment', ['orderBy' => '-created', 'startAt' => $startAt, 'maxResults' => 100, 'expand' => 'properties'])
+                ->throw()->json();
+            $comments = $body['comments'] ?? throw new RuntimeException('Jira returned no list of comments.');
+
+            foreach ($comments as $comment) {
+                if (isset($comment['created']) && Carbon::parse($comment['created'])->isBefore($since)) {
+                    return null;
+                }
+
+                if ($this->deliveryToken($connection, $cloudId, $comment) === $token) {
+                    return (string) $comment['id'];
+                }
+            }
+
+            $startAt += count($comments);
+        } while ($comments !== [] && $startAt < (int) ($body['total'] ?? 0));
+
+        return null;
+    }
+
+    /** @param  array<string, mixed>  $comment */
+    private function deliveryToken(JiraConnection|JiraAppInstallation $connection, string $cloudId, array $comment): ?string
+    {
+        if (isset($comment['properties'])) {
+            return collect($comment['properties'])->firstWhere('key', self::PILOT_COMMENT_PROPERTY)['value']['delivery'] ?? null;
+        }
+
+        // Jira doesn't promise properties in a list of comments, so one without them is asked for its own.
+        $response = $this->site($connection, $cloudId)->get('/rest/api/3/comment/'.rawurlencode((string) $comment['id']).'/properties/'.self::PILOT_COMMENT_PROPERTY);
+
+        return $response->status() === 404 ? null : $response->throw()->json('value.delivery');
     }
 
     /** Adds a label as the signed-in person, leaving the ticket's other labels alone. */

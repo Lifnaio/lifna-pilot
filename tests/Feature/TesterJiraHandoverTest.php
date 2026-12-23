@@ -2,6 +2,7 @@
 
 use App\Enums\OrganisationRole;
 use App\Models\AuditEvent;
+use App\Models\JiraDelivery;
 use App\Models\JiraProjectLink;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -16,6 +17,7 @@ use App\Services\Tasks\PullRequestSync;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 
 /** A green pull request ready to hand to Priya, on the default workflow, which only suggests ticket updates, with test step comments off. */
 function handoverTask(array $link = [], ?string $steps = '1. Open the basket.'): array
@@ -52,11 +54,11 @@ function jiraPerson(string $id, string $name, ?string $email = null, string $typ
  * @param  list<array<string, mixed>>  $people  assignees on the Jira project's tickets
  * @param  ?string  $own  the account id behind the tester's own link
  */
-function handoverJira(array $people = [], ?string $own = null, int $comment = 201, int $assign = 204): void
+function handoverJira(array $people = [], ?string $own = null, int|Closure $comment = 201, int $assign = 204): void
 {
     $issue = 'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12';
     Http::fake([
-        "{$issue}/comment" => Http::response(['id' => '901'], $comment),
+        "{$issue}/comment" => is_int($comment) ? Http::response(['id' => '901'], $comment) : $comment,
         "{$issue}/assignee" => Http::response(null, $assign),
         "{$issue}/transitions" => fn (Request $request) => $request->method() === 'GET'
             ? Http::response(['transitions' => [['id' => '31', 'to' => ['id' => '10003', 'name' => 'UAT']]]]) : Http::response(null, 204),
@@ -170,7 +172,7 @@ test('someone with no Jira account that can be found is still the tester, and th
     handoverJira([jiraPerson('acc-other', 'Lee Other')]);
 
     askToTest($owner, $project, $task, $tester)
-        ->assertSessionHas('status', fn (string $status) => str_contains($status, 'The testing notes are on SHOP-12.') && str_contains($status, "Jira didn't take every update"));
+        ->assertSessionHas('status', fn (string $status) => str_contains($status, 'The testing notes are on SHOP-12.') && str_contains($status, "couldn't be assigned"));
 
     expect($task->fresh()->tester_id)->toBe($tester->id)
         ->and($task->messages()->reorder('id', 'desc')->value('body'))->toContain("couldn't assign SHOP-12 to Priya Tester in Jira")->toContain('link their Atlassian account')
@@ -192,15 +194,56 @@ test('a refused assignment says whether it is the tester or the person Pilot wor
     'no permission to assign' => [403, "Sam Picker isn't allowed to assign tickets"],
 ]);
 
-test('when Jira refuses the notes the ticket is not assigned, and one message says so', function () {
+test('when the notes do not reach Jira the ticket is not assigned, and one retry does both', function () {
     [$owner, $tester, $project, $task] = handoverTask();
-    handoverJira([jiraPerson('acc-priya', 'Priya Tester', 'priya@acme.test')], comment: 403);
+    $priya = [jiraPerson('acc-priya', 'Priya Tester', 'priya@acme.test')];
+    $answer = 403;
+    handoverJira($priya, comment: function () use (&$answer) {
+        return Http::response(['id' => '901'], $answer);
+    });
 
-    askToTest($owner, $project, $task, $tester)->assertSessionHas('status', fn (string $status) => str_contains($status, "Jira didn't take every update"));
+    askToTest($owner, $project, $task, $tester)->assertSessionHas('status', fn (string $status) => str_contains($status, "didn't reach SHOP-12, so it isn't assigned to them yet"));
 
     expect(ticketWrites())->toHaveCount(1)
-        ->and($task->messages()->where('body', 'like', "I couldn't%")->pluck('body')->all())->toHaveCount(1)
+        ->and($task->messages()->where('body', 'like', "I couldn't%")->count())->toBe(1)
         ->and($task->fresh()->tester_id)->toBe($tester->id);
+    $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-notes-unsent', false)->assertSee('It then assigns the ticket to Priya Tester.');
+
+    $answer = 201;
+    $this->post(route('projects.tasks.review.jira', [$project, $task]))->assertSessionHas('status', "The testing notes are now on SHOP-12, and it's assigned to Priya Tester.");
+
+    expect(ticketWrites()[2])->toBe('assign: acc-priya')->and(ticketWrites())->toHaveCount(3)
+        ->and(app(JiraFollowThrough::class)->testerAwaitingTicket($task->fresh()))->toBeNull();
+});
+
+test('a retry does not assign the ticket to someone who is no longer the tester', function () {
+    [$owner, $tester, $project, $task] = handoverTask();
+    handoverJira([jiraPerson('acc-priya', 'Priya Tester', 'priya@acme.test')], comment: 403);
+    askToTest($owner, $project, $task, $tester);
+
+    $task->fresh()->update(['tester_id' => null]);
+    app(JiraFollowThrough::class)->postTestSteps($task->fresh(), $owner);
+
+    expect(array_filter(ticketWrites(), fn (string $write) => str_starts_with($write, 'assign')))->toBe([]);
+});
+
+test('notes another person is posting at that moment are not posted twice, and the ticket is still assigned', function () {
+    [$owner, $tester, $project, $task] = handoverTask();
+    handoverJira([jiraPerson('acc-priya', 'Priya Tester', 'priya@acme.test')]);
+    JiraDelivery::query()->insert(['task_id' => $task->id, 'name' => 'test_steps:1', 'token' => (string) Str::uuid(), 'status' => JiraDelivery::STATUS_SENDING, 'attempts' => 1, 'claimed_at' => now()]);
+
+    askToTest($owner, $project, $task, $tester)->assertSessionHas('status', fn (string $status) => str_contains($status, 'may still be posting the testing notes to SHOP-12'));
+
+    expect(ticketWrites())->toBe(['assign: acc-priya']);
+});
+
+test('a refused move to UAT does not hold back the notes or the assignment', function () {
+    [$owner, $tester, $project, $task] = handoverTask(['status_moves' => ['uat' => '10099']]);
+    handoverJira([jiraPerson('acc-priya', 'Priya Tester', 'priya@acme.test')]);
+
+    askToTest($owner, $project, $task, $tester, ['post_notes' => '1', 'assign_ticket' => '1', 'move_to_uat' => '1']);
+
+    expect(array_map(fn (string $write) => strtok($write, ':'), ticketWrites()))->toBe(['notes', 'assign']);
 });
 
 test('someone who cannot approve plans can ask for testing without changing the ticket', function () {

@@ -70,7 +70,7 @@ class PullRequestReview
      * Records the review, against the commits GitHub or GitLab says are the latest right now and not the ones Pilot last
      * heard about.
      *
-     * @return array{steps: bool, posted: bool, failed: bool} whether there were testing notes, and how sending them to Jira went
+     * @return array{steps: bool, jira: 'sent'|'failed'|'waiting'|null} whether there were testing notes, and how sending them to Jira went, if they asked for that
      *
      * @throws InvalidArgumentException|PullRequestUnavailable when nothing was recorded, with the reason for the reviewer
      */
@@ -107,10 +107,13 @@ class PullRequestReview
         });
 
         // After the review is saved: Jira failing never loses it, and Retry posting to Jira picks up from here.
-        $wanted = $postToJira && $this->jira->canPostTestSteps($task);
-        $posted = $wanted && $this->jira->postTestSteps($task, $actor);
+        $jira = $postToJira && $plan !== null && $this->jira->canPostTestSteps($task) ? match ($this->jira->postTestSteps($task, $actor)) {
+            true => 'sent',
+            false => 'failed',
+            null => 'waiting',
+        } : null;
 
-        return ['steps' => $plan !== null, 'posted' => $posted, 'failed' => $wanted && ! $posted];
+        return ['steps' => $plan !== null, 'jira' => $jira];
     }
 
     private function isReviewed(Task $task): bool

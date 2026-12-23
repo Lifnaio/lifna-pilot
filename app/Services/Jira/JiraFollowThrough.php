@@ -61,11 +61,15 @@ class JiraFollowThrough
 
         if ($link && ($link->statusFor($stage) !== null || $this->comments($task, $link, $stage) !== [])) {
             // Most workflows only suggest ticket updates: a person accepts, changes or declines each one (A46).
-            if ($this->workflows->settingsFor($task)->ticketUpdates === WorkflowSettings::TICKETS_SUGGEST) {
+            // Approving a plan is already a person's go-ahead, so its comment doesn't ask for a second one (A61).
+            if ($stage !== JiraProjectLink::STAGE_PLAN_APPROVED && $this->workflows->settingsFor($task)->ticketUpdates === WorkflowSettings::TICKETS_SUGGEST) {
                 $this->suggest($task, $link, $stage);
 
                 return;
             }
+
+            // An unanswered suggestion for this stage, from before a workflow or rule changed, would offer what is sent now.
+            $this->replacePending($task, $stage);
 
             $move = fn () => MoveJiraTicket::dispatchSync($task, $stage);
 
@@ -80,8 +84,7 @@ class JiraFollowThrough
     /** Records what Pilot would send for this stage, replacing an unanswered suggestion for the same stage. */
     private function suggest(Task $task, JiraProjectLink $link, string $stage): TicketSuggestion
     {
-        $task->ticketSuggestions()->where('stage', $stage)->where('status', TicketSuggestion::STATUS_PENDING)
-            ->update(['status' => TicketSuggestion::STATUS_REPLACED]);
+        $this->replacePending($task, $stage);
 
         $suggestion = $task->ticketSuggestions()->create([
             'stage' => $stage,
@@ -91,6 +94,12 @@ class JiraFollowThrough
         $this->audit->record($task->project->organisation, null, 'ticket.update_suggested', $task, ['key' => $task->external_id, 'stage' => $stage]);
 
         return $suggestion;
+    }
+
+    private function replacePending(Task $task, string $stage): void
+    {
+        $task->ticketSuggestions()->where('stage', $stage)->where('status', TicketSuggestion::STATUS_PENDING)
+            ->update(['status' => TicketSuggestion::STATUS_REPLACED]);
     }
 
     /**

@@ -41,7 +41,7 @@ afterEach(fn () => isset($this->file) && @unlink($this->file));
  *
  * @return list<array<string, mixed>>
  */
-function atOnce(string $file, Closure ...$jobs): array
+function pushesAtOnce(string $file, Closure ...$jobs): array
 {
     DB::disconnect();
     $start = microtime(true) + 0.3;
@@ -108,7 +108,7 @@ function newsFor(int $tasks = 1, int $devices = 1): array
 
 test('six processes noticing the same news send it once to each device', function () {
     newsFor(tasks: 3, devices: 2);
-    $sent = atOnce($this->file, ...array_fill(0, 6, fn ($write) => lookForNews($write)));
+    $sent = pushesAtOnce($this->file, ...array_fill(0, 6, fn ($write) => lookForNews($write)));
 
     expect(array_column($sent, 'error'))->toBe([])->and($sent)->toHaveCount(6)
         ->and(PushDelivery::whereNotNull('sent_at')->where('attempts', 1)->count())->toBe(6);
@@ -117,7 +117,7 @@ test('six processes noticing the same news send it once to each device', functio
 test('news that changes while an older message is on its way ends with the newer one recorded', function () {
     [, $tasks] = newsFor();
     $task = $tasks[0];
-    $sent = atOnce($this->file,
+    $sent = pushesAtOnce($this->file,
         fn ($write) => lookForNews($write, PushSender::LATER, 900),
         function ($write) use ($task) {
             usleep(300_000);
@@ -134,7 +134,7 @@ test('news that changes while an older message is on its way ends with the newer
 
 test('a device removed or signed out while others are sending gets nothing more and breaks nothing', function () {
     [$user, , $devices] = newsFor(tasks: 6, devices: 2);
-    $sent = atOnce($this->file,
+    $sent = pushesAtOnce($this->file,
         fn ($write) => lookForNews($write, milliseconds: 100),
         fn ($write) => lookForNews($write, milliseconds: 100),
         function ($write) use ($devices) {
@@ -165,7 +165,7 @@ test('counts taken while tasks change never give one version two numbers, and en
             DB::table('tasks')->where('id', $task->id)->update(['status' => Task::STATUS_MERGED]);
         }
     };
-    $seen = collect(atOnce($this->file, $count, $count, $count, $finish(0), $finish(3)));
+    $seen = collect(pushesAtOnce($this->file, $count, $count, $count, $finish(0), $finish(3)));
 
     expect($seen->pluck('error')->filter()->all())->toBe([])
         ->and($seen->groupBy('version')->every(fn ($same) => $same->pluck('count')->unique()->count() === 1))->toBeTrue()

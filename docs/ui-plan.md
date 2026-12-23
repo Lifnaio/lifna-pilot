@@ -15,9 +15,9 @@ Components Pilot needs that are generic enough to add to `lifna-ui` rather than 
 
 Icons: Iconify (`lucide:*`), as in Lifna. No hosting navigation (sites, backups, domains) appears anywhere in Pilot.
 
-### lifna-ui audit (21 Dec 2026, now on v0.3.2)
+### lifna-ui audit (21 Dec 2026, now on v0.4.0)
 
-Every screen is built from `lifna-ui` v0.3.2, the log viewer included: layout and navigation, page headers, cards, tables, tabs, form controls
+Every screen is built from `lifna-ui` v0.4.0, the log viewer included: layout and navigation, page headers, cards, tables, tabs, form controls
 (input, select, textarea, checkbox, toggle, combobox, search), buttons, links, badges, status dots, alerts, empty
 states, steps, composer, activity summary, message and settings rows. Raw `<select>` and `<textarea>` elements and the
 local logo wrapper were replaced with the shared components. What stays in Pilot, and why:

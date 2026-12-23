@@ -108,7 +108,7 @@ class WorkflowService
      */
     public function policies(Collection $repositories, Collection $workflows): array
     {
-        $rules = fn (WorkflowVersion $version) => ['version' => $version->version, 'approvals' => $version->settings()->planApprovals, 'tickets' => $version->settings()->ticketUpdates];
+        $rules = fn (WorkflowVersion $version) => ['version' => $version->version, 'approvals' => $version->settings()->planApprovals];
 
         return [
             'repositories' => $repositories->mapWithKeys(function (ProjectRepository $repository) use ($rules) {

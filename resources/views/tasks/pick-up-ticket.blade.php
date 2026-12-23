@@ -106,8 +106,7 @@
                         <li class="flex items-start gap-2">
                             <iconify-icon icon="lucide:arrow-right-left" class="mt-0.5 flex-shrink-0" aria-hidden="true"></iconify-icon>
                             @if ($move)
-                                <p data-ticket-updates="automatic" @if ($suggestsMove) hidden @endif>{{ $ticket['reference'] }} moves to <span class="text-fg">{{ $move }}</span> in Jira, as your team set up. Its assignee doesn't change.</p>
-                                <p data-ticket-updates="suggest" @unless ($suggestsMove) hidden @endunless>Pilot suggests moving {{ $ticket['reference'] }} to <span class="text-fg">{{ $move }}</span> in Jira, and waits for you to accept. Its assignee doesn't change.</p>
+                                <p>Pilot suggests moving {{ $ticket['reference'] }} to <span class="text-fg">{{ $move }}</span> in Jira, and waits for you to accept. Its assignee doesn't change.</p>
                             @else
                                 <p>Its status and assignee in {{ $host }} stay as they are.</p>
                             @endif

@@ -4,7 +4,7 @@
 <ol>
     <li>Choose <strong>New task</strong> at the top of the sidebar. It opens on <strong>Pick up a ticket</strong>, with the tickets assigned to you.</li>
     <li>Choose one, or search by title, number (such as SHOP-12 or #7) or a pasted link. A link opens its ticket straight away.</li>
-    <li>Check its status, assignee and repositories, then choose <strong>Pick up and start planning</strong>. The page says first whether the ticket will move in Jira.</li>
+    <li>Check its status, assignee and repositories, then choose <strong>Pick up and start planning</strong>. The page says first whether Pilot will suggest moving the ticket in Jira.</li>
 </ol>
 <p>The task keeps the ticket's key and a link back to it, and Pilot brings in the ticket's description, files and links. If the ticket is already a task, Pilot offers to open that task instead of starting another.</p>
 <p>Only the sources your team has connected are shown. If none is, <strong>New task</strong> goes straight to describing the work.</p>

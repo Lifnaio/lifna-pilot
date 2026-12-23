@@ -14,7 +14,6 @@ use App\Services\Tasks\TaskRepositories;
 use App\Services\Tasks\TicketPicker;
 use App\Services\Tasks\TicketReference;
 use App\Services\Workflows\WorkflowService;
-use App\Services\Workflows\WorkflowSettings;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
@@ -182,7 +181,6 @@ class TaskPickUpController extends Controller
             'policies' => $this->workflows->policies($repositories, $workflows),
             // A ticket that already has the status it would move to stays where it is.
             'move' => $move !== null && strcasecmp($move, $ticket['status']) !== 0 ? $move : null,
-            'suggestsMove' => $chosen->isNotEmpty() && $this->workflows->versionForTask($chosen->first(), $chosen->slice(1))->settings()->ticketUpdates === WorkflowSettings::TICKETS_SUGGEST,
             'planLimit' => $this->billing->taskBlockReason($organisation),
             'hasKey' => $organisation->aiCredentials()->exists(),
         ]);

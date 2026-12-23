@@ -354,14 +354,11 @@ test('the page says what will happen to the Jira ticket before it is picked up',
     $project->jiraLinks()->update(['default_repository_id' => $shop->id, 'status_moves' => json_encode(['picked_up' => '3'])]);
     pickerServices();
     Http::fake(['api.atlassian.com/ex/jira/cloud-1/rest/api/3/project/SHOP/statuses' => Http::response([['name' => 'Bug', 'statuses' => [['id' => '3', 'name' => 'Doing', 'statusCategory' => ['key' => 'indeterminate']]]]])]);
-    changeWorkflow($shop, $sam, ['tickets' => ['updates' => 'suggest']]);
-
-    $html = $this->actingAs($sam)->get(route('tasks.new', ['q' => 'SHOP-12']))->assertOk()->getContent();
-    expect($html)->toMatch('/data-ticket-updates="automatic"\s+hidden/')->toMatch('/data-ticket-updates="suggest"\s*>/');
-
-    changeWorkflow($shop, $sam, ['tickets' => ['updates' => 'automatic']]);
-    $html = $this->get(route('tasks.new', ['q' => 'SHOP-12']))->getContent();
-    expect($html)->toMatch('/data-ticket-updates="automatic"\s*>/')->toMatch('/data-ticket-updates="suggest"\s+hidden/');
+    // A move always waits for a person (A69), so the page says the same whatever the workflow does with comments.
+    foreach (['suggest', 'automatic'] as $updates) {
+        changeWorkflow($shop, $sam, ['tickets' => ['updates' => $updates]]);
+        $this->actingAs($sam)->get(route('tasks.new', ['q' => 'SHOP-12']))->assertOk()->assertSee('Pilot suggests moving SHOP-12 to')->assertSee('Doing')->assertSee('waits for you to accept');
+    }
 });
 
 test('a ticket that is already a task is offered as that task, and posting again makes no second one', function () {

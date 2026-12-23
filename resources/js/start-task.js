@@ -83,12 +83,9 @@ export function initStartTask() {
             // The main repository's workflow, unless another repository asks for more approvals.
             const fromMain = repos[0].approvals >= required;
             const source = fromMain ? repos[0] : repos.find((r) => r.approvals === required);
-            follows = { name: source.workflow, version: source.version, approvals: source.approvals, tickets: source.tickets };
+            follows = { name: source.workflow, version: source.version, approvals: source.approvals };
             summary.textContent = `${follows.name}, version ${follows.version}. ${fromMain ? 'Suggested from the main repository.' : `Suggested because ${source.name} asks for more plan approvals.`}`;
         }
-
-        // What happens to the ticket itself depends on the workflow too: moved straight away, or only suggested.
-        form.querySelectorAll('[data-ticket-updates]').forEach((line) => { line.hidden = line.dataset.ticketUpdates !== follows.tickets; });
 
         let blocked = false;
         repos.forEach((repo) => {

@@ -1,9 +1,10 @@
 {{--
     The bell's panel, as designed: the tasks waiting on this person, worked out from the tasks themselves, so nothing here is
     marked read. A native popover closes on Escape or a click elsewhere, returns focus to the bell, and works without scripts.
+    Other teams' tasks are listed under their team, because the number on the app icon counts them.
     Pages that stay open ask for it again (needs-you.js), as often as the number on the app icon is asked for.
 --}}
-@php($needsYou = $needsYouItems->count())
+@php($needsYou = $needsYouItems->count() + $needsYouElsewhere->sum(fn (array $group) => $group['items']->count()))
 <div class="contents" data-bell="{{ $currentOrganisation ? route('needs-you', $currentOrganisation, absolute: false) : '' }}" data-bell-every="{{ \App\Services\Demo\DemoMode::active() ? '' : 120 }}">
 <button type="button" id="needs-you-button" popovertarget="needs-you-panel" aria-haspopup="dialog" data-needs-you-button
     class="relative flex h-10 w-10 items-center justify-center rounded-control text-fg-muted transition-colors hover:bg-subtle hover:text-fg lg:h-8 lg:w-8"
@@ -19,25 +20,35 @@
         <h2 id="needs-you-title" class="text-sm font-semibold text-fg">Needs you <span class="ml-1 font-mono text-xs font-normal text-fg-muted">{{ $needsYou }}</span></h2>
         <x-lifna::button variant="ghost" size="sm" icon="lucide:x" label="Close" type="button" popovertarget="needs-you-panel" popovertargetaction="hide" />
     </div>
-    @if ($needsYouItems->isEmpty())
-        <p class="px-4 py-6 text-center text-sm text-fg-muted">Nothing is waiting on you.</p>
-    @else
-        <ul class="min-h-0 flex-1 divide-y divide-line overflow-y-auto overscroll-contain">
-            @foreach ($needsYouItems->take(8) as $item)
-                @php($failed = in_array($item['state']['reason'], ['failed', 'checks'], true))
-                <li>
-                    <a href="{{ route('projects.tasks.show', [$item['task']->project_id, $item['task']]) }}" class="flex gap-3 px-4 py-3 transition-colors hover:bg-subtle focus-visible:outline-offset-[-2px]">
-                        <span class="mt-1.5"><x-lifna::status-dot :tone="$failed ? 'danger' : 'warning'" size="sm" :label="$failed ? 'Failed' : 'Needs you'" /></span>
-                        <span class="min-w-0 flex-1">
-                            <span class="block break-words text-sm font-medium text-fg">{{ $item['task']->title }}</span>
-                            <span @class(['mt-0.5 block text-sm', 'text-danger-fg' => $failed, 'text-fg' => ! $failed])>{{ $item['state']['label'] }}</span>
-                            <span class="mt-0.5 block text-xs text-fg-muted">{{ implode(' · ', array_filter([$item['task']->ticketRef(), $item['task']->updated_at?->diffForHumans(short: true)])) }}</span>
-                        </span>
-                    </a>
-                </li>
-            @endforeach
-        </ul>
-    @endif
+    <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        @if ($currentOrganisation && $needsYouElsewhere->isNotEmpty())
+            <h3 class="break-words px-4 pb-1 pt-3 text-xs font-medium text-fg-muted">{{ $currentOrganisation->name }}</h3>
+        @endif
+        @if ($needsYouItems->isNotEmpty())
+            <ul class="divide-y divide-line">
+                @foreach ($needsYouItems->take(8) as $item)
+                    @include('components.layouts.partials.needs-you-item')
+                @endforeach
+            </ul>
+        @elseif ($needsYouElsewhere->isEmpty())
+            <p class="px-4 py-6 text-center text-sm text-fg-muted">Nothing is waiting on you.</p>
+        @elseif ($currentOrganisation)
+            <p class="px-4 pb-3 text-sm text-fg-muted">Nothing is waiting on you.</p>
+        @endif
+        @foreach ($needsYouElsewhere as $group)
+            <div class="border-t border-line first:border-t-0" data-needs-you-team="{{ $group['team']->id }}">
+                <h3 class="break-words px-4 pb-1 pt-3 text-xs font-medium text-fg-muted">{{ $group['team']->name }}</h3>
+                <ul class="divide-y divide-line">
+                    @foreach ($group['items']->take(8) as $item)
+                        @include('components.layouts.partials.needs-you-item')
+                    @endforeach
+                </ul>
+                @if ($group['items']->count() > 8)
+                    <p class="px-4 pb-3 text-xs text-fg-muted">{{ $group['items']->count() - 8 }} more in {{ $group['team']->name }}</p>
+                @endif
+            </div>
+        @endforeach
+    </div>
     <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5 text-sm">
         @if ($currentOrganisation)
             <a href="{{ route('tasks.index', ['scope' => 'feedback']) }}" class="font-medium text-accent-fg hover:text-fg">Everything awaiting my feedback</a>

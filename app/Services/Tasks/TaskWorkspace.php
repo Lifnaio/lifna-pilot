@@ -11,8 +11,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 
 /**
- * The task lists a person works from: the sidebar and the All tasks page. Every list is read
- * through the team's own repositories, so nothing from another team can appear in it.
+ * The task lists a person works from: the sidebar, the All tasks page and the bell. Every list is read
+ * through one team's own repositories, so nothing from another team can appear in it.
  */
 class TaskWorkspace
 {
@@ -130,6 +130,20 @@ class TaskWorkspace
         $items = $this->attention->forUser($user, $tasks);
 
         return $scope === self::FEEDBACK ? $items->where('mine', true)->values() : $items;
+    }
+
+    /**
+     * What waits on this person in the teams they don't have open, for the bell. A muted team is left out, as it is from the
+     * number on the app icon, so the two agree.
+     *
+     * @return Collection<int, array{team: Organisation, items: Collection<int, array{task: Task, state: array<string, mixed>, mine: bool}>}>
+     */
+    public function waitingElsewhere(User $user, ?Organisation $open): Collection
+    {
+        return $user->organisations()->wherePivot('push_muted', false)->when($open, fn ($teams) => $teams->whereKeyNot($open->id))->orderBy('name')->get()
+            ->map(fn (Organisation $team) => ['team' => $team, 'items' => $this->items($user, $team, self::FEEDBACK)])
+            ->filter(fn (array $group) => $group['items']->isNotEmpty())
+            ->values();
     }
 
     /**

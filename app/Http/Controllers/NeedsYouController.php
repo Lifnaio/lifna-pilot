@@ -17,6 +17,7 @@ class NeedsYouController extends Controller
         return response()->view('components.layouts.partials.needs-you', [
             'currentOrganisation' => $team,
             'needsYouItems' => $workspace->items($request->user(), $team, TaskWorkspace::FEEDBACK),
+            'needsYouElsewhere' => $workspace->waitingElsewhere($request->user(), $team),
         ])->header('Cache-Control', 'no-store, private');
     }
 }

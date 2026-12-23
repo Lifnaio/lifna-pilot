@@ -6,6 +6,7 @@ use App\Jobs\MoveJiraTicket;
 use App\Models\AuditEvent;
 use App\Models\JiraAppInstallation;
 use App\Models\JiraConnection;
+use App\Models\JiraDelivery;
 use App\Models\JiraProjectLink;
 use App\Models\Task;
 use App\Models\TaskMessage;
@@ -347,9 +348,9 @@ class JiraFollowThrough
         }];
 
         foreach ($comments as [$action, $text, $plan]) {
-            $steps[] = fn (): bool => $this->deliveries->post($task, self::deliveryName($action, $plan), $connection, $organisation->jira_cloud_id, $text,
-                function (string $id) use ($organisation, $user, $action, $task, $plan, $connection): void {
-                    $this->audit->record($organisation, $user, $action, $task, [...array_filter(['key' => $task->external_id, 'jira_comment_id' => $id, 'version' => $plan?->version]), ...$this->as($connection)]);
+            $steps[] = fn (): bool => $this->deliveries->post($task, self::deliveryName($action, $plan), $connection, $organisation->jira_cloud_id, $user, $text,
+                function (JiraDelivery $delivery) use ($organisation, $action, $task, $plan): void {
+                    $this->audit->record($organisation, $delivery->submitter, $action, $task, [...array_filter(['key' => $task->external_id, 'version' => $plan?->version]), ...$delivery->auditMetadata()]);
 
                     if ($action === 'jira.test_steps_commented') {
                         $plan->update(['test_steps_posted_at' => now()]);

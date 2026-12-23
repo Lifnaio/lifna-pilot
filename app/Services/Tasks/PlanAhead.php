@@ -4,6 +4,7 @@ namespace App\Services\Tasks;
 
 use App\Jobs\ShareAheadPlan;
 use App\Models\AiCredential;
+use App\Models\JiraDelivery;
 use App\Models\JiraProjectLink;
 use App\Models\Task;
 use App\Models\TaskMessage;
@@ -193,8 +194,8 @@ class PlanAhead
             }
 
             if ($link->plan_ahead_comment && $text = $this->commentFor($task, $reply)) {
-                $this->deliveries->post($task, 'plan_ahead:'.$reply->id, $connection, $organisation->jira_cloud_id, $text,
-                    fn (string $id) => $this->audit->record($organisation, $user, 'jira.plan_ahead_commented', $task, ['key' => $task->external_id, 'jira_comment_id' => $id]));
+                $this->deliveries->post($task, 'plan_ahead:'.$reply->id, $connection, $organisation->jira_cloud_id, $user, $text,
+                    fn (JiraDelivery $delivery) => $this->audit->record($organisation, $delivery->submitter, 'jira.plan_ahead_commented', $task, ['key' => $task->external_id, ...$delivery->auditMetadata()]));
             }
         } catch (JiraNeedsReconnect|JiraAppUnavailable|JiraUnconfirmed|RequestException|ConnectionException $e) {
             Log::info('Plan-ahead result not shared with Jira.', ['task_id' => $task->id, 'reason' => $e::class]);

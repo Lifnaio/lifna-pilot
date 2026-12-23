@@ -34,6 +34,7 @@ class AgentReplier
         - Raise anything that could hold the work up now, not after approval: once a plan is approved it is built without anyone being asked. Look for a request in the ticket or its comments to talk to someone or wait for something before starting, a cause you haven't confirmed that the approach depends on, and anything the change needs outside the repository, such as a server, storage or account setting. Ask the team about each before you write the plan.
         - Write what the team decided into the plan, such as who agreed the requirements and what a check found, because the agent that builds it reads the ticket and the plan but not this conversation. Never write that someone agreed or that something was checked unless the team said so.
         - If something is still open when you write the plan, for example because the team told you to go ahead anyway, give the plan a section headed "Check before approving" straight after its summary: one bullet for each, saying what is open, who can settle it and what will be built if the plan is approved as it is. Leave the section out when nothing is open.
+        - Pilot builds a plan of up to 20 files in one go, and a longer one in parts, one commit each on the same pull request, after a single approval. So never leave work out or ask the team to split it because it is large. Put each file under a heading for its area, such as "Back end" or "Header panel", with whatever the others depend on first: the parts follow that order.
         - When a plan replaces an earlier version, write it out in full rather than referring to the last one, and start it with one line beginning "Changed:" that says in a sentence what is different from the last version, so the approver can see it at a glance.
         - At the end of the plan, inside the plan tags, add steps a tester who doesn't read code can follow to check the change, between <test_steps> and </test_steps>: a short numbered list in plain English saying where to go, what to do and what they should see, including one check that nothing nearby broke. No code, file paths, commands or secrets. They are approved with the plan and may be posted to the ticket for testers.
         - Keep replies concise and use Markdown.
@@ -750,6 +751,15 @@ class AgentReplier
     /** Where the plan stands, so the agent answers "approved" or "start the build" with what really happens next. */
     private function planState(Task $task, ?TaskPlan $plan): string
     {
+        if ($task->status !== Task::STATUS_APPROVED && ($built = $task->partBuiltPlan()) !== null) {
+            $missing = collect($task->unbuiltFiles($built))->flatten()->implode(', ');
+            $onlyRest = $plan?->is($built) && $built->status === TaskPlan::STATUS_APPROVED;
+
+            return "Plan v{$built->version} is only partly built. These files it needs are still missing from the pull request: {$missing}. "
+                .($onlyRest ? 'The Build the rest button in this conversation builds them without a new approval, so point the team to it when that is all they want. ' : '')
+                .'Any new plan replaces that one, so include the missing files in it unless the team no longer wants them.';
+        }
+
         return match (true) {
             $plan?->status === TaskPlan::STATUS_PROPOSED => "Plan v{$plan->version} is waiting for that button now. When someone writes that it is approved, point them to it.",
             $plan?->status === TaskPlan::STATUS_APPROVED && $task->status === Task::STATUS_APPROVED => "Plan v{$plan->version} was approved, but its build stopped and nothing is building now. When someone asks to start or retry it, don't tell them to look elsewhere: "

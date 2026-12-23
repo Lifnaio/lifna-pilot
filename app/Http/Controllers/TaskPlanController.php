@@ -101,6 +101,34 @@ class TaskPlanController extends Controller
             ->with('status', "{$reviewer->name} has been asked to review plan v{$plan->version}.".($reviewer->email_review_requests ? ' They\'ve been emailed.' : ' They\'ll see it under Needs you.'));
     }
 
+    /** Builds the files an approved plan's build left out. */
+    public function rest(Request $request, Project $project, Task $task, TaskPlan $plan): RedirectResponse
+    {
+        $this->authorizePlan($project, $task, $plan);
+
+        try {
+            $this->plans->buildRest($plan, $request->user());
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest');
+    }
+
+    /** Goes on to review without the files the build left out. */
+    public function asBuilt(Request $request, Project $project, Task $task, TaskPlan $plan): RedirectResponse
+    {
+        $this->authorizePlan($project, $task, $plan);
+
+        try {
+            $this->plans->acceptAsBuilt($plan, $request->user());
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest')->with('status', 'The pull request is ready to review as it is.');
+    }
+
     private function authorizePlan(Project $project, Task $task, TaskPlan $plan): void
     {
         $this->authorize('view', $project);

@@ -3,6 +3,16 @@
 <h2>How the change is made</h2>
 <p>For now, Pilot writes the planned files through GitHub and doesn't run the repository's code, installs or tests itself. Your own checks in GitHub, such as GitHub Actions, run on the pull request as usual. If the agent decides nothing needs to change, the chat says why instead of opening an empty pull request.</p>
 
+<p>A plan that names more than 20 files is built in parts. The plan shows them before you approve, and one approval covers them all: each part is its own commit on the same pull request, and the review waits until every part is in. If a part fails, <strong>Try again</strong> carries on from that part.</p>
+
+<h2>When part of the plan isn't built</h2>
+<p>Pilot compares the change with the files the plan names. If some are still missing, the task shows them instead of asking for a review, and the testing notes wait. People who can approve plans choose:</p>
+<ul>
+    <li><strong>Build the rest</strong> writes the missing files on the same pull request. The plan's approval already covers them.</li>
+    <li><strong>Make changes</strong> asks Pilot for a new plan, which replaces the old one.</li>
+    <li><strong>Review as it is</strong> goes on without them.</li>
+</ul>
+
 <h2>Review it in Pilot</h2>
 <p>When the pull request is open, people who can approve plans see a review card in the task. Look at the change on GitHub or GitLab, then choose:</p>
 <ul>

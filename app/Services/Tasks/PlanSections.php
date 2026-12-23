@@ -14,6 +14,12 @@ class PlanSections
     /** The section where the agent lists what is still open, as AgentReplier asks for it. */
     public const CONCERNS = 'check before approving';
 
+    /** The most files one build writes. A plan that names more is built in parts. */
+    public const BUILD_FILES = 20;
+
+    // Below the limit, because tests and files the plan only implies come on top of those it names.
+    private const PART_FILES = 16;
+
     // A name without a folder counts as a file only with one of these endings, so `response.data` doesn't.
     private const SOURCE_FILES = 'php|module|install|inc|theme|twig|html?|js|mjs|cjs|jsx|ts|tsx|vue|svelte|css|scss|sass|less|ya?ml|json|lock|toml|xml|neon|md|txt|mod|py|rb|go|java|kt|swift|rs|cs|sh|sql|graphql|svg';
 
@@ -216,6 +222,71 @@ class PlanSections
         $all = array_values(array_unique([...array_filter(self::paths($text), fn (string $path) => ! str_starts_with($path, '/')), ...$names]));
 
         return array_values(array_filter($all, fn (string $file) => ! self::covered($file, array_diff($all, [$file]))));
+    }
+
+    /**
+     * The parts a plan too long for one build is built in, following its own sections in order, or none when it fits in
+     * one. Worked out from the approved text alone, so what the approver saw is what is built.
+     *
+     * @return list<array{title: string, files: list<string>}>
+     */
+    public static function parts(string $text): array
+    {
+        $left = self::files($text);
+
+        if (count($left) <= self::BUILD_FILES) {
+            return [];
+        }
+
+        $groups = [];
+        foreach (self::split($text)['sections'] as $section) {
+            $named = self::files($section['body']);
+            $files = array_values(array_filter($left, fn (string $file) => array_filter($named, fn (string $name) => self::covered($name, [$file])) !== []));
+            $left = array_values(array_diff($left, $files));
+
+            if ($files !== []) {
+                $groups[] = ['title' => trim(preg_replace('/^\d+[.)]\s*/', '', str_replace(['`', '*'], '', $section['title']))), 'files' => $files];
+            }
+        }
+        if ($left !== []) {
+            $groups[] = ['title' => $groups === [] ? 'Files' : 'Other files', 'files' => $left];
+        }
+
+        $parts = [];
+        foreach ($groups as $group) {
+            $chunks = array_chunk($group['files'], (int) ceil(count($group['files']) / ceil(count($group['files']) / self::PART_FILES)));
+
+            foreach ($chunks as $i => $files) {
+                $title = $group['title'].(count($chunks) > 1 ? ' ('.($i + 1).' of '.count($chunks).')' : '');
+                $last = array_key_last($parts);
+
+                if ($last !== null && count($parts[$last]['files']) + count($files) <= self::PART_FILES) {
+                    $parts[$last]['titles'][] = $title;
+                    $parts[$last]['files'] = [...$parts[$last]['files'], ...$files];
+                } else {
+                    $parts[] = ['titles' => [$title], 'files' => $files];
+                }
+            }
+        }
+
+        return array_map(fn (array $part) => [
+            // "Back end and saved searches page", but never "aPI".
+            'title' => Str::limit(collect($part['titles'])->map(fn (string $title, int $i) => $i > 0 && preg_match('/^\p{Lu}\p{Ll}/u', $title) ? Str::lcfirst($title) : $title)->join(', ', ' and '), 120),
+            'files' => $part['files'],
+        ], $parts);
+    }
+
+    /**
+     * The parts in each repository that needs more than one, by repository name.
+     *
+     * @param  list<string>  $repositories  the full names of the task's repositories
+     * @return array<string, list<array{title: string, files: list<string>}>>
+     */
+    public static function partsIn(string $markdown, array $repositories): array
+    {
+        return array_filter(array_combine($repositories, array_map(
+            fn (string $name) => self::parts(count($repositories) > 1 ? (string) self::under($markdown, $name) : $markdown), $repositories,
+        )));
     }
 
     /**

@@ -10,17 +10,21 @@ use App\Models\ProjectRepository;
 use App\Models\SiteFinding;
 use App\Models\Task;
 use App\Models\TaskMessage;
+use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AI\AnthropicChat;
 use App\Services\AI\AnthropicFailure;
 use App\Services\GitHub\GitHubApp;
 use App\Services\Logs\LogRedactor;
 use App\Services\Tasks\AgentReplier;
+use App\Services\Tasks\MergeReadiness;
 use App\Services\Tasks\PlanSections;
+use App\Services\Tasks\PullRequestReview;
 use App\Services\Tasks\RepositoryContext;
 use App\Services\Tasks\RepositoryTools;
 use App\Services\Tasks\TaskService;
 use App\Services\Tasks\TaskStopper;
+use App\Services\Tasks\TaskTesting;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -2432,12 +2436,232 @@ test('files past the limit for one build are reported, not dropped', function ()
     fakeGitHubWrites();
     Http::fake(['api.github.com/repos/acme/shop/contents/docs/*' => Http::response('', 404)]);
     $paths = array_map(fn ($i) => "docs/{$i}.md", range(1, 21));
-    $task->plans()->sole()->update(['body' => 'Write '.implode(', ', $paths)]);
+    // The plan names 20, and the agent finds it needs one more.
+    $task->plans()->sole()->update(['body' => 'Write '.implode(', ', array_slice($paths, 0, 20))]);
     fakeClaude(claudeChooseFiles($paths), finalImplementation(array_map(fn ($path) => ['path' => $path, 'content' => '#'], array_slice($paths, 0, 20))));
 
     $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
 
-    expect($task->messages()->reorder('id', 'desc')->first()->body)->toContain('- `docs/21.md`: Pilot writes at most 20 files at a time');
+    expect($task->messages()->reorder('id', 'desc')->first()->body)->toContain('- `docs/21.md`: Pilot writes at most 20 files at a time')
+        ->and($task->fresh()->unbuiltFiles($task->plans()->sole()))->toBe(['acme/shop' => ['docs/21.md']]);
+});
+
+/** Lets a later commit go on to the branch the first one opened, and says which files each commit held. */
+function fakeFollowUpCommits(): void
+{
+    Http::fake([
+        'api.github.com/repos/acme/shop/git/ref/heads/*' => Http::response(['object' => ['sha' => 'commit222']]),
+        'api.github.com/repos/acme/shop/git/refs/heads/*' => Http::response(['object' => ['sha' => 'commit222']]),
+        'api.github.com/repos/acme/shop/git/commits/commit222' => Http::response(['tree' => ['sha' => 'tree111']]),
+        'api.github.com/repos/acme/shop/issues/7/comments' => Http::response(['id' => 1], 201),
+        'api.github.com/repos/acme/shop/pulls/7*' => Http::response(['number' => 7, 'state' => 'open', 'head' => ['sha' => 'commit222', 'ref' => 'x']]),
+        'api.github.com/repos/acme/shop/*' => Http::response([], 404),
+    ]);
+}
+
+/** @return list<list<string>> */
+function committedFiles(): array
+{
+    return Http::recorded(fn ($r) => str_ends_with($r->url(), '/git/trees'))->map(fn ($pair) => collect($pair[0]['tree'])->pluck('path')->all())->values()->all();
+}
+
+function partBuiltTask(): array
+{
+    [$user, $project, $task] = taskWithPlan();
+    fakeWholeTicket($task);
+    fakeFollowUpCommits();
+    $task->plans()->sole()->update(['test_steps' => '1. Open the header.']);
+    fakeClaude(
+        claudeChooseFiles(['web/modules/custom/saved/src/Helper.php', 'web/modules/custom/saved/src/Plugin/LiveLink.php']),
+        finalImplementation([['path' => 'web/modules/custom/saved/src/Helper.php', 'content' => "<?php\n// types\n"], ['path' => 'web/modules/custom/saved/src/Plugin/LiveLink.php', 'content' => "<?php\n"]]),
+        claudeReply(json_encode(['paths' => [], 'leave' => []])),
+    );
+    test()->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    return [$user, $project, $task->fresh(), $task->plans()->sole()];
+}
+
+test('a half-built plan offers Build the rest where the review would be, and holds the testing notes', function () {
+    [$user, $project, $task, $plan] = partBuiltTask();
+
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertSee("Part of the plan isn't built")->assertSee('Build the rest on #7')
+        ->assertSee('Pilot built 2 of the 4 files plan v1 needs. The testing notes cover the whole plan, so they wait until the rest is built.')
+        ->assertSeeInOrder(['Still to build', '2 files', 'web/themes/custom/shop/js/app.js', 'web/themes/custom/shop/header.html.twig'])
+        ->assertSee('Review as it is')->assertSee('art of the plan to build')
+        ->assertDontSee('data-review-card', false);
+
+    expect(app(MergeReadiness::class)->of($task))->toBe(MergeReadiness::UNBUILT)
+        ->and($task->statusLabel())->toBe('Part of the plan to build')
+        ->and(app(TaskTesting::class)->readiness($task))->toBeNull();
+    // Nor can the review be recorded by going round the page.
+    $this->post(route('projects.tasks.review', [$project, $task]), ['commits' => app(PullRequestReview::class)->fingerprint($task)])
+        ->assertSessionHas('error', "Part of the approved plan isn't built yet. Build the rest, or choose to review it as it is.");
+});
+
+test('Build the rest writes only the missing files on the same pull request, without a new approval', function () {
+    [$user, $project, $task, $plan] = partBuiltTask();
+    $rest = ['web/themes/custom/shop/js/app.js', 'web/themes/custom/shop/header.html.twig'];
+    $sent = fakeClaude(claudeChooseFiles($rest), finalImplementation(array_map(fn ($path) => ['path' => $path, 'content' => 'x'], $rest)));
+
+    $this->post(route('projects.tasks.plans.rest', [$project, $task, $plan]))->assertRedirect();
+
+    expect(sentBody($sent)['messages'][0]['content'])->toContain('An earlier build left these files out')->toContain(implode(', ', $rest))
+        ->and($sent)->toHaveCount(2)
+        ->and(committedFiles()[1])->toBe($rest)
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->fresh()->partBuiltPlan())->toBeNull()
+        ->and($plan->fresh()->status)->toBe(TaskPlan::STATUS_APPROVED);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], 'for the rest of plan v1, approved by Sam'));
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-review-card', false)->assertDontSee('data-part-built', false)
+        ->assertSee('asked Pilot to build the rest of plan v1.');
+    $this->post(route('projects.tasks.plans.rest', [$project, $task, $plan]))->assertSessionHas('error', 'Nothing in this plan is waiting to be built.');
+});
+
+test('a rest that fails or writes nothing stays to be built', function () {
+    [$user, $project, $task, $plan] = partBuiltTask();
+    fakeClaude(claudeReply('No.', ['stop_reason' => 'refusal']));
+    $this->post(route('projects.tasks.plans.rest', [$project, $task, $plan]));
+    expect($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
+
+    $sent = fakeClaude(claudeChooseFiles([], note: 'The header has moved to another theme.'));
+    $this->post(route('projects.tasks.retry', [$project, $task]));
+
+    expect(sentBody($sent)['messages'][0]['content'])->toContain('An earlier build left these files out')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->fresh()->partBuiltPlan()?->id)->toBe($plan->id)
+        ->and($task->messages()->reorder('id', 'desc')->first()->body)->toContain('Pilot wrote nothing for these files')->toContain('The header has moved to another theme.')
+        ->and(committedFiles())->toHaveCount(1);
+});
+
+test('Review as it is brings the review back and is recorded', function () {
+    [$user, $project, $task, $plan] = partBuiltTask();
+
+    $this->post(route('projects.tasks.plans.as-built', [$project, $task, $plan]))->assertRedirect();
+
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-review-card', false)->assertDontSee('data-part-built', false)
+        ->assertSee('chose to go on without the rest of plan v1.');
+    expect(AuditEvent::where('action', 'task.plan_accepted_part_built')->sole()->actor_id)->toBe($user->id)
+        ->and($plan->fresh()->build['accepted_by'])->toBe($user->id);
+});
+
+test('only people who can approve plans see and decide what happens to a half-built plan', function () {
+    [, $project, $task, $plan] = partBuiltTask();
+    $viewer = User::factory()->create();
+    $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+    $this->actingAs($viewer);
+
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('data-part-built', false);
+    $this->post(route('projects.tasks.plans.rest', [$project, $task, $plan]))->assertForbidden();
+    $this->post(route('projects.tasks.plans.as-built', [$project, $task, $plan]))->assertForbidden();
+
+    $stranger = User::factory()->create();
+    Organisation::factory()->create()->members()->attach($stranger->id, ['role' => OrganisationRole::Owner]);
+    $this->actingAs($stranger)->post(route('projects.tasks.plans.rest', [$project, $task, $plan]))->assertNotFound();
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN);
+});
+
+test('a new plan on a half-built one waits for a person, knows what is missing, and stops Build the rest', function () {
+    [$user, $project, $task, $plan] = partBuiltTask();
+    expect(app(TaskService::class)->canFixAndPush($task, $user))->toBeFalse();
+    $sent = fakeClaude(claudeReply("<plan>\nFix `web/themes/custom/shop/js/app.js`.\n</plan>"));
+
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Rename it', 'fix_and_push' => 1]);
+    expect($sent)->toHaveCount(0);
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Rename it']);
+
+    expect(json_encode(sentBody($sent)['system']))->toContain('Plan v1 is only partly built')->toContain('header.html.twig')
+        ->and($task->plans()->reorder('version', 'desc')->first()->status)->toBe(TaskPlan::STATUS_PROPOSED);
+    $this->post(route('projects.tasks.plans.rest', [$project, $task, $plan]))->assertSessionHas('error');
+
+    // Turning the new plan down leaves the older one half built, and replaced.
+    $this->post(route('projects.tasks.plans.reject', [$project, $task, $task->plans()->reorder('version', 'desc')->first()]));
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-part-built', false)->assertDontSee('data-build-rest', false)->assertSee('A newer plan replaced this one');
+    $this->post(route('projects.tasks.plans.rest', [$project, $task, $plan]))->assertSessionHas('error', 'Plan v1 has been replaced by a newer one. Ask Pilot in the chat for a plan for the rest.');
+});
+
+/** A plan for 24 files under three headings: 8 and 6 fit in one part, and the last 10 make another. */
+function longPlan(Task $task): array
+{
+    $files = fn (string $folder, int $count) => array_map(fn ($i) => "docs/{$folder}/{$i}.md", range(1, $count));
+    $groups = ['Back end' => $files('api', 8), 'Saved searches page' => $files('page', 6), 'Header panel' => $files('header', 10)];
+    $body = "Customers can run a saved search again.\n\n".collect($groups)->map(fn ($paths, $title) => "## {$title}\n".collect($paths)->map(fn ($p) => "- `{$p}`")->implode("\n"))->implode("\n\n");
+    $task->plans()->sole()->update(['body' => $body."\n\n## Risks\n- `docs/header/1.md` may be slow."]);
+    fakeGitHubWrites();
+    fakeFollowUpCommits();
+
+    return [[...$groups['Back end'], ...$groups['Saved searches page']], $groups['Header panel']];
+}
+
+function writesAll(array $paths): Response
+{
+    return finalImplementation(array_map(fn ($path) => ['path' => $path, 'content' => '#'], $paths));
+}
+
+test('a plan over the limit shows its parts before approval, and one approval builds them all', function () {
+    [$user, $project, $task] = taskWithPlan();
+    [$first, $second] = longPlan($task);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSeeInOrder(['Pilot builds this in 2 parts', 'Back end and saved searches page', '14 files', 'Header panel', '10 files', 'You approve once.', 'when both are in', 'Approve plan']);
+
+    $status = null;
+    $sent = fakeClaude(claudeChooseFiles($first), writesAll($first), claudeChooseFiles($second), writesAll($second));
+    Task::updated(function (Task $saved) use (&$status) {
+        $status ??= $saved->pull_request_number ? $saved->status : null;
+    });
+    $this->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect(committedFiles())->toBe([$first, $second])
+        // Between the parts nobody is asked to review half of it.
+        ->and($status)->toBe(Task::STATUS_IMPLEMENTING)
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->fresh()->partBuiltPlan())->toBeNull()
+        ->and(sentBody($sent)['messages'][0]['content'])->toContain('2. Header panel (built after this one, so don\'t write it now)')
+        ->and(sentBody($sent, 2)['messages'][0]['content'])->toContain('1. Back end and saved searches page (already built on the branch)')
+        ->and($task->messages()->reorder('id', 'desc')->first()->body)->toContain('**Part 1 of 2: Back end and saved searches page**')->toContain('**Part 2 of 2: Header panel**');
+    expect(Http::recorded(fn ($r) => str_ends_with($r->url(), '/pulls') && $r->method() === 'POST'))->toHaveCount(1);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/pulls') && str_contains($r['body'], 'Pilot builds this plan in 2 parts, each its own commit here.'));
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/issues/7/comments') && str_contains($r['body'], 'for part 2 of 2 of plan v1, approved by Sam'));
+});
+
+test('trying again after a later part fails carries on from that part', function () {
+    [$user, $project, $task] = taskWithPlan();
+    [$first, $second] = longPlan($task);
+    fakeClaude(claudeChooseFiles($first), writesAll($first), claudeReply('No.', ['stop_reason' => 'refusal']));
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_APPROVED)
+        ->and($task->messages()->reorder('id', 'desc')->first()->error)->toBe('Part 2 of 2, Header panel: Claude declined to make this change. The parts before it are on the pull request, and trying again carries on from this one.');
+
+    fakeClaude(claudeChooseFiles($second), writesAll($second));
+    $this->post(route('projects.tasks.retry', [$project, $task]));
+
+    expect(committedFiles())->toBe([$first, $second])->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)->and($task->fresh()->partBuiltPlan())->toBeNull();
+});
+
+test('a part that writes nothing is left to build, not taken as done', function () {
+    [$user, $project, $task] = taskWithPlan();
+    [$first, $second] = longPlan($task);
+    fakeClaude(claudeChooseFiles($first), writesAll($first), claudeChooseFiles([], note: 'Not sure where the header is.'));
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->fresh()->unbuiltFiles($task->plans()->sole()))->toBe(['acme/shop' => $second]);
+});
+
+test('parts follow the plan\'s headings, split only what is too long, and lose no file', function () {
+    $list = fn (string $folder, int $count) => collect(range(1, $count))->map(fn ($i) => "- `{$folder}/{$i}.php`")->implode("\n");
+
+    expect(PlanSections::parts("## Files\n".$list('app', 20)))->toBe([])
+        ->and(array_map(fn ($part) => [$part['title'], count($part['files'])], PlanSections::parts("## 1. Files to change\n".$list('app', 33))))
+        ->toBe([['Files to change (1 of 3)', 11], ['Files to change (2 of 3)', 11], ['Files to change (3 of 3)', 11]])
+        ->and(array_map(fn ($part) => [$part['title'], count($part['files'])], PlanSections::parts("Touches `lib/a.php`.\n\n## Back end\n".$list('app', 14)."\n\n## API\n".$list('api', 7))))
+        ->toBe([['Back end', 14], ['API and other files', 8]]);
+
+    // Each repository of a task is built on its own, so only one that is too long needs parts.
+    $body = "## acme/shop\n".$list('app', 12)."\n\n## acme/api\n### Models\n".$list('models', 12)."\n### Routes\n".$list('routes', 12);
+    expect(array_map(fn ($parts) => array_column($parts, 'title'), PlanSections::partsIn($body, ['acme/shop', 'acme/api'])))->toBe(['acme/api' => ['Models', 'Routes']]);
 });
 
 test('a plan card counts files named by the end of their path', function () {

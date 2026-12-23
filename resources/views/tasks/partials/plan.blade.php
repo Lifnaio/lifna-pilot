@@ -232,6 +232,24 @@
                 </div>
             </div>
         @endif
+        @if ($isLatest && ($planParts ?? []) !== [])
+            @php($count = collect($planParts)->map(fn ($parts) => count($parts)))
+            {{-- Said before approval, because approving once starts every part. --}}
+            <div class="flex items-start gap-3 border-t border-line px-4 py-3.5 text-sm" data-plan-parts>
+                <iconify-icon icon="lucide:layers" class="mt-0.5 flex-shrink-0 text-base text-fg-muted" aria-hidden="true"></iconify-icon>
+                <div class="min-w-0 flex-1">
+                    @foreach ($planParts as $name => $parts)
+                        <p class="font-medium text-fg [overflow-wrap:anywhere] {{ $loop->first ? '' : 'mt-3' }}">Pilot builds {{ $repositories->count() > 1 ? $name : 'this' }} in {{ count($parts) }} parts</p>
+                        <ol class="mt-1.5 space-y-1 text-fg">
+                            @foreach ($parts as $part)
+                                <li class="flex gap-2"><span class="flex-shrink-0 font-mono text-xs leading-5 text-fg-muted" aria-hidden="true">{{ $loop->iteration }}</span><span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ $part['title'] }}</span><span class="flex-shrink-0 font-mono text-xs leading-5 tabular-nums text-fg-muted">{{ count($part['files']) }} {{ count($part['files']) === 1 ? 'file' : 'files' }}</span></li>
+                            @endforeach
+                        </ol>
+                    @endforeach
+                    <p class="mt-1.5 text-fg-muted">You approve once. Each part is its own commit on the same pull request, and it is ready for review when {{ $count->sum() === 2 ? 'both' : 'all' }} are in.</p>
+                </div>
+            </div>
+        @endif
         @if ($decide)
             {{-- Pinned to the bottom of the conversation while the plan is on screen, so the decision is never under the composer. --}}
             <footer class="sticky bottom-0 z-10 rounded-b-card border-t border-line bg-subtle px-4 py-3" data-plan-actions>

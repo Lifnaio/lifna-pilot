@@ -248,7 +248,9 @@ class JiraFollowThrough
         return $link !== null
             && in_array(JiraProjectLink::STAGE_UAT, $link->stages(), true)
             && ($link->statusFor(JiraProjectLink::STAGE_UAT) !== null || $link->commentsTestSteps())
-            && $this->workflows->settingsFor($task)->uat;
+            && $this->workflows->settingsFor($task)->uat
+            // The test steps cover the whole plan, so testers wait until it is all there.
+            && $task->partBuiltPlan() === null;
     }
 
     /** A person decided the change is ready for testers: moves the ticket to the UAT status and posts the test steps. */

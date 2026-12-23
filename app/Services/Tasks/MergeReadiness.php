@@ -12,12 +12,15 @@ use App\Services\Workflows\WorkflowService;
  * Overview, the sidebar, the task list, the task header, Task details, notifications and the chat,
  * so no two places disagree (a task once said "ready to merge" beside a chat saying testing came first).
  *
- * Ready means: checks are not failing, every pull request is approved, and, when the workflow tests
+ * Ready means: the whole plan is built (or a person chose to go on without the rest), checks are not failing, every pull request is approved, and, when the workflow tests
  * before merging, a pass was recorded on the commits now on the task. Merging itself stays with people.
  */
 class MergeReadiness
 {
     public const READY = 'ready';
+
+    /** Files the approved plan needs aren't written yet, so there is nothing whole to review, test or merge. */
+    public const UNBUILT = 'unbuilt';
 
     public const CHECKS = 'checks';
 
@@ -38,6 +41,11 @@ class MergeReadiness
     {
         if ($task->status !== Task::STATUS_PR_OPEN) {
             return null;
+        }
+
+        // Before the checks: half a change often fails them, and building the rest is what helps.
+        if ($task->partBuiltPlan() !== null) {
+            return self::UNBUILT;
         }
 
         if ($task->hasFailingChecks()) {

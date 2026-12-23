@@ -31,7 +31,7 @@ class TaskAttention
      * Reasons that need one of the team's chosen approvers; the rest need anyone who can chat on the
      * task, including a reviewer added to it. Merging happens on GitHub, so it isn't limited to approvers.
      */
-    public const APPROVALS = ['plan', 'comment'];
+    public const APPROVALS = ['plan', 'comment', 'rest'];
 
     /**
      * @return array{group: string, reason: string, label: string, icon: string, key: ?string}
@@ -69,6 +69,7 @@ class TaskAttention
             // Failing checks come before reviews: nobody should merge on red, and Pilot may be fixing them already.
             // Ready to merge comes from MergeReadiness, as everywhere else: approved, green, and tested first when the workflow says so.
             $task->status === Task::STATUS_PR_OPEN => match (app(MergeReadiness::class)->of($task)) {
+                MergeReadiness::UNBUILT => [...$this->state(self::NEEDS_YOU, 'rest', 'Part of the plan to build', 'lucide:hammer'), 'key' => 'rest:'.$task->pull_request_number.':'.$task->checks_sha],
                 // Whose move a failure or a review is depends on the workflow: Pilot's while it answers these itself, else a person's.
                 MergeReadiness::CHECKS => $this->workflow($task)->fixFailedChecks
                     ? $this->state(self::IN_REVIEW, 'checks', 'Checks failing', 'lucide:circle-x')

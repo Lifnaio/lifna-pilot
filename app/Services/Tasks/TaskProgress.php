@@ -129,7 +129,7 @@ class TaskProgress
                 Task::STATUS_PLAN_READY => 'a follow-up plan is waiting for approval',
                 Task::STATUS_IMPLEMENTING => 'Pilot is adding a commit',
                 Task::STATUS_APPROVED => 'the follow-up commit needs a retry',
-                default => match ($checks) {
+                default => $readiness === MergeReadiness::UNBUILT ? 'part of the plan still to build' : match ($checks) {
                     Task::CHECKS_FAILING => 'checks failing: '.$failing,
                     Task::CHECKS_PENDING => 'checks running',
                     Task::CHECKS_UNREADABLE => "Pilot can't read its checks. The GitHub App needs read-only Checks access",

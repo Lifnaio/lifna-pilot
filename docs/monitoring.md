@@ -81,7 +81,8 @@ Proposed, not built (O20, O24).
 **The reporting API** lets any site or script send its own data, whatever it is built with. The Drupal module and Laravel package are clients of the same API, with no private route.
 
 - Each website and environment has its own key: send only, for that site only, stored hashed, and it can be replaced or revoked.
-- Four kinds of report: a queue's state, a scheduled job's start and end, a named measurement with an optional limit, and a problem the sender found itself. A scheduled job that doesn't report when it should raises a finding.
+- Five kinds of report: a queue's state, a scheduled job's start and end, a named measurement with an optional limit, a problem the sender found itself, and a test run (passed, failed, commit, environment). A scheduled job that doesn't report when it should raises a finding.
+- One API for every check, not one each. A team on a host, log tool, scanner, CI or shop that Pilot has no connection for can send the same facts itself. Ready-made connections only save the setup. Reading findings back out of Pilot isn't part of it.
 - Numbers and short text only, with size and rate limits, and masked with the same rules as logs. Senders are told not to send personal data.
 - Reports are untrusted. One can raise a finding, but it can't start a task, approve anything or change a setting.
 - Order: the API with a `curl` example, the Drupal module, then the Laravel package.

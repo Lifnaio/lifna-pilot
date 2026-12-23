@@ -10,6 +10,7 @@ registerHooks({
     resolve: (name, context, next) => next(name.startsWith('./') && !name.endsWith('.js') ? `${name}.js` : name, context),
 });
 const { initTaskChat } = await import('../../resources/js/task-chat.js');
+const { initChatComposer } = await import('../../resources/js/chat-composer.js');
 
 const VIEW = 400;
 const LINE = 100;
@@ -39,7 +40,7 @@ function open(html) {
         <div data-task-thread tabindex="0">${html}</div>
         <p role="status" data-new-message-status></p><div><div data-new-message hidden><button type="button">New message</button></div></div>
         <textarea id="composer"></textarea></body>`, { url: 'https://pilot.test/' });
-    Object.assign(globalThis, { window, document: window.document, Node: window.Node, DOMParser: window.DOMParser });
+    Object.assign(globalThis, { window, document: window.document, Node: window.Node, Event: window.Event, DOMParser: window.DOMParser });
     globalThis.fetch = async () => ({ ok: true, text: async () => served });
     thread = $('[data-task-thread]');
     scrollTop = 0;
@@ -283,4 +284,27 @@ test('the status line in the header keeps up', async () => {
     await refresh(chat([message(1)], { pending: false, after: '<template data-task-status><p id="task-status" role="status">Needs you</p></template>' }));
     assert.equal($('#task-status').textContent, 'Needs you');
     assert.equal($('#task-chat template'), null);
+});
+
+test('Stop goes and Send comes back once Pilot has finished, without losing what is being typed', async () => {
+    open(chat([message(1), thinking(2)]));
+    document.body.insertAdjacentHTML('beforeend', `<form id="chat" data-chat-composer><textarea name="body" data-lifna-composer-input></textarea>
+        <div data-lifna-composer-attachments></div><input type="file" data-chat-images>
+        <button type="button" data-composer-stop>Stop</button><button data-lifna-composer-send>Send</button></form>`);
+    initChatComposer();
+    const send = $('[data-lifna-composer-send]');
+    assert.equal(send.classList.contains('hidden'), true);
+
+    await refresh(chat([message(1), thinking(2)]));
+    assert.ok($('[data-composer-stop]'), 'Stop stays while Pilot works');
+
+    await refresh(chat([message(1), message(2, 'Failed')], { pending: false }));
+    assert.equal($('[data-composer-stop]'), null);
+    assert.equal(send.classList.contains('hidden'), false);
+    assert.equal(send.disabled, true, 'an empty box still has nothing to send');
+
+    const box = $('[name="body"]');
+    box.value = 'Try the media module';
+    box.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.equal(send.disabled, false);
 });

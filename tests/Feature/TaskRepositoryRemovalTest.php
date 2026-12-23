@@ -327,3 +327,86 @@ test('adding a repository after an approved plan failed sets that approval aside
 
     expect($plan->fresh()->status)->toBe(TaskPlan::STATUS_CHANGES_REQUESTED)->and($task->fresh()->status)->toBe(Task::STATUS_PLANNING);
 });
+
+/** Builds the approved plan now, with the repository that changes first in the merge order, as a person would put it. */
+function removalBuild(Task $task, TaskPlan $plan, ProjectRepository $shop): TaskMessage
+{
+    TaskRepository::where('task_id', $task->id)->update(['merge_order' => 2]);
+    TaskRepository::where('task_id', $task->id)->where('project_repository_id', $shop->id)->update(['merge_order' => 1]);
+    $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+    $progress = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+    ImplementApprovedPlan::dispatchSync($plan, $progress);
+
+    return $progress->fresh();
+}
+
+function removalGivesUp(string $note): array
+{
+    return ['type' => 'tool_use', 'id' => 'toolu_choose', 'name' => 'choose_files', 'input' => ['read' => [], 'write' => [], 'note' => $note]];
+}
+
+test('a plan expects a change where it names files, unless it says nothing changes', function (string $section, bool $expected) {
+    expect(PlanSections::expectsChange("## acme/shop\n{$section}\n## Risks\nSee `docs/x.md`.", 'acme/shop'))->toBe($expected);
+})->with([
+    ['Change `src/shop.php`.', true],
+    ['No change needed, but update `src/shop.php`.', true],
+    ['No change needed. `src/shop.php` already does this.', false],
+    ['It may need a look.', false],
+]);
+
+test('when the agent writes nothing where the plan names files, the build says where and why, and trying again asks it again', function () {
+    [, , $task, $shop, $analytics, $plan] = removalTask();
+    removalHosts();
+    $sent = removalClaude(removalGivesUp('I could not find the thumbnail field.'), ...removalWritesShop());
+
+    $failed = removalBuild($task, $plan, $shop);
+
+    expect($failed->error)->toContain('In acme/shop: ')->toContain('names 1 file')
+        ->and($failed->body)->toBe('I could not find the thumbnail field.')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED)
+        ->and($task->legIn($shop->id)->leg->implemented_plan_id)->toBeNull()
+        ->and((string) $sent[0]['request']->getBody())->toContain('The plan names files to change in acme/shop, so choose them')->not->toContain('If the plan needs no change in');
+
+    $retried = removalBuild($task->fresh(), $plan, $shop);
+
+    expect($retried->status)->toBe(TaskMessage::STATUS_COMPLETE)
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->legIn($shop->id)->pull_request_number)->toBe(7);
+});
+
+test('a repository wrongly recorded as needing nothing is built when the plan names files in it', function () {
+    [, , $task, $shop, , $plan] = removalTask();
+    removalHosts();
+    $sent = removalClaude(...removalWritesShop());
+    // What an earlier attempt left behind when the agent stopped here and another repository then failed.
+    TaskRepository::where('task_id', $task->id)->where('project_repository_id', $shop->id)
+        ->update(['implemented_plan_id' => $plan->id, 'status' => TaskRepository::STATUS_UNCHANGED]);
+
+    expect(removalBuild($task, $plan, $shop)->status)->toBe(TaskMessage::STATUS_COMPLETE)
+        ->and($sent)->toHaveCount(2)
+        ->and($task->legIn($shop->id)->pull_request_number)->toBe(7);
+});
+
+test('when no repository is changed, each one\'s own reason is shown', function () {
+    $body = "## Summary\nReal thumbnails.\n## acme/shop\nFix the grid.\n## project/analytics\nCheck the report.";
+    [, , $task, $shop, , $plan] = removalTask($body);
+    removalHosts();
+    removalClaude(removalGivesUp('The grid already works.'), removalGivesUp('The report is fine.'));
+
+    $failed = removalBuild($task, $plan, $shop);
+
+    expect($failed->error)->toContain('no file changes in any')
+        ->and($failed->body)->toBe("**acme/shop**\n\nThe grid already works.\n\n**project/analytics**\n\nThe report is fine.");
+});
+
+test('a file named only to say it stays as it is doesn\'t stop the others', function () {
+    [, , $task, $shop, $analytics, $plan] = removalTask("## Summary\nThumbnails.\n## acme/shop\nChange `src/shop.php`.\n## project/analytics\nNo change needed. `src/Report.php` only reads the table.");
+    removalHosts();
+    removalClaude(...[...removalWritesShop(), removalGivesUp('It only reads the table.')]);
+
+    $built = removalBuild($task, $plan, $shop);
+
+    expect($built->status)->toBe(TaskMessage::STATUS_COMPLETE)
+        ->and($built->body)->toContain("**project/analytics**\n\nNothing to change here for this plan. It only reads the table.")
+        ->and($task->legIn($analytics->id)->leg->status)->toBe(TaskRepository::STATUS_UNCHANGED);
+});

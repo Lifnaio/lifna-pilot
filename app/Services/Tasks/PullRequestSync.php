@@ -6,6 +6,7 @@ use App\Jobs\LearnFromMergedTask;
 use App\Models\JiraProjectLink;
 use App\Models\Task;
 use App\Models\TaskMessage;
+use App\Models\TaskRepository;
 use App\Services\AuditLogger;
 use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
@@ -100,6 +101,37 @@ class PullRequestSync
             // Only a convenience check; the page must still load if the provider is slow or down.
             Log::info('Pull request check failed', ['task_id' => $task->id, 'error' => $e->getMessage()]);
         }
+    }
+
+    /**
+     * Looks again now, however recently Pilot last did, for when someone has just put something right on GitHub.
+     * Returns whether every open pull request's checks can be read.
+     */
+    public function recheck(Task $task): bool
+    {
+        foreach ($task->legs() as $leg) {
+            Cache::forget($this->checkKey($leg));
+        }
+
+        $this->refresh($task);
+
+        return $task->fresh()->openLegs()->every(fn (Task $leg) => $leg->checks_state !== Task::CHECKS_UNREADABLE);
+    }
+
+    /** An account accepted new permissions for the GitHub App, so checks it refused before may be readable now. */
+    public function permissionsAccepted(int $installationId): void
+    {
+        if ($installationId === 0) {
+            return;
+        }
+
+        $onInstallation = fn ($repository) => $repository->whereHas('installation', fn ($installation) => $installation->where('installation_id', $installationId));
+
+        Task::query()->whereNotIn('status', Task::FINISHED)->whereHas('project')
+            ->where(fn ($query) => $query
+                ->where(fn ($own) => $own->where('checks_state', Task::CHECKS_UNREADABLE)->whereHas('repository', $onInstallation))
+                ->orWhereIn('id', TaskRepository::query()->where('checks_state', Task::CHECKS_UNREADABLE)->whereHas('repository', $onInstallation)->select('task_id')))
+            ->get()->each(fn (Task $task) => $this->recheck($task));
     }
 
     /**
@@ -282,10 +314,12 @@ class PullRequestSync
             if ($bypassed) {
                 $whole->update(['merged_before_testing_at' => $whole->merged_before_testing_at ?? now(), 'testing_passed_at' => null]);
             }
+            // Somebody still has a comment on the ticket to read, so the task waits for that before it leaves the list.
+            $unread = $merged && $whole->jira_comment_message_id !== null;
             $fresh->update([
                 'status' => $merged ? Task::STATUS_MERGED : Task::STATUS_PR_CLOSED,
                 'merged_at' => $merged ? $at : null,
-                'archived_at' => $merged && ! $testsAfterMerge ? ($whole->archived_at ?? now()) : $whole->archived_at,
+                'archived_at' => $merged && ! $testsAfterMerge && ! $unread ? ($whole->archived_at ?? now()) : $whole->archived_at,
             ]);
 
             $who = $by ? " by @{$by}" : '';
@@ -303,22 +337,25 @@ class PullRequestSync
                 $body = match (true) {
                     $merged && $done && $bypassed => "{$name} was merged{$who}. Every pull request for this task has now merged, but its workflow needed testing to pass on the latest commit first, and it hadn't. Pilot keeps the task open until someone tests it on the live site and records a pass. Hand it to a tester from Task details.",
                     $merged && $done && $testsAfterMerge => "{$name} was merged{$who}. Every pull request for this task has now merged. Its workflow tests after merging, so the task stays open until someone records a pass. Hand it to a tester from Task details.",
+                    $merged && $done && $unread => "{$name} was merged{$who}. Every pull request for this task has now merged. A comment on {$whole->external_id} still needs reading, so the task stays in the list until someone deals with it.",
                     $merged && $done => "{$name} was merged{$who}. Every pull request for this task has now merged, so the task is done and Pilot has archived it. You can restore it from this page.",
                     $merged && $remaining !== [] => "{$name} was merged{$who}. The task stays open until the rest have merged: ".implode(', ', $remaining).'.'
                         .($next ? " Next in the merge order is {$next->repository->full_name}." : ''),
                     $merged => "{$name} was merged{$who}. Another of this task's pull requests was closed without merging, so the task stays open. Reopen that one, or carry on in the chat.",
                     default => "{$name} was closed without merging{$who}. The task can't finish without it. Reopen it on ".($gitlab ? 'GitLab' : 'GitHub').', or carry on in the chat to try a different approach.',
                 };
-                $archived = $merged && $done && ! $testsAfterMerge;
+                $archived = $merged && $done && ! $testsAfterMerge && ! $unread;
             } else {
                 $done = true;
-                $archived = $merged && ! $testsAfterMerge;
+                $archived = $merged && ! $testsAfterMerge && ! $unread;
                 $body = $merged
                     ? ($bypassed
                         ? "{$name} was merged{$who} before testing passed on the latest commit, which this task's workflow requires first. Pilot can't undo a merge, so it keeps the task open until someone tests it on the live site and records a pass. Hand it to a tester from Task details."
                         : ($testsAfterMerge
                         ? "{$name} was merged{$who}. This task's workflow tests after merging, so it stays open until someone records a pass. Hand it to a tester from Task details."
-                        : "{$name} was merged{$who}. This task is done, so Pilot has archived it. You can restore it from this page."))
+                        : ($unread
+                        ? "{$name} was merged{$who}. A comment on {$whole->external_id} still needs reading, so the task stays in the list until someone deals with it."
+                        : "{$name} was merged{$who}. This task is done, so Pilot has archived it. You can restore it from this page.")))
                         .($closesIssue ? ($gitlab ? " GitLab closes {$fresh->external_id} because the merge request said so." : " GitHub closes {$fresh->external_id} because the pull request said so.") : '')
                     : "{$name} was closed without merging{$who}. Reopen it on ".($gitlab ? 'GitLab' : 'GitHub').', or carry on in the chat to try a different approach.';
             }

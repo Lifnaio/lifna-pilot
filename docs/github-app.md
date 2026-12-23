@@ -56,6 +56,8 @@ If GitHub refuses to show Pilot the checks, the task says "Checks can't be read"
 
 Nothing else. Pilot never merges, so it needs no admin or workflow permissions. Asking for Contents and Pull requests now avoids every installer having to re-approve when step 10 ships.
 
+GitHub also tells the App when an account accepts new permissions, with no subscription needed. Pilot then reads the checks it couldn't read before straight away. Otherwise it looks again when someone presses **Check again** on the task, or within ten minutes.
+
 **Where can this GitHub App be installed?** "Only on this account" for a private installation; "Any account" if other GitHub users or organisations will connect their repositories.
 
 ## 2. Collect the credentials

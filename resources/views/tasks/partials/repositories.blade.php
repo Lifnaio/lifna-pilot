@@ -131,6 +131,10 @@
                     @if ($access['url'])
                         <x-lifna::button size="sm" variant="secondary" icon="lucide:external-link" class="max-sm:h-10" :href="$access['url']" target="_blank" rel="noopener noreferrer">{{ $access['action'] }}</x-lifna::button>
                     @endif
+                    <form method="POST" action="{{ route('projects.tasks.checks', [$project, $task]) }}" data-check-again>
+                        @csrf
+                        <x-lifna::button size="sm" variant="ghost" icon="lucide:refresh-cw" class="max-sm:h-10">Check again</x-lifna::button>
+                    </form>
                     <x-lifna::button size="sm" variant="ghost" icon="lucide:list-checks" class="max-sm:h-10" :href="$row['url'].'/checks'" target="_blank" rel="noopener noreferrer">See checks</x-lifna::button>
                 </div>
             @endif

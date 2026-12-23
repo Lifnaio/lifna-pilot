@@ -29,6 +29,7 @@ class PlanService
         private readonly WorkflowService $workflows,
         private readonly TaskRepositories $repositories,
         private readonly JiraCommentService $comments,
+        private readonly PullRequestTargets $targets,
     ) {}
 
     /** Turns a <plan>…</plan> block in an agent reply into a new plan version awaiting review. */
@@ -42,7 +43,10 @@ class PlanService
         // approves itself, whoever or whatever asked for the new one.
         $undecided = $task->latestPlan()?->status;
 
-        $plan = DB::transaction(function () use ($task, $reply, $match): TaskPlan {
+        // Looked up before the transaction: it asks GitHub or GitLab.
+        $target = preg_match('#<add_to>(.*?)</add_to>#s', (string) $reply->body, $named) ? $this->targets->propose($task, trim($named[1])) : null;
+
+        $plan = DB::transaction(function () use ($task, $reply, $match, $target): TaskPlan {
             Task::lockRow($task->id);
             // A new plan replaces any earlier one, so an old approval can never apply to new content.
             $task->plans()->whereIn('status', [TaskPlan::STATUS_PROPOSED, TaskPlan::STATUS_APPROVED])
@@ -58,13 +62,14 @@ class PlanService
             $plan = $task->plans()->create([
                 'task_message_id' => $reply->id,
                 'version' => (int) $task->plans()->max('version') + 1,
-                'body' => trim(preg_replace(['#<test_steps>.*?</test_steps>#s', '#<merge_order>.*?</merge_order>#s'], '', $match[1])),
+                'body' => trim(preg_replace(['#<test_steps>.*?</test_steps>#s', '#<merge_order>.*?</merge_order>#s', '#<add_to>.*?</add_to>#s'], '', $match[1])),
+                'target' => $target,
                 'test_steps' => $steps === '' ? null : mb_substr($steps, 0, self::MAX_TEST_STEPS),
             ]);
 
             $this->repositories->order($task, preg_match('#<merge_order>(.*?)</merge_order>#s', (string) $reply->body, $order) ? preg_split('/\R/', trim($order[1])) : []);
 
-            $reply->update(['body' => trim(preg_replace(['#<plan>.*?</plan>#s', '#<test_steps>.*?</test_steps>#s', '#<merge_order>.*?</merge_order>#s'], '', (string) $reply->body))]);
+            $reply->update(['body' => trim(preg_replace(['#<plan>.*?</plan>#s', '#<test_steps>.*?</test_steps>#s', '#<merge_order>.*?</merge_order>#s', '#<add_to>.*?</add_to>#s'], '', (string) $reply->body))]);
             $task->update(['status' => Task::STATUS_PLAN_READY]);
 
             return $plan;
@@ -72,7 +77,13 @@ class PlanService
 
         // The team chose to let Pilot fix its own failing checks without waiting for approval (A17),
         // up to the workflow's limit (A45). Past it the plan waits for a person like any other.
-        if ($undecided === TaskPlan::STATUS_PROPOSED) {
+        // Nor does a plan ever approve itself on to a pull request somebody else opened: that takes a person's confirmation.
+        if ($undecided === TaskPlan::STATUS_PROPOSED || $target !== null) {
+            return $plan;
+        }
+
+        // Deleting is approved by someone who has seen which files go (A76), so neither shortcut below applies.
+        if (PlanSections::deletions($plan->body) !== []) {
             return $plan;
         }
 
@@ -158,14 +169,21 @@ class PlanService
      * A workflow may ask for more than one approver: each person's approval is recorded, and the
      * plan is only approved, and built, once enough different people have (A47). Pilot's own
      * approval of a check fix is the one case that never waits for more, as A17 lets the team choose.
+     *
+     * A plan that adds to a pull request somebody else opened takes $confirmed too: the pull request and branch the
+     * person was shown, so nothing is pushed anywhere they didn't agree to.
+     *
+     * @param  array{number: int, branch: string}|null  $confirmed
      */
-    public function approve(TaskPlan $plan, ?User $actor, ?string $note = null): void
+    public function approve(TaskPlan $plan, ?User $actor, ?string $note = null, ?array $confirmed = null): void
     {
         if ($plan->task->isWaitingForPickup()) {
             throw new InvalidArgumentException('Pick up this ticket first.');
         }
 
-        [$plan, $progress, $approved] = DB::transaction(function () use ($plan, $actor, $note): array {
+        $target = $plan->target === null ? null : $this->confirmedTarget($plan, $actor, $confirmed);
+
+        [$plan, $progress, $approved] = DB::transaction(function () use ($plan, $actor, $note, $target): array {
             $plan = $this->lockedLatest($plan);
             $task = $plan->task;
             $settings = $this->workflows->settingsFor($task);
@@ -189,6 +207,12 @@ class PlanService
             $task->update(['plan_reviewer_id' => null]);
             $this->audit->record($task->project->organisation, $actor, $actor ? 'task.plan_approved' : 'task.plan_approved_automatically', $plan, array_filter(['task_id' => $task->id, 'version' => $plan->version, 'reason' => $note]));
 
+            if ($target !== null && $actor) {
+                $plan->update(['target' => $target]);
+                $this->targets->follow($plan, $actor);
+                $task->refresh();
+            }
+
             // Investigation only: the approved plan is what was asked for, so nothing is built.
             if (! $settings->build && ! $task->hasOpenPullRequest()) {
                 $task->update(['status' => Task::STATUS_INVESTIGATED]);
@@ -209,6 +233,38 @@ class PlanService
         if ($approved) {
             $this->followThrough->reached($plan->task, JiraProjectLink::STAGE_PLAN_APPROVED);
         }
+    }
+
+    /**
+     * @param  array{number: int, branch: string}|null  $confirmed
+     * @return array<string, mixed> the target as it is now
+     *
+     * @throws InvalidArgumentException
+     */
+    private function confirmedTarget(TaskPlan $plan, ?User $actor, ?array $confirmed): array
+    {
+        $label = $plan->targetLabel();
+
+        // Someone who has just been told it was already decided shouldn't cause a lookup or change what the plan says.
+        if ($plan->fresh()?->status !== TaskPlan::STATUS_PROPOSED) {
+            throw new InvalidArgumentException('This plan has already been decided or replaced by a newer one.');
+        }
+
+        $target = $this->targets->again($plan);
+
+        if (! $target['temporary']) {
+            $plan->update(['target' => $target]);
+        }
+
+        if ($target['blocked'] !== null) {
+            throw new InvalidArgumentException("Pilot can't add commits to {$label}. {$target['blocked']}");
+        }
+
+        if (! $actor || $confirmed === null || $confirmed['number'] !== $target['number'] || $confirmed['branch'] !== $target['branch']) {
+            throw new InvalidArgumentException("Confirm that Pilot may push to {$target['branch']} for {$label} before approving.");
+        }
+
+        return $target;
     }
 
     public function requestChanges(TaskPlan $plan, User $actor, string $note): void

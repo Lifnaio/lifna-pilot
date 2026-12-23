@@ -69,6 +69,12 @@ class RepositoryTools
 
     private string $home = '';
 
+    /** Reads other versions of the code: pull requests and branches people named in the chat. */
+    private ?LinkedPullRequests $linked = null;
+
+    /** The version a call asked for, as it named it, or null for the usual branch. */
+    private ?string $version = null;
+
     public function __construct(private readonly GitProviders $providers, private readonly PackageSources $packages) {}
 
     /**
@@ -87,6 +93,8 @@ class RepositoryTools
         $this->lock = null;
         $this->home = $repository->full_name;
         $this->readable = [$this->home => [$repository, $ref]];
+        $this->linked = null;
+        $this->version = null;
 
         return $this;
     }
@@ -106,8 +114,21 @@ class RepositoryTools
         return $this;
     }
 
-    /** Points the tools at the repository a call names, or back at the main one when it names none. */
-    private function lookIn(string $name): bool
+    /** Lets a call also read a pull request or branch that people named in the chat, instead of the usual branch. */
+    public function orVersions(?LinkedPullRequests $linked): static
+    {
+        $this->linked = $linked;
+
+        return $this;
+    }
+
+    /**
+     * Points the tools at the repository and version a call names, or back at the main one and its usual branch when it
+     * names none.
+     *
+     * @throws RepositoryUnavailable when the version can't be read
+     */
+    private function lookIn(string $name, string $version): bool
     {
         $name = $name === '' ? $this->home : $name;
 
@@ -115,12 +136,22 @@ class RepositoryTools
             return false;
         }
 
-        if ($name !== $this->repository->full_name) {
-            [$this->repository, $this->ref] = $this->readable[$name];
-            $this->provider = $this->providers->for($this->repository);
+        [$repository, $ref] = $this->readable[$name];
+        $version = $this->linked === null || trim($version) === '' ? null : trim($version);
+
+        if ($version !== null) {
+            $ref = $this->linked->commit($repository, $version);
+        }
+
+        if ($name !== $this->repository->full_name || $ref !== $this->ref) {
+            $this->repository = $repository;
+            $this->ref = $ref;
+            $this->provider = $this->providers->for($repository);
             $this->tree = null;
             $this->lock = null;
         }
+
+        $this->version = $version;
 
         return true;
     }
@@ -129,6 +160,19 @@ class RepositoryTools
     public function definitions(): array
     {
         $definitions = $this->ownDefinitions();
+
+        if ($this->linked !== null) {
+            foreach ($definitions as &$definition) {
+                // Code search only ever covers the default branch, on GitHub and GitLab alike.
+                if ($definition['name'] !== 'search_code') {
+                    $definition['inputSchema']['properties']['version'] = [
+                        'type' => 'string',
+                        'description' => 'Another version of the code to read: a pull request or merge request number such as "#12", or a branch name, that a team member named in the chat. Leave it out for the branch this task works from.',
+                    ];
+                }
+            }
+            unset($definition);
+        }
 
         if (count($this->readable) > 1) {
             foreach ($definitions as &$definition) {
@@ -232,11 +276,11 @@ class RepositoryTools
      */
     public function run(string $name, array $input): array
     {
-        if (! $this->lookIn((string) ($input['repository'] ?? ''))) {
-            return $this->error('This task doesn\'t work on a repository called '.$input['repository'].'. Choose one of: '.implode(', ', array_keys($this->readable)).'.');
-        }
-
         try {
+            if (! $this->lookIn((string) ($input['repository'] ?? ''), $name === 'search_code' ? '' : (string) ($input['version'] ?? ''))) {
+                return $this->error('This task doesn\'t work on a repository called '.$input['repository'].'. Choose one of: '.implode(', ', array_keys($this->readable)).'.');
+            }
+
             return match ($name) {
                 'list_directory' => $this->listDirectory((string) ($input['path'] ?? '')),
                 'find_files' => $this->findFiles((string) ($input['pattern'] ?? '')),
@@ -305,7 +349,7 @@ class RepositoryTools
         $entries = $this->provider->directory($this->repository, $path, $this->ref());
 
         if ($entries === null) {
-            return $this->error("{$path} is not a directory on {$this->ref()}.");
+            return $this->error("{$path} is not a directory on {$this->refName()}.");
         }
 
         usort($entries, fn ($a, $b) => [$a['type'] !== 'dir', $a['name']] <=> [$b['type'] !== 'dir', $b['name']]);
@@ -414,7 +458,7 @@ class RepositoryTools
         $content = $this->provider->fileContent($this->repository, $path, $this->ref());
 
         if ($content === null) {
-            return $this->error("{$path} does not exist on {$this->ref()}. Use find_files to look for it.");
+            return $this->error("{$path} does not exist on {$this->refName()}. Use find_files to look for it.");
         }
 
         if (str_contains(substr($content, 0, 8000), "\0")) {
@@ -456,7 +500,7 @@ class RepositoryTools
         }
 
         $this->bytesRead += $bytes;
-        $label = $package === null ? $path : "{$package}:{$path}";
+        $label = $package === null ? $this->labelled($path) : "{$package}:{$path}";
 
         if (! in_array($label, $this->read, true)) {
             $this->read[] = $label;
@@ -465,7 +509,8 @@ class RepositoryTools
         $header = $startLine === 1 && $last === $total
             ? "{$path} ({$total} lines)"
             : "{$path} (lines {$startLine} to {$last} of {$total}".($last < $total ? '; pass start_line '.($last + 1).' to read on' : '').')';
-        $tag = $package === null ? "<file path=\"{$path}\">" : "<package_file package=\"{$package}\" path=\"{$path}\">";
+        $version = $this->version === null ? '' : ' version="'.e($this->version).'"';
+        $tag = $package === null ? "<file path=\"{$path}\"{$version}>" : "<package_file package=\"{$package}\" path=\"{$path}\">";
 
         return $this->result($tag."\n".($package === null ? '' : "From {$package}, installed by Composer, not part of this repository\n").$header."\n".implode("\n", $window)."\n".($package === null ? '</file>' : '</package_file>'));
     }
@@ -543,8 +588,8 @@ class RepositoryTools
             $out[] = "{$path} (".count($hits).' of '.count($lines).' lines match'.(count($hits) > count($shown) ? ', first '.count($shown).' shown' : '').'):';
             array_push($out, ...$shown);
 
-            if (! in_array($path, $this->read, true)) {
-                $this->read[] = $path;
+            if (! in_array($this->labelled($path), $this->read, true)) {
+                $this->read[] = $this->labelled($path);
             }
 
             if ($total >= self::MAX_SEARCH_MATCHES) {
@@ -555,7 +600,7 @@ class RepositoryTools
         }
 
         if ($missing === $files) {
-            return $this->error(count($files) === 1 ? "{$files[0]} does not exist on {$this->ref()} or is not a text file." : 'None of those files could be read.');
+            return $this->error(count($files) === 1 ? "{$files[0]} does not exist on {$this->refName()} or is not a text file." : 'None of those files could be read.');
         }
 
         $content = $out === []
@@ -585,7 +630,7 @@ class RepositoryTools
         $this->lock ??= $this->provider->fileContent($this->repository, 'composer.lock', $this->ref()) ?? '';
 
         if ($this->lock === '') {
-            return $this->error("There is no composer.lock at the root of the repository on {$this->ref()}, so the installed versions are unknown.");
+            return $this->error("There is no composer.lock at the root of the repository on {$this->refName()}, so the installed versions are unknown.");
         }
 
         $package = $this->packages->locked($this->lock, $name);
@@ -739,6 +784,17 @@ class RepositoryTools
         ]);
 
         return '#^'.$regex.'$#i';
+    }
+
+    /** So the team, and the agent, can tell a file on another pull request from the task's own copy. */
+    private function labelled(string $path): string
+    {
+        return $this->version === null ? $path : "{$path} ({$this->version})";
+    }
+
+    private function refName(): string
+    {
+        return $this->version ?? $this->ref();
     }
 
     private function ref(): string

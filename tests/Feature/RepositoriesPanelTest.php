@@ -97,10 +97,10 @@ test('merge conflicts show in the panel until they are resolved or a commit is p
     expect(panelStatuses(panelHtml($user, $project, $task)))->toBe(['Checks passed']);
 });
 
-test('checks that can\'t be read still link to the checks on GitHub', function () {
+test('checks that can\'t be read can be read again, and still link to the checks on GitHub', function () {
     [$user, $project, $task] = panelTask(['checks_state' => Task::CHECKS_UNREADABLE]);
 
-    expect(panelHtml($user, $project, $task))->toContain('href="https://github.com/acme/shop/pull/7/checks"');
+    expect(panelHtml($user, $project, $task))->toContain('href="https://github.com/acme/shop/pull/7/checks"')->toContain('data-check-again');
 });
 
 test('with several repositories each row has its own status, and conflicts stay with the one that has them', function () {

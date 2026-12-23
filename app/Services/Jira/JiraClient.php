@@ -284,7 +284,7 @@ class JiraClient
     /**
      * The ticket's latest comments, oldest first, or null when the ticket is gone or this person can't see it.
      *
-     * @return list<array{id: string, author: string, created: string, body: string, from_pilot: bool}>|null
+     * @return list<array{id: string, author: string, author_id: ?string, author_email: ?string, created: string, body: string, from_pilot: bool}>|null
      */
     public function comments(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key, int $max = 50): ?array
     {
@@ -298,6 +298,9 @@ class JiraClient
         $comments = array_map(fn (array $comment) => [
             'id' => (string) $comment['id'],
             'author' => (string) ($comment['author']['displayName'] ?? 'Someone'),
+            'author_id' => $comment['author']['accountId'] ?? null,
+            // Left out by Jira when its owner hides it.
+            'author_email' => $comment['author']['emailAddress'] ?? null,
             'created' => (string) ($comment['created'] ?? ''),
             'body' => $this->adfToText($comment['body'] ?? null),
             'from_pilot' => collect($comment['properties'] ?? [])->contains(fn ($property) => ($property['key'] ?? null) === self::PILOT_COMMENT_PROPERTY),

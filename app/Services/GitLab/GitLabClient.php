@@ -294,16 +294,19 @@ class GitLabClient
     /**
      * Commits whole files in one commit through GitLab's commits API, so nothing is cloned or pushed.
      * With $startSha the branch is created from that commit; without it the commit goes on top of the
-     * existing branch. Paths in $create are new files; the rest replace existing ones.
+     * existing branch. Paths in $create are new files; the rest replace existing ones, or delete them
+     * where the contents are null.
      *
-     * @param  array<string, string>  $files
+     * @param  array<string, ?string>  $files
      * @param  list<string>  $create
      */
     public function commit(GitLabConnection $connection, int $projectId, string $branch, ?string $startSha, array $files, array $create, string $message): Response
     {
         $actions = [];
         foreach ($files as $path => $content) {
-            $actions[] = ['action' => in_array($path, $create, true) ? 'create' : 'update', 'file_path' => $path, 'content' => $content];
+            $actions[] = $content === null
+                ? ['action' => 'delete', 'file_path' => $path]
+                : ['action' => in_array($path, $create, true) ? 'create' : 'update', 'file_path' => $path, 'content' => $content];
         }
 
         return $this->for($connection)->post("/projects/{$projectId}/repository/commits", array_filter([

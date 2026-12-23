@@ -32,6 +32,10 @@ class TaskArchive
         }
 
         $task->update(['archived_at' => now()]);
+        if ($task->status === Task::STATUS_MERGED) {
+            // Putting a finished task away deals with the ticket comment it was waiting on too.
+            $task->jiraCommentRead();
+        }
         $this->audit->record($task->project->organisation, $actor, 'task.archived', $task, ['title' => $task->title]);
     }
 

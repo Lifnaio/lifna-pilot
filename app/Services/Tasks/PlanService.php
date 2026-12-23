@@ -82,6 +82,11 @@ class PlanService
             return $plan;
         }
 
+        // Deleting is approved by someone who has seen which files go (A76), so neither shortcut below applies.
+        if (PlanSections::deletions($plan->body) !== []) {
+            return $plan;
+        }
+
         if ($this->answersFailedChecks($task, $reply)) {
             // Changes a person asked for are still unanswered, so this plan may carry them: it is theirs to approve.
             // After a rejected plan too: a person said no to the last fix, so the next one isn't pushed without them.
@@ -200,6 +205,10 @@ class PlanService
 
             $plan->update(['status' => TaskPlan::STATUS_APPROVED, 'decided_by' => $actor?->id, 'decided_at' => now(), 'decision_note' => $note]);
             $task->update(['plan_reviewer_id' => null]);
+            if ($actor) {
+                // A ticket comment from before the plan was part of what they decided on.
+                $task->jiraCommentRead($plan->task_message_id ?? 0);
+            }
             $this->audit->record($task->project->organisation, $actor, $actor ? 'task.plan_approved' : 'task.plan_approved_automatically', $plan, array_filter(['task_id' => $task->id, 'version' => $plan->version, 'reason' => $note]));
 
             if ($target !== null && $actor) {
@@ -318,6 +327,7 @@ class PlanService
                 default => Task::STATUS_NOT_NEEDED,
             }]);
 
+            $task->jiraCommentRead($plan->task_message_id ?? 0);
             $this->audit->record($task->project->organisation, $actor, 'task.plan_rejected', $plan, ['task_id' => $task->id, 'version' => $plan->version, 'comment' => $comment]);
 
             // With the decision, so a crash can't leave a rejected plan and nobody asked for the comment.

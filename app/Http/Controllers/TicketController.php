@@ -20,8 +20,10 @@ class TicketController extends Controller
         $this->authorize('createTask', $project);
 
         $canSeeAll = $request->user()->can('manageMembers', $project->organisation);
+        $sources = $this->backlog->connectedSources($project);
+        $source = (string) $request->query('source');
         $filters = [
-            'source' => array_key_exists((string) $request->query('source'), TicketBacklog::SOURCES) ? (string) $request->query('source') : 'all',
+            'source' => array_key_exists($source, $sources) ? $source : 'all',
             // Matches the Jira picker: only owners and admins can browse tickets assigned to other people.
             'scope' => $canSeeAll && $request->query('scope') === 'all' ? 'all' : 'mine',
             'status' => (string) $request->query('status'),
@@ -42,6 +44,9 @@ class TicketController extends Controller
         return view('projects.tickets', [
             'project' => $project,
             'filters' => $filters,
+            'sources' => $sources,
+            // An old link or bookmark can name a source that was never connected, or has been removed since.
+            'missingSource' => array_key_exists($source, $sources) ? null : (TicketBacklog::SOURCES[$source] ?? null),
             'canSeeAll' => $canSeeAll,
             'jiraStatuses' => $jiraStatuses,
             'repositories' => $repositories,

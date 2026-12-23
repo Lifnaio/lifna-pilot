@@ -114,6 +114,35 @@ test('the landing page shows the official marks of the services it names', funct
     }
 });
 
+// Chris, 23 Dec 2026: visitors couldn't tell how to move between the walkthrough's steps.
+test('each walkthrough can be stepped through by hand', function () {
+    $html = $this->get('/')->assertOk()->getContent();
+    $page = new DOMXPath(tap(new DOMDocument, fn (DOMDocument $document) => @$document->loadHTML('<?xml encoding="UTF-8">'.$html)));
+    $walkthroughs = $page->query('//*[@data-walkthrough]');
+
+    expect($walkthroughs)->toHaveCount(2);
+
+    foreach ($walkthroughs as $walkthrough) {
+        $steps = iterator_to_array($page->query('.//*[@data-step-button]', $walkthrough));
+        $names = array_map(fn (DOMElement $step) => $step->getAttribute('aria-label'), $steps);
+        $previous = $page->query('.//*[@data-previous]', $walkthrough)->item(0);
+
+        expect($steps)->toHaveCount(5)
+            ->and($names[1])->toBe('Step 2, Plan: Write a plan')
+            ->and(array_unique($names))->toHaveCount(5)
+            ->and($page->query('.//*[@data-step-button][@aria-current="step"]', $walkthrough))->toHaveCount(1)
+            ->and($steps[0]->getAttribute('aria-current'))->toBe('step')
+            ->and(trim($previous->textContent))->toBe('Previous')
+            ->and($previous->getAttribute('aria-disabled'))->toBe('true')
+            ->and(trim($page->query('.//*[@data-next]', $walkthrough)->item(0)->textContent))->toBe('Next step')
+            ->and($page->query('.//*[@data-play]', $walkthrough)->item(0)->getAttribute('aria-label'))->toBe('Pause walkthrough')
+            ->and($page->query('.//*[@role="status"][@data-announce]', $walkthrough))->toHaveCount(1)
+            // Announcing the steps themselves would talk over a screen reader every few seconds during autoplay.
+            ->and($page->query('.//*[@aria-live]', $walkthrough))->toHaveCount(0)
+            ->and($page->query('.//details//li', $walkthrough))->toHaveCount(5);
+    }
+});
+
 test('signed-in people go straight to their dashboard', function () {
     $this->actingAs(User::factory()->create())->get('/')->assertRedirect(route('dashboard'));
 });

@@ -7,6 +7,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
+use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AI\AnthropicChat;
@@ -82,6 +83,22 @@ test('the sidebar opens on my tasks and remembers the list I choose', function (
 
     // Anything else in the query string is ignored and the last real choice stays.
     expect($tasks($this->get(route('dashboard', ['scope' => 'everything']))->getContent()))->toContain('Shipped last week');
+});
+
+test('the sidebar\'s list picker and repository button are the shared control, and each list is a link that keeps you on the page', function () {
+    [$sam, , $project, $shop] = workspaceTeam();
+    ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/docs']);
+    workspaceTask($project, $shop, $sam, 'Fix VAT rounding');
+
+    $html = $this->actingAs($sam)->get(route('repositories.index', ['scope' => 'feedback']))->assertOk()->getContent();
+
+    foreach (['task-scope-button', 'task-repository-button'] as $id) {
+        expect($html)->toMatch('/<button[^>]*data-lifna-field-trigger[^>]*id="'.$id.'"/');
+    }
+    foreach (TaskWorkspace::SCOPES as $key => $label) {
+        expect($html)->toContain('href="'.route('repositories.index', ['scope' => $key]).'"');
+    }
+    expect($html)->toContain('<span class="sr-only">, choose which tasks to show</span>');
 });
 
 test('the sidebar narrows to one repository, remembers it, and never offers another team\'s', function () {
@@ -433,4 +450,21 @@ test('the conversation keeps its hidden text to itself, so a link into it can\'t
 
     $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
         ->assertSeeHtmlInOrder(['class="relative min-h-0 flex-1 overflow-y-auto', 'data-task-thread']);
+});
+
+test('a reply that finishes is marked as a new message, and the button that leads to it starts hidden', function () {
+    [$sam, , $project, $shop] = workspaceTeam();
+    $task = workspaceTask($project, $shop, $sam, 'Basket idea');
+    $reply = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING, 'body' => '']);
+
+    $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertSeeHtml('data-message="'.$reply->id.'" data-message-pending')
+        ->assertSeeHtmlInOrder(['role="status" data-new-message-status', 'data-new-message hidden', 'New message']);
+
+    $reply->update(['status' => TaskMessage::STATUS_COMPLETE, 'body' => 'Done']);
+
+    $this->get(route('projects.tasks.messages', [$project, $task]), ['X-Requested-With' => 'XMLHttpRequest'])->assertOk()
+        ->assertSeeHtml('data-message="'.$reply->id.'"')
+        ->assertDontSeeHtml('data-message-pending')
+        ->assertDontSeeHtml('data-new-message');
 });

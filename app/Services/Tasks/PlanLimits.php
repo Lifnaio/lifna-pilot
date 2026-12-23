@@ -8,7 +8,7 @@ use App\Services\Repositories\RepositoryPaths;
 
 /**
  * What a build can and can't do, told to the agent while it plans, and checked before a plan is offered for approval
- * (A75). Without it the agent planned work the build then had to refuse, after someone had approved it.
+ * (A76). Without it the agent planned work the build then had to refuse, after someone had approved it.
  */
 class PlanLimits
 {

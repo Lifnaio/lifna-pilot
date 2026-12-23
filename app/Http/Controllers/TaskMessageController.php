@@ -76,7 +76,7 @@ class TaskMessageController extends Controller
                 return $toComposer('Notes to teammates can\'t carry screenshots or files yet. Send the attachment to the agent without the @mention, or the note without the attachment.');
             }
 
-            $this->tasks->sendMessage($task, $request->user(), $body, (bool) ($data['fix_and_push'] ?? false), $images, isset($data['repository_id']) ? (int) $data['repository_id'] : null, $files);
+            $message = $this->tasks->sendMessage($task, $request->user(), $body, (bool) ($data['fix_and_push'] ?? false), $images, isset($data['repository_id']) ? (int) $data['repository_id'] : null, $files);
         } catch (InvalidArgumentException $e) {
             return $toComposer($e->getMessage());
         }
@@ -84,7 +84,7 @@ class TaskMessageController extends Controller
         // The page this redirects to would otherwise ask GitHub about the pull request before showing the message.
         $this->pullRequests->postpone($task);
 
-        return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest');
+        return redirect()->to(route('projects.tasks.show', [$project, $task]).($message->isWaiting() ? '#waiting-'.$message->id : '#latest'));
     }
 
     public function answer(Request $request, Project $project, Task $task, TaskMessage $message): RedirectResponse

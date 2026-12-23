@@ -153,7 +153,7 @@ class PlanSections
     }
 
     /**
-     * The files a plan says to delete (A75): the path each bullet starts with, under a "Files to delete" heading. Only
+     * The files a plan says to delete (A76): the path each bullet starts with, under a "Files to delete" heading. Only
      * these may be deleted, so a file merely mentioned, there or anywhere else in the plan, never counts.
      *
      * @param  string|null  $repository  only those under this repository's own heading

@@ -1154,12 +1154,12 @@ test('a refused message comes back to the message box, not the top of the page',
 
     $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Fix it.', 'fix_and_push' => '1'])
         ->assertRedirect(route('projects.tasks.show', [$project, $task]).'#composer')
-        ->assertSessionHas('composer_error', 'Wait for the agent to finish replying first.')
+        ->assertSessionHas('composer_error', fn (string $error) => str_starts_with($error, 'Fix and push can\'t wait in line.'))
         ->assertSessionMissing('error');
 
     $this->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('id="composer"', false)
-        ->assertSee('Wait for the agent to finish replying first.');
+        ->assertSee('Fix and push can\'t wait in line.');
 });
 
 test('the Fix and push button says whether checks passed or failed, without colouring the button', function (?string $state, string $shown, ?string $title) {

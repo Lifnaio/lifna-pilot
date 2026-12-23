@@ -76,7 +76,7 @@ class PlanService
             return $plan;
         }
 
-        // Deleting is approved by someone who has seen which files go (A75), so neither shortcut below applies.
+        // Deleting is approved by someone who has seen which files go (A76), so neither shortcut below applies.
         if (PlanSections::deletions($plan->body) !== []) {
             return $plan;
         }

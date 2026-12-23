@@ -50,6 +50,8 @@ Subscribe to these events:
 
 Pilot only acts on pull requests it opened, and only on reviews and comments from people with write access to the repository. Write access is checked with GitHub when a review or comment shows its author as a contributor, since GitHub reports members whose organisation membership is private that way. If a webhook doesn't arrive, Pilot still brings in any review or comment it hasn't seen when someone opens the task and every ten minutes in `pilot:check-pull-requests`, and the agent can read every comment on its open pull request itself with a read-only tool. The agent answers reviews and comments in the task, usually with a follow-up plan, and nothing is pushed until someone at the team's approver role approves it. Fixes for failed checks, repeated until the checks pass, and merge conflicts are pushed without approval (decision A17). Either way Pilot adds a commit to the same pull request and never merges.
 
+The agent can also read a pull request or branch it didn't open, once a team member links or names it in the chat (A74). That is reading only and needs no further permission: Pilot never pushes to or comments on a pull request it didn't open.
+
 Nothing else. Pilot never merges, so it needs no admin or workflow permissions. Asking for Contents and Pull requests now avoids every installer having to re-approve when step 10 ships.
 
 **Where can this GitHub App be installed?** "Only on this account" for a private installation; "Any account" if other GitHub users or organisations will connect their repositories.

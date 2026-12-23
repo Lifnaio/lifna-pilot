@@ -41,6 +41,21 @@ class GitLabProvider implements GitProvider
         return $this->gitlab->searchCode($this->connection($repository), $repository->gitlab_project_id, $query);
     }
 
+    public function branchHead(ProjectRepository $repository, string $branch): ?string
+    {
+        return $this->gitlab->branchHead($this->connection($repository), $repository->gitlab_project_id, $branch);
+    }
+
+    public function pullRequest(ProjectRepository $repository, int $number): ?array
+    {
+        return $this->gitlab->mergeRequestDetails($this->connection($repository), $repository->gitlab_project_id, $number);
+    }
+
+    public function pullRequestFiles(ProjectRepository $repository, int $number): array
+    {
+        return $this->gitlab->mergeRequestFiles($this->connection($repository), $repository->gitlab_project_id, $number);
+    }
+
     public function connection(ProjectRepository $repository): GitLabConnection
     {
         $connection = $repository->gitlabConnection;

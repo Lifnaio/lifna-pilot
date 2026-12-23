@@ -14,6 +14,9 @@
 <h2>Reviews and comments</h2>
 <p>While the pull request is open, Pilot follows it. When someone with write access to the repository leaves a review or comment, it appears in the task chat and the agent answers. If the comment asks for a change, the agent proposes a follow-up plan, and the task needs you again. Approve it like any plan, and Pilot adds a new commit to the same pull request.</p>
 
+<h2>Ask about another pull request</h2>
+<p>Link a pull request in the task's chat, or name it, such as <strong>#12</strong>, and Pilot can read its description, changes, code and comments. Ask it for a review, or what is missing compared with the plan. You can name a branch in the same way. It works for any pull request or GitLab merge request in the task's repositories that you can read yourself, whoever opened it. Pilot only reads it: it adds commits to the task's own pull request, not to other people's.</p>
+
 <h2>Failed checks</h2>
 <p>If a check fails on the pull request's latest commit, the agent looks at why and fixes it without waiting for approval. If the checks fail again on the new commit, it tries again, up to the limit in the task's workflow. After that it stops, and the task needs you: approve what it would try next, or say what to do instead. Your team's AI budget and the task's token limit still apply.</p>
 <p>An owner or admin can turn automatic fixes off in the workflow. The task then needs you as soon as a check fails, and <strong>Fix with Pilot</strong> in Task details asks for one fix. <strong>View logs</strong> shows the end of each failed check's log, with passwords and keys masked.</p>

@@ -25,4 +25,21 @@ interface GitProvider
 
     /** @return array{total: int, items: list<array{path: string, fragments: list<string>}>} */
     public function searchCode(ProjectRepository $repository, string $query): array;
+
+    /** The commit a branch points at, or null when the branch doesn't exist. */
+    public function branchHead(ProjectRepository $repository, string $branch): ?string;
+
+    /**
+     * Any pull request or merge request in the repository, or null when there is none with this number.
+     *
+     * @return array{number: int, title: string, body: string, author: string, state: string, draft: bool, head_ref: string, head_sha: string, base_ref: string, fork: bool}|null
+     */
+    public function pullRequest(ProjectRepository $repository, int $number): ?array;
+
+    /**
+     * What a pull request changes. The patch is null where the forge leaves it out, as for binary and very large files.
+     *
+     * @return list<array{path: string, previous: ?string, status: string, additions: int, deletions: int, patch: ?string}>
+     */
+    public function pullRequestFiles(ProjectRepository $repository, int $number): array;
 }

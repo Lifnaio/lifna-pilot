@@ -4,6 +4,7 @@ namespace App\Services\GitHub;
 
 use App\Models\ProjectRepository;
 use App\Services\Repositories\GitProvider;
+use Illuminate\Http\Client\RequestException;
 
 class GitHubProvider implements GitProvider
 {
@@ -37,6 +38,29 @@ class GitHubProvider implements GitProvider
     public function searchCode(ProjectRepository $repository, string $query): array
     {
         return $this->github->searchCode($this->installationId($repository), $repository->full_name, $query);
+    }
+
+    public function branchHead(ProjectRepository $repository, string $branch): ?string
+    {
+        try {
+            return $this->github->branchHead($this->installationId($repository), $repository->full_name, $branch);
+        } catch (RequestException $e) {
+            if ($e->response->status() === 404) {
+                return null;
+            }
+
+            throw $e;
+        }
+    }
+
+    public function pullRequest(ProjectRepository $repository, int $number): ?array
+    {
+        return $this->github->pullRequestDetails($this->installationId($repository), $repository->full_name, $number);
+    }
+
+    public function pullRequestFiles(ProjectRepository $repository, int $number): array
+    {
+        return $this->github->pullRequestFiles($this->installationId($repository), $repository->full_name, $number);
     }
 
     private function installationId(ProjectRepository $repository): int

@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\AI\AnthropicChat;
 use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\PlanService;
+use App\Services\Tasks\PullRequestChecks;
 use App\Services\Tasks\TaskService;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
@@ -1662,3 +1663,12 @@ test('a build started for a plan that isn\'t approved, or has been replaced, wri
         ->and($task->fresh()->status)->toBe(Task::STATUS_PLAN_READY);
     Http::assertNothingSent();
 })->with(['waiting' => [TaskPlan::STATUS_PROPOSED, false], 'approved, then replaced' => [TaskPlan::STATUS_APPROVED, true]]);
+
+test('a failed check whose log can\'t be read says so instead of leaving the agent to guess', function () {
+    Http::fake(['api.github.com/repos/acme/shop/actions/jobs/73/logs' => Http::response(['message' => 'Resource not accessible by integration'], 403),
+        'api.github.com/repos/acme/shop/check-runs/73/annotations*' => Http::response([['path' => '.github', 'start_line' => 1, 'annotation_level' => 'failure', 'message' => 'Process completed with exit code 2.']])]);
+
+    $text = app(PullRequestChecks::class)->describe(42, 'acme/shop', ['id' => 73, 'name' => 'Coding standards', 'app' => 'github-actions', 'title' => '', 'summary' => '', 'text' => '']);
+
+    expect($text)->toContain('exit code 2')->toContain("Pilot couldn't read this check's log.")->toContain('read-only access to Actions');
+});

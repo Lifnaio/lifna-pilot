@@ -16,6 +16,7 @@ use App\Services\AI\AnthropicFailure;
 use App\Services\GitHub\GitHubApp;
 use App\Services\Logs\LogRedactor;
 use App\Services\Tasks\AgentReplier;
+use App\Services\Tasks\PlanSections;
 use App\Services\Tasks\RepositoryContext;
 use App\Services\Tasks\RepositoryTools;
 use App\Services\Tasks\TaskService;
@@ -2343,6 +2344,7 @@ test('the builder can write a file the approved plan names even if it did not ch
     $sent = fakeClaude(
         claudeChooseFiles(['CLAUDE.md']),
         finalImplementation([['path' => 'CLAUDE.md', 'content' => "# Shop\n"], ['path' => 'docs/features/order-workflows.md', 'content' => "# Order workflows\n"]]),
+        claudeReply(json_encode(['paths' => [], 'leave' => [['path' => 'README.md', 'reason' => 'It already links to the docs folder.']]])),
     );
 
     $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
@@ -2354,7 +2356,152 @@ test('the builder can write a file the approved plan names even if it did not ch
         ->toContain('<file path="README.md">');
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees')
         && collect($r['tree'])->pluck('path')->all() === ['CLAUDE.md', 'docs/features/order-workflows.md']);
+    // What was left alone is said, not dropped, and one that was written isn't asked about.
+    expect(collect(sentBody($sent, 2)['messages'][0]['content'])->last()['text'])->toContain('have not changed them: README.md.')
+        ->and($sent)->toHaveCount(3)
+        ->and($task->messages()->reorder('id', 'desc')->first()->body)->toContain('Named in the plan and left as they are:')->toContain('- `README.md`: It already links to the docs folder.')
+        ->not->toContain('Not built yet');
 });
+
+/** A plan for a back end and a front end, naming files the way plans do: in full, and by the end of their path under a heading. */
+function fakeWholeTicket(Task $task): void
+{
+    $task->plans()->sole()->update(['body' => "## Back end\n`web/modules/custom/saved/`\n- `Helper.php`: map the types.\n\n## Listing\n- New `src/Plugin/LiveLink.php`.\n\n## Header\n- `web/themes/custom/shop/js/app.js`: the panel. Reads `response.data`.\n- `web/themes/custom/shop/header.html.twig`: the heart."]);
+    fakeGitHubWrites();
+    Http::fake([
+        'api.github.com/repos/acme/shop/contents/web/modules/custom/saved/src/Helper.php*' => Http::response("<?php\n// helper\n"),
+        'api.github.com/repos/acme/shop/contents/web/themes/custom/shop/js/app.js*' => Http::response("// app\n"),
+        'api.github.com/repos/acme/shop/contents/*' => Http::response('', 404),
+    ]);
+}
+
+test('a build that writes only the back end is sent back for the rest of the plan', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeWholeTicket($task);
+    $helper = 'web/modules/custom/saved/src/Helper.php';
+    $link = 'web/modules/custom/saved/src/Plugin/LiveLink.php';
+    $sent = fakeClaude(
+        claudeChooseFiles([$helper]),
+        claudeReply(json_encode(['files' => [], 'edits' => [['path' => $helper, 'old_text' => '// helper', 'new_text' => '// types']], 'commit_message' => 'Back end', 'pull_request_title' => 'Back end', 'pull_request_body' => 'The back end.', 'note' => ''])),
+        claudeReply(json_encode(['paths' => [$link, 'web/themes/custom/shop/js/app.js', 'web/themes/custom/shop/header.html.twig', 'app/Evil.php'], 'leave' => []])),
+        claudeStream(json_encode(['content' => "<?php\n// link\n", 'edits' => [], 'unchanged' => false])),
+        claudeStream(json_encode(['content' => '', 'edits' => [['old_text' => '// app', 'new_text' => '// panel']], 'unchanged' => false])),
+        claudeStream(json_encode(['content' => '<button>', 'edits' => [], 'unchanged' => false])),
+        claudeSummary('Saved searches'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        // `Helper.php` is the file already found, never a new one at the top of the repository.
+        ->and(sentBody($sent, 1)['messages'][0]['content'])->not->toContain('also names these files, so you may create or change them too where the plan needs it: Helper.php')
+        ->and(collect(sentBody($sent, 2)['messages'][0]['content'])->last()['text'])
+        ->toContain('have not changed them: src/Plugin/LiveLink.php, web/themes/custom/shop/js/app.js, web/themes/custom/shop/header.html.twig.')
+        ->toContain('"new_text":"// types"');
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && collect($r['tree'])->pluck('content', 'path')->all() === [
+        $helper => "<?php\n// types\n", $link => "<?php\n// link\n", 'web/themes/custom/shop/js/app.js' => "// panel\n", 'web/themes/custom/shop/header.html.twig' => '<button>',
+    ]);
+    // The description is written again, now that there is more to describe.
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/pulls') && $r['title'] === 'Saved searches');
+    expect($task->messages()->reorder('id', 'desc')->first()->body)->not->toContain('Not built yet');
+});
+
+test('a build that still leaves part of the plan out says so in the conversation and the pull request', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeWholeTicket($task);
+    fakeClaude(
+        claudeChooseFiles(['web/modules/custom/saved/src/Helper.php']),
+        finalImplementation([['path' => 'web/modules/custom/saved/src/Helper.php', 'content' => "<?php\n// types\n"]]),
+        claudeReply(json_encode(['paths' => ['web/themes/custom/shop/js/app.js'], 'leave' => [['path' => 'LiveLink.php', 'reason' => 'The Helper class covers it.']]])),
+        claudeStream('{"content": "// pan', 'max_tokens'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    $said = [
+        '**Not built yet, though the plan needs them:**', '- `web/themes/custom/shop/js/app.js`: web/themes/custom/shop/js/app.js is too long',
+        "- `web/themes/custom/shop/header.html.twig`: the agent didn't say why", 'before anyone tests it', '- `src/Plugin/LiveLink.php`: The Helper class covers it.',
+    ];
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->messages()->reorder('id', 'desc')->first()->body)->toContain(...$said);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/pulls') && collect($said)->every(fn ($text) => str_contains($r['body'], $text)));
+});
+
+test('files past the limit for one build are reported, not dropped', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    Http::fake(['api.github.com/repos/acme/shop/contents/docs/*' => Http::response('', 404)]);
+    $paths = array_map(fn ($i) => "docs/{$i}.md", range(1, 21));
+    $task->plans()->sole()->update(['body' => 'Write '.implode(', ', $paths)]);
+    fakeClaude(claudeChooseFiles($paths), finalImplementation(array_map(fn ($path) => ['path' => $path, 'content' => '#'], array_slice($paths, 0, 20))));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->messages()->reorder('id', 'desc')->first()->body)->toContain('- `docs/21.md`: Pilot writes at most 20 files at a time');
+});
+
+test('a plan card counts files named by the end of their path', function () {
+    $plan = "`src/Search/`\n- `Helper.php` and `Helper.php` again\n- `src/Search/Rewriter.php`, later `Rewriter.php`\n- `app.js` reads `response.data` from `/user/1.json`";
+
+    expect(PlanSections::files($plan))->toBe(['src/Search/Rewriter.php', 'user/1.json', 'Helper.php', 'app.js'])
+        ->and(PlanSections::present($plan, ['acme/shop'])['facts'][1])->toBe(['Files', '4']);
+});
+
+/** A task whose agent is about to answer one more message. */
+function askAgain(User $user, Project $project, Task $task, string $message, Response ...$replies): ArrayObject
+{
+    $sent = fakeClaude(...$replies);
+    test()->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => $message])->assertSessionHasNoErrors();
+
+    return $sent;
+}
+
+test('a plan too long for one reply is finished and offered whole', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $sent = askAgain($user, $project, $task, 'Add the header too',
+        claudeReply("Here it is.\n\n<plan>\nChanged: adds the header.\n\n## Risks\n- Filter val", ['stop_reason' => 'max_tokens']),
+        claudeReply("- Filter values may differ.\n\n<test_steps>\n1. Open the header.\n</test_steps>\n</plan>"),
+    );
+
+    $plan = $task->latestPlan();
+    $reply = $task->messages()->reorder('id', 'desc')->first();
+    expect($plan->version)->toBe(2)
+        ->and($plan->body)->toBe("Changed: adds the header.\n\n## Risks\n- Filter values may differ.")
+        ->and($plan->test_steps)->toBe('1. Open the header.')
+        ->and($reply->body)->toBe('Here it is.')
+        ->and($reply->output_tokens)->toBe(160)
+        ->and(sentBody($sent, 1)['tool_choice'])->toBe(['type' => 'none'])
+        ->and(collect(sentBody($sent, 1)['messages'])->slice(-2)->pluck('role')->all())->toBe(['assistant', 'user']);
+});
+
+test('a plan that never finishes is said to be unfinished, and shows no tags', function () {
+    [$user, $project, $task] = taskWithPlan();
+    askAgain($user, $project, $task, 'Add the header too', ...array_map(fn ($i) => claudeReply(($i === 1 ? "<plan>\n" : '')."Part {$i}\nand", ['stop_reason' => 'max_tokens']), [1, 2, 3]));
+
+    expect($task->plans()->count())->toBe(1)
+        ->and($task->messages()->reorder('id', 'desc')->first()->body)->toStartWith("Part 1\nPart 2\nPart 3")
+        ->toContain("This plan isn't finished, so there is nothing to approve yet.")->not->toContain('<plan>')->not->toContain('cut short');
+});
+
+test('an ordinary reply that reaches the limit is not carried on', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $sent = askAgain($user, $project, $task, 'Explain it all', claudeReply('It works like', ['stop_reason' => 'max_tokens']));
+
+    expect($sent)->toHaveCount(1)->and($task->messages()->reorder('id', 'desc')->first()->body)->toContain('Reply cut short');
+});
+
+test('the agent knows that writing "approved" approves nothing, and where the plan stands', function (string $plan, string $status, string $says) {
+    [$user, $project, $task] = taskWithPlan();
+    $task->plans()->sole()->update(['status' => $plan]);
+    $task->update(['status' => $status]);
+    $sent = askAgain($user, $project, $task, 'Approved', claudeReply('Right.'));
+
+    expect(sentBody($sent)['system'][0]['text'])->toContain('Only the Approve plan button beside a plan approves it')->toContain($says);
+})->with([
+    'waiting' => ['proposed', Task::STATUS_PLAN_READY, 'Plan v1 is waiting for that button now.'],
+    'its build stopped' => ['approved', Task::STATUS_APPROVED, 'Plan v1 was approved, but its build stopped and nothing is building now.'],
+    'built already' => ['approved', Task::STATUS_PR_OPEN, 'No plan is waiting for approval now.'],
+]);
 
 test('naming a secret or a workflow in the plan does not let the builder write it', function (string $path) {
     [$user, $project, $task] = taskWithPlan();

@@ -55,6 +55,9 @@ class LinkedPullRequests
     /** @var array<string, string> full name => what people who can read that repository wrote */
     private array $words = [];
 
+    /** @var array<string, array{branch: ?string, number: ?int}> full name => where this task's own work in it is */
+    private array $own = [];
+
     /** @var array<string, array<string, mixed>> */
     private array $found = [];
 
@@ -80,6 +83,9 @@ class LinkedPullRequests
         $this->repositories = $task->legs()->map(fn (Task $leg) => $leg->repository)->filter()
             ->sortByDesc(fn (ProjectRepository $repository) => $repository->id === $task->project_repository_id)
             ->keyBy('full_name');
+        // Nobody has to name the task's own branch and pull request: Pilot already reads and writes there.
+        $this->own = $task->legs()->filter(fn (Task $leg) => $leg->repository !== null)
+            ->mapWithKeys(fn (Task $leg) => [$leg->repository->full_name => ['branch' => $leg->branch, 'number' => $leg->pull_request_number]])->all();
         $this->numbers = $this->words = $this->found = $this->heads = $this->read = [];
         $this->reads = 0;
 
@@ -242,7 +248,7 @@ class LinkedPullRequests
 
     private function mayReadBranch(ProjectRepository $repository, string $branch): bool
     {
-        if (in_array($branch, [$repository->default_branch, $repository->pullRequestBase()], true)) {
+        if (in_array($branch, [$repository->default_branch, $repository->pullRequestBase(), $this->own[$repository->full_name]['branch'] ?? null], true)) {
             return true;
         }
 
@@ -255,7 +261,7 @@ class LinkedPullRequests
     {
         $label = $this->label($repository, $number);
 
-        if (! $this->names($repository, $number)) {
+        if (! $this->names($repository, $number) && ($this->own[$repository->full_name]['number'] ?? null) !== $number) {
             throw new RepositoryUnavailable("Pilot can read a pull request only once a team member has linked or named it in the chat, and nobody has named {$label} in {$repository->full_name}.");
         }
 

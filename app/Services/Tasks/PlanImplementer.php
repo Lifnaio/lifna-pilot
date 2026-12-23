@@ -80,6 +80,11 @@ class PlanImplementer
     // Rounds of lookups while writing: the files are already chosen, so these are for checking details.
     private const MAX_WRITE_LOOKUP_ROUNDS = 8;
 
+    // Room to go through a long plan and give a reason for each file left out; thinking counts towards it.
+    private const CHECK_MAX_TOKENS = 8_000;
+
+    private const TOO_MANY = 'Pilot writes at most '.self::MAX_FILES.' files at a time';
+
     private const CHOOSE_TOOL = 'choose_files';
 
     // Opus 5.5 and Sonnet 5.5 think before each lookup, and that counts towards this, so 4,000 could
@@ -91,7 +96,7 @@ class PlanImplementer
     private const LOOKUP_INSTRUCTIONS = <<<'TXT'
         First find the files the plan touches. The repository context shows only folders and file counts, so use list_directory, find_files, search_code and read_file to find the real paths and read what you need, rather than guessing.
         To find text in large files that code search skips, such as Drupal config YAML, use search_files.
-        When you know which files to change, call choose_files once. List the existing files you need to read and every file you will create or change, including any tests you will add or update: you can't write a file you leave out. If you have to stop for one of the reasons above, call choose_files with no files to write and explain why in note, so the team can adjust the plan.
+        When you know which files to change, call choose_files once. List the existing files you need to read and every file you will create or change, including any tests you will add or update: you can't write a file you leave out. The plan was approved as a whole, so name the files for every part of it, back end and front end alike. Its size is no reason to build only some of it. If you have to stop for one of the reasons above, call choose_files with no files to write and explain why in note, so the team can adjust the plan.
         TXT;
 
     private const COMPOSER_INSTRUCTIONS = <<<'TXT'
@@ -124,7 +129,7 @@ class PlanImplementer
         private readonly LinkedPullRequests $linked,
     ) {}
 
-    /** Said to the team when Composer regenerated a lock during this run. */
+    /** Said to the team, and in the pull request, after what changed: a lock Composer regenerated, or a part of the plan that wasn't built. */
     private string $lockNote = '';
 
     /**
@@ -340,7 +345,7 @@ class PlanImplementer
         $base = $followUp ? $task->branch : $repository->pullRequestBase();
 
         if ($followUp) {
-            $planText .= "\n\nThis is a follow-up to pull request #{$task->pull_request_number}. The files below are as they are on its branch, {$base}, and your changes become a new commit on that branch."
+            $planText .= "\n\nThis is a follow-up to pull request #{$task->pull_request_number}. The files below are as they are on its branch, {$base}, and your changes become a new commit on that branch. The repository tools read that branch too unless you ask for another version, except search_code, so code the earlier work added is there even when a code search doesn't find it."
                 .($task->pull_request_author ? " {$task->pull_request_author} opened it, not Pilot, so leave the work already there as it is except where the plan changes it." : '');
         }
 
@@ -366,7 +371,8 @@ class PlanImplementer
         $tools = $this->tools->start($repository, $base)->orVersions($this->linked->start($task));
         $choice = $this->chooseFiles($credential, $system, $planText, $tools, $usage);
 
-        $write = array_slice(array_values(array_unique(array_filter(array_map(fn ($p) => $this->cleanPath((string) $p), $choice['write'])))), 0, self::MAX_FILES);
+        $chosen = array_values(array_unique(array_filter(array_map(fn ($p) => $this->cleanPath((string) $p), $choice['write']))));
+        $write = array_slice($chosen, 0, self::MAX_FILES);
 
         // Lock files are Composer's to write (A40): a lock the agent names is regenerated instead.
         $locks = [];
@@ -393,7 +399,8 @@ class PlanImplementer
 
         // Files the approved plan names are covered by its approval (A12) even when the lookup step
         // left them out, which it often does for docs; the agent decides while writing whether they need a change.
-        $alsoNamed = array_slice(array_values(array_diff($this->pathsNamedIn($plan->body), $write)), 0, max(0, self::MAX_FILES - count($write)));
+        // A name on its own, such as `Helper.php`, is the file the agent already found, not a new one at the top of the repository.
+        $alsoNamed = array_slice(array_values(array_filter($this->pathsNamedIn($plan->body), fn ($p) => ! PlanSections::covered($p, $chosen))), 0, max(0, self::MAX_FILES - count($write)));
         if (ComposerLocks::enabled()) {
             $alsoNamed = array_values(array_filter($alsoNamed, fn ($p) => ! ComposerLocks::isLock($p)));
         }
@@ -440,6 +447,9 @@ class PlanImplementer
             ."\n".self::EDIT_RULES
             .($large ? "\nThese files are too large to show in full, so change them only with edits, reading the parts you need with read_file and search_files: ".implode(', ', $large).'.' : '');
 
+        $planned = $this->plannedFiles($plan, $repository);
+        $account = ['left' => [], 'unbuilt' => array_fill_keys(array_slice($chosen, self::MAX_FILES), self::TOO_MANY)];
+
         // Step 2: the edits themselves. A small change is written in one reply. A large one, or one
         // that turns out not to fit, is written a file at a time, so no reply has to hold all of it.
         $files = null;
@@ -465,12 +475,15 @@ class PlanImplementer
                 }
             }
         }
-        if ($files === null) {
-            $result = $this->writeFileByFile($credential, $system, $context, $write, $alsoNamed, $large, $original, $followUp, $tools, $progress, $usage);
-            [$files] = $this->resolveFiles($result, $writable, [], $original);
+        // One reply has room for only so much, and an agent that wrote part of the plan used to pass for one that wrote it all.
+        if ($files === null || ($files !== [] && $this->notWritten($planned, array_keys($files), $account) !== [])) {
+            $rest = $this->writeFileByFile($credential, $system, $context, $files === null ? $write : [], $files ?? [], $files === null ? [] : $result, $planned, $large, $toRead, $original, $followUp, $tools, $progress, $usage, $account);
+            $files = $rest['files'];
+            $result = [...$result ?? [], ...$rest];
         }
 
         $files = $this->refreshLocks($locks, $files, $original, $repository, $baseSha);
+        $this->lockNote .= $files === [] ? '' : $this->accountNote($account);
         if ($this->lockNote !== '') {
             $result['pull_request_body'] = trim(trim((string) ($result['pull_request_body'] ?? ''))."\n\n".trim($this->lockNote));
         }
@@ -1007,28 +1020,38 @@ class PlanImplementer
      * text. The plan and file contents are the same in every request and cached, so each extra
      * request pays a tenth of their price, and files written earlier are passed on to keep them consistent.
      *
+     * Before that text, what was written is checked against the files the plan names: the agent writes the ones
+     * the change still needs, and says why it leaves the others.
+     *
      * @param  list<array{text: string, cache?: bool|string}>  $system
      * @param  list<string>  $write
-     * @param  list<string>  $alsoNamed  files the plan names that the agent may write too
+     * @param  array<string, string>  $done  files one reply already wrote, path => new contents
+     * @param  array<string, mixed>  $reply  that reply
+     * @param  list<string>  $planned  files the plan names
      * @param  list<string>  $large  files that may only be changed with edits
+     * @param  list<string>  $shown  files whose current contents are in $context
      * @param  callable(string): ?string  $original
      * @param  array<string, mixed>  $usage
+     * @param  array{left: array<string, string>, unbuilt: array<string, string>}  $account  the planned files not written, path => why
      * @return array<string, mixed>
      */
-    private function writeFileByFile(AiCredential $credential, array $system, string $context, array $write, array $alsoNamed, array $large, callable $original, bool $followUp, RepositoryTools $tools, TaskMessage $progress, array &$usage): array
+    private function writeFileByFile(AiCredential $credential, array $system, string $context, array $write, array $done, array $reply, array $planned, array $large, array $shown, callable $original, bool $followUp, RepositoryTools $tools, TaskMessage $progress, array &$usage, array &$account): array
     {
         $shared = ['type' => 'text', 'text' => $context, 'cacheControl' => ['type' => 'ephemeral']];
-        $files = [];
-        $written = '';
+        $files = $done;
+        $written = $this->asWritten($reply, array_keys($done));
 
-        $writeOne = function (string $path, string $step) use ($credential, $system, $shared, $tools, $progress, $large, $original, &$usage, &$files, &$written) {
+        $writeOne = function (string $path, string $step) use ($credential, $system, $shared, $tools, $progress, $large, $shown, $planned, $original, &$usage, &$files, &$written, &$account) {
             // Also shows the stall check that a long build is still going (TaskService::recoverStalled).
             $progress->update(['body' => "Writing {$path} ({$step})"]);
             $problem = null;
+            $tooLarge = in_array($path, $large, true) || strlen((string) $original($path)) > self::MAX_READ_BYTES;
+            $unseen = ! in_array($path, $shown, true) && $original($path) !== null;
 
             for ($attempt = 1; $attempt <= 2; $attempt++) {
                 $result = $this->ask($credential, $system, [$shared, ['type' => 'text', 'text' => ($written !== '' ? "You have already written these files for this change:\n{$written}\n" : '')
                     ."Now write {$path}. Return either its complete new contents in content, or edits to its current contents in edits and leave content empty. If the plan turns out not to need a change to it, set unchanged to true and leave both empty."
+                    .($unseen ? " Its current contents aren't shown above, so read it first".($tooLarge ? ', and change it only with edits because it is large.' : '.') : '')
                     .($problem ? "\n\nYour last answer for {$path} could not be applied: {$problem} Read the file again where you need to, and answer again." : '')]], [
                         'type' => 'object',
                         'properties' => ['content' => ['type' => 'string'], 'edits' => ['type' => 'array', 'items' => self::EDIT_SCHEMA], 'unchanged' => ['type' => 'boolean']],
@@ -1038,6 +1061,10 @@ class PlanImplementer
                     ?? throw new PlanImplementationFailed("{$path} is too long for Pilot to write as a whole file. Split it into smaller files in the plan, or make that part of the change by hand.");
 
                 if ($result['unchanged'] ?? false) {
+                    if (array_filter($planned, fn ($p) => PlanSections::covered($p, [$path])) !== []) {
+                        $account['left'][$path] = 'the agent found it needs no change';
+                    }
+
                     return;
                 }
 
@@ -1047,14 +1074,14 @@ class PlanImplementer
                     if ($edits !== []) {
                         $content = $this->applyEdits($original($path), $edits, $path);
                         $written .= "<file path=\"{$path}\">(changed with these edits)\n".json_encode($edits, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n</file>\n";
-                    } elseif (in_array($path, $large, true)) {
+                    } elseif ($tooLarge) {
                         throw new InvalidArgumentException("{$path} is too large to rewrite whole, so change it with edits.");
                     } else {
                         $content = (string) ($result['content'] ?? '');
                         $written .= "<file path=\"{$path}\">\n{$content}\n</file>\n";
                     }
 
-                    $files[] = ['path' => $path, 'content' => $content];
+                    $files[$path] = $content;
 
                     return;
                 } catch (InvalidArgumentException $e) {
@@ -1069,20 +1096,64 @@ class PlanImplementer
             $writeOne($path, ($i + 1).' of '.count($write));
         }
 
-        if ($alsoNamed !== []) {
-            // Asking first keeps a plan that only mentions files for context from costing a reply per file.
-            $wanted = $this->ask($credential, $system, [$shared, ['type' => 'text', 'text' => ($written !== '' ? "You have written these files for this change:\n{$written}\n" : '')
-                .'Which of these files that the approved plan names does the change still need you to create or change: '.implode(', ', $alsoNamed).'? List them in paths, or none.']], [
-                    'type' => 'object',
-                    'properties' => ['paths' => ['type' => 'array', 'items' => ['type' => 'string']]],
-                    'required' => ['paths'],
-                    'additionalProperties' => false,
-                ], 4000, $usage, tools: $tools)['paths'] ?? [];
+        $missing = $this->notWritten($planned, array_keys($files), $account);
+        $added = 0;
 
-            $extra = array_values(array_intersect($alsoNamed, array_map(fn ($p) => $this->cleanPath((string) $p), (array) $wanted)));
+        if ($missing !== []) {
+            $progress->update(['body' => 'Checking the change against the plan']);
+
+            // Asking first keeps a plan that only mentions files for context from costing a reply per file.
+            $answer = $this->ask($credential, $system, [$shared, ['type' => 'text', 'text' => ($written !== '' ? "You have written these files for this change:\n{$written}\n" : '')
+                .'The approved plan also names these files, and you have not changed them: '.implode(', ', $missing).".\n"
+                .'Go through the plan step by step. In paths, list every one of them that the plan creates or changes, with its full path, including files that do not exist yet. '
+                .'The plan was approved as a whole, so its size, or leaving part of it for a later pull request, is no reason to leave one out. '
+                .'In leave, list each of the others under the name given here, with the reason in one short sentence: the plan names it only for context, or it turned out to need no change.']], [
+                    'type' => 'object',
+                    'properties' => [
+                        'paths' => ['type' => 'array', 'items' => ['type' => 'string']],
+                        'leave' => ['type' => 'array', 'items' => [
+                            'type' => 'object',
+                            'properties' => ['path' => ['type' => 'string'], 'reason' => ['type' => 'string']],
+                            'required' => ['path', 'reason'],
+                            'additionalProperties' => false,
+                        ]],
+                    ],
+                    'required' => ['paths', 'leave'],
+                    'additionalProperties' => false,
+                ], self::CHECK_MAX_TOKENS, $usage, tools: $tools) ?? [];
+
+            // Only files the plan names, by their whole path or the end of it: nothing else was approved.
+            $extra = array_values(array_filter(
+                array_unique(array_filter(array_map(fn ($p) => $this->cleanPath((string) $p), (array) ($answer['paths'] ?? [])))),
+                fn ($path) => ! isset($files[$path]) && array_filter($missing, fn ($p) => PlanSections::covered($p, [$path])) !== [],
+            ));
+
             foreach ($extra as $i => $path) {
-                $writeOne($path, 'also named in the plan, '.($i + 1).' of '.count($extra));
+                if (count($files) >= self::MAX_FILES) {
+                    $account['unbuilt'][$path] = self::TOO_MANY;
+
+                    continue;
+                }
+
+                try {
+                    $writeOne($path, 'also named in the plan, '.($i + 1).' of '.count($extra));
+                    $added++;
+                } catch (PlanImplementationFailed $e) {
+                    // The rest of the change is written, so it is kept and the team told what is missing.
+                    $account['unbuilt'][$path] = $e->getMessage();
+                }
             }
+
+            $reasons = collect((array) ($answer['leave'] ?? []))->filter(fn ($each) => is_array($each))->pluck('reason', 'path');
+            foreach ($this->notWritten($missing, array_keys($files), $account) as $path) {
+                $reason = trim((string) $reasons->first(fn ($reason, $given) => PlanSections::covered($path, [(string) $given]) || PlanSections::covered((string) $given, [$path])));
+                $account[$reason === '' ? 'unbuilt' : 'left'][$path] = $reason === '' ? 'the agent didn\'t say why' : $reason;
+            }
+        }
+
+        // The reply that wrote everything already described it.
+        if ($write === [] && $added === 0) {
+            return ['files' => $files];
         }
 
         $progress->update(['body' => 'Opening the pull request']);
@@ -1091,6 +1162,7 @@ class PlanImplementer
             .($followUp
                 ? 'Return a one-line commit message, and in pull_request_body a short note for the reviewers on what this commit changes and why. Leave pull_request_title empty.'
                 : 'Return a one-line commit message, and a pull request title and description that explain the change and how to check it.')
+            .($account['unbuilt'] !== [] ? ' These files the plan needs are not written, so don\'t describe their part as done: '.implode(', ', array_keys($account['unbuilt'])).'.' : '')
             .($written === '' ? ' Explain in note, in a sentence or two for the team, why nothing needed to change.' : ' Leave note empty.')]], [
                 'type' => 'object',
                 'properties' => self::SUMMARY_PROPERTIES,
@@ -1099,6 +1171,67 @@ class PlanImplementer
             ], 4000, $usage) ?? [];
 
         return ['files' => $files, ...$summary];
+    }
+
+    /**
+     * The files the approved plan names for this repository. Lock files are Composer's, and in a plan for several
+     * repositories only what stands under this one's heading counts.
+     *
+     * @return list<string>
+     */
+    private function plannedFiles(TaskPlan $plan, ProjectRepository $repository): array
+    {
+        $text = $this->siblings === null ? $plan->body : (string) PlanSections::under($plan->body, $repository->full_name);
+
+        return array_values(array_unique(array_filter(
+            array_map(fn (string $path) => $this->cleanPath($path), PlanSections::files($text)),
+            fn (?string $path) => $path !== null && ! ComposerLocks::isLock($path),
+        )));
+    }
+
+    /**
+     * @param  list<string>  $planned
+     * @param  list<string>  $written
+     * @param  array{left: array<string, string>, unbuilt: array<string, string>}  $account
+     * @return list<string> planned files neither written nor accounted for
+     */
+    private function notWritten(array $planned, array $written, array $account): array
+    {
+        $settled = [...$written, ...array_keys($account['left']), ...array_keys($account['unbuilt'])];
+
+        return array_values(array_filter($planned, fn (string $path) => ! PlanSections::covered($path, $settled)));
+    }
+
+    /**
+     * What one reply wrote, the way files written one at a time are shown to the agent.
+     *
+     * @param  array<string, mixed>  $reply
+     * @param  list<string>  $paths
+     */
+    private function asWritten(array $reply, array $paths): string
+    {
+        $whole = collect((array) ($reply['files'] ?? []))->filter(fn ($file) => in_array($this->cleanPath((string) ($file['path'] ?? '')), $paths, true))
+            ->map(fn ($file) => "<file path=\"{$this->cleanPath((string) $file['path'])}\">\n".($file['content'] ?? '')."\n</file>\n");
+        $edited = collect((array) ($reply['edits'] ?? []))->groupBy(fn ($edit) => (string) $this->cleanPath((string) ($edit['path'] ?? '')))->only($paths)
+            ->map(fn ($edits, $path) => "<file path=\"{$path}\">(changed with these edits)\n"
+                .json_encode($edits->map(fn ($edit) => ['old_text' => $edit['old_text'] ?? '', 'new_text' => $edit['new_text'] ?? ''])->values(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n</file>\n");
+
+        return $whole->concat($edited->values())->implode('');
+    }
+
+    /**
+     * The files the plan names that this commit leaves out, so a change that is only part of the plan never passes for all of it.
+     *
+     * @param  array{left: array<string, string>, unbuilt: array<string, string>}  $account
+     */
+    private function accountNote(array $account): string
+    {
+        $lines = fn (array $files) => collect($files)
+            ->map(fn (string $why, string $path) => "- `{$path}`: ".Str::limit(Str::squish($why), 300))->implode("\n");
+
+        return ($account['unbuilt'] === [] ? '' : "\n\n**Not built yet, though the plan needs ".(count($account['unbuilt']) === 1 ? 'it' : 'them').":**\n".$lines($account['unbuilt'])
+                ."\n\nThe change isn't complete without ".(count($account['unbuilt']) === 1 ? 'it' : 'them').'. Ask Pilot in the chat to plan the rest before anyone tests it.')
+            .($account['left'] === [] ? '' : "\n\nNamed in the plan and left as they are:\n".$lines($account['left']));
     }
 
     /**

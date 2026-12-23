@@ -421,7 +421,7 @@ class RepositoryTools
         $found = $this->provider->searchCode($this->repository, $query);
 
         if ($found['items'] === []) {
-            return $this->result('No matches. Code search does not index every file, and skips very large ones, so try search_files on the files you expect it in.');
+            return $this->result('No matches. Code search does not index every file, and skips very large ones, so try search_files on the files you expect it in.'.$this->searchedElsewhere());
         }
 
         $lines = ["{$found['total']} matching files".($found['total'] > count($found['items']) ? ', first '.count($found['items']).' shown' : '').':'];
@@ -439,7 +439,14 @@ class RepositoryTools
             }
         }
 
-        return $this->result(implode("\n", $lines));
+        return $this->result(implode("\n", $lines).$this->searchedElsewhere());
+    }
+
+    /** Without this, a build adding to a pull request took a search of the default branch as proof that the earlier work wasn't there. */
+    private function searchedElsewhere(): string
+    {
+        return $this->ref() === $this->repository->default_branch ? ''
+            : "\n\nThis searched only {$this->repository->default_branch}. You are working on {$this->ref()}, so code added or changed there doesn't show here: look for it with find_files, read_file and search_files, which read {$this->ref()}.";
     }
 
     /** @return array{content: string, error: bool} */

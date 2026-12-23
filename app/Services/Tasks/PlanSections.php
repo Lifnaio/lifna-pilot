@@ -14,6 +14,9 @@ class PlanSections
     /** The section where the agent lists what is still open, as AgentReplier asks for it. */
     public const CONCERNS = 'check before approving';
 
+    // A name without a folder counts as a file only with one of these endings, so `response.data` doesn't.
+    private const SOURCE_FILES = 'php|module|install|inc|theme|twig|html?|js|mjs|cjs|jsx|ts|tsx|vue|svelte|css|scss|sass|less|ya?ml|json|lock|toml|xml|neon|md|txt|mod|py|rb|go|java|kt|swift|rs|cs|sh|sql|graphql|svg';
+
     /**
      * @return array{summary: string, sections: list<array{title: string, body: string}>}
      */
@@ -83,7 +86,7 @@ class PlanSections
             }
         }
 
-        $paths = self::paths($markdown);
+        $paths = self::files($markdown);
         $migrations = count(array_filter($paths, fn (string $path) => str_contains($path, 'migrations/')));
         $packages = array_values(array_filter($paths, fn (string $path) => in_array(basename($path), ['composer.json', 'package.json', 'composer.lock', 'package-lock.json', 'Gemfile', 'go.mod', 'requirements.txt', 'pyproject.toml'], true)));
 
@@ -102,7 +105,7 @@ class PlanSections
                 $repository = in_array(strtolower(trim($section['title'], '` ')), $names, true);
                 preg_match_all('/^\s*\d+[.)]\s+/m', $section['body'], $numbered);
                 preg_match_all('/^\s*[-*+]\s+/m', $section['body'], $bullets);
-                $files = count(self::paths($section['body']));
+                $files = count(self::files($section['body']));
                 $meta = match (true) {
                     $repository && self::leavesAlone($markdown, trim($section['title'], '` ')) => 'No changes',
                     ($repository || preg_match('/\bfiles?\b/i', $section['title'])) && $files > 0 => $files === 1 ? '1 file' : "{$files} files",
@@ -163,7 +166,7 @@ class PlanSections
     }
 
     /** Everything under a repository's own heading, smaller headings included, or null unless there is exactly one. */
-    private static function under(string $markdown, string $repository): ?string
+    public static function under(string $markdown, string $repository): ?string
     {
         $found = [];
         $level = null;
@@ -193,6 +196,42 @@ class PlanSections
         }
 
         return count($found) === 1 ? trim($found[0]) : null;
+    }
+
+    /**
+     * The files a plan names, each once. Plans often give a file's name or the end of its path under a heading for its
+     * folder, such as `Helper.php`, so unlike paths() this counts those too when they end like a source file. Checking a
+     * build against anything less let whole parts of a plan go missing without a word.
+     *
+     * @return list<string>
+     */
+    public static function files(string $text): array
+    {
+        preg_match_all('~`([^`\s]+)`~', $text, $quoted);
+
+        $names = array_filter(
+            array_map(fn (string $name) => preg_replace('~^(?:\./|/)+~', '', rtrim($name, '.,:;')), $quoted[1]),
+            fn (string $name) => preg_match('~^[\w@+-][\w.@+-]*\.(?:'.self::SOURCE_FILES.')$~i', $name) === 1,
+        );
+        $all = array_values(array_unique([...array_filter(self::paths($text), fn (string $path) => ! str_starts_with($path, '/')), ...$names]));
+
+        return array_values(array_filter($all, fn (string $file) => ! self::covered($file, array_diff($all, [$file]))));
+    }
+
+    /**
+     * Whether one of these paths is the file a plan named, by its whole path or the end of it.
+     *
+     * @param  array<array-key, string>  $paths
+     */
+    public static function covered(string $file, array $paths): bool
+    {
+        foreach ($paths as $path) {
+            if ($path === $file || str_ends_with($path, "/{$file}")) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

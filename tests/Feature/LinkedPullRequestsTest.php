@@ -296,3 +296,23 @@ test('a build can read a pull request the team named, and still writes nothing t
         ->and($progress->fresh()->body)->toContain('Already there.');
     Http::assertNotSent(fn (Request $r) => $r->method() !== 'GET' && ! str_contains($r->url(), 'access_tokens'));
 });
+
+test('a task can always read its own branch and pull request, though nobody named them', function () {
+    [, $task, $repository] = linkedTeam(['branch' => 'feature/other', 'pull_request_number' => 2775]);
+    $tools = app(RepositoryTools::class)->start($repository, 'feature/other')->orVersions(linkedReader($task));
+
+    expect($tools->run('read_file', ['path' => 'src/Thumbnail.php', 'version' => 'feature/other'])['content'])->toContain('// from other')
+        ->and($tools->run('read_file', ['path' => 'src/Thumbnail.php', 'version' => '#2775'])['content'])->toContain('// from 2775')
+        // Another branch still has to be named, and its own doesn't count as named, which is what lets a plan add to one.
+        ->and($tools->run('read_file', ['path' => 'src/Thumbnail.php', 'version' => 'feature/thumbs'])['content'])->toContain('nobody has named feature/thumbs')
+        ->and(linkedReader($task)->names($repository, 2775))->toBeFalse();
+});
+
+test('a code search on a pull request\'s branch says it covered only the default branch', function () {
+    [, , $repository] = linkedTeam();
+    Http::fake(['api.github.com/search/code*' => Http::response(['total_count' => 0, 'items' => []])]);
+
+    expect(app(RepositoryTools::class)->start($repository, 'feature/other')->run('search_code', ['query' => 'runLive'])['content'])
+        ->toContain('This searched only main. You are working on feature/other')
+        ->and(app(RepositoryTools::class)->start($repository)->run('search_code', ['query' => 'runLive'])['content'])->not->toContain('This searched only');
+});

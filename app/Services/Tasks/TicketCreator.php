@@ -115,9 +115,13 @@ class TicketCreator
             $this->audit->record($task->project->organisation, $actor, 'task.ticket_created', $task, ['source' => $ticket['source'], 'ticket' => $ticket['id']]);
         });
 
-        // The ticket starts where the task already is, such as in progress or in review.
+        // The ticket gets the comments its task has already earned, and the move a picked up ticket would get.
         if ($ticket['source'] === Task::SOURCE_JIRA) {
             $this->followThrough->catchUp($task, $actor);
+
+            if ($task->merged_at === null && $task->archived_at === null) {
+                $this->followThrough->reached($task, JiraProjectLink::STAGE_PICKED_UP);
+            }
         }
 
         return $task->fresh();

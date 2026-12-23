@@ -96,7 +96,7 @@
                         <form method="POST" action="{{ route('projects.tasks.jira', [$project, $task]) }}" class="mt-3">
                             @csrf
                             <x-lifna::button type="submit" variant="secondary" size="sm" icon="lucide:send">Send to Jira</x-lifna::button>
-                            <p class="mt-1 text-xs text-fg-muted">Brings the ticket up to date with this task. Comments already posted aren't posted again.</p>
+                            <p class="mt-1 text-xs text-fg-muted">Posts any comments the ticket is missing. Its status isn't changed.</p>
                         </form>
                     @endif
                 </dd>

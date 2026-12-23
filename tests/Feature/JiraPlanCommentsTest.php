@@ -408,21 +408,15 @@ test('a stage reached inside an after-response job of a console command still up
     expect(jiraCommentsSent())->toHaveCount(1);
 });
 
-test('send to Jira catches a ticket up with the plan, the pull request and its status, once', function () {
+test('send to Jira posts the plan and the pull request once, and never moves the ticket', function () {
     [$owner, , $project, $task, $link] = planCommentsTeam(['comment_on_plan_approved' => true, 'comment_on_pull_request' => true]);
     $link->update(['status_moves' => ['picked_up' => '10001', 'uat' => '10003']]);
     approvedPlan($task);
-    // Catching up only moves to UAT once someone has asked for it.
+    // Even once someone has asked for UAT: the ticket may have moved on in Jira since.
     app(AuditLogger::class)->record($task->project->organisation, $owner, 'jira.uat_requested', $task, ['key' => 'SHOP-12']);
     $task->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
     Http::fake([
         'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/comment' => Http::response(['id' => '901'], 201),
-        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/transitions*' => Http::sequence()
-            ->push(['transitions' => [['id' => '31', 'name' => 'To UAT', 'to' => ['id' => '10003', 'name' => 'UAT']]]])
-            ->push(null, 204),
-        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12?fields=status' => Http::sequence()
-            ->push(['fields' => ['status' => ['id' => '10001']]])
-            ->push(['fields' => ['status' => ['id' => '10003']]]),
     ]);
 
     $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Send to Jira');
@@ -433,7 +427,8 @@ test('send to Jira catches a ticket up with the plan, the pull request and its s
         "Plan v1 was approved in Pilot by Sam Picker.\n\nChange the VAT rate in the basket.\n\n- Update the rate",
         'Pilot opened a pull request for this ticket: https://github.com/acme/shop/pull/7',
     ])
-        ->and(AuditEvent::where('action', 'jira.status_moved')->sole()->metadata['to'])->toBe('10003')
+        ->and(uatMovesSent())->toBe(0)
+        ->and(AuditEvent::where('action', 'jira.status_moved')->exists())->toBeFalse()
         ->and(AuditEvent::where('action', 'jira.caught_up')->count())->toBe(2);
 });
 
@@ -606,4 +601,20 @@ test('plan and test step comments start ticked for a new Jira project and leave 
     expect($checked(0, 'comment_on_plan'))->toBeFalse()->and($checked(0, 'comment_test_steps'))->toBeFalse()
         ->and($checked(1, 'comment_on_plan'))->toBeTrue()->and($checked(1, 'comment_test_steps'))->toBeTrue()
         ->and($checked(1, 'comment_on_pr'))->toBeFalse();
+});
+
+test('send to Jira leaves a merged, tested and archived task\'s ticket where the team put it', function () {
+    [$owner, , $project, $task] = planCommentsTeam(['comment_on_plan_approved' => true, 'status_moves' => ['picked_up' => '10001', 'uat' => '10003']]);
+    approvedPlan($task);
+    $task->update(['status' => Task::STATUS_MERGED, 'pull_request_number' => 337, 'pull_request_url' => 'https://github.com/acme/shop/pull/337', 'merged_at' => now(), 'testing_passed_at' => now(), 'archived_at' => now()]);
+    // "Ready to release" is a status Pilot was never told about, and Jira would allow the way back.
+    Http::fake([
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/comment' => Http::response(['id' => '901'], 201),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/transitions*' => Http::response(['transitions' => [['id' => '11', 'name' => 'Back', 'to' => ['id' => '10001', 'name' => 'In Progress']]]]),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12*' => Http::response(['fields' => ['status' => ['id' => '10007', 'name' => 'Ready to Release', 'statusCategory' => ['key' => 'indeterminate']]]]),
+    ]);
+
+    $this->actingAs($owner)->post(route('projects.tasks.jira', [$project, $task]));
+
+    expect(jiraCommentsSent())->toHaveCount(1)->and(uatMovesSent())->toBe(0);
 });

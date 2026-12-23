@@ -17,6 +17,7 @@ use App\Services\Tasks\AttentionEmails;
 use App\Services\Tasks\JiraTicketFeedback;
 use App\Services\Tasks\JiraTicketReader;
 use App\Services\Tasks\TaskAttention;
+use App\Services\Tasks\TaskService;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -99,6 +100,7 @@ function ticketComment(string $id, string $author, string $created, string $text
 function fakeTicketComments(array $comments, string $key = 'VS-5188'): void
 {
     Http::fake([
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/search/jql' => Http::response(['issues' => []]),
         "api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/{$key}/comment*" => Http::response(['comments' => array_reverse($comments)]),
         "api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/{$key}*" => Http::response(['key' => $key, 'fields' => [
             'summary' => 'Bid button hidden on mobile', 'status' => ['name' => 'In UAT'], 'issuetype' => ['name' => 'Bug'], 'project' => ['key' => 'VS'],
@@ -157,16 +159,19 @@ test('a task whose pull request opened before Pilot read comments starts from it
     Http::assertNothingSent();
 });
 
-test('comments are only checked while the task\'s pull request is open', function () {
+test('comments aren\'t checked once the pull request closed unmerged or merged more than 30 days ago', function (array $finished) {
     [, , $task] = jiraFollowUpTeam();
-    $task->update(['status' => Task::STATUS_MERGED]);
+    $task->update($finished);
     fakeTicketComments([ticketComment('902', 'Stephen', '2026-12-14T12:30:00.000+0000', 'Late comment.')]);
 
     expect(Artisan::call('pilot:check-jira-comments'))->toBe(0);
 
     expect($task->messages()->exists())->toBeFalse();
     Http::assertNothingSent();
-});
+})->with([
+    'closed' => fn () => ['status' => Task::STATUS_PR_CLOSED],
+    'merged long ago' => fn () => ['status' => Task::STATUS_MERGED, 'merged_at' => now()->subDays(31)],
+]);
 
 test('a comment that arrives while the agent is replying is answered once it finishes', function () {
     [, , $task] = jiraFollowUpTeam();
@@ -279,7 +284,7 @@ test('a question Pilot asks about a tester\'s comment needs the team, and they a
     Notification::fake();
     [$user, , $task] = jiraFollowUpTeam();
     fakeTicketComments([ticketComment('902', 'Stephen', '2026-12-14T12:30:00.000+0000', 'Still broken.')]);
-    jiraFollowUpClaude(jiraFollowUpQuestion());
+    jiraFollowUpClaude(jiraFollowUpQuestion(), jiraFollowUpReply('Then it is right as it is.'));
 
     Artisan::call('pilot:check-jira-comments');
     app()->terminate();
@@ -291,7 +296,8 @@ test('a question Pilot asks about a tester\'s comment needs the team, and they a
     Notification::assertSentToTimes($user, TaskNeedsYouNotification::class, 1);
 
     // Answered, so it no longer waits on anyone.
-    $task->messages()->create(['user_id' => $user->id, 'role' => TaskMessage::ROLE_USER, 'body' => 'Yes']);
+    app(TaskService::class)->sendMessage($task->fresh(), $user, 'Yes');
+    app()->terminate();
     expect(jiraFollowUpRow($task, $user))->toBe(['label' => 'In review, #7', 'mine' => false]);
 });
 

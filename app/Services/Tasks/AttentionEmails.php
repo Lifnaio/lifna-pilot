@@ -75,7 +75,8 @@ class AttentionEmails
         // Failures go to whoever picked the task up; the rest to everyone on it. Never people who have
         // left the team (involves() checks), turned this kind of email off, or can't act on this reason.
         $people = collect($preference === 'email_failures' ? [$task->creator] : [$task->creator, ...$task->collaborators])->filter()->unique('id')
-            ->reject(fn (User $person) => $this->attention->onlyTests($person, $task))
+            ->reject(fn (User $person) => $this->attention->onlyTests($person, $task)
+                || ($state['reason'] === TaskAttention::JIRA_COMMENT && $this->attention->wrote($person, $task)))
             ->filter(fn (User $person) => $person->{$preference} && $task->involves($person)
                 // A failure is news for the owner even when someone else has to approve the way forward.
                 && ($preference === 'email_failures' || $this->attention->canAct($person, $task, $state['reason']))

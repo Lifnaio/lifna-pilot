@@ -31,8 +31,8 @@ class TaskPushes
     /** A claimed send that never reported back (the process was stopped) may be tried again after this. */
     private const CLAIM_MINUTES = 2;
 
-    /** A stop was somebody's own choice, so it isn't news. */
-    private const NOT_PUSHED = ['stopped'];
+    /** A stop was somebody's own choice, so it isn't news. An unreadable ticket would be news about every task at once. */
+    private const NOT_PUSHED = ['stopped', TaskAttention::JIRA_UNREADABLE];
 
     /** @var array<int, true> */
     private array $changed = [];

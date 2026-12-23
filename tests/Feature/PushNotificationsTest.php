@@ -20,6 +20,7 @@ use App\Services\Notifications\PushSender;
 use App\Services\Notifications\PushSettings;
 use App\Services\Notifications\TaskPushes;
 use App\Services\Repositories\RepositoryAccess;
+use App\Services\Tasks\JiraCommentAlerts;
 use App\Services\Tasks\TaskCollaborators;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Psr7\Response;
@@ -385,6 +386,28 @@ test('a question is pushed once to each device, saying what is needed and not wh
     pushQuestion($task->fresh());
     app()->terminate();
     expect($messages[2]['body'])->toBe('Secret basket fix · Acme');
+});
+
+test('a new Jira comment is pushed at once to the people on the task except whoever wrote it, and an unreadable ticket isn\'t', function () {
+    [$sam, $organisation, $project] = pushTeam();
+    $alex = pushTeammate($organisation);
+    pushDevice($sam);
+    pushDevice($alex, 'alex');
+    $messages = pushMessages();
+    $task = pushTask($project, $sam, Task::STATUS_PR_OPEN, ['source' => Task::SOURCE_JIRA, 'external_id' => 'VS-1', 'pull_request_number' => 7, 'branch' => 'pilot/x']);
+    $task->collaborators()->attach($alex->id, ['added_by' => $sam->id]);
+    $task->update(['jira_unreadable' => JiraCommentAlerts::UNLINKED]);
+    app()->terminate();
+    app(TaskPushes::class)->run();
+    expect($messages)->toHaveCount(0);
+
+    $comment = $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'source' => TaskMessage::SOURCE_JIRA, 'body' => 'Still broken.']);
+    app(JiraCommentAlerts::class)->raise($task, $comment, [['author' => 'Alex Kim', 'author_email' => $alex->email]]);
+    app()->terminate();
+    app(TaskPushes::class)->run();
+
+    expect($messages)->toHaveCount(1)
+        ->and($messages[0])->toMatchArray(['title' => 'Comment from Alex in Jira', 'user' => $sam->id]);
 });
 
 test('the same thing happening again after it was dealt with is news again', function () {

@@ -203,5 +203,6 @@
     </x-lifna::app-shell>
     @include('components.layouts.partials.command')
     <x-form-errors />
+    <x-notification-sync />
 </body>
 </html>

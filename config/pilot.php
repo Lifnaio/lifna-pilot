@@ -83,6 +83,19 @@ return [
         'hosts' => array_values(array_filter(array_map('trim', explode(',', (string) env('PILOT_GITLAB_HOSTS', 'git.drupalcode.org,gitlab.com'))))),
     ],
 
+    // Push notifications (docs/notifications.md). Off until a key pair is set: `php artisan pilot:push-keys` makes one.
+    'push' => [
+        'public_key' => env('VAPID_PUBLIC_KEY'),
+        'private_key' => env('VAPID_PRIVATE_KEY'),
+        // Where a push service can reach the operator about a problem: an https:// or mailto: address.
+        'subject' => env('VAPID_SUBJECT') ?: env('APP_URL', 'http://localhost'),
+        // The push services browsers use. Pilot sends to no other address, whatever a browser says.
+        'services' => ['fcm.googleapis.com', '*.push.apple.com', '*.notify.windows.com', '*.push.services.mozilla.com'],
+        // A demonstration environment reaches nothing outside itself (A56) unless this lets it reach the services above,
+        // so notifications can be tried on real devices before a release.
+        'in_demo' => (bool) env('PILOT_DEMO_PUSH', false),
+    ],
+
     'hosting' => [
         // Hosting platforms teams can connect, read-only. Each implements App\Services\Hosting\HostingProvider.
         'providers' => [

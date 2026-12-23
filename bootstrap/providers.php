@@ -3,9 +3,11 @@
 use App\Providers\AppServiceProvider;
 use App\Providers\DemoServiceProvider;
 use App\Providers\FortifyServiceProvider;
+use App\Providers\NotificationServiceProvider;
 
 return [
     AppServiceProvider::class,
     FortifyServiceProvider::class,
     DemoServiceProvider::class,
+    NotificationServiceProvider::class,
 ];

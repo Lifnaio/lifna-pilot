@@ -38,6 +38,10 @@
                         <dd class="mt-1">Your name, email address and a hashed password (we never store it in plain text). While you are signed in we keep a session with your IP address and browser details, and note when you last used Pilot, so we can keep you signed in and spot misuse.</dd>
                     </div>
                     <div>
+                        <dt class="font-medium text-fg">Devices with push notifications</dt>
+                        <dd class="mt-1">When you turn push notifications on, we store the address your browser's push service gave us for that browser, the keys that encrypt messages to it, a name such as "Safari on iPhone" and when it was last used. The address and keys are encrypted. Turning notifications off or removing the device deletes them, and one that stops working is deleted after 30 days.</dd>
+                    </div>
+                    <div>
                         <dt class="font-medium text-fg">Your teams</dt>
                         <dd class="mt-1">Team names, who belongs to each team and their role, team settings, and invitations, including the email address an invitation was sent to.</dd>
                     </div>
@@ -93,6 +97,7 @@
                     <li><span class="font-medium text-fg">Anthropic</span>, the AI provider. To plan and write changes, Pilot sends Anthropic the task chat, the plan, relevant repository files and the text of imported issues or tickets, and, where a team turns on log search, error lines from its Logz.io account with email and IP addresses, tokens and other identifiers masked first. It uses your team's own API key, so your team's agreement with Anthropic applies. Pilot never sends passwords, API keys or access tokens to an AI provider.</li>
                     <li><span class="font-medium text-fg">GitHub and Atlassian</span>, when your team connects them, so Pilot can read repositories, issues and tickets and open pull requests on your behalf.</li>
                     <li><span class="font-medium text-fg">Resend</span>, which delivers our emails. It receives the recipient's email address and the message.</li>
+                    <li><span class="font-medium text-fg">Your browser's push service</span> (Apple, Google, Microsoft or Mozilla), if you turn push notifications on. It passes each message to your device. Messages are encrypted so that only your browser can read them.</li>
                     @if ($hosting)
                         <li><span class="font-medium text-fg">Our hosting provider</span>, {{ $hosting }}, which runs the servers and database Pilot uses.</li>
                     @else
@@ -108,7 +113,7 @@
             <section>
                 <h2 class="text-base font-semibold text-fg">Cookies</h2>
                 <p class="mt-2">
-                    Pilot sets only the cookies it needs to work: a session cookie that keeps you signed in, a security token that protects forms, and a "keep me signed in" cookie if you choose that option.
+                    Pilot sets only the cookies it needs to work: a session cookie that keeps you signed in, a security token that protects forms, a "keep me signed in" cookie if you choose that option, and one that remembers which device this is if you turn push notifications on.
                     There are no analytics, advertising or third-party cookies.
                 </p>
             </section>

@@ -90,7 +90,8 @@
 
                 <div class="divide-y divide-line border-t border-line">
                     @foreach ($parts['sections'] as $section)
-                        <details class="group/fold" data-plan-section>
+                        {{-- Nobody should approve a deletion without having had it in front of them. --}}
+                        <details class="group/fold" data-plan-section @if ($section['deletes']) data-plan-deletes @if ($current && $decide) open @endif @endif>
                             <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-left text-sm sm:min-h-10 [&::-webkit-details-marker]:hidden">
                                 <iconify-icon icon="lucide:chevron-right" class="text-sm text-fg-muted transition-transform group-open/fold:rotate-90" aria-hidden="true"></iconify-icon>
                                 <span @class(['min-w-0 flex-1 truncate font-medium text-fg', 'font-mono text-xs' => $section['repository']])>{{ $section['title'] }}</span>

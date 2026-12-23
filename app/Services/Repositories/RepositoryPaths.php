@@ -23,6 +23,14 @@ class RepositoryPaths
         return $path;
     }
 
+    /** A tidy path the agent may write or delete: never a workflow file, which decides what runs with the repository's secrets. */
+    public static function writable(string $path): ?string
+    {
+        $path = self::clean($path);
+
+        return $path === null || str_starts_with($path, '.github/workflows/') ? null : $path;
+    }
+
     public static function isSecret(string $path): bool
     {
         return (bool) preg_match(self::SECRET, $path);

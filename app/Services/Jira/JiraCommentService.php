@@ -34,6 +34,7 @@ class JiraCommentService
         }
 
         return DB::transaction(function () use ($task, $reply, $match): JiraComment {
+            // Before the drafts, in the order JiraDeliveries locks them, so a draft being posted right now finishes or refuses first.
             Task::lockRow($task->id);
             // A new draft replaces the old one, so nobody can post a draft the agent has since revised.
             $this->supersedeDrafts($task);
@@ -62,7 +63,7 @@ class JiraCommentService
         $kept = false;
 
         foreach ($task->jiraComments()->where('status', JiraComment::STATUS_PROPOSED)->get() as $draft) {
-            if (in_array($this->deliveries->state($task, self::deliveryName($draft)), [JiraDelivery::STATUS_SENDING, JiraDelivery::STATUS_UNCONFIRMED], true)) {
+            if ($this->mayBeInJira($draft)) {
                 $kept = true;
             } else {
                 $draft->update(['status' => JiraComment::STATUS_SUPERSEDED]);
@@ -70,6 +71,12 @@ class JiraCommentService
         }
 
         return ! $kept;
+    }
+
+    /** Being sent now, or sent without an answer. */
+    private function mayBeInJira(JiraComment $comment): bool
+    {
+        return in_array($this->deliveries->state($comment->task, self::deliveryName($comment)), [JiraDelivery::STATUS_SENDING, JiraDelivery::STATUS_UNCONFIRMED], true);
     }
 
     private static function deliveryName(JiraComment $comment): string
@@ -85,7 +92,8 @@ class JiraCommentService
 
     /**
      * Posts exactly the text the approver submitted: as the Pilot app where the team turned it on, otherwise as the
-     * approver's own Atlassian account. Either way the approver is who Pilot's audit log records.
+     * approver's own Atlassian account. Either way the approver is who Pilot's audit log records. When an earlier attempt
+     * turns out to have reached Jira, that one's text and approver are recorded, not this one's.
      *
      * @throws InvalidArgumentException when the draft is stale or the person can't post
      */
@@ -113,24 +121,47 @@ class JiraCommentService
         }
 
         try {
-            $sent = $this->deliveries->post($task, 'reply:'.$comment->id, $connection, $organisation->jira_cloud_id, $body,
-                function (string $id) use ($comment, $actor, $body, $task, $organisation, $usesApp): void {
+            $sent = $this->deliveries->post($task, self::deliveryName($comment), $connection, $organisation->jira_cloud_id, $actor, $body,
+                function (JiraDelivery $delivery, Task $locked) use ($comment, $task, $organisation): void {
+                    $comment = $comment->fresh();
+                    $current = $locked->status === Task::STATUS_COMMENT_READY && ! $this->isReplaced($comment, $locked);
                     $comment->update([
                         'status' => JiraComment::STATUS_POSTED,
-                        'posted_by' => $actor->id,
-                        'posted_body' => $body,
-                        'jira_comment_id' => $id,
+                        'posted_by' => $delivery->submitted_by,
+                        'posted_body' => $delivery->body,
+                        'jira_comment_id' => $delivery->jira_comment_id,
                         'posted_at' => now(),
                     ]);
-                    $task->update(['status' => Task::STATUS_COMMENT_POSTED]);
 
-                    $this->audit->record($organisation, $actor, 'jira.comment_posted', $comment, [
+                    // A draft or plan written while Jira was answering has moved the task on, and is what waits for a person now.
+                    if ($current) {
+                        $locked->update(['status' => Task::STATUS_COMMENT_POSTED]);
+                    }
+
+                    $this->audit->record($organisation, $delivery->submitter, 'jira.comment_posted', $comment, [
                         'key' => $task->external_id,
-                        'jira_comment_id' => $id,
-                        'edited' => $body !== $comment->body,
-                        ...($usesApp ? ['as' => 'pilot_app'] : []),
+                        'edited' => $delivery->body !== $comment->body,
+                        ...$delivery->auditMetadata(),
                     ]);
+                },
+                function (Task $locked, bool $maybePosted) use ($comment): void {
+                    $comment->refresh();
+
+                    if ($comment->status !== JiraComment::STATUS_PROPOSED || (! $maybePosted && $this->isReplaced($comment, $locked))) {
+                        throw new InvalidArgumentException('This draft has been replaced or already posted.');
+                    }
                 });
+        } catch (InvalidArgumentException $e) {
+            // Kept only while Jira might have had it. Now that it doesn't, a replaced draft goes the way of the others.
+            DB::transaction(function () use ($comment): void {
+                $task = Task::lockRow($comment->task_id);
+
+                if ($comment->refresh()->status === JiraComment::STATUS_PROPOSED && $this->isReplaced($comment, $task) && ! $this->mayBeInJira($comment)) {
+                    $comment->update(['status' => JiraComment::STATUS_SUPERSEDED]);
+                }
+            });
+
+            throw $e;
         } catch (JiraAppUnavailable) {
             throw new InvalidArgumentException($this->app->unavailableReason($organisation));
         } catch (JiraUnconfirmed) {
@@ -149,6 +180,6 @@ class JiraCommentService
 
         $this->followThrough->reached($task, JiraProjectLink::STAGE_COMMENT_POSTED);
 
-        return $comment;
+        return $comment->refresh();
     }
 }

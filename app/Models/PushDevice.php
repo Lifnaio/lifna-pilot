@@ -32,9 +32,14 @@ class PushDevice extends Model
         $query->whereNull('stopped_at')->where('vapid_key', app(PushSettings::class)->keyId());
     }
 
+    /**
+     * Only for the subscription in hand: the browser may have registered a new one, or been signed out of, since this
+     * was loaded, and that is what stands.
+     */
     public function stop(string $because): void
     {
-        $this->update(['stopped_at' => now(), 'stopped_because' => $because]);
+        static::query()->whereKey($this->id)->where('user_id', $this->user_id)->where('endpoint_hash', $this->endpoint_hash)->whereNull('stopped_at')
+            ->update(['stopped_at' => now(), 'stopped_because' => $because]);
     }
 
     /** @return BelongsTo<User, $this> */

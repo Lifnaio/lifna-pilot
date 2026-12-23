@@ -607,6 +607,134 @@ test('two processes noticing the same thing send it once', function () {
     expect($messages)->toHaveCount(1);
 });
 
+/** A push service that answers with $outcome, after $during has happened while Pilot waited for it. */
+function slowPushService(string $outcome, Closure $during): ArrayObject
+{
+    $messages = new ArrayObject;
+    app()->bind(PushSender::class, fn () => new class($messages, $outcome, $during) extends PushSender
+    {
+        public function __construct(private readonly ArrayObject $messages, private readonly string $outcome, private readonly Closure $during) {}
+
+        public function send(PushDevice $device, array $message): string
+        {
+            $this->messages[] = $message;
+            if (count($this->messages) > 1) {
+                return PushSender::SENT;
+            }
+
+            ($this->during)($device);
+
+            return $this->outcome;
+        }
+    });
+    app()->forgetInstance(TaskPushes::class);
+
+    return $messages;
+}
+
+test('an older attempt that ends late can\'t change what newer news recorded', function (string $outcome) {
+    [$sam, , $project] = pushTeam();
+    pushDevice($sam);
+    $task = pushTask($project, $sam, Task::STATUS_PLAN_READY);
+    $newer = null;
+    $messages = slowPushService($outcome, function () use ($task, &$newer) {
+        // The plan is dealt with and Pilot asks a question, which another process tells the device about first.
+        $task->fresh()->update(['status' => Task::STATUS_PLANNING]);
+        pushQuestion($task);
+        app()->forgetInstance(TaskPushes::class);
+        app(TaskPushes::class)->run();
+        $newer = PushDelivery::sole()->getAttributes();
+    });
+    app(TaskPushes::class)->run();
+
+    expect(array_column($messages->getArrayCopy(), 'title'))->toBe(['Plan to review', 'Questions to answer'])
+        ->and(PushDelivery::sole()->getAttributes())->toBe($newer);
+    $this->travel(10)->minutes();
+    app(TaskPushes::class)->run();
+    expect($messages)->toHaveCount(2);
+})->with([PushSender::SENT, PushSender::LATER, PushSender::REFUSED, PushSender::GONE]);
+
+test('an attempt that outlives its claim can\'t undo the one that replaced it', function () {
+    [$sam, , $project] = pushTeam();
+    pushDevice($sam);
+    pushQuestion(pushTask($project, $sam));
+    $messages = slowPushService(PushSender::LATER, function () {
+        test()->travel(3)->minutes();
+        app()->forgetInstance(TaskPushes::class);
+        app(TaskPushes::class)->run();
+    });
+    app(TaskPushes::class)->run();
+
+    expect($messages)->toHaveCount(2)->and(PushDelivery::sole())->attempts->toBe(2)->retry_at->toBeNull()->sent_at->not->toBeNull();
+});
+
+test('an attempt whose process stopped is taken up again, but not for ever', function () {
+    [$sam, , $project] = pushTeam();
+    pushDevice($sam);
+    pushQuestion(pushTask($project, $sam));
+    $messages = pushMessages();
+    app(TaskPushes::class)->run();
+    foreach (range(1, 8) as $ignored) {
+        // As a process leaves it when it is stopped between claiming and hearing back.
+        PushDelivery::query()->update(['sent_at' => null, 'retry_at' => now()->subSecond()]);
+        app(TaskPushes::class)->run();
+    }
+    expect($messages)->toHaveCount(5);
+});
+
+test('a late "expired" about an old subscription leaves the renewed one working', function () {
+    [$sam] = pushTeam();
+    $device = pushDevice($sam);
+    $old = PushDevice::find($device->id);
+    $device->update(['endpoint' => 'https://fcm.googleapis.com/send/new', 'endpoint_hash' => hash('sha256', 'https://fcm.googleapis.com/send/new')]);
+    pushService([410]);
+    app(PushSender::class)->send($old, ['tag' => 'x']);
+    expect($device->fresh()->stopped_at)->toBeNull();
+
+    // Nor does it turn a signed-out device, which signing in resumes, into something else.
+    $device->fresh()->stop(PushDevice::SIGNED_OUT);
+    $device->fresh()->stop(PushDevice::EXPIRED);
+    expect($device->fresh()->stopped_because)->toBe(PushDevice::SIGNED_OUT);
+});
+
+test('nothing is sent to a device that stopped being this person\'s after the task was looked at', function (Closure $change) {
+    [$sam, $organisation, $project] = pushTeam();
+    $alex = pushTeammate($organisation);
+    $device = pushDevice($sam);
+    pushQuestion($task = pushTask($project, $sam));
+    $messages = pushMessages();
+
+    // It happens just before the lock, after everything has been read once.
+    $done = false;
+    DB::listen(function ($query) use (&$done, $change, $device, $sam, $alex, $organisation) {
+        if (! $done && str_starts_with($query->sql, 'select') && str_contains($query->sql, 'push_devices')) {
+            $done = true;
+            $change($device->fresh(), $sam, $alex, $organisation);
+        }
+    });
+    $tell = new ReflectionMethod(TaskPushes::class, 'tell');
+    $tell->invoke(app(TaskPushes::class), $task->fresh());
+
+    expect($done)->toBeTrue()->and($messages)->toHaveCount(0);
+})->with([
+    'removed' => [fn (PushDevice $device) => $device->delete()],
+    'signed out' => [fn (PushDevice $device) => $device->stop(PushDevice::SIGNED_OUT)],
+    'expired' => [fn (PushDevice $device) => $device->stop(PushDevice::EXPIRED)],
+    'taken over by someone else' => [fn (PushDevice $device, User $sam, User $alex) => $device->update(['user_id' => $alex->id])],
+    'team left' => [fn (PushDevice $device, User $sam, User $alex, Organisation $organisation) => $organisation->members()->detach($sam->id)],
+    'team muted' => [fn (PushDevice $device, User $sam, User $alex, Organisation $organisation) => $organisation->members()->updateExistingPivot($sam->id, ['push_muted' => true])],
+    'account blocked' => [fn (PushDevice $device, User $sam) => $sam->forceFill(['blocked_at' => now()])->saveQuietly()],
+]);
+
+test('the count follows a switch changed since the person was loaded', function () {
+    [$sam, , $project] = pushTeam();
+    pushQuestion(pushTask($project, $sam));
+    $loaded = User::find($sam->id);
+    expect(app(NotificationBadge::class)->current($loaded)['count'])->toBe(1);
+    $sam->update(['app_badge' => false]);
+    expect(app(NotificationBadge::class)->current($loaded))->toMatchArray(['count' => 0, 'version' => 3]);
+});
+
 test('devices made for an earlier key are left alone until their browser registers again', function () {
     [$sam, , $project] = pushTeam();
     pushDevice($sam, 'one', ['vapid_key' => 'an-earlier-key']);

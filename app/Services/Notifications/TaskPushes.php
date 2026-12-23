@@ -11,7 +11,9 @@ use App\Services\Repositories\RepositoryAccess;
 use App\Services\Tasks\TaskAttention;
 use App\Services\Tasks\TaskWorkspace;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -109,105 +111,149 @@ class TaskPushes
     /** Counts what is waiting now as already told: a device that has just been turned on starts from here. */
     public function catchUp(PushDevice $device, ?Task $only = null): void
     {
-        $user = $device->user;
-        $waiting = RepositoryAccess::asViewer($user, fn () => $only
-            ? $this->attention->forUser($user, collect([$only->fresh(['latestMessage', 'planReviewer', 'tester', 'project.organisation'])]))->where('mine', true)
-            : $user->organisations()->get()->flatMap(fn (Organisation $organisation) => $this->workspace->items($user, $organisation, TaskWorkspace::FEEDBACK)));
+        $this->holding($device, function (PushDevice $device) use ($only) {
+            $user = $device->user;
+            $waiting = RepositoryAccess::asViewer($user, fn () => $only
+                ? $this->attention->forUser($user, $this->tasks()->whereKey($only->id)->get())->where('mine', true)
+                : $user->organisations()->get()->flatMap(fn (Organisation $organisation) => $this->workspace->items($user, $organisation, TaskWorkspace::FEEDBACK)));
 
-        foreach ($waiting as $item) {
-            PushDelivery::query()->updateOrCreate(
-                ['push_device_id' => $device->id, 'task_id' => $item['task']->id],
-                ['key' => $this->key($item['state']), 'attempts' => 0, 'retry_at' => null, 'sent_at' => now()],
-            );
-        }
+            foreach ($waiting as $item) {
+                PushDelivery::query()->updateOrCreate(
+                    ['push_device_id' => $device->id, 'task_id' => $item['task']->id],
+                    // Without a claim, so an attempt still under way has nothing left to write to.
+                    ['key' => $this->key($item['state']), 'claim' => null, 'attempts' => 0, 'retry_at' => null, 'sent_at' => now()],
+                );
+            }
+        });
     }
 
     /** @return int messages sent */
     private function tell(Task $task): int
     {
-        // Whatever goes wrong here, the change to the task has been made and nothing about it may fail.
-        try {
-            $people = collect([$task->creator, $task->planReviewer, $task->tester, ...$task->collaborators])->filter()->unique('id')->keyBy('id');
-            $devices = $this->devices($people);
-            // People who were taken off the task, or devices that stopped, have nothing pending on it.
-            PushDelivery::query()->where('task_id', $task->id)->whereNotIn('push_device_id', $devices->pluck('id'))->delete();
-
-            return $devices->groupBy('user_id')->sum(fn (Collection $own, int $userId) => $this->tellPerson($people[$userId], $own, $task));
-        } catch (Throwable $e) {
-            Log::warning('Could not send push notifications about a task', ['task_id' => $task->id, 'error' => $e->getMessage()]);
-
-            return 0;
-        }
-    }
-
-    /** @param  Collection<int, PushDevice>  $devices */
-    private function tellPerson(User $person, Collection $devices, Task $task): int
-    {
-        $item = $this->mayHear($person, $task) && ! $task->isArchived() && ! $task->isWaitingForPickup()
-            ? RepositoryAccess::asViewer($person, fn () => $this->attention->forUser($person, collect([$task]))->first())
-            : null;
-
-        if (! $item || ! $item['mine']) {
-            // Over for this person, so if it comes back the same way later that is news again.
-            PushDelivery::query()->where('task_id', $task->id)->whereIn('push_device_id', $devices->pluck('id'))->delete();
-
-            return 0;
-        }
-
-        $state = $item['state'];
-        $key = $this->key($state);
-        // Work that was already waiting a day when Pilot first looked isn't news, as with email.
-        $wanted = $this->wants($person, $task, $state['reason']) && $task->updated_at->gte(now()->subDay());
         $sent = 0;
 
-        foreach ($devices as $device) {
-            if (! ($delivery = $this->claim($device, $task, $key))) {
-                continue;
+        // Whatever goes wrong here, the change to the task has been made and nothing about it may fail.
+        try {
+            $told = PushDelivery::query()->where('task_id', $task->id)->get()->keyBy('push_device_id');
+            $needs = $this->people($task)->map(fn (User $person) => $this->needs($person, $task));
+            $devices = PushDevice::query()->active()
+                ->where(fn ($query) => $query->whereIn('user_id', $needs->filter()->keys())->orWhereIn('id', $told->keys()))->orderBy('id')->get();
+
+            foreach ($devices as $device) {
+                // Most of the time there is nothing to do, and this says so without holding anything up.
+                if ($this->settled($told->get($device->id), $needs->get($device->user_id))) {
+                    continue;
+                }
+
+                $claimed = $this->holding($device, fn (PushDevice $device) => $this->claim($device, $task->id));
+                $sent += (int) ($claimed && $this->deliver(...$claimed));
             }
-
-            if (! $wanted) {
-                $delivery->update(['sent_at' => now(), 'retry_at' => null]);
-
-                continue;
-            }
-
-            $outcome = $this->sender->send($device, $this->message($person, $task, $state['label']));
-            $sent += (int) ($outcome === PushSender::SENT);
-
-            // Refused won't change by trying again, so it is finished with as well.
-            $outcome === PushSender::LATER && isset(self::RETRY_AFTER[$delivery->attempts - 1])
-                ? $delivery->update(['retry_at' => now()->addMinutes(self::RETRY_AFTER[$delivery->attempts - 1])])
-                : $delivery->update(['sent_at' => now(), 'retry_at' => null]);
+        } catch (Throwable $e) {
+            Log::warning('Could not send push notifications about a task', ['task_id' => $task->id, 'error' => $e->getMessage()]);
         }
 
         return $sent;
     }
 
-    /**
-     * Takes the right to send this news to this device, or returns null when it has been sent, is being sent by another
-     * process or isn't due another try. The database decides, so two processes at once send one message.
-     */
-    private function claim(PushDevice $device, Task $task, string $key): ?PushDelivery
+    /** @return Collection<int, User> everyone on the task, by id */
+    private function people(Task $task): Collection
     {
-        $mine = ['push_device_id' => $device->id, 'task_id' => $task->id];
-        $until = now()->addMinutes(self::CLAIM_MINUTES);
-        $delivery = PushDelivery::query()->where($mine)->first();
+        return collect([$task->creator, $task->planReviewer, $task->tester, ...$task->collaborators])->filter()->keyBy('id');
+    }
 
-        if (! $delivery) {
-            $won = PushDelivery::query()->insertOrIgnore([...$mine, 'key' => $key, 'attempts' => 1, 'retry_at' => $until, 'created_at' => now(), 'updated_at' => now()]);
-
-            return $won ? PushDelivery::query()->where($mine)->first() : null;
-        }
-
-        if ($delivery->key === $key && ($delivery->sent_at !== null || $delivery->retry_at?->isFuture())) {
+    /** What the task needs from this person, or null when it needs nothing or isn't theirs to hear about. */
+    private function needs(User $person, Task $task): ?array
+    {
+        if ($task->isArchived() || $task->isWaitingForPickup() || ! $this->mayHear($person, $task)) {
             return null;
         }
 
-        $attempts = $delivery->key === $key ? $delivery->attempts + 1 : 1;
-        $won = PushDelivery::query()->whereKey($delivery->id)->where('key', $delivery->key)->where('attempts', $delivery->attempts)
-            ->update(['key' => $key, 'attempts' => $attempts, 'retry_at' => $until, 'sent_at' => null]);
+        $item = RepositoryAccess::asViewer($person, fn () => $this->attention->forUser($person, collect([$task]))->first());
 
-        return $won ? $delivery->refresh() : null;
+        return $item && $item['mine'] ? $item['state'] : null;
+    }
+
+    /** @param  array<string, mixed>|null  $state */
+    private function settled(?PushDelivery $delivery, ?array $state): bool
+    {
+        if (! $delivery || ! $state) {
+            return $delivery === null && $state === null;
+        }
+
+        return $delivery->key === $this->key($state)
+            && ($delivery->sent_at !== null || $delivery->retry_at?->isFuture() || $delivery->attempts > count(self::RETRY_AFTER));
+    }
+
+    /**
+     * Runs $work while no other process can change what this device was told. Everything it reads is read after the
+     * lock, so of two processes the later one always sees the later state. Nothing in it may call another service.
+     *
+     * Null when the device was removed, paused, or taken over by someone else in the meantime.
+     */
+    private function holding(PushDevice $device, callable $work): mixed
+    {
+        return DB::transaction(function () use ($device, $work) {
+            $mine = PushDevice::query()->active()->whereKey($device->id)->where('user_id', $device->user_id);
+            // An update first, because SQLite has no row locks: a transaction that starts by reading there fails if it later writes.
+            $mine->clone()->toBase()->update(['updated_at' => now()]);
+            $held = $mine->lockForUpdate()->first();
+
+            return $held ? $work($held) : null;
+        });
+    }
+
+    /**
+     * Takes the right to send this device what the task needs now, or returns null when there is nothing to send: it
+     * was sent, another process is sending it, it isn't due another try, or the person didn't ask for it.
+     *
+     * @return array{PushDevice, PushDelivery, Task, string}|null
+     */
+    private function claim(PushDevice $device, int $taskId): ?array
+    {
+        $row = PushDelivery::query()->where('push_device_id', $device->id)->where('task_id', $taskId);
+        $task = RepositoryAccess::unrestricted(fn () => $this->tasks()->find($taskId));
+        $person = $task ? $this->people($task)->get($device->user_id) : null;
+        $state = $person ? $this->needs($person, $task) : null;
+
+        if (! $state) {
+            // Over for this person, so if it comes back the same way later that is news again.
+            $row->delete();
+
+            return null;
+        }
+
+        $delivery = $row->first();
+
+        if ($delivery && $this->settled($delivery, $state)) {
+            return null;
+        }
+
+        $key = $this->key($state);
+        // Work that was already waiting a day when Pilot first looked isn't news, as with email.
+        $wanted = $this->wants($person, $task, $state['reason']) && $task->updated_at->gte(now()->subDay());
+
+        $delivery = PushDelivery::query()->updateOrCreate(['push_device_id' => $device->id, 'task_id' => $taskId], [
+            'key' => $key,
+            'claim' => (string) Str::ulid(),
+            'attempts' => $delivery?->key === $key ? $delivery->attempts + 1 : 1,
+            'retry_at' => $wanted ? now()->addMinutes(self::CLAIM_MINUTES) : null,
+            'sent_at' => $wanted ? null : now(),
+        ]);
+
+        return $wanted ? [$device, $delivery, $task, $state['label']] : null;
+    }
+
+    private function deliver(PushDevice $device, PushDelivery $delivery, Task $task, string $title): bool
+    {
+        $outcome = $this->sender->send($device, $this->message($device->user, $task, $title));
+        $wait = $outcome === PushSender::LATER ? self::RETRY_AFTER[$delivery->attempts - 1] ?? null : null;
+
+        // Only while this attempt is still the latest. Newer news, a catch-up or another try may have taken over while
+        // the push service was answering, and what they recorded stands. Refused won't change by trying again.
+        PushDelivery::query()->whereKey($delivery->id)->where('claim', $delivery->claim)
+            ->update($wait ? ['retry_at' => now()->addMinutes($wait)] : ['sent_at' => now(), 'retry_at' => null]);
+
+        return $outcome === PushSender::SENT;
     }
 
     /**

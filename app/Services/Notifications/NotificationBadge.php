@@ -32,7 +32,8 @@ class NotificationBadge
             // an update because SQLite has no row locks: a transaction that starts by reading there fails if it later writes.
             DB::table('notification_badges')->where('user_id', $user->id)->update(['updated_at' => now()]);
             $badge = DB::table('notification_badges')->where('user_id', $user->id)->first();
-            $count = $this->count($user);
+            // Their switches as they are now, which may have changed since the caller loaded them.
+            $count = ($now = $user->fresh()) ? $this->count($now) : 0;
             $version = (int) $badge->version;
 
             if ($count !== (int) $badge->count) {

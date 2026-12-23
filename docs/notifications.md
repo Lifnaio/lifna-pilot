@@ -34,9 +34,10 @@ An open pull request that GitHub reviewers haven't answered is "In review", not 
 | `push_deliveries` | The last news sent to a device about a task, which is what stops it being sent twice |
 | `notification_badges` | Each person's last number, its version and its stream |
 
-- **Once each.** A message is claimed in the database before it is sent, so two processes at once send one. When the task stops needing the person the claim goes, so the same thing happening later is news again.
+- **Once each.** What a device is told is decided while its row is locked, from the task as it is at that moment, and claimed before anything is sent. So two processes at once send one message, and a device that was removed, paused or taken over a moment ago gets none. The lock is never held while a push service is called. Each attempt has its own claim, and its result is recorded only if that claim still stands, so a slow answer about old news can't change what newer news recorded. When the task stops needing the person the claim goes, so the same thing happening later is news again.
 - **Always the latest number.** It is worked out from the tasks while the person's row is locked, just before sending. Its version goes up when it changes, and a browser ignores an older version, so late messages can't put an old number back.
 - **Across devices.** An open Pilot asks for the number when it loads, when it is returned to, and every two minutes. A closed app catches up when it is opened or gets its next push. Pilot sends no silent pushes to clear a number, because Safari withdraws permission after one.
+- **Whose news it is.** The browser keeps a record of who last signed in. The worker shows a message's details only when that record names its recipient. In every other case, broken storage included, it shows "Open Lifna Pilot to see what needs you" and leaves the icon alone.
 - **Failures.** 404 and 410 mark the device expired; it registers itself again if its browser comes back within 30 days. 429, 5xx and network errors are retried after 5, 15, 60 and 240 minutes. Any other answer isn't retried. A failure is logged without the address and never affects the task.
 - **Who holds a device.** Signing out pauses the device and signing in as the same person resumes it. Someone else turning notifications on in that browser takes it over. Changing a password removes the person's other devices; a reset, block or erasure removes all of them.
 - **Lock screens.** A message says what is needed and in which team. The task's title is added only if the person turns **Show task names** on.
@@ -55,7 +56,7 @@ Private windows, and browsers inside other apps, usually offer neither. The sett
 
 ## Check it on real devices
 
-Automated tests can't cover a real push service, a lock screen or a Home Screen icon. Use a preview with `PILOT_DEMO_PUSH=true` and its own key pair (`docs/demo-environments.md`), or any https installation. Do steps 1 to 10 on each device.
+Automated tests can't cover a real push service, a lock screen or a Home Screen icon. Use a preview with `PILOT_DEMO_PUSH=true` and its own key pair (`docs/demo-environments.md`), or any https installation. Do steps 1 to 11 on each device.
 
 | # | Do this | Expect |
 | --- | --- | --- |
@@ -68,6 +69,7 @@ Automated tests can't cover a real push service, a lock screen or a Home Screen 
 | 7 | Approve the plan with Pilot open | The number drops within a moment |
 | 8 | Deal with a task on another device, then open Pilot here | The number is right as soon as it opens |
 | 9 | Sign out | The number goes. Another task needing you sends nothing here. Signing in again resumes without asking |
-| 10 | Block notifications in the device's own settings, then open Settings, Notifications | It says they are blocked and how to allow them |
-| 11 | On a phone that had Pilot installed before this release, open the old icon | The same app. Installing again doesn't add a second one |
-| 12 | iPhone: turn on a Focus mode, then get a push | It is held or shown as that Focus says |
+| 10 | Sign in there as someone else, then get a task to need the first person | Nothing arrives, or at most "Open Lifna Pilot to see what needs you". No first-person details, notifications or number remain |
+| 11 | Block notifications in the device's own settings, then open Settings, Notifications | It says they are blocked and how to allow them |
+| 12 | On a phone that had Pilot installed before this release, open the old icon | The same app. Installing again doesn't add a second one |
+| 13 | iPhone: turn on a Focus mode, then get a push | It is held or shown as that Focus says |

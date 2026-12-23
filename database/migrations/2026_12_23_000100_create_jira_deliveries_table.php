@@ -8,7 +8,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // One row for each comment Pilot sends to a ticket, claimed before Jira is called, so it can only be posted once (A62).
+        // One row for each comment Pilot sends to a ticket, claimed before Jira is called, so it can only be posted once (A64).
         Schema::create('jira_deliveries', function (Blueprint $table) {
             $table->id();
             $table->foreignId('task_id')->constrained()->cascadeOnDelete();

@@ -27,7 +27,7 @@ use Throwable;
  */
 class TicketBacklog
 {
-    public const SOURCES = ['all' => 'Every source', 'jira' => 'Jira', 'github' => 'GitHub', 'gitlab' => 'GitLab'];
+    public const SOURCES = ['jira' => 'Jira', 'github' => 'GitHub', 'gitlab' => 'GitLab'];
 
     public const STATUSES = ['open' => 'Not done', 'todo' => 'To do', 'in_progress' => 'In progress'];
 
@@ -44,6 +44,23 @@ class TicketBacklog
         private readonly GitLabClient $gitlab,
         private readonly GitLabProvider $gitlabRepositories,
     ) {}
+
+    /**
+     * The sources this page can list tickets from: the team's Jira site, and repositories that show their issues.
+     *
+     * @return array<string, string> key => name
+     */
+    public function connectedSources(Project $project): array
+    {
+        $repositories = $project->repositories()->where('show_issues', true)->get(['provider', 'gitlab_connection_id']);
+
+        return array_intersect_key(self::SOURCES, array_filter([
+            'jira' => $this->jira->isConfigured() && $project->organisation->hasJiraSite(),
+            'github' => $repositories->contains(fn (ProjectRepository $repository) => ! $repository->isGitLab()),
+            // Removing a GitLab token keeps the repository, but nothing can read its issues any more.
+            'gitlab' => $repositories->contains(fn (ProjectRepository $repository) => $repository->isGitLab() && $repository->gitlab_connection_id !== null),
+        ]));
+    }
 
     /**
      * The workflow statuses of each linked Jira project, so the filter can match what people see in Jira.
@@ -123,9 +140,6 @@ class TicketBacklog
         $organisation = $project->organisation;
 
         if (! $this->jira->isConfigured() || ! $organisation->hasJiraSite()) {
-            // Only worth mentioning when someone asked for Jira by name.
-            $result['jira'] = $filters['source'] === 'jira' ? 'not_connected' : null;
-
             return collect();
         }
 

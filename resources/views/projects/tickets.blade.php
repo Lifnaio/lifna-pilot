@@ -15,14 +15,17 @@
                 <x-lifna::button variant="secondary" size="sm" icon="lucide:pencil" :href="route('tasks.create')">Write a task instead</x-lifna::button>
             </div>
             <form method="GET" action="{{ route('projects.tickets', $project) }}" class="flex flex-wrap items-end gap-3" data-ticket-filters>
-                <div>
-                    <x-lifna::label for="source">Source</x-lifna::label>
-                    <x-lifna::select class="!w-auto" id="source" name="source">
-                        @foreach (\App\Services\Tasks\TicketBacklog::SOURCES as $value => $label)
-                            <option value="{{ $value }}" @selected($filters['source'] === $value)>{{ $label }}</option>
-                        @endforeach
-                    </x-lifna::select>
-                </div>
+                @if (count($sources) > 1)
+                    <div>
+                        <x-lifna::label for="source">Source</x-lifna::label>
+                        <x-lifna::select class="!w-auto" id="source" name="source">
+                            <option value="all">Every source</option>
+                            @foreach ($sources as $value => $label)
+                                <option value="{{ $value }}" @selected($filters['source'] === $value)>{{ $label }}</option>
+                            @endforeach
+                        </x-lifna::select>
+                    </div>
+                @endif
                 @if ($canSeeAll)
                     <div>
                         <x-lifna::label for="scope">Show</x-lifna::label>
@@ -72,13 +75,18 @@
                 <x-lifna::button variant="secondary" icon="lucide:filter">Filter</x-lifna::button>
             </form>
 
+            @if ($missingSource && $sources !== [])
+                <x-lifna::alert tone="info" data-missing-source>
+                    {{ $missingSource }} isn't set up as a ticket source here, so this shows tickets from {{ \Illuminate\Support\Arr::join($sources, ', ', ' and ') }}.
+                    @if ($missingSource === 'Jira')
+                        An owner or admin can connect it in <a href="{{ route('settings.jira') }}" class="font-medium underline">Jira settings</a>.
+                    @endif
+                </x-lifna::alert>
+            @endif
+
             @if ($jira === 'link_account')
                 <x-lifna::alert tone="info">
                     Link your Atlassian account to see Jira tickets here. <a href="{{ route('settings.jira') }}" class="font-medium underline">Jira settings</a>
-                </x-lifna::alert>
-            @elseif ($jira === 'not_connected')
-                <x-lifna::alert tone="info">
-                    Jira isn't connected to this team. An owner or admin can connect it in <a href="{{ route('settings.jira') }}" class="font-medium underline">Jira settings</a>.
                 </x-lifna::alert>
             @endif
 
@@ -105,7 +113,7 @@
             @endif
 
             <x-lifna::card :level="2" :title="$filters['scope'] === 'all' ? 'Tickets to pick up' : 'Your tickets to pick up'"
-                :subtitle="'Picking up a ticket starts a task with the ticket as its first message. The agent asks questions and proposes a plan for approval.'.(($github === 'status_unsupported' || $gitlab === 'status_unsupported') && $filters['source'] !== 'jira' ? ' GitHub and GitLab issues are only open or closed, so they show under Not done.' : '')"
+                :subtitle="'Picking up a ticket starts a task with the ticket as its first message. The agent asks questions and proposes a plan for approval.'.(($github === 'status_unsupported' || $gitlab === 'status_unsupported') && $filters['source'] !== 'jira' && array_diff_key($sources, ['jira' => true]) !== [] ? ' GitHub and GitLab issues are only open or closed, so they show under Not done.' : '')"
                 padding="p-0">
                 @foreach ($errors as $source => $message)
                     <div class="border-b border-line px-6 py-4"><x-lifna::alert tone="danger">{{ $message }}</x-lifna::alert></div>
@@ -114,7 +122,10 @@
                 @forelse ($tickets as $ticket)
                     @include('projects.partials.ticket-row')
                 @empty
-                    @if ($errors === [])
+                    @if ($errors === [] && $sources === [])
+                        <x-lifna::empty-state icon="lucide:ticket" title="No ticket sources set up"
+                            description="An owner or admin can connect Jira in the team's settings, or show a repository's issues here from its own settings." />
+                    @elseif ($errors === [])
                         <x-lifna::empty-state icon="lucide:circle-check" title="No tickets to pick up"
                             :description="$filters['scope'] === 'mine' ? 'Nothing assigned to you matches these filters.' : 'No tickets match these filters.'" />
                     @endif

@@ -177,6 +177,24 @@ test('the task lists never show another team\'s tasks or repositories', function
         ->and(Task::query()->accessibleTo($sam)->pluck('title')->all())->toBe(['Our work']);
 });
 
+test('the sidebar search has what it needs to filter its list, and searching every task leaves that list as chosen', function () {
+    [$sam, $organisation, $project, $shop] = workspaceTeam();
+    $alex = User::factory()->create();
+    $organisation->members()->attach($alex->id, ['role' => OrganisationRole::Developer]);
+    workspaceTask($project, $shop, $sam, 'Fix "VAT" rounding')->update(['source' => Task::SOURCE_JIRA, 'external_id' => 'SHOP-12']);
+    workspaceTask($project, $shop, $alex, 'Alex is building');
+    workspaceTask($project, $shop, $alex, 'Alex shipped VAT', Task::STATUS_MERGED);
+
+    $html = $this->actingAs($sam)->get(route('dashboard'))->assertOk()->getContent();
+    expect($html)->toMatch('/data-search="Fix &quot;VAT&quot; rounding [^"]*SHOP-12"/')
+        ->toContain('data-sidebar-search-status')->toContain('data-sidebar-search-all')->toContain('data-sidebar-search-clear')
+        ->toMatch('/data-sidebar-search>.*?name="scope" value="all"/s');
+
+    // Beyond the sidebar: someone else's finished task, though the sidebar is on My tasks.
+    $this->get(route('tasks.index', ['scope' => 'all', 'q' => 'vat']))->assertOk()->assertSee('Alex shipped VAT');
+    $this->get(route('dashboard'))->assertSee('data-search="Fix', false)->assertDontSee('data-search="Alex', false);
+});
+
 test('all tasks can be searched by title or ticket and narrowed to one repository', function () {
     [$sam, , $project, $shop] = workspaceTeam();
     $docs = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/docs']);

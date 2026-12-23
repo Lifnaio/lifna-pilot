@@ -88,8 +88,14 @@
                         @endif
                         <x-lifna::nav-toggle for="sidebar" action="collapse" />
                     </div>
-                    <form method="GET" action="{{ route('tasks.index') }}" role="search" aria-label="Search tasks" data-sidebar-hide data-sidebar-search>
-                        <x-lifna::search-input name="q" label="Search tasks" />
+                    <form method="GET" action="{{ route('tasks.index') }}" role="search" aria-label="Search tasks" class="relative" data-sidebar-hide data-sidebar-search>
+                        {{-- Typing narrows the list below (sidebar-search.js). Enter, or no scripts, searches every task instead. --}}
+                        <input type="hidden" name="scope" value="{{ \App\Services\Tasks\TaskWorkspace::ALL }}">
+                        <x-lifna::search-input name="q" label="Search tasks" autocomplete="off" />
+                        <button type="button" hidden data-sidebar-search-clear class="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-control text-fg-muted hover:text-fg lg:w-9">
+                            <iconify-icon icon="lucide:x" class="text-base" aria-hidden="true"></iconify-icon>
+                            <span class="sr-only">Clear search</span>
+                        </button>
                     </form>
                     {{-- The list and the repository filter share one row; a chosen repository adds a line that says so and clears it. --}}
                     <div class="flex items-center gap-2" data-sidebar-hide data-sidebar-filters>
@@ -140,6 +146,7 @@
                     </x-lifna::nav-item>
                 </div>
                 <div data-sidebar-tasks data-sidebar-hide>
+                    <p role="status" class="sr-only px-2.5 py-3 text-sm text-fg-muted" data-sidebar-search-status></p>
                     @forelse ($sidebar['groups'] as $group)
                         <x-lifna::task-group :title="$group['title']" :count="$group['items']->count()" :open="true"
                             data-task-group="{{ $group['key'] }}">
@@ -162,8 +169,9 @@
                         </p>
                     @endforelse
                     @if ($sidebar['more'])
-                        <a href="{{ route('tasks.index', array_filter(['scope' => $taskScope, 'repository' => $sidebarRepository?->id])) }}" data-sidebar-hide class="mt-1 block rounded-control px-2.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-subtle hover:text-fg">{{ $sidebar['more'] }} more</a>
+                        <a href="{{ route('tasks.index', array_filter(['scope' => $taskScope, 'repository' => $sidebarRepository?->id])) }}" data-sidebar-hide data-sidebar-more class="mt-1 block rounded-control px-2.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-subtle hover:text-fg">{{ $sidebar['more'] }} more</a>
                     @endif
+                    <a href="{{ route('tasks.index', ['scope' => \App\Services\Tasks\TaskWorkspace::ALL]) }}" hidden data-sidebar-search-all class="mt-1 flex min-h-11 items-center break-words rounded-control px-2.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-subtle hover:text-fg lg:min-h-9"><span class="min-w-0">Search all tasks for “<span data-query></span>”</span></a>
                 </div>
 
                 <x-slot:footer class="!block !p-0">

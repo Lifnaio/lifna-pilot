@@ -275,7 +275,7 @@ form[data-chat-composer] #chat-model-button { min-width: 4.75rem; }
     @apply h-9 border-line-strong pl-9 shadow-none placeholder:text-fg-muted hover:border-line-control focus:border-accent;
 }
 
-[data-sidebar-search] iconify-icon {
+[data-sidebar-search] iconify-icon[icon='lucide:search'] {
     left: 0.6875rem;
 }
 

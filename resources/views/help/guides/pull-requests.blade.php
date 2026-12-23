@@ -3,6 +3,8 @@
 <h2>How the change is made</h2>
 <p>For now, Pilot writes the planned files through GitHub and doesn't run the repository's code, installs or tests itself. Your own checks in GitHub, such as GitHub Actions, run on the pull request as usual. If the agent decides nothing needs to change, the chat says why instead of opening an empty pull request.</p>
 
+<p>Pilot can also delete or move files. The plan lists each one under <strong>Files to delete</strong>, which is open on the plan card so you see it before you approve. Pilot never deletes a file that isn't on that list, and the pull request lists what was deleted. A plan that deletes files always waits for a person's approval, even one that answers failed checks or a <strong>Fix and push</strong>.</p>
+
 <h2>Review it in Pilot</h2>
 <p>When the pull request is open, people who can approve plans see a review card in the task. Look at the change on GitHub or GitLab, then choose:</p>
 <ul>
@@ -13,6 +15,13 @@
 
 <h2>Reviews and comments</h2>
 <p>While the pull request is open, Pilot follows it. When someone with write access to the repository leaves a review or comment, it appears in the task chat and the agent answers. If the comment asks for a change, the agent proposes a follow-up plan, and the task needs you again. Approve it like any plan, and Pilot adds a new commit to the same pull request.</p>
+
+<h2>Ask about another pull request</h2>
+<p>Link a pull request in the task's chat, or name it, such as <strong>#12</strong>, and Pilot can read its description, changes, code and comments. Ask it for a review, or what is missing compared with the plan. You can name a branch in the same way. It works for any pull request or GitLab merge request in the task's repositories that you can read yourself, whoever opened it.</p>
+
+<h2>Add to a pull request Pilot didn't open</h2>
+<p>Ask Pilot to add the missing parts to a pull request you have named, and it writes a plan for that one. The plan shows which pull request and branch it adds to, and approving it asks you to confirm both. Pilot then adds its commits there, and the task follows that pull request. If the task had its own pull request, that one stays open for you to close.</p>
+<p>After you confirm, Pilot treats it like its own: on GitHub it also fixes failed checks and merge conflicts there without asking, where your workflow allows it. It never force-pushes or merges. Pilot can't add to a pull request that is closed or comes from a fork, or whose branch is protected, and offers to use the task's own instead.</p>
 
 <h2>Failed checks</h2>
 <p>If a check fails on the pull request's latest commit, the agent looks at why and fixes it without waiting for approval. If the checks fail again on the new commit, it tries again, up to the limit in the task's workflow. After that it stops, and the task needs you: approve what it would try next, or say what to do instead. Your team's AI budget and the task's token limit still apply.</p>

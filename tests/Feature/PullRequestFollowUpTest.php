@@ -1028,6 +1028,42 @@ test('the task says who has to allow Checks, and links to the page on GitHub', f
     'both allow it' => [[], 'GitHub refused to let Pilot read the checks on acme.', 'https://github.com/organizations/acme/settings/installations/42'],
 ]);
 
+test('checks are read as soon as GitHub says the account accepted the permission', function () {
+    [$user, $project, $task] = followUpTeam();
+    $task->repository->installation->update(['installation_id' => 42]);
+    config()->set('testing.checks_forbidden', true);
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-unreadable-checks', false);
+    config()->set('testing.checks_forbidden', false);
+
+    // Another account's acceptance says nothing about this one.
+    followUpWebhook('installation', ['action' => 'new_permissions_accepted', 'installation' => ['id' => 43]])->assertNoContent();
+    expect($task->fresh()->checks_state)->toBe(Task::CHECKS_UNREADABLE);
+
+    followUpWebhook('installation', ['action' => 'new_permissions_accepted', 'installation' => ['id' => 42]])->assertNoContent();
+    expect($task->fresh()->checks_state)->toBe(Task::CHECKS_PASSING);
+});
+
+test('Check again asks GitHub straight away, and says whether the checks can be read', function () {
+    [$user, $project, $task] = followUpTeam();
+    config()->set('testing.checks_forbidden', true);
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-check-again', false);
+
+    $this->post(route('projects.tasks.checks', [$project, $task]))->assertSessionHas('error');
+    expect($task->fresh()->checks_state)->toBe(Task::CHECKS_UNREADABLE);
+
+    config()->set('testing.checks_forbidden', false);
+    $this->post(route('projects.tasks.checks', [$project, $task]))->assertSessionHas('status', 'Pilot can read the checks now.');
+    expect($task->fresh()->checks_state)->toBe(Task::CHECKS_PASSING);
+
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertDontSee('data-unreadable-checks', false);
+});
+
+test('people outside the team can\'t ask for the checks to be read again', function () {
+    [, $project, $task] = followUpTeam();
+
+    $this->actingAs(User::factory()->create())->post(route('projects.tasks.checks', [$project, $task]))->assertNotFound();
+});
+
 test('a GitHub rate limit isn\'t mistaken for a missing permission', function () {
     [$user, $project, $task] = followUpTeam();
     $task->update(['checks_state' => Task::CHECKS_PENDING]);

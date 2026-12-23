@@ -50,9 +50,13 @@ Subscribe to these events:
 
 Pilot only acts on pull requests it opened, and only on reviews and comments from people with write access to the repository. Write access is checked with GitHub when a review or comment shows its author as a contributor, since GitHub reports members whose organisation membership is private that way. If a webhook doesn't arrive, Pilot still brings in any review or comment it hasn't seen when someone opens the task and every ten minutes in `pilot:check-pull-requests`, and the agent can read every comment on its open pull request itself with a read-only tool. The agent answers reviews and comments in the task, usually with a follow-up plan, and nothing is pushed until someone at the team's approver role approves it. Fixes for failed checks, repeated until the checks pass, and merge conflicts are pushed without approval (decision A17). Either way Pilot adds a commit to the same pull request and never merges.
 
+The agent can also read a pull request or branch it didn't open, once a team member links or names it in the chat (A74). Reading needs no further permission. When the team asks, a plan can also add commits to such a pull request (A75): the approver confirms the pull request and branch, and the task then follows it as it would its own, including check and conflict fixes. Pilot reads whether the branch is protected with `GET /repos/{owner}/{repo}/branches/{branch}`, which Contents already allows. Forks and protected or default branches are refused, and Pilot never force-pushes.
+
 If GitHub refuses to show Pilot the checks, the task says "Checks can't be read", with the reason and a link to the page on GitHub that fixes it. Usually the permission was added after the App was installed: GitHub applies a new permission to an account only once an owner there accepts it. Until then Pilot can't see or fix failed checks, and it can still show a pull request as ready to merge, so look at the checks on GitHub.
 
 Nothing else. Pilot never merges, so it needs no admin or workflow permissions. Asking for Contents and Pull requests now avoids every installer having to re-approve when step 10 ships.
+
+GitHub also tells the App when an account accepts new permissions, with no subscription needed. Pilot then reads the checks it couldn't read before straight away. Otherwise it looks again when someone presses **Check again** on the task, or within ten minutes.
 
 **Where can this GitHub App be installed?** "Only on this account" for a private installation; "Any account" if other GitHub users or organisations will connect their repositories.
 

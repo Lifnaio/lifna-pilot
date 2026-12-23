@@ -305,11 +305,16 @@ class GitHubApp
             ->json('object.sha');
     }
 
+    public function isBranchProtected(int $installationId, string $fullName, string $branch): bool
+    {
+        return (bool) $this->repo($installationId)->get("/repos/{$fullName}/branches/".rawurlencode($branch))->throw()->json('protected');
+    }
+
     /**
      * Commits files on top of $baseSha as one commit on a new branch, using the Git Data API so no
      * checkout is needed.
      *
-     * @param  array<string, string>  $files  path => full new contents
+     * @param  array<string, ?string>  $files  path => full new contents, or null to delete it
      */
     public function commitToNewBranch(int $installationId, string $fullName, string $baseSha, string $branch, array $files, string $message): string
     {
@@ -318,9 +323,7 @@ class GitHubApp
 
         $tree = $api->post("/repos/{$fullName}/git/trees", [
             'base_tree' => $baseTree,
-            'tree' => collect($files)->map(fn (string $content, string $path) => [
-                'path' => $path, 'mode' => '100644', 'type' => 'blob', 'content' => $content,
-            ])->values()->all(),
+            'tree' => $this->treeOf($files),
         ])->throw()->json('sha');
 
         $commit = $api->post("/repos/{$fullName}/git/commits", [
@@ -355,6 +358,50 @@ class GitHubApp
             // Null while GitHub is still working it out after a push.
             'mergeable' => $pr['mergeable'] ?? null,
         ];
+    }
+
+    /**
+     * A pull request as someone reading it sees it, whoever opened it.
+     *
+     * @return array{number: int, title: string, body: string, author: string, state: string, draft: bool, head_ref: string, head_sha: string, base_ref: string, fork: bool, url: string}|null
+     */
+    public function pullRequestDetails(int $installationId, string $fullName, int $number): ?array
+    {
+        $response = $this->repo($installationId)->get("/repos/{$fullName}/pulls/{$number}");
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        $pr = $response->throw()->json();
+
+        return [
+            'number' => $number,
+            'title' => (string) ($pr['title'] ?? ''),
+            'body' => (string) ($pr['body'] ?? ''),
+            'author' => (string) ($pr['user']['login'] ?? 'ghost'),
+            'state' => ($pr['merged'] ?? false) ? 'merged' : (string) $pr['state'],
+            'draft' => (bool) ($pr['draft'] ?? false),
+            'head_ref' => (string) $pr['head']['ref'],
+            'head_sha' => (string) $pr['head']['sha'],
+            'base_ref' => (string) $pr['base']['ref'],
+            'url' => (string) ($pr['html_url'] ?? $this->webUrl("/{$fullName}/pull/{$number}")),
+            // A deleted fork has no repository left, and is still not this one.
+            'fork' => strcasecmp((string) ($pr['head']['repo']['full_name'] ?? ''), $fullName) !== 0,
+        ];
+    }
+
+    /** @return list<array{path: string, previous: ?string, status: string, additions: int, deletions: int, patch: ?string}> */
+    public function pullRequestFiles(int $installationId, string $fullName, int $number): array
+    {
+        return array_map(fn (array $file) => [
+            'path' => (string) $file['filename'],
+            'previous' => $file['previous_filename'] ?? null,
+            'status' => (string) $file['status'],
+            'additions' => (int) ($file['additions'] ?? 0),
+            'deletions' => (int) ($file['deletions'] ?? 0),
+            'patch' => $file['patch'] ?? null,
+        ], $this->paginate($this->repo($installationId), "/repos/{$fullName}/pulls/{$number}/files", null));
     }
 
     /**
@@ -696,7 +743,7 @@ class GitHubApp
      * Adds one commit on top of $parentSha to an existing branch. The ref only moves forward, so if
      * anyone pushed in the meantime GitHub refuses (422) rather than losing their work.
      *
-     * @param  array<string, string>  $files  path => full new contents
+     * @param  array<string, ?string>  $files  path => full new contents, or null to delete it
      */
     public function commitToBranch(int $installationId, string $fullName, string $branch, string $parentSha, array $files, string $message): string
     {
@@ -705,9 +752,7 @@ class GitHubApp
 
         $tree = $api->post("/repos/{$fullName}/git/trees", [
             'base_tree' => $parentTree,
-            'tree' => collect($files)->map(fn (string $content, string $path) => [
-                'path' => $path, 'mode' => '100644', 'type' => 'blob', 'content' => $content,
-            ])->values()->all(),
+            'tree' => $this->treeOf($files),
         ])->throw()->json('sha');
 
         $commit = $api->post("/repos/{$fullName}/git/commits", [
@@ -717,6 +762,18 @@ class GitHubApp
         $api->patch("/repos/{$fullName}/git/refs/heads/".rawurlencode($branch), ['sha' => $commit, 'force' => false])->throw();
 
         return (string) $commit;
+    }
+
+    /**
+     * @param  array<string, ?string>  $files
+     * @return list<array<string, ?string>>
+     */
+    private function treeOf(array $files): array
+    {
+        // GitHub takes a null sha to mean the file is gone from the new tree.
+        return collect($files)->map(fn (?string $content, string $path) => [
+            'path' => $path, 'mode' => '100644', 'type' => 'blob', ...($content === null ? ['sha' => null] : ['content' => $content]),
+        ])->values()->all();
     }
 
     public function commentOnPullRequest(int $installationId, string $fullName, int $number, string $body): void

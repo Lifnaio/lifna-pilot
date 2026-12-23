@@ -52,6 +52,8 @@ Pilot only acts on pull requests it opened, and only on reviews and comments fro
 
 The agent can also read a pull request or branch it didn't open, once a team member links or names it in the chat (A74). That is reading only and needs no further permission: Pilot never pushes to or comments on a pull request it didn't open.
 
+If GitHub refuses to show Pilot the checks, the task says "Checks can't be read", with the reason and a link to the page on GitHub that fixes it. Usually the permission was added after the App was installed: GitHub applies a new permission to an account only once an owner there accepts it. Until then Pilot can't see or fix failed checks, and it can still show a pull request as ready to merge, so look at the checks on GitHub.
+
 Nothing else. Pilot never merges, so it needs no admin or workflow permissions. Asking for Contents and Pull requests now avoids every installer having to re-approve when step 10 ships.
 
 **Where can this GitHub App be installed?** "Only on this account" for a private installation; "Any account" if other GitHub users or organisations will connect their repositories.

@@ -3,6 +3,7 @@
 namespace App\Services\GitHub;
 
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -666,6 +667,43 @@ class GitHubApp
             ])
             ->values()
             ->all();
+    }
+
+    /**
+     * Why checks can't be read through an installation, and the GitHub page where that is put right. Adding a permission
+     * to the App changes nothing for an account that already installed it until an owner there accepts it, so the two are
+     * told apart: "app" when the App doesn't ask for Checks, "installation" when the account hasn't accepted it, and null
+     * when both allow it.
+     *
+     * @return array{missing: 'app'|'installation'|null, url: ?string}
+     */
+    public function checksAccess(int $installationId): array
+    {
+        $api = $this->api()->withToken($this->jwt());
+        $app = $api->get('/app')->throw()->json();
+
+        if (! isset($app['permissions']['checks'])) {
+            $owner = ($app['owner']['type'] ?? null) === 'Organization' ? '/organizations/'.$app['owner']['login'] : '';
+
+            return ['missing' => 'app', 'url' => isset($app['slug']) ? $this->webUrl("{$owner}/settings/apps/{$app['slug']}/permissions") : null];
+        }
+
+        $installation = $api->get("/app/installations/{$installationId}")->throw()->json();
+
+        return [
+            'missing' => isset($installation['permissions']['checks']) ? null : 'installation',
+            'url' => $installation['html_url'] ?? null,
+        ];
+    }
+
+    /** GitHub answers 403 both for a missing permission and for asking too often; only the first needs anyone to act. */
+    public static function isRateLimited(Response $response): bool
+    {
+        return $response->status() === 429 || ($response->status() === 403 && (
+            $response->header('x-ratelimit-remaining') === '0'
+            || $response->header('retry-after') !== ''
+            || str_contains(strtolower((string) $response->json('message')), 'rate limit')
+        ));
     }
 
     /** @return list<array{path: string, line: ?int, level: string, message: string}> */

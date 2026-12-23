@@ -111,7 +111,7 @@ class PullRequestChecks
             $sha = $this->github->pullRequest($installationId, $repository->full_name, $number)['head_sha'] ?? null;
             $runs = $sha ? collect($this->github->checkRuns($installationId, $repository->full_name, $sha)) : null;
         } catch (RequestException $e) {
-            return $e->response->status() === 403
+            return $e->response->status() === 403 && ! GitHubApp::isRateLimited($e->response)
                 ? ['content' => 'Pilot\'s GitHub App isn\'t allowed to read checks on this repository. Ask the team to paste the failure, or to give the App read access to Checks and Actions.', 'error' => true]
                 : ['content' => "Pilot couldn't read the checks on pull request #{$number} from GitHub just now.", 'error' => true];
         } catch (Throwable) {

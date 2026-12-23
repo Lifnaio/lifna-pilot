@@ -23,8 +23,16 @@ html[data-keyboard] .pilot-workspace [data-lifna-app-header] {
     display: none;
 }
 
+/* iOS moves the page up when the keyboard opens; the offset keeps the workspace on the part that shows. */
 html[data-keyboard] .pilot-workspace-main {
+    position: relative;
+    top: var(--pilot-vv-top, 0px);
     height: var(--pilot-vh, 100dvh);
+}
+
+/* The composer grows to 40dvh, but iOS doesn't count the keyboard in dvh, so a long message pushed Send under it. */
+html[data-keyboard] .pilot-workspace-main form[data-chat-composer] textarea {
+    max-height: calc(var(--pilot-vh, 100dvh) * 0.4);
 }
 
 html[data-keyboard] .pilot-workspace-main .sticky {

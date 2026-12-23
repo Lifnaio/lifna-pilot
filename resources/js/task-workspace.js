@@ -69,6 +69,9 @@ function initMentionButton() {
 // A phone's on-screen keyboard covers the bottom of the page without resizing it. Sizing the workspace
 // to what is actually visible keeps the message box above the keyboard, and the header gives its row
 // back while someone is typing.
+// iOS also moves the page up to show the focused field, and leaves it there after the workspace gets
+// shorter, which puts the message box at the top of the screen. --pilot-vv-top is how far it moved, so
+// the workspace can follow what is on screen.
 function initKeyboard() {
     const viewport = window.visualViewport;
     if (!viewport) return;
@@ -85,9 +88,13 @@ function initKeyboard() {
         const keyboard = tallest - viewport.height > 150;
         document.documentElement.toggleAttribute('data-keyboard', keyboard);
         document.documentElement.style.setProperty('--pilot-vh', `${viewport.height}px`);
+        // pageTop counts both ways iOS moves: scrolling the page, and sliding the visible area down it.
+        document.documentElement.style.setProperty('--pilot-vv-top', keyboard ? `${Math.max(0, viewport.pageTop)}px` : '0px');
     };
 
     viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    window.addEventListener('scroll', update, { passive: true });
     update();
 }
 

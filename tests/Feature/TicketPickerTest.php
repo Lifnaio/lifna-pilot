@@ -1,0 +1,275 @@
+<?php
+
+use App\Enums\OrganisationRole;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectRepository;
+use App\Models\Task;
+use App\Models\User;
+use App\Services\Repositories\RepositoryAccess;
+use App\Services\Tasks\TicketPicker;
+use App\Services\Tasks\TicketReference;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+
+/** A team on Jira, GitHub and gitlab.com, with Sam signed in to each. */
+function pickerTeam(OrganisationRole $role = OrganisationRole::Developer): array
+{
+    $sam = User::factory()->create(['name' => 'Sam Okafor', 'github_username' => 'sam-dev', 'github_user_id' => fake()->unique()->numberBetween(1000, 999999)]);
+    $organisation = Organisation::factory()->create(['jira_cloud_id' => 'cloud-1', 'jira_site_url' => 'https://acme.atlassian.net', 'jira_site_name' => 'Acme']);
+    $organisation->members()->attach($sam->id, ['role' => $role]);
+    $organisation->jiraConnections()->create(['user_id' => $sam->id, 'access_token' => 'at', 'refresh_token' => 'rt', 'expires_at' => now()->addHour()]);
+    $project = Project::factory()->for($organisation)->create();
+    $project->jiraLinks()->create(['jira_project_key' => 'SHOP']);
+    $shop = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']);
+    $api = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/api']);
+    $connection = $organisation->gitlabConnections()->create([
+        'user_id' => $sam->id, 'host' => 'gitlab.com', 'token' => 'glpat-abcdefghijklmnop-1', 'token_hint' => '1',
+        'gitlab_user_id' => 9, 'gitlab_username' => 'sam', 'scopes' => ['api'], 'verified_at' => now(),
+    ]);
+    $site = $project->repositories()->create([
+        'provider' => ProjectRepository::PROVIDER_GITLAB, 'gitlab_connection_id' => $connection->id, 'gitlab_host' => 'gitlab.com',
+        'gitlab_project_id' => 77, 'full_name' => 'acme/web/site', 'default_branch' => 'main', 'private' => true,
+    ]);
+
+    return [$sam, $project, $shop, $api, $site];
+}
+
+function pickerJira(string $key, array $fields = []): array
+{
+    return ['key' => $key, 'fields' => array_replace([
+        'summary' => 'Fix VAT rounding', 'status' => ['name' => 'To Do', 'statusCategory' => ['key' => 'new']], 'issuetype' => ['name' => 'Bug'],
+        'project' => ['key' => explode('-', $key)[0]], 'assignee' => ['displayName' => 'Samuel O.'], 'reporter' => ['displayName' => 'Priya'],
+        'priority' => ['name' => 'High'], 'labels' => [], 'updated' => '2026-12-20T10:00:00.000+0000', 'description' => null, 'attachment' => [],
+    ], $fields)];
+}
+
+/** Answers for one Jira ticket and one issue on each Git host. $mine is what Jira says to "assigned to me". */
+function pickerServices(array $jira = [], bool $mine = true, array $github = [], array $gitlab = []): void
+{
+    $ticket = pickerJira('SHOP-12', $jira);
+    $issue = array_replace([
+        'number' => 7, 'title' => 'Gift wrap option', 'body' => 'Let people add gift wrap.', 'state' => 'open', 'html_url' => 'https://github.com/acme/shop/issues/7',
+        'user' => ['login' => 'octocat'], 'labels' => [['name' => 'bug']], 'assignees' => [['login' => 'sam-dev']], 'comments' => 0, 'updated_at' => '2026-12-20T09:00:00Z',
+    ], $github);
+    $gitlabIssue = array_replace([
+        'iid' => 7, 'title' => 'Contact form', 'description' => 'It sends to the old inbox.', 'state' => 'opened', 'web_url' => 'https://gitlab.com/acme/web/site/-/issues/7',
+        'author' => ['username' => 'riley'], 'labels' => [], 'assignees' => [], 'user_notes_count' => 0, 'updated_at' => '2026-12-20T08:00:00Z',
+    ], $gitlab);
+
+    Http::preventStrayRequests();
+    Http::fake([
+        'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'ghs_test'], 201),
+        'api.github.com/repos/acme/shop/issues/7' => Http::response($issue),
+        'api.github.com/repos/*/issues/*' => Http::response(['message' => 'Not Found'], 404),
+        'gitlab.com/api/v4/projects/77/issues/7' => Http::response($gitlabIssue),
+        'gitlab.com/api/v4/projects/77/issues/*' => Http::response(['message' => '404 Not found'], 404),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12*' => Http::response($ticket),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/*' => Http::response(['errorMessages' => ['Issue does not exist']], 404),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/search/jql' => Http::response(['issues' => $mine ? [$ticket] : [], 'isLast' => true]),
+        '*' => Http::response([], 500),
+    ]);
+}
+
+function pick(Project $project, User $user, string $text, ?string $source = null): array
+{
+    return app(TicketPicker::class)->find($project->load('organisation'), $user, TicketReference::parse($text), $source);
+}
+
+beforeEach(function () {
+    $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+    openssl_pkey_export($key, $pem);
+    config()->set('services.github', ['app_id' => '12345', 'app_slug' => 'pilot', 'client_id' => 'Iv1', 'client_secret' => 'x',
+        'private_key' => base64_encode($pem), 'api_url' => 'https://api.github.com', 'web_url' => 'https://github.com']);
+    config()->set('services.atlassian', ['client_id' => 'atl', 'client_secret' => 's', 'auth_url' => 'https://auth.atlassian.com', 'api_url' => 'https://api.atlassian.com']);
+});
+
+afterEach(fn () => RepositoryAccess::actAs(null));
+
+test('links, keys and references are recognised', function (string $text, ?array $expected) {
+    $reference = TicketReference::parse($text);
+
+    expect($reference === null ? null : array_filter([$reference->source, $reference->key, $reference->repository, $reference->number, $reference->host, $reference->pullRequest ?: null]))
+        ->toEqual($expected);
+})->with([
+    ['https://acme.atlassian.net/browse/SHOP-12', ['jira', 'SHOP-12', 4 => 'acme.atlassian.net']],
+    ['https://acme.atlassian.net/browse/shop-12?focusedCommentId=9#x', ['jira', 'SHOP-12', 4 => 'acme.atlassian.net']],
+    ['https://acme.atlassian.net/jira/software/projects/SHOP/boards/1?selectedIssue=SHOP-12', ['jira', 'SHOP-12', 4 => 'acme.atlassian.net']],
+    ['https://acme.atlassian.net/jira/software/c/projects/SHOP/issues/SHOP-12', ['jira', 'SHOP-12', 4 => 'acme.atlassian.net']],
+    [' shop-12 ', ['jira', 'SHOP-12']],
+    ['https://github.com/acme/shop/issues/7#issuecomment-1', ['github', 2 => 'acme/shop', 3 => 7, 4 => 'github.com']],
+    ['https://www.github.com/acme/shop/pull/7/files', ['github', 2 => 'acme/shop', 3 => 7, 4 => 'github.com', 5 => true]],
+    ['https://gitlab.com/acme/web/site/-/issues/7', ['gitlab', 2 => 'acme/web/site', 3 => 7, 4 => 'gitlab.com']],
+    ['https://gitlab.com/acme/web/site/-/work_items/7', ['gitlab', 2 => 'acme/web/site', 3 => 7, 4 => 'gitlab.com']],
+    ['https://git.drupalcode.org/project/pathauto/issues/7', ['gitlab', 2 => 'project/pathauto', 3 => 7, 4 => 'git.drupalcode.org']],
+    ['https://gitlab.com/acme/web/site/-/merge_requests/3', ['gitlab', 2 => 'acme/web/site', 3 => 3, 4 => 'gitlab.com', 5 => true]],
+    ['acme/shop#7', [2 => 'acme/shop', 3 => 7]],
+    ['shop#7', [2 => 'shop', 3 => 7]],
+    ['https://github.com/acme/shop', null],
+    ['https://example.com/anything', null],
+    ['gift wrap', null],
+    ['#7', null],
+]);
+
+test('a pasted Jira link finds the ticket, with its status, assignee and suggested repository', function () {
+    [$sam, $project, $shop, $api] = pickerTeam();
+    $api->update(['jira_labels' => ['Backend']]);
+    pickerServices(['labels' => ['backend']]);
+
+    $ticket = pick($project, $sam, 'https://acme.atlassian.net/browse/SHOP-12')['ticket'];
+
+    expect($ticket)->toMatchArray(['reference' => 'SHOP-12', 'title' => 'Fix VAT rounding', 'status' => 'To Do', 'assignee' => 'Samuel O.', 'priority' => 'High', 'task' => null, 'pickup_blocked' => null])
+        ->and($ticket['suggested']['repository']->is($api))->toBeTrue();
+});
+
+test('with no rule to go on, no repository is guessed', function () {
+    [$sam, $project] = pickerTeam();
+    pickerServices();
+
+    expect(pick($project, $sam, 'SHOP-12')['ticket']['suggested'])->toBe(['repository' => null, 'reason' => null]);
+});
+
+test('a rule that sends a ticket to a repository the person cannot open suggests nothing', function () {
+    [$sam, $project, $shop, $api] = pickerTeam();
+    $project->organisation->forceFill(['repository_access' => 'provider'])->save();
+    $project->jiraLinks()->update(['default_repository_id' => $api->id]);
+    DB::table('repository_access')->insert(['project_repository_id' => $shop->id, 'user_id' => $sam->id, 'permission' => 'write', 'allowed' => true, 'checked_at' => now()]);
+    pickerServices();
+    RepositoryAccess::actAs($sam);
+
+    expect(pick($project, $sam, 'SHOP-12')['ticket']['suggested'])->toBe(['repository' => null, 'reason' => null]);
+});
+
+test('GitHub and GitLab issues are found by link and reference, in their own repository', function () {
+    [$sam, $project, $shop, , $site] = pickerTeam();
+    pickerServices();
+
+    foreach (['https://github.com/Acme/Shop/issues/7', 'acme/shop#7', 'shop#7'] as $text) {
+        expect(pick($project, $sam, $text)['ticket'])->toMatchArray(['source' => 'github', 'reference' => 'acme/shop#7', 'status' => 'Open', 'pickup_blocked' => null]);
+    }
+
+    $gitlab = pick($project, $sam, 'https://gitlab.com/acme/web/site/-/issues/7')['ticket'];
+    expect($gitlab)->toMatchArray(['source' => 'gitlab', 'reference' => 'acme/web/site#7', 'pickup_blocked' => null])
+        ->and($gitlab['suggested']['repository']->is($site))->toBeTrue();
+});
+
+test('links Pilot cannot use say why', function (string $text, string $message) {
+    [$sam, $project] = pickerTeam();
+    pickerServices();
+
+    $found = pick($project, $sam, $text);
+
+    expect($found['ticket'])->toBeNull()->and($found['error'])->toContain($message);
+})->with([
+    'another Jira site' => ['https://other.atlassian.net/browse/SHOP-12', 'isn\'t to a ticket on your team\'s Jira site'],
+    'a Jira project that isn\'t linked' => ['OPS-3', 'its Jira project isn\'t linked'],
+    'a ticket that isn\'t there' => ['SHOP-99', 'SHOP-99 wasn\'t found'],
+    'a pull request' => ['https://github.com/acme/shop/pull/7', 'pull request, not a ticket'],
+    'a merge request' => ['https://gitlab.com/acme/web/site/-/merge_requests/7', 'merge request, not a ticket'],
+    'an issue that isn\'t there' => ['acme/shop#99', 'Issue #99 wasn\'t found'],
+    'a repository that isn\'t connected' => ['https://github.com/acme/secret/issues/7', 'isn\'t one of the repositories you can open'],
+    'the right path on another GitLab' => ['https://git.drupalcode.org/acme/web/site/-/issues/7', 'isn\'t one of the repositories you can open'],
+]);
+
+test('a repository the person cannot open answers exactly like one that is not connected', function () {
+    [$sam, $project, $shop] = pickerTeam();
+    $project->organisation->forceFill(['repository_access' => 'provider'])->save();
+    pickerServices();
+    RepositoryAccess::actAs($sam);
+
+    $hidden = pick($project, $sam, 'https://github.com/acme/shop/issues/7')['error'];
+    $unknown = pick($project, $sam, 'https://github.com/acme/nope/issues/7')['error'];
+
+    expect(str_replace('acme/shop', 'X', $hidden))->toBe(str_replace('acme/nope', 'X', $unknown));
+    Http::assertNothingSent();
+});
+
+test('a ticket that is already a task offers that task, and picking it up opens it', function () {
+    [$sam, $project, $shop] = pickerTeam();
+    $task = Task::factory()->for($project)->create(['source' => Task::SOURCE_GITHUB_ISSUE, 'external_id' => 'acme/shop#7', 'project_repository_id' => $shop->id, 'created_by' => $sam->id]);
+    pickerServices();
+
+    $ticket = pick($project, $sam, 'acme/shop#7')['ticket'];
+
+    expect($ticket['task']->is($task))->toBeTrue()
+        ->and(app(TicketPicker::class)->pickUp($project, $sam, $ticket, $shop)->is($task))->toBeTrue()
+        ->and(Task::query()->count())->toBe(1);
+});
+
+test('a task the person cannot open is never offered or named, and the ticket cannot be picked up twice', function () {
+    [$sam, $project, $shop, $api] = pickerTeam();
+    $project->organisation->forceFill(['repository_access' => 'provider'])->save();
+    DB::table('repository_access')->insert(['project_repository_id' => $shop->id, 'user_id' => $sam->id, 'permission' => 'write', 'allowed' => true, 'checked_at' => now()]);
+    Task::factory()->for($project)->create(['title' => 'Secret payroll work', 'source' => Task::SOURCE_JIRA, 'external_id' => 'SHOP-12', 'project_repository_id' => $api->id]);
+    pickerServices();
+    RepositoryAccess::actAs($sam);
+
+    $ticket = pick($project, $sam, 'SHOP-12')['ticket'];
+
+    expect($ticket['task'])->toBeNull()->and($ticket['task_id'])->toBeNull()
+        ->and($ticket['pickup_blocked']['label'])->toBe('Already a task')
+        ->and(json_encode($ticket))->not->toContain('payroll')->not->toContain('acme/api')
+        ->and(fn () => app(TicketPicker::class)->pickUp($project, $sam, $ticket, $shop))->toThrow(InvalidArgumentException::class);
+});
+
+test('a Jira ticket assigned to someone else stays theirs', function () {
+    pickerServices(['assignee' => ['displayName' => 'Priya Shah']], mine: false);
+
+    [$sam, $project] = pickerTeam();
+    expect(pick($project, $sam, 'SHOP-12')['ticket']['pickup_blocked']['title'])->toContain('Priya Shah');
+
+    // Unassigned: a developer's ticket list never offers it, an admin's does.
+    [$sam, $project] = pickerTeam();
+    Http::swap(new Factory);
+    pickerServices(['assignee' => null], mine: false);
+    expect(pick($project, $sam, 'SHOP-12')['ticket']['pickup_blocked']['label'])->toBe('Not assigned to you');
+
+    [$admin, $project] = pickerTeam(OrganisationRole::Admin);
+    expect(pick($project, $admin, 'SHOP-12')['ticket']['pickup_blocked'])->toBeNull();
+});
+
+test('finished tickets and a repository\'s own issue rules are respected', function () {
+    [$sam, $project, $shop] = pickerTeam();
+    pickerServices(['status' => ['name' => 'Done', 'statusCategory' => ['key' => 'done']]], github: ['state' => 'closed']);
+    expect(pick($project, $sam, 'SHOP-12')['ticket']['pickup_blocked']['label'])->toBe('Done in Jira')
+        ->and(pick($project, $sam, 'acme/shop#7')['ticket']['pickup_blocked']['label'])->toBe('Closed');
+
+    Http::swap(new Factory);
+    pickerServices();
+    $shop->update(['issue_labels' => ['pilot']]);
+    expect(pick($project, $sam, 'acme/shop#7')['ticket']['pickup_blocked']['title'])->toContain('only takes issues labelled pilot');
+
+    $shop->update(['issue_labels' => ['Bug']]);
+    expect(pick($project, $sam, 'acme/shop#7')['ticket']['pickup_blocked'])->toBeNull();
+
+    $shop->update(['show_issues' => false]);
+    expect(pick($project, $sam, 'acme/shop#7')['ticket']['pickup_blocked']['label'])->toBe('Issues turned off');
+});
+
+test('picking up uses the chosen repositories and workflow, and changes nothing in Jira', function () {
+    [$sam, $project, $shop, $api] = pickerTeam();
+    $api->update(['jira_labels' => ['backend']]);
+    pickerServices(['labels' => ['backend']]);
+
+    $ticket = pick($project, $sam, 'SHOP-12')['ticket'];
+    $task = app(TicketPicker::class)->pickUp($project, $sam, $ticket, $shop, [$api]);
+
+    expect($task->project_repository_id)->toBe($shop->id)
+        ->and($task->repositories()->pluck('full_name')->all())->toEqualCanonicalizing(['acme/shop', 'acme/api'])
+        ->and($task->external_id)->toBe('SHOP-12')->and($task->created_by)->toBe($sam->id);
+    // No status is set for "Picked up", so Pilot reads the ticket and leaves it alone.
+    Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'atlassian.com') && $request->method() !== 'GET' && ! str_ends_with($request->url(), '/search/jql'));
+});
+
+test('a bare number looks in every repository and linked Jira project', function () {
+    [$sam, $project] = pickerTeam();
+    pickerServices();
+
+    $list = app(TicketPicker::class)->list($project->load('organisation'), $sam, 'all', '#7');
+    expect(collect($list['tickets'])->pluck('reference')->all())->toContain('acme/shop#7', 'acme/web/site#7');
+
+    $github = app(TicketPicker::class)->list($project, $sam, 'github', '7');
+    expect(collect($github['tickets'])->pluck('reference')->all())->toBe(['acme/shop#7']);
+});

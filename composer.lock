@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "22de6fe96513b5d534aa3943b0016034",
+    "content-hash": "baee67a4b4e95db2bcd6728845b2df82",
     "packages": [
         {
             "name": "anthropic-ai/sdk",
@@ -3446,16 +3446,16 @@
         },
         {
             "name": "lifnaio/lifna-ui",
-            "version": "dev-claude/project-thread-h31vqp",
+            "version": "v0.4.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Lifnaio/lifna-ui.git",
-                "reference": "2129c58c5006baf092ca768fc5b0293dfe607bde"
+                "reference": "232ef0108b5f768a97826442dc88640879695014"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Lifnaio/lifna-ui/zipball/2129c58c5006baf092ca768fc5b0293dfe607bde",
-                "reference": "2129c58c5006baf092ca768fc5b0293dfe607bde",
+                "url": "https://api.github.com/repos/Lifnaio/lifna-ui/zipball/232ef0108b5f768a97826442dc88640879695014",
+                "reference": "232ef0108b5f768a97826442dc88640879695014",
                 "shasum": ""
             },
             "require": {
@@ -3499,10 +3499,10 @@
             ],
             "description": "Lifna's shared Blade components",
             "support": {
-                "source": "https://github.com/Lifnaio/lifna-ui/tree/claude/project-thread-h31vqp",
+                "source": "https://github.com/Lifnaio/lifna-ui/tree/v0.4.0",
                 "issues": "https://github.com/Lifnaio/lifna-ui/issues"
             },
-            "time": "2026-12-23T11:21:43+00:00"
+            "time": "2026-12-23T11:53:15+00:00"
         },
         {
             "name": "marc-mabe/php-enum",
@@ -13594,18 +13594,9 @@
             "time": "2025-12-08T11:19:18+00:00"
         }
     ],
-    "aliases": [
-        {
-            "package": "lifnaio/lifna-ui",
-            "version": "dev-claude/project-thread-h31vqp",
-            "alias": "0.4.0",
-            "alias_normalized": "0.4.0.0"
-        }
-    ],
+    "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": {
-        "lifnaio/lifna-ui": 20
-    },
+    "stability-flags": {},
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {

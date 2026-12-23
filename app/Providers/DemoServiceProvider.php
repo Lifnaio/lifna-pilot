@@ -15,17 +15,21 @@ use App\Services\Demo\Simulated\DemoGitHubApp;
 use App\Services\Demo\Simulated\DemoGitLabClient;
 use App\Services\Demo\Simulated\DemoJiraClient;
 use App\Services\Demo\Simulated\DemoLifnaProvider;
+use App\Services\Demo\Simulated\DemoMonitoring;
 use App\Services\Demo\Simulated\DemoOutboxTransport;
 use App\Services\Demo\Simulated\DemoOvernightPlanner;
 use App\Services\Demo\Simulated\DemoPlanImplementer;
+use App\Services\Demo\Simulated\DemoTesting;
 use App\Services\Demo\Simulated\SimulatedIntegrationRefused;
 use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
 use App\Services\Hosting\Lifna\LifnaProvider;
 use App\Services\Jira\JiraClient;
+use App\Services\Monitoring\Monitoring;
 use App\Services\Tasks\AgentReplier;
 use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PlanImplementer;
+use App\Services\Testing\Testing;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Http;
@@ -66,6 +70,8 @@ class DemoServiceProvider extends ServiceProvider
         $this->app->bind(PlanImplementer::class, DemoPlanImplementer::class);
         $this->app->bind(OvernightPlanner::class, DemoOvernightPlanner::class);
         $this->app->bind(LifnaProvider::class, DemoLifnaProvider::class);
+        $this->app->bind(Monitoring::class, DemoMonitoring::class);
+        $this->app->bind(Testing::class, DemoTesting::class);
 
         $features = array_values(array_filter((array) config('fortify.features'), fn ($feature) => $feature !== Features::registration()));
 
@@ -85,6 +91,7 @@ class DemoServiceProvider extends ServiceProvider
             'pilot.email_verification' => (bool) config('pilot.demo.registration'),
             'pilot.hosting.providers' => [DemoLifnaProvider::class],
             'pilot.gitlab.hosts' => ['gitlab.com'],
+            'pilot.monitoring.enabled' => true,
             'services.github.app_slug' => 'lifna-pilot-demo',
         ]);
     }

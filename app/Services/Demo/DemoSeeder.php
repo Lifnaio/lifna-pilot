@@ -93,7 +93,7 @@ class DemoSeeder
     private array $added = [];
 
     /** Raised when fixtures are added or reshaped, so the report says which version a preview now holds. */
-    public const VERSION = 4;
+    public const VERSION = 5;
 
     /** Ledger in the demo store: fixture key => [id, version], plus the dataset version last applied. */
     public const LEDGER = 'fixtures';
@@ -140,12 +140,24 @@ class DemoSeeder
         $say('Tasks for every state in the approved designs');
         $this->scenarios($start);
 
+        $this->scanNewRepositories();
+
         $this->store->put(DemoGuideController::SCENARIOS, $this->scenarios);
         $this->store->put(self::DATASET_VERSION, self::VERSION);
         $this->refreshAccess();
         $this->readTickets();
 
         return ['added' => $this->added, 'warnings' => $this->warnings, 'from' => $from, 'to' => self::VERSION];
+    }
+
+    /** The scheduler is off, so the client repositories Monitoring shows are scanned once here. A scan someone ran since is left alone. */
+    private function scanNewRepositories(): void
+    {
+        foreach (['fernhill/saltmarsh-auctions', 'fernhill/harbour-lane-site'] as $name) {
+            if (isset($this->repositories[$name]) && $this->repositories[$name]->fresh()->security_scanned_at === null) {
+                app(SecurityUpdates::class)->scan($this->repositories[$name], $this->users['chris']);
+            }
+        }
     }
 
     /** Records a fixture in the ledger, so the next run knows it exists even if what identifies it was edited. */
@@ -479,6 +491,8 @@ class DemoSeeder
             ['conflict', 7, 'Merge conflicts: lifna-pilot audit log filters', 'The custom Client sites workflow leaves conflicts to people. Resolve them on the simulated GitHub page, or ask Pilot to.', 'Chris', 15],
             ['changes', 8, 'Changes requested in code review: lifna-pilot export button', 'Sam asked for changes on the pull request. The Client sites workflow waits for a person rather than answering reviews automatically.', 'Chris', 15],
             ['journey', 12, 'The main journey: PIL-431 UAT results', 'Across lifna-pilot and lifna-ui, plan version 2 waiting for approval. Approve it and follow the whole journey live.', 'Chris'],
+            ['monitoring_canonical', 6, 'Monitoring: a merged fix waiting to be checked', 'Product pages named the staging site. The fix is merged, and its finding waits for the next check to confirm it. Open the finding under Monitoring and press Check again.', 'Chris', 14],
+            ['monitoring_search', 12, 'Monitoring: a finding with a task under way', 'New lots stopped reaching search. The task started from its finding has a plan waiting for approval, and each keeps its own status.', 'Chris', 15],
             ['checks_by_hand', 9, 'A failed check to fix: lifna-energy tariff rounding', 'The Checks by hand workflow has automatic fixes off, so the failing check waits for a person. Read its log, then press Fix with Pilot.', 'Chris', 15],
         ];
 
@@ -532,6 +546,7 @@ class DemoSeeder
             'investigation' => 'Why do overnight plans sometimes time out?', 'ledger' => 'Round VAT per line, not per invoice', 'questions' => 'Tidy the README install steps',
             'archived' => 'Which README badges still work?', 'closed' => 'Thicker focus rings on dark buttons', 'build_failed' => 'Tariff import skips the last row',
             'dependencies' => 'Monthly Laravel dependency updates', 'uat_failed' => 'Sort the members table by any column', 'retest' => 'Friendlier empty states in tables',
+            'monitoring_canonical' => 'Use the live address in canonical links', 'monitoring_search' => 'Index new lots again',
             'checks_by_hand' => 'Round tariff rates to four decimal places', 'conflict' => 'Filter the audit log by person', 'changes' => 'Move the export button into the toolbar',
         ];
 
@@ -807,6 +822,26 @@ class DemoSeeder
         $this->review($task->fresh(), 'sam', 'request_changes', 'Please keep a text label on the button. An icon on its own is too easy to miss.');
 
         return $task;
+    }
+
+    private function scenarioMonitoringCanonical(): Task
+    {
+        $task = app(TaskService::class)->create($this->projects['fernhill'], $this->users['chris'], 'Use the live address in canonical links',
+            "Monitoring found 212 product pages whose canonical address is the staging site. Use the address of the site being viewed.\n\nAcceptance criteria\n1. Product pages name the live address on Production.\n2. Staging pages aren't changed.",
+            $this->repositories['fernhill/fernhill-drupal'], workflow: $this->workflows['default']);
+        $this->approveLatest($task, 'chris');
+        DemoClock::later(40);
+        $this->markReady($task->fresh());
+        $this->merge($task, 'chris');
+
+        return $task;
+    }
+
+    private function scenarioMonitoringSearch(): Task
+    {
+        return app(TaskService::class)->create($this->projects['fernhill'], $this->users['chris'], 'Index new lots again',
+            "Monitoring found 386 lots waiting to be indexed since last night. Solr answers: unknown field \"ss_reserve_status\".\n\nAcceptance criteria\n1. Nothing is left waiting to be indexed.\n2. A search for \"longcase clock\" finds lot 2207.",
+            $this->repositories['fernhill/saltmarsh-auctions'], workflow: $this->workflows['default']);
     }
 
     private function clientSitesTask(string $title, string $description): Task

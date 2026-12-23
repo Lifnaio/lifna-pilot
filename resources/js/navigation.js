@@ -86,6 +86,10 @@ export function initSubmitOnChange() {
         const field = event.target.closest?.('[data-submit-on-change]');
         if (field?.form) field.form.requestSubmit();
     });
+    document.addEventListener('click', (event) => {
+        const toggle = event.target.closest?.('[data-filters-toggle]');
+        toggle?.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+    });
 }
 
 // Search or jump to: a team switch is a POST, so the palette's action submits that team's hidden form.

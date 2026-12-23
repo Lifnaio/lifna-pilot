@@ -137,9 +137,9 @@ A pending invitation for `casey@demo.lifna.test` shows on the members page.
 
 ## What is in the data
 
-Lifna has six repositories on the simulated GitHub, grouped by Git organisation (Lifnaio and the fictional client fernhill), a simulated Jira site (projects PIL, CORE and FERN), simulated Lifna Cloud hosting for three of them, and every workflow template. Westbrook Studio has one repository on the simulated GitLab. All client names are fictional.
+Lifna has eight repositories on the simulated GitHub, grouped by Git organisation (Lifnaio and the fictional client fernhill), a simulated Jira site (projects PIL, CORE and FERN), simulated Lifna Cloud hosting for three of them, and every workflow template. Westbrook Studio has one repository on the simulated GitLab. All client names are fictional.
 
-Twenty-two tasks, listed with links and what each is for in **/demo**. Between them they cover:
+Twenty-four tasks, listed with links and what each is for in **/demo**. Between them they cover:
 
 - **Planning:** the main multi-repository journey (PIL-431, plan v2 waiting), questions before a plan, a plan review request, a plan changed after approval, an investigation, and an archived investigation.
 - **Building and checks:** a build that failed and can be tried again, checks that still fail after Pilot's automatic fixes (PIL-412, where the next plan needs approval first), and a failed check left for a person to fix with **Fix with Pilot**.
@@ -147,6 +147,9 @@ Twenty-two tasks, listed with links and what each is for in **/demo**. Between t
 - **Finished work:** a merged task, and a pull request closed without merging.
 - **Access:** a restricted review across repositories, a private repository, and a second team on GitLab.
 - **Security:** an update started from a Dependabot alert.
+- **Monitoring:** a finding with a plan waiting, and a merged fix that hasn't been confirmed yet.
+
+**Monitoring** and **Testing** (`docs/monitoring.md`) are always on in a demonstration, with six simulated websites, findings of every kind, and suites, browser journeys, runs and regressions. Between them the websites show every state a check can be in. Actions change only this team's simulated data: a task or investigation started from a finding is an ordinary simulated task, a ticket is made in the simulated Jira, and running a journey records a made-up result. Owners and admins see Business; Jordan and Priya show what other people see.
 
 Usage and spend shows made-up token counts and says so. No AI provider is called.
 

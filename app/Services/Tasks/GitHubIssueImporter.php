@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\User;
+use App\Models\Workflow;
 use App\Services\GitHub\GitHubApp;
 use Illuminate\Support\Str;
 
@@ -43,8 +44,12 @@ class GitHubIssueImporter
         return $result;
     }
 
-    /** Returns null when the issue doesn't exist or is a pull request. */
-    public function import(Project $project, User $actor, ProjectRepository $repository, int $number, bool $overnight = false): ?Task
+    /**
+     * Returns null when the issue doesn't exist or is a pull request.
+     *
+     * @param  iterable<ProjectRepository>  $also
+     */
+    public function import(Project $project, User $actor, ProjectRepository $repository, int $number, bool $overnight = false, iterable $also = [], ?Workflow $workflow = null): ?Task
     {
         $reference = self::reference($repository, $number);
         $existing = $project->tasks()->where('source', Task::SOURCE_GITHUB_ISSUE)->where('external_id', $reference)->first();
@@ -69,6 +74,8 @@ class GitHubIssueImporter
             $issue['title'],
             $this->describe($reference, $issue),
             $overnight,
+            also: $also,
+            workflow: $workflow,
         );
     }
 

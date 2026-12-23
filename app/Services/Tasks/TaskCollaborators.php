@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Notifications\TaskReviewRestrictedNotification;
 use App\Notifications\TaskSharedNotification;
 use App\Services\AuditLogger;
+use App\Services\Notifications\TaskPushes;
 use App\Services\Repositories\RepositoryAccess;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -21,7 +22,7 @@ use Throwable;
  */
 class TaskCollaborators
 {
-    public function __construct(private readonly AuditLogger $audit, private readonly RepositoryAccess $access) {}
+    public function __construct(private readonly AuditLogger $audit, private readonly RepositoryAccess $access, private readonly TaskPushes $pushes) {}
 
     /** The owner, anyone already on the task, and people who manage the team's projects can share it. */
     public function canShare(Task $task, User $actor): bool
@@ -98,6 +99,8 @@ class TaskCollaborators
     /** Sharing or a note has happened either way, so a mail outage mustn't undo it or show an error. */
     public function email(Task $task, User $actor, User $person, ?string $note, bool $added): void
     {
+        $this->pushes->shared($task, $actor, $person, $added);
+
         // Being added or mentioned is someone asking for a look, so it follows the review requests switch.
         if (! $person->email_review_requests) {
             return;

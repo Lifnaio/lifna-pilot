@@ -251,7 +251,7 @@ test('opening a pull request comments with the link but leaves the status alone'
     expect(AuditEvent::where('action', 'jira.pull_request_commented')->sole()->metadata)->toMatchArray(['key' => 'SHOP-12', 'jira_comment_id' => '777']);
 });
 
-test('picking a ticket up moves it, but importing it again does not', function () {
+test('picking a ticket up suggests its move once, and never sends it unasked, even in an automatic workflow', function () {
     [$picker, $organisation, $project, $task] = movesTeam(['picked_up' => '10002']);
     $task->forceDelete();
     Bus::fake([MoveJiraTicket::class, GenerateAgentReply::class]);
@@ -267,8 +267,9 @@ test('picking a ticket up moves it, but importing it again does not', function (
     // Jira updates wait for the end of the request or command, which this test stands in for.
     defer()->invoke();
 
-    Bus::assertDispatchedTimes(MoveJiraTicket::class, 1);
-    Bus::assertDispatched(MoveJiraTicket::class, fn (MoveJiraTicket $job) => $job->stage === 'picked_up');
+    Bus::assertNotDispatched(MoveJiraTicket::class);
+    expect(movesSent())->toBe([])
+        ->and($project->tasks()->sole()->ticketSuggestions()->sole())->stage->toBe('picked_up')->target->toBe('10002');
 });
 
 test('support tickets can move when the reply is posted, and ignore change stages', function () {

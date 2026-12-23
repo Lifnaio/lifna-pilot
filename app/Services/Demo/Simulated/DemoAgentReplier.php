@@ -73,6 +73,10 @@ class DemoAgentReplier extends AgentReplier
             return ["I've read the ticket and drafted a reply for Jira.\n\n<jira_comment>\nThanks for reporting this. We've reproduced it and a fix is planned for the next release. We'll update this ticket when it's live.\n</jira_comment>", null];
         }
 
+        if ($task->takesCommentInsteadOfPlan() && $task->status === Task::STATUS_PLANNING) {
+            return ["Here's a comment for the ticket instead of the plan.\n\n<jira_comment>\nWe've looked into this and it doesn't need a code change.\n\nIf that doesn't cover what you need, tell us here what is missing and we'll plan it separately.\n</jira_comment>", null];
+        }
+
         if (! app(WorkflowService::class)->settingsFor($task)->build) {
             $revise = $plans > 0 && $last && ($latest?->status === TaskPlan::STATUS_CHANGES_REQUESTED || (DemoScripts::asksForChange($last) && $latest?->status === TaskPlan::STATUS_PROPOSED));
 

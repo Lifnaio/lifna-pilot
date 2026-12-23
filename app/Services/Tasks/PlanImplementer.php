@@ -131,6 +131,8 @@ class PlanImplementer
      */
     private ?Collection $siblings = null;
 
+    private ?TaskPlan $plan = null;
+
     public function run(TaskPlan $plan, TaskMessage $progress): void
     {
         $task = $plan->task()->with('project.organisation', 'repository.installation')->first();
@@ -177,11 +179,14 @@ class PlanImplementer
     private function implementEach(Task $task, Collection $legs, TaskPlan $plan, TaskMessage $progress, array &$usage): string
     {
         $this->siblings = $legs;
+        $this->plan = $plan;
         $parts = [];
+        $reasons = [];
         $changed = 0;
 
         foreach ($legs as $leg) {
             $name = $leg->repository->full_name;
+            $expected = PlanSections::expectsChange($plan->body, $name);
 
             // A merged pull request is finished work: a later plan never opens a second one in that repository.
             if ($leg->leg->status === Task::STATUS_MERGED) {
@@ -190,8 +195,18 @@ class PlanImplementer
                 continue;
             }
 
-            if ($leg->leg->implemented_plan_id === $plan->id) {
+            // "Nothing to change" is never taken as done where the plan names files: the agent is asked again.
+            if ($leg->leg->implemented_plan_id === $plan->id && ! ($expected && $leg->leg->status === TaskRepository::STATUS_UNCHANGED)) {
                 $changed += $leg->leg->status === TaskRepository::STATUS_UNCHANGED ? 0 : 1;
+
+                continue;
+            }
+
+            // The person who approved the plan approved leaving this repository alone, so nothing about it, such as a
+            // token that can only read, may hold up the others.
+            if (PlanSections::leavesAlone($plan->body, $name)) {
+                $leg->leg->update(['implemented_plan_id' => $plan->id, 'status' => $leg->leg->status ?? TaskRepository::STATUS_UNCHANGED]);
+                $parts[] = "**{$name}**\n\nNothing to change here for this plan.";
 
                 continue;
             }
@@ -205,8 +220,16 @@ class PlanImplementer
                 $changed++;
                 $leg->leg->update(['implemented_plan_id' => $plan->id]);
             } catch (NothingToChange $e) {
+                if ($expected) {
+                    $files = PlanSections::filesIn($plan->body, $name);
+
+                    throw new PlanImplementationFailed("In {$name}: The plan names ".($files === 1 ? '1 file' : "{$files} files").' here, but the agent changed nothing. Reply in the chat to adjust the plan, or try again.'
+                        .($changed > 0 ? ' The repositories before it are done, and trying again carries on from this one.' : ''), $e->explanation);
+                }
+
                 $leg->leg->update(['implemented_plan_id' => $plan->id, 'status' => $leg->leg->status ?? TaskRepository::STATUS_UNCHANGED]);
-                $parts[] = "**{$name}**\n\nNothing to change here for this plan.";
+                $parts[] = "**{$name}**\n\nNothing to change here for this plan.".($e->explanation ? " {$e->explanation}" : '');
+                $reasons[] = $e->explanation ? "**{$name}**\n\n{$e->explanation}" : null;
             } catch (ImplementationStopped $e) {
                 throw $e;
             } catch (PlanImplementationFailed $e) {
@@ -218,7 +241,8 @@ class PlanImplementer
             // So a retry looks at every repository again instead of skipping them all.
             TaskRepository::query()->where('task_id', $task->id)->where('implemented_plan_id', $plan->id)->update(['implemented_plan_id' => null]);
 
-            throw new PlanImplementationFailed('The agent made no file changes in any of the task\'s repositories. Reply in the chat to adjust the plan, or try again.');
+            throw new PlanImplementationFailed('The agent made no file changes in any of the task\'s repositories. Reply in the chat to adjust the plan, or try again.',
+                implode("\n\n", array_filter($reasons)) ?: null);
         }
 
         // The task moves to review only once every repository has been written (see buildingAcross).
@@ -239,10 +263,15 @@ class PlanImplementer
         }
 
         $name = $task->repository->full_name;
+        // Offering "nothing to write" where the plan names files gave the agent an easy way out of approved work.
+        $ending = PlanSections::expectsChange((string) $this->plan?->body, $name)
+            ? "The plan names files to change in {$name}, so choose them. Where it asks for something to be checked first, check it by reading the code. "
+                .'Leave a check that needs the site or its code to run to the people testing, and mention it in the pull request. Choose nothing only if the change itself can\'t be made, and then say exactly why in the note.'
+            : "If the plan needs no change in {$name}, call choose_files with nothing to write and say so in the note.";
 
         return "\n\nThis task works across several repositories, in this merge order: ".$this->siblings->map(fn (Task $leg) => $leg->repository->full_name)->implode(', ').'. '
             ."The plan covers all of them. You are now working in {$name} only, and Pilot carries out the other repositories separately. "
-            ."Make only the changes the plan gives for {$name}. If the plan needs no change in {$name}, call choose_files with nothing to write and say so in the note.";
+            ."Make only the changes the plan gives for {$name}. {$ending}";
     }
 
     /** Added to a pull request's description so a reviewer in one repository knows about the others. */
@@ -252,7 +281,14 @@ class PlanImplementer
             return '';
         }
 
-        $lines = $this->siblings->map(function (Task $leg) use ($task) {
+        $changing = $this->siblings->reject(fn (Task $leg) => $leg->leg->id !== $task->leg->id && $leg->pull_request_number === null
+            && ($leg->leg->status === TaskRepository::STATUS_UNCHANGED || PlanSections::leavesAlone((string) $this->plan?->body, $leg->repository->full_name)));
+
+        if ($changing->count() < 2) {
+            return '';
+        }
+
+        $lines = $changing->map(function (Task $leg) use ($task) {
             $name = $leg->repository->full_name;
 
             return '- '.match (true) {
@@ -283,7 +319,12 @@ class PlanImplementer
             throw new PlanImplementationFailed($reason);
         }
 
-        $gitlab = $repository->isGitLab() ? $this->gitlabWriter($repository) : null;
+        $gitlab = $repository->isGitLab() ? $this->gitlabConnection($repository) : null;
+        // Refused before Claude is asked anything, unless this is one repository of several and the plan names no file in
+        // it: then the agent first looks whether anything has to change there at all, which only needs reading.
+        if ($gitlab && ($this->siblings === null || PlanSections::expectsChange($plan->body, $repository->full_name))) {
+            $this->assertCanWrite($gitlab, $repository);
+        }
         $installationId = $gitlab ? 0 : (int) $repository->installation->installation_id;
         $system = [
             ['text' => self::INSTRUCTIONS],
@@ -339,6 +380,10 @@ class PlanImplementer
 
         if ($write === [] && $locks === []) {
             throw new NothingToChange('The agent did not name any files to change. Reply in the chat to adjust the plan, or try again.', $this->explanation($choice['note']));
+        }
+
+        if ($gitlab) {
+            $this->assertCanWrite($gitlab, $repository);
         }
 
         // Files the approved plan names are covered by its approval (A12) even when the lookup step
@@ -535,22 +580,23 @@ class PlanImplementer
     }
 
     /**
-     * The token Pilot writes with on GitLab: the one that linked the repository, whose owner must
-     * still be on the team. A token known to be read-only is refused before Claude is asked anything.
+     * The token Pilot uses on GitLab: the one that linked the repository, whose owner must still be
+     * on the team.
      */
-    private function gitlabWriter(ProjectRepository $repository): GitLabConnection
+    private function gitlabConnection(ProjectRepository $repository): GitLabConnection
     {
         try {
-            $connection = $this->gitlabRepositories->connection($repository);
+            return $this->gitlabRepositories->connection($repository);
         } catch (RepositoryUnavailable $e) {
             throw new PlanImplementationFailed($e->getMessage());
         }
+    }
 
-        if ($connection->scopes !== null && ! in_array('api', $connection->scopes, true)) {
+    private function assertCanWrite(GitLabConnection $connection, ProjectRepository $repository): void
+    {
+        if ($connection->onlyReads()) {
             throw new PlanImplementationFailed("The GitLab token linked to {$repository->full_name} can only read. To let Pilot open merge requests, {$connection->user->name} can replace it with a token that has the api scope on the Add repository page.");
         }
-
-        return $connection;
     }
 
     /**

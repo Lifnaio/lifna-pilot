@@ -39,6 +39,6 @@
         @if ($currentOrganisation)
             <a href="{{ route('tasks.index', ['scope' => 'feedback']) }}" class="font-medium text-accent-fg hover:text-fg">Everything awaiting my feedback</a>
         @endif
-        <a href="{{ route('settings.notifications') }}" class="text-fg-muted hover:text-fg">Email settings</a>
+        <a href="{{ route('settings.notifications') }}" class="text-fg-muted hover:text-fg">Notification settings</a>
     </div>
 </div>

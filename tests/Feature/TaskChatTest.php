@@ -18,6 +18,7 @@ use App\Services\Logs\LogRedactor;
 use App\Services\Tasks\AgentReplier;
 use App\Services\Tasks\RepositoryContext;
 use App\Services\Tasks\RepositoryTools;
+use App\Services\Tasks\TaskService;
 use App\Services\Tasks\TaskStopper;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
@@ -514,7 +515,7 @@ test('the sidebar lists tasks and offers a new one', function () {
 
     $this->actingAs($user)->get(route('dashboard'))
         ->assertSee('Fix the basket')
-        ->assertSee(route('tasks.create'))
+        ->assertSee(route('tasks.new'))
         ->assertSee(route('projects.tasks.show', [$project, $task]));
 });
 
@@ -1156,6 +1157,22 @@ test('after the pull request opens, the steps show who approved and the pull req
         ->assertSee('Change written')
         ->assertSee('Pull request open')
         ->assertSee('#7, waiting for review in GitHub');
+});
+
+test('a page that loads as a build finishes leaves the open pull request open', function () {
+    [, , $task] = taskWithPlan();
+    $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+    $progress = $task->messages()->create(['role' => 'assistant', 'status' => TaskMessage::STATUS_PENDING]);
+    $read = $task->fresh();
+
+    // The build finishes after the page read the task and before it looks for a build under way.
+    Task::whereKey($task->id)->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7]);
+    $progress->update(['status' => TaskMessage::STATUS_COMPLETE, 'body' => 'Opened.']);
+    app(TaskService::class)->recoverStalled($read);
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($read->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($read->pull_request_number)->toBe(7);
 });
 
 test('a change that stopped part way shows as failed with Try again, instead of running forever', function () {

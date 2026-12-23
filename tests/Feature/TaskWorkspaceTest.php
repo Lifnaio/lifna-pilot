@@ -177,6 +177,24 @@ test('the task lists never show another team\'s tasks or repositories', function
         ->and(Task::query()->accessibleTo($sam)->pluck('title')->all())->toBe(['Our work']);
 });
 
+test('the sidebar search has what it needs to filter its list, and searching every task leaves that list as chosen', function () {
+    [$sam, $organisation, $project, $shop] = workspaceTeam();
+    $alex = User::factory()->create();
+    $organisation->members()->attach($alex->id, ['role' => OrganisationRole::Developer]);
+    workspaceTask($project, $shop, $sam, 'Fix "VAT" rounding')->update(['source' => Task::SOURCE_JIRA, 'external_id' => 'SHOP-12']);
+    workspaceTask($project, $shop, $alex, 'Alex is building');
+    workspaceTask($project, $shop, $alex, 'Alex shipped VAT', Task::STATUS_MERGED);
+
+    $html = $this->actingAs($sam)->get(route('dashboard'))->assertOk()->getContent();
+    expect($html)->toMatch('/data-search="Fix &quot;VAT&quot; rounding [^"]*SHOP-12"/')
+        ->toContain('data-sidebar-search-status')->toContain('data-sidebar-search-all')->toContain('data-sidebar-search-clear')
+        ->toMatch('/data-sidebar-search>.*?name="scope" value="all"/s');
+
+    // Beyond the sidebar: someone else's finished task, though the sidebar is on My tasks.
+    $this->get(route('tasks.index', ['scope' => 'all', 'q' => 'vat']))->assertOk()->assertSee('Alex shipped VAT');
+    $this->get(route('dashboard'))->assertSee('data-search="Fix', false)->assertDontSee('data-search="Alex', false);
+});
+
 test('all tasks can be searched by title or ticket and narrowed to one repository', function () {
     [$sam, , $project, $shop] = workspaceTeam();
     $docs = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/docs']);
@@ -279,8 +297,7 @@ test('the new task form picks repositories as chips and shows what each reposito
         ->assertSee('data-repository-chip="'.$shop->id.'"', false)
         ->assertSee('<input type="hidden" name="repository_id" value="'.$shop->id.'">', false)
         ->assertSee('No ticket needed. You can link or create one later.')
-        ->assertSee('Or start from a ticket assigned to you')
-        ->assertSee(route('dashboard.tickets'), false);
+        ->assertSee(route('tasks.new', ['repository' => $shop->id]), false);
 
     preg_match('/<script type="application\/json" data-workflow-policies>(.*?)<\/script>/s', $response->getContent(), $json);
     $policies = json_decode($json[1], true);
@@ -298,12 +315,15 @@ test('a task cannot start on, or reach into, another team\'s repository', functi
     [, , , $theirs] = workspaceTeam(OrganisationRole::Owner, 'rival/secret');
     workspaceClaude('Which pages?');
 
-    $this->actingAs($sam)->post(route('tasks.store'), ['description' => 'Read their code', 'repository_id' => $theirs->id])->assertNotFound();
+    $this->actingAs($sam)->post(route('tasks.store'), ['description' => 'Read their code', 'repository_id' => $theirs->id])->assertSessionHasErrors(['repository_id' => TaskRepositories::UNAVAILABLE]);
 
-    // An id from another team in "also" is dropped by the team-scoped lookup, so the task stays on its own repository.
-    $this->post(route('tasks.store'), ['description' => 'Read their code', 'repository_id' => $shop->id, 'also' => [$theirs->id]])->assertRedirect();
-    $task = Task::sole();
-    expect($task->repositories->pluck('full_name')->all())->toBe(['acme/shop']);
+    // One it can't use stops the task, rather than starting it on the rest, and what was typed is kept.
+    $this->from(route('tasks.create'))->post(route('tasks.store'), ['description' => 'Read their code', 'repository_id' => $shop->id, 'also' => [$theirs->id]])
+        ->assertRedirect(route('tasks.create'))->assertSessionHasErrors('repository_id');
+    expect(Task::count())->toBe(0);
+    $this->get(route('tasks.create'))->assertSee('Read their code')->assertSee('data-repository-chip="'.$shop->id.'"', false)->assertDontSee('rival/secret');
+
+    $task = workspaceTask($project, $shop, $sam, 'Own code');
 
     // The service refuses it too, whoever calls it.
     expect(fn () => app(TaskRepositories::class)->add($task, $theirs, $sam))->toThrow(InvalidArgumentException::class, 'its own team');

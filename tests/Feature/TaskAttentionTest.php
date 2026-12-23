@@ -291,13 +291,12 @@ test('people choose each kind of email from their settings', function () {
     [$user] = attentionTeam();
 
     $this->actingAs($user)->get(route('settings.notifications'))->assertOk()
-        ->assertSee('Tasks that need me')->assertSee('Review requests')->assertSee('Testing requests')->assertSee('Failures on my tasks')
-        ->assertSee('never the same news twice');
+        ->assertSee('Tasks that need me')->assertSee('Review requests')->assertSee('Testing requests')->assertSee('Failures on my tasks');
 
-    $this->actingAs($user)->put(route('settings.account.emails'))->assertRedirect()->assertSessionHas('status', 'Pilot won\'t email you about tasks.');
+    $this->actingAs($user)->put(route('settings.notifications.update'))->assertRedirect()->assertSessionHas('status', 'Notification settings saved.');
     expect($user->fresh()->only(User::EMAIL_PREFERENCES))->each->toBeFalse();
 
-    $this->actingAs($user)->put(route('settings.account.emails'), ['email_when_needed' => '1', 'email_failures' => '1'])->assertSessionHas('status', 'Email settings saved.');
+    $this->actingAs($user)->put(route('settings.notifications.update'), ['email_when_needed' => '1', 'email_failures' => '1'])->assertSessionHas('status', 'Notification settings saved.');
     expect($user->fresh()->only(User::EMAIL_PREFERENCES))->toBe(['email_when_needed' => true, 'email_review_requests' => false, 'email_testing_requests' => false, 'email_failures' => true]);
 });
 

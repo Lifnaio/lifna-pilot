@@ -3,7 +3,8 @@
     [$tone, $label] = match ($status) {
         'proposed' => ['warning', 'Draft, not posted yet'],
         'posted' => ['success', 'Posted'],
-        default => ['neutral', 'Replaced by a newer draft'],
+        // The newest draft was dropped rather than replaced when its task finished without a comment, or went back to a plan.
+        default => ['neutral', $comment->is($jiraComments->last()) ? 'Not posted' : 'Replaced by a newer draft'],
     };
 @endphp
 <section class="mt-3 rounded-card border border-line bg-surface shadow-surface" aria-label="Comment for {{ $task->external_id }}" data-jira-comment="{{ $status }}">
@@ -23,8 +24,12 @@
                 <x-lifna::textarea id="jira-comment-{{ $comment->id }}" name="body" rows="8" maxlength="20000" required>{{ old('body', $comment->body) }}</x-lifna::textarea>
             </div>
             <div class="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-b-card border-t border-line bg-surface px-4 py-3">
-                <x-lifna::button size="sm" icon="lucide:send" data-confirm="Post this comment to {{ $task->external_id }} as you? It is added as an internal note.">Post to Jira</x-lifna::button>
-                <p class="text-xs text-fg-muted">Edit it first if you like. It's posted as you, as an internal note on service desk tickets.</p>
+                <x-lifna::button size="sm" icon="lucide:send" class="max-sm:h-10" data-confirm="Post this comment to {{ $task->external_id }} as you? It is added as an internal note.">Post to Jira</x-lifna::button>
+                {{-- Only in place of a rejected plan: a support ticket's comment is what its task is for. --}}
+                @if ($inPlaceOfPlan = $task->takesCommentInsteadOfPlan())
+                    <x-lifna::button size="sm" variant="ghost" class="max-sm:h-10" :formaction="route('projects.tasks.plans.finish', [$project, $task, $latestPlanId])" formnovalidate data-finish-without-comment>Finish without posting</x-lifna::button>
+                @endif
+                <p @class(['text-xs text-fg-muted', 'w-full' => $inPlaceOfPlan])>Edit it first if you like. It's posted as you, as an internal note on service desk tickets.</p>
             </div>
         </form>
     @else

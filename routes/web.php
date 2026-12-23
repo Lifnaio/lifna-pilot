@@ -28,6 +28,7 @@ use App\Http\Controllers\JiraIssueController;
 use App\Http\Controllers\LifnaConnectionController;
 use App\Http\Controllers\LogSettingsController;
 use App\Http\Controllers\MemberController;
+use App\Http\Controllers\NotificationSettingsController;
 use App\Http\Controllers\OnboardingWorkflowController;
 use App\Http\Controllers\OrganisationSwitchController;
 use App\Http\Controllers\PricingController;
@@ -36,6 +37,7 @@ use App\Http\Controllers\ProjectGitLabController;
 use App\Http\Controllers\ProjectJiraController;
 use App\Http\Controllers\ProjectRepositoryController;
 use App\Http\Controllers\PullRequestConflictController;
+use App\Http\Controllers\PushDeviceController;
 use App\Http\Controllers\RepositoryAccessController;
 use App\Http\Controllers\RepositoryHealthController;
 use App\Http\Controllers\RepositoryHostingController;
@@ -44,6 +46,7 @@ use App\Http\Controllers\RepositoryLogsController;
 use App\Http\Controllers\RepositoryNotesController;
 use App\Http\Controllers\RepositorySecurityController;
 use App\Http\Controllers\RepositorySettingsController;
+use App\Http\Controllers\ServiceWorkerController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SiteWatchController;
 use App\Http\Controllers\SpendReportController;
@@ -57,8 +60,10 @@ use App\Http\Controllers\TaskIndexController;
 use App\Http\Controllers\TaskJiraController;
 use App\Http\Controllers\TaskLiveSiteController;
 use App\Http\Controllers\TaskMessageController;
+use App\Http\Controllers\TaskPickUpController;
 use App\Http\Controllers\TaskPlanController;
 use App\Http\Controllers\TaskRepositoryController;
+use App\Http\Controllers\TaskReviewController;
 use App\Http\Controllers\TaskStartController;
 use App\Http\Controllers\TaskTestingController;
 use App\Http\Controllers\TaskTicketController;
@@ -80,6 +85,9 @@ Route::get('/', HomeController::class)->name('home');
 Route::get('/pricing', PricingController::class)->name('pricing');
 Route::view('/privacy', 'privacy')->name('privacy');
 Route::view('/terms', 'terms')->name('terms');
+
+// The worker behind push notifications. Public and the same for everyone, so it needs no session.
+Route::get('/service-worker.js', ServiceWorkerController::class)->withoutMiddleware('web')->name('service-worker');
 
 // GitHub signs every delivery, so this needs neither a session nor a CSRF token.
 Route::post('/github/webhook', GitHubWebhookController::class)
@@ -131,9 +139,18 @@ Route::middleware('auth')->group(function () {
     Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
     Route::get('/settings/account', [AccountController::class, 'show'])->name('settings.account');
     Route::get('/settings/security', [AccountController::class, 'security'])->name('settings.security');
-    Route::get('/settings/notifications', [AccountController::class, 'notifications'])->name('settings.notifications');
+    Route::get('/settings/notifications', [NotificationSettingsController::class, 'show'])->name('settings.notifications');
     Route::get('/settings/integrations', [SettingsController::class, 'integrations'])->name('settings.integrations');
-    Route::put('/settings/account/emails', [AccountController::class, 'updateEmails'])->name('settings.account.emails');
+    Route::put('/settings/notifications', [NotificationSettingsController::class, 'update'])->name('settings.notifications.update');
+    Route::put('/settings/notifications/devices', [NotificationSettingsController::class, 'updateDevices'])->name('settings.notifications.devices');
+    Route::put('/settings/notifications/teams', [NotificationSettingsController::class, 'updateTeams'])->name('settings.notifications.teams');
+
+    // The installed app and its settings page talk to these (docs/notifications.md). Each acts on the browser that asks.
+    Route::get('/notifications/state', [PushDeviceController::class, 'state'])->name('push.state');
+    Route::post('/notifications/device', [PushDeviceController::class, 'store'])->middleware('throttle:20,1')->name('push.device');
+    Route::delete('/notifications/device', [PushDeviceController::class, 'destroyCurrent'])->name('push.device.destroy-current');
+    Route::delete('/notifications/devices/{device}', [PushDeviceController::class, 'destroy'])->whereNumber('device')->name('push.device.destroy');
+    Route::post('/notifications/test', [PushDeviceController::class, 'test'])->middleware('throttle:6,1')->name('push.test');
     Route::post('/settings/account/github', [AccountGitHubController::class, 'start'])->middleware('verified')->name('settings.account.github');
     Route::get('/settings/account/github/callback', [AccountGitHubController::class, 'callback'])->middleware('verified')->name('settings.account.github.callback');
     Route::delete('/settings/account/github', [AccountGitHubController::class, 'destroy'])->name('settings.account.github.destroy');
@@ -162,6 +179,10 @@ Route::middleware('auth')->group(function () {
 
     // Tasks and repositories are the two things people work from; neither sits under a project in the interface.
     Route::get('/tasks', TaskIndexController::class)->name('tasks.index');
+    // New task opens here: pick up a ticket, or go on to /tasks/create to describe the work.
+    Route::get('/tasks/new', [TaskPickUpController::class, 'show'])->middleware('throttle:60,1')->name('tasks.new');
+    Route::get('/tasks/new/tickets', [TaskPickUpController::class, 'tickets'])->middleware('throttle:60,1')->name('tasks.new.tickets');
+    Route::post('/tasks/new', [TaskPickUpController::class, 'store'])->name('tasks.new.store');
     Route::get('/tasks/create', [TaskStartController::class, 'create'])->name('tasks.create');
     Route::post('/tasks', [TaskStartController::class, 'store'])->name('tasks.store');
     Route::get('/repositories', RepositoryIndexController::class)->name('repositories.index');
@@ -191,9 +212,12 @@ Route::middleware('auth')->group(function () {
     Route::delete('/projects/{project}/tasks/{task}/waiting/{waitingMessage}', [WaitingMessageController::class, 'destroy'])->scopeBindings()->whereNumber('waitingMessage')->name('projects.tasks.waiting.destroy');
     Route::post('/projects/{project}/tasks/{task}/repositories', [TaskRepositoryController::class, 'store'])->scopeBindings()->name('projects.tasks.repositories.store');
     Route::post('/projects/{project}/tasks/{task}/repositories/order', [TaskRepositoryController::class, 'move'])->scopeBindings()->name('projects.tasks.repositories.move');
+    Route::delete('/projects/{project}/tasks/{task}/repositories/{repository}', [TaskRepositoryController::class, 'destroy'])->scopeBindings()->name('projects.tasks.repositories.destroy');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/approve', [TaskPlanController::class, 'approve'])->scopeBindings()->name('projects.tasks.plans.approve');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/reviewer', [TaskPlanController::class, 'reviewer'])->scopeBindings()->name('projects.tasks.plans.reviewer');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/changes', [TaskPlanController::class, 'requestChanges'])->scopeBindings()->name('projects.tasks.plans.changes');
+    Route::post('/projects/{project}/tasks/{task}/plans/{plan}/reject', [TaskPlanController::class, 'reject'])->scopeBindings()->name('projects.tasks.plans.reject');
+    Route::post('/projects/{project}/tasks/{task}/plans/{plan}/finish', [TaskPlanController::class, 'finish'])->scopeBindings()->name('projects.tasks.plans.finish');
     Route::post('/projects/{project}/tasks/{task}/jira-comments/{jiraComment}', [JiraCommentController::class, 'post'])->scopeBindings()->name('projects.tasks.jira-comments.post');
     Route::get('/projects/{project}/tasks/{task}/deploys', [TaskDeployController::class, 'show'])->scopeBindings()->name('projects.tasks.deploys');
     Route::get('/projects/{project}/tasks/{task}/checks/{repository}/logs', [TaskCheckLogController::class, 'show'])->scopeBindings()->whereNumber('repository')->name('projects.tasks.check-logs');
@@ -206,6 +230,7 @@ Route::middleware('auth')->group(function () {
     Route::put('/projects/{project}/tasks/{task}/live-site', [TaskLiveSiteController::class, 'update'])->scopeBindings()->name('projects.tasks.live-site');
     Route::post('/projects/{project}/tasks/{task}/jira', [TaskJiraController::class, 'store'])->scopeBindings()->name('projects.tasks.jira');
     Route::post('/projects/{project}/tasks/{task}/jira/uat', [TaskJiraController::class, 'uat'])->scopeBindings()->name('projects.tasks.jira.uat');
+    Route::post('/projects/{project}/tasks/{task}/jira/assign', [TaskJiraController::class, 'assign'])->scopeBindings()->middleware('throttle:20,1')->name('projects.tasks.jira.assign');
     Route::get('/projects/{project}/tasks/{task}/ticket-suggestions/{ticketSuggestion}', [TicketSuggestionController::class, 'edit'])->scopeBindings()->name('projects.tasks.ticket-suggestions.edit');
     Route::post('/projects/{project}/tasks/{task}/ticket-suggestions/{ticketSuggestion}/accept', [TicketSuggestionController::class, 'accept'])->scopeBindings()->name('projects.tasks.ticket-suggestions.accept');
     Route::post('/projects/{project}/tasks/{task}/ticket-suggestions/{ticketSuggestion}/decline', [TicketSuggestionController::class, 'decline'])->scopeBindings()->name('projects.tasks.ticket-suggestions.decline');
@@ -213,6 +238,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/tasks/{task}/archive', [TaskArchiveController::class, 'store'])->scopeBindings()->name('projects.tasks.archive');
     Route::delete('/projects/{project}/tasks/{task}/archive', [TaskArchiveController::class, 'destroy'])->scopeBindings()->name('projects.tasks.restore');
     Route::post('/projects/{project}/tasks/{task}/retry', [TaskMessageController::class, 'retry'])->scopeBindings()->name('projects.tasks.retry');
+    Route::post('/projects/{project}/tasks/{task}/review', [TaskReviewController::class, 'store'])->scopeBindings()->middleware('throttle:20,1')->name('projects.tasks.review');
+    Route::post('/projects/{project}/tasks/{task}/review/jira', [TaskReviewController::class, 'retry'])->scopeBindings()->middleware('throttle:20,1')->name('projects.tasks.review.jira');
     Route::post('/projects/{project}/tasks/{task}/testing', [TaskTestingController::class, 'store'])->scopeBindings()->name('projects.tasks.testing.store');
     Route::post('/projects/{project}/tasks/{task}/testing/{run}', [TaskTestingController::class, 'record'])->name('projects.tasks.testing.record');
     Route::post('/projects/{project}/tasks/{task}/stop', [TaskMessageController::class, 'stop'])->scopeBindings()->name('projects.tasks.stop');
@@ -278,6 +305,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/settings/jira/site', [JiraConnectionController::class, 'chooseSite'])->name('settings.jira.site');
     Route::delete('/settings/jira/site', [JiraConnectionController::class, 'disconnectSite'])->name('settings.jira.site.destroy');
     Route::delete('/settings/jira/link', [JiraConnectionController::class, 'unlink'])->name('settings.jira.unlink');
+    Route::delete('/settings/jira/accounts/{match}', [JiraConnectionController::class, 'removeMatch'])->name('settings.jira.accounts.destroy');
     Route::post('/settings/jira/app', [JiraAppController::class, 'enable'])->middleware('verified')->name('settings.jira.app');
     Route::delete('/settings/jira/app', [JiraAppController::class, 'disable'])->name('settings.jira.app.destroy');
     Route::post('/integrations/jira/connect', [JiraConnectionController::class, 'connect'])->middleware('verified')->name('jira.connect');

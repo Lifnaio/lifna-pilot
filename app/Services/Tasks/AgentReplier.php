@@ -126,7 +126,7 @@ class AgentReplier
 
     private const OTHER_REPOSITORIES_INSTRUCTIONS = 'This task works across several repositories of the same team: %1$s, the main one, and %2$s. '
         .'Your repository tools read %1$s unless you pass `repository` with another one\'s name, so look at each repository the change touches before you plan. '
-        .'Write one plan for the whole change, with a section headed with each repository\'s full name that says what changes there and why, and say so plainly when a repository needs no change. '
+        .'Write one plan for the whole change, with a section headed with each repository\'s full name that says what changes there and why. When a repository needs no change, start its section with "No change needed." and then only the reason, naming no files. '
         .'When one repository depends on another, say which has to merge first, and after the plan add the order between <merge_order> and </merge_order> tags, one repository name per line, first to merge first. '
         .'Once a person approves the plan, Pilot carries it out in each repository in that order, with a branch and a pull request in each. People merge them, and the task is done only when every one has merged.';
 
@@ -144,6 +144,12 @@ class AgentReplier
         .'(another repository, a significantly different approach, wider scope, a new dependency with real risk, changes to the database schema, security controls or permissions that the approved plan did not include, or a destructive or high-risk operation), '
         .'begin the plan with a short section headed "What changed and why" that lists each departure and the reason for it. '
         .'Another relevant file, added tests or a minor adjustment within the approved scope does not need that section.';
+
+    private const REJECTED_PLAN_INSTRUCTIONS = 'The team rejected plan v%1$d because the change isn\'t needed, so don\'t write another plan unless someone now asks for a change.';
+
+    private const COMMENT_INSTEAD_INSTRUCTIONS = 'When the team asks for a comment on %1$s in its place, draft it from the ticket, the conversation and the reason they gave: what you found, why no code change is needed, and what the reporter can do next, if anything. '
+        .'Write plain text for people who may not read code, and never include secrets, credentials, personal data or long code excerpts. '
+        .'Put only the comment text between <jira_comment> and </jira_comment> tags, once, with a short sentence before it. Pilot shows it as a draft a person edits and posts to the ticket, so don\'t tell them to copy it or say you can\'t post it. A new tagged draft replaces the previous one.';
 
     public function __construct(
         private readonly AnthropicChat $chat,
@@ -393,7 +399,10 @@ class AgentReplier
 
         $reply->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => trim($text), 'questions' => $this->questionsIn($response), 'suggested_replies' => $suggestions])->save();
         $task = $reply->task;
-        $task->isTriage() ? $this->comments->recordFromReply($task, $reply) : $this->plans->recordFromReply($task, $reply);
+        // A comment in place of a rejected plan is looked for first; any other reply on that task may still bring a new plan.
+        if ($this->comments->recordFromReply($task, $reply) === null && ! $task->isTriage()) {
+            $this->plans->recordFromReply($task, $reply);
+        }
         $this->planAhead->replied($task, $reply);
         $task->touch();
     }
@@ -576,6 +585,13 @@ class AgentReplier
 
         if ($task->plans()->where('status', TaskPlan::STATUS_APPROVED)->exists()) {
             $project .= "\n\n".self::CHANGED_PLAN_INSTRUCTIONS;
+        }
+
+        $latestPlan = $task->isTriage() ? null : $task->latestPlan();
+
+        if ($latestPlan?->status === TaskPlan::STATUS_REJECTED) {
+            $project .= "\n\n".sprintf(self::REJECTED_PLAN_INSTRUCTIONS, $latestPlan->version)
+                .($task->takesCommentInsteadOfPlan() ? ' '.sprintf(self::COMMENT_INSTEAD_INSTRUCTIONS, $task->external_id) : '');
         }
 
         if (! $task->isTriage() && ! app(WorkflowService::class)->settingsFor($task)->build) {

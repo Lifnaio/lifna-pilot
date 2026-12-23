@@ -13,6 +13,7 @@ use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
+use App\Models\TicketSuggestion;
 use App\Models\User;
 use App\Services\AI\AnthropicChat;
 use App\Services\Billing\Billing;
@@ -149,6 +150,7 @@ test('each night To Do tickets are planned overnight once, up to the cap, and wa
     Bus::assertDispatched(SubmitOvernightReply::class);
     // Nobody picked it up, so the ticket stays where it is in Jira.
     Bus::assertNotDispatched(MoveJiraTicket::class);
+    expect(TicketSuggestion::count())->toBe(0);
 
     // The next night plans the next ticket and never plans SHOP-12 again.
     app(PlanAhead::class)->run();
@@ -242,7 +244,7 @@ test('a draft plan is posted to the ticket only when the project asked, marked a
     Http::assertNotSent(fn (Request $r) => $r->method() === 'PUT');
 });
 
-test('picking up a planned ticket hands its plan to that person, and only then counts towards Starter and moves the ticket', function () {
+test('picking up a planned ticket hands its plan to that person, and only then counts towards Starter and suggests moving the ticket', function () {
     Bus::fake([SubmitOvernightReply::class, MoveJiraTicket::class]);
     config(['pilot.billing.enabled' => true, 'pilot.billing.starter' => [...config('pilot.billing.starter'), 'tasks_per_month' => 25]]);
     [$pat, $organisation, $project] = aheadTeam(['status_moves' => ['picked_up' => '10002']]);
@@ -274,7 +276,8 @@ test('picking up a planned ticket hands its plan to that person, and only then c
         ->and($task->statusLabel())->toBe('Plan ready for review')
         ->and(app(Billing::class)->tasksThisMonth($organisation))->toBe(1)
         ->and(AuditEvent::where('action', 'task.picked_up')->sole()->actor_id)->toBe($sam->id);
-    Bus::assertDispatched(MoveJiraTicket::class, fn ($job) => $job->stage === JiraProjectLink::STAGE_PICKED_UP);
+    Bus::assertNotDispatched(MoveJiraTicket::class);
+    expect($task->ticketSuggestions()->sole()->stage)->toBe(JiraProjectLink::STAGE_PICKED_UP);
 
     $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Sam Developer')->assertSee('Message Pilot');
 });

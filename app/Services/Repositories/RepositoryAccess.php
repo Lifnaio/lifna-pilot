@@ -68,6 +68,19 @@ class RepositoryAccess
         }
     }
 
+    /** Reads as this person would in the web app, for background work whose result goes to them. */
+    public static function asViewer(User $user, callable $work): mixed
+    {
+        $viewer = self::$viewer;
+        self::$viewer = $user->id;
+
+        try {
+            return $work();
+        } finally {
+            self::$viewer = $viewer;
+        }
+    }
+
     public function follows(Organisation $organisation): bool
     {
         return $organisation->repository_access === self::MODE_PROVIDER;
@@ -331,12 +344,13 @@ class RepositoryAccess
             ->delete();
     }
 
-    /** @return Collection<int, ProjectRepository> every repository the task works on, whoever is asking */
+    /** @return Collection<int, ProjectRepository> every repository the task works on, or did before it was removed, whoever is asking */
     public function repositoriesOf(Task $task): Collection
     {
         return self::unrestricted(fn () => ProjectRepository::query()
             ->where(fn ($query) => $query->whereKey($task->project_repository_id)
-                ->orWhereIn('id', DB::table('task_repositories')->where('task_id', $task->id)->select('project_repository_id')))
+                ->orWhereIn('id', DB::table('task_repositories')->where('task_id', $task->id)->select('project_repository_id'))
+                ->orWhereIn('id', DB::table('task_removed_repositories')->where('task_id', $task->id)->select('project_repository_id')))
             ->with('project.organisation', 'installation')
             ->get());
     }

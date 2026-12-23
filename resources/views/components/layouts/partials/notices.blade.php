@@ -1,6 +1,14 @@
 @if (session('status'))
     <x-lifna::alert tone="success" :class="$class">{{ session('status') }}</x-lifna::alert>
 @endif
+@if (session('warning'))
+    <x-lifna::alert tone="warning" :class="$class">
+        {{ session('warning') }}
+        @if (session('warning_link'))
+            <a href="{{ session('warning_link')['url'] }}" class="font-medium text-accent-fg underline">{{ session('warning_link')['label'] }}</a>
+        @endif
+    </x-lifna::alert>
+@endif
 @if (auth()->user() && ! auth()->user()->hasVerifiedEmail())
     <x-lifna::alert tone="info" icon="lucide:mail" title="Confirm your email" :class="$class" data-verify-email>
         Open the link we sent to {{ auth()->user()->email }}. Until then you can look around, but not connect GitHub, Jira, GitLab, an AI key, hosting or logs.

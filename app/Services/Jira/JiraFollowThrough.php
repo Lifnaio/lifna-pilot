@@ -16,10 +16,13 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Workflows\WorkflowService;
 use App\Services\Workflows\WorkflowSettings;
+use Closure;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -37,13 +40,18 @@ class JiraFollowThrough
 {
     private const MAX_COMMENT = 30000;
 
-    private const UPDATE_ACTIONS = ['jira.status_moved', 'jira.plan_commented', 'jira.pull_request_commented', 'jira.test_steps_commented', 'jira.status_move_failed'];
+    private const ASSIGN_LOCK_SECONDS = 45;
+
+    private const ASSIGN_WAIT_SECONDS = 10;
+
+    private const UPDATE_ACTIONS = ['jira.status_moved', 'jira.plan_commented', 'jira.pull_request_commented', 'jira.test_steps_commented', 'jira.assigned', 'jira.status_move_failed', 'jira.assign_failed'];
 
     private bool $finishing = false;
 
     public function __construct(
         private readonly JiraClient $jira,
         private readonly JiraConnectionService $connections,
+        private readonly JiraPeople $people,
         private readonly JiraApp $app,
         private readonly AuditLogger $audit,
         private readonly WorkflowService $workflows,
@@ -62,9 +70,11 @@ class JiraFollowThrough
         $link = $this->linkFor($task);
 
         if ($link && ($link->statusFor($stage) !== null || $this->comments($task, $link, $stage) !== [])) {
-            // Most workflows only suggest ticket updates: a person accepts, changes or declines each one (A46).
-            // Approving a plan is already a person's go-ahead, so its comment doesn't ask for a second one (A61).
-            if ($stage !== JiraProjectLink::STAGE_PLAN_APPROVED && $this->workflows->settingsFor($task)->ticketUpdates === WorkflowSettings::TICKETS_SUGGEST) {
+            // A move always waits for a person to accept, change or decline it, whatever the workflow says (A69). Most
+            // workflows only suggest comments too (A46). Approving a plan is already a person's go-ahead, so its comment
+            // doesn't ask for a second one (A61).
+            if ($link->statusFor($stage) !== null
+                || ($stage !== JiraProjectLink::STAGE_PLAN_APPROVED && $this->workflows->settingsFor($task)->ticketUpdates === WorkflowSettings::TICKETS_SUGGEST)) {
                 $this->suggest($task, $link, $stage);
 
                 return;
@@ -73,13 +83,13 @@ class JiraFollowThrough
             // An unanswered suggestion for this stage, from before a workflow or rule changed, would offer what is sent now.
             $this->replacePending($task, $stage);
 
-            $move = fn () => MoveJiraTicket::dispatchSync($task, $stage);
+            $send = fn () => MoveJiraTicket::dispatchSync($task, $stage);
 
             // Deferred callbacks run before after-response jobs, so the agent's work, which can take minutes and be
             // cut off by the host, never holds this up. Always, because the change it reports has already been saved.
             // Once the request or command is finishing, deferred callbacks have already run, so a stage reached inside
-            // an after-response job (a pull request opening, a plan approved by Fix and push) moves the ticket now.
-            $this->finishing ? $move() : defer($move, always: true);
+            // an after-response job (a pull request opening, a plan approved by Fix and push) is sent now.
+            $this->finishing ? $send() : defer($send, always: true);
         }
     }
 
@@ -118,7 +128,7 @@ class JiraFollowThrough
         }
 
         foreach ($pending as $suggestion) {
-            if ($suggestion->target === $current || $this->isFurtherOn($link, $suggestion->stage, $current) || $this->wouldGoBack($task, $suggestion, $category)) {
+            if ($suggestion->target === $current || $this->isFurtherOn($link, $suggestion->stage, $current) || $this->wouldGoBack($task, $suggestion->stage, $category)) {
                 $suggestion->update($suggestion->comments ? ['target' => null, 'target_name' => null] : ['status' => TicketSuggestion::STATUS_REPLACED]);
             } elseif ($suggestion->target_name === null) {
                 $suggestion->update(['target_name' => $this->statusName($task, $connection, $link, $suggestion->target)]);
@@ -126,11 +136,14 @@ class JiraFollowThrough
         }
     }
 
-    /** Statuses Pilot wasn't told about still have a category: a finished ticket isn't reopened, nor one in review put back to started. */
-    private function wouldGoBack(Task $task, TicketSuggestion $suggestion, string $category): bool
+    /**
+     * Statuses Pilot wasn't told about still have a category: a finished ticket isn't reopened, nor one in review put back
+     * to started. A merged or archived task has nothing left to start, whatever its ticket says.
+     */
+    private function wouldGoBack(Task $task, string $stage, string $category): bool
     {
         return $category === 'done'
-            || ($suggestion->stage === JiraProjectLink::STAGE_PICKED_UP && $category === 'indeterminate' && $task->pull_request_url !== null);
+            || ($stage === JiraProjectLink::STAGE_PICKED_UP && ($task->merged_at !== null || $task->archived_at !== null || ($category === 'indeterminate' && $task->pull_request_url !== null)));
     }
 
     private function statusName(Task $task, JiraConnection|JiraAppInstallation $connection, JiraProjectLink $link, string $id): ?string
@@ -171,7 +184,7 @@ class JiraFollowThrough
         $this->audit->record($task->project->organisation, $actor, 'ticket.suggestion_accepted', $task, [
             'key' => $task->external_id, 'stage' => $suggestion->stage, 'suggested' => $suggestion->target, 'sent' => $send, 'changed' => $send !== $suggestion->target,
         ]);
-        $this->send($task, $link, $suggestion->stage, $send, $this->comments($task, $link, $suggestion->stage));
+        $this->send($task, $link, $suggestion->stage, $send, $this->comments($task, $link, $suggestion->stage), chosen: $target !== null);
     }
 
     public function decline(TicketSuggestion $suggestion, User $actor): void
@@ -249,21 +262,208 @@ class JiraFollowThrough
 
         $link = $this->linkFor($task);
         $this->audit->record($task->project->organisation, $actor, 'jira.uat_requested', $task, ['key' => $task->external_id]);
-        $this->send($task, $link, JiraProjectLink::STAGE_UAT, $link->statusFor(JiraProjectLink::STAGE_UAT), $this->comments($task, $link, JiraProjectLink::STAGE_UAT));
+        $this->send($task, $link, JiraProjectLink::STAGE_UAT, $link->statusFor(JiraProjectLink::STAGE_UAT), $this->comments($task, $link, JiraProjectLink::STAGE_UAT), chosen: true);
+    }
+
+    /** The latest approved plan with steps for a tester, whichever plan was approved after it. */
+    public function testStepsPlan(Task $task): ?TaskPlan
+    {
+        return $this->approvedPlans($task)->whereNotNull('test_steps')->reorder('version', 'desc')->first();
+    }
+
+    /** Whether someone reviewing the pull request can send its test steps to the ticket: a linked ticket that doesn't have these steps yet. */
+    public function canPostTestSteps(Task $task): bool
+    {
+        $link = $task->pull_request_url && ! $task->isWaitingForPickup() ? $this->linkFor($task) : null;
+        $plan = $link !== null && $link->purpose !== JiraProjectLink::PURPOSE_SUPPORT ? $this->testStepsPlan($task) : null;
+
+        return $plan !== null && $plan->test_steps_posted_at === null;
+    }
+
+    /** What the Jira project's own setting says about test step comments, before a person chooses for one review. */
+    public function postsTestSteps(Task $task): bool
+    {
+        return $this->linkFor($task)?->commentsTestSteps() ?? false;
     }
 
     /**
-     * Brings a ticket up to date with every stage its task has reached, for tasks whose updates were missed or came
-     * before the Jira project asked for them. Moves only to the furthest stage's status and never back, and skips
-     * comments already posted, so pressing it twice changes nothing.
+     * Whether someone asked for these test steps to go to the ticket and they never arrived, for any reason, a crash
+     * included. False while an attempt is still going.
      */
-    public function catchUp(Task $task, User $actor): ?string
+    public function testStepsUnsent(Task $task): bool
+    {
+        if (! $this->canPostTestSteps($task)) {
+            return false;
+        }
+
+        $plan = $this->testStepsPlan($task);
+        $name = self::deliveryName('jira.test_steps_commented', $plan);
+
+        return ! $this->deliveries->inProgress($task, $name)
+            && ($this->deliveries->state($task, $name) !== null || $this->posted($task, 'jira.test_steps_requested', $plan->version));
+    }
+
+    /**
+     * A person reviewed the pull request and chose to post its test steps, or is trying again.
+     *
+     * @return bool|null true when they are on the ticket, false when they aren't and the chat says why, null when an earlier attempt may still put them there
+     */
+    public function postTestSteps(Task $task, User $actor): ?bool
+    {
+        $task = $task->fresh(['project.organisation', 'creator', 'repository']);
+        $plan = $task ? $this->testStepsPlan($task) : null;
+
+        if ($plan?->test_steps_posted_at !== null) {
+            return true;
+        }
+        if (! $plan || ! $this->canPostTestSteps($task)) {
+            return false;
+        }
+
+        $this->audit->record($task->project->organisation, $actor, 'jira.test_steps_requested', $task, ['key' => $task->external_id, 'version' => $plan->version]);
+        $clear = $this->send($task, $this->linkFor($task), JiraProjectLink::STAGE_REVIEWED, null, [$this->testStepsComment($task, $plan)],
+            ($tester = $this->testerAwaitingTicket($task)) ? $this->assignment($task, $tester) : null);
+
+        return $plan->fresh()->test_steps_posted_at !== null ? true : ($clear ? false : null);
+    }
+
+    /** Whether someone asking for testing can also give the ticket to the tester. */
+    public function canAssignTester(Task $task): bool
+    {
+        $link = $task->isWaitingForPickup() ? null : $this->linkFor($task);
+
+        return $link !== null && $link->purpose !== JiraProjectLink::PURPOSE_SUPPORT;
+    }
+
+    /**
+     * A person asked someone to test and chose what happens to the ticket: move it to UAT, post the test steps, then give
+     * it to the tester, in that order, so the steps are there when Jira tells the tester about the ticket. If Jira
+     * can't be used or refuses the steps, it isn't assigned either; retrying the steps then does both.
+     *
+     * @return array{notes: 'sent'|'waiting'|'failed'|null, assigned: bool|null} null for what wasn't asked for
+     */
+    public function handToTester(Task $task, User $actor, User $tester, bool $move, bool $notes, bool $assign): array
+    {
+        $task = $task->fresh(['project.organisation', 'creator', 'repository']);
+        $move = $move && $task && $this->canMoveToUat($task);
+        // Reviewed may have posted them since this person opened the page.
+        $notes = $notes && $task && $this->canPostTestSteps($task);
+        $assign = $assign && $task && $this->canAssignTester($task);
+
+        if (! $move && ! $notes && ! $assign) {
+            return ['notes' => null, 'assigned' => null];
+        }
+
+        $link = $this->linkFor($task);
+        $organisation = $task->project->organisation;
+        $plan = $notes ? $this->testStepsPlan($task) : null;
+
+        if ($move) {
+            $this->audit->record($organisation, $actor, 'jira.uat_requested', $task, ['key' => $task->external_id]);
+        }
+        if ($plan) {
+            $this->audit->record($organisation, $actor, 'jira.test_steps_requested', $task, ['key' => $task->external_id, 'version' => $plan->version]);
+        }
+        if ($assign) {
+            $this->audit->record($organisation, $actor, 'jira.assign_requested', $task, ['key' => $task->external_id, 'tester_id' => $tester->id]);
+        }
+
+        $assigned = false;
+        $clear = $this->send($task, $link, $move ? JiraProjectLink::STAGE_UAT : JiraProjectLink::STAGE_TESTER_ASKED,
+            $move ? $link->statusFor(JiraProjectLink::STAGE_UAT) : null, $plan ? [$this->testStepsComment($task, $plan)] : [],
+            $assign ? $this->assignment($task, $tester, $assigned) : null, chosen: $move);
+
+        return [
+            'notes' => match (true) {
+                $plan === null => null,
+                $plan->fresh()->test_steps_posted_at !== null => 'sent',
+                default => $clear ? 'failed' : 'waiting',
+            },
+            'assigned' => $assign ? $assigned : null,
+        ];
+    }
+
+    /** The current tester, when someone asked for them to be given the ticket and that hasn't happened, for any reason, a crash included. */
+    public function testerAwaitingTicket(Task $task): ?User
+    {
+        // Someone may have assigned it in Jira meanwhile, which Pilot reads from the ticket.
+        if ($task->tester_id === null || $task->ticket_assignee_user_id === $task->tester_id) {
+            return null;
+        }
+
+        $last = AuditEvent::where('subject_type', $task->getMorphClass())->where('subject_id', $task->id)
+            ->whereIn('action', ['jira.assign_requested', 'jira.assigned', 'jira.assign_failed', 'jira.assign_left'])->latest('id')->first();
+
+        return $last !== null && ! in_array($last->action, ['jira.assigned', 'jira.assign_left'], true) && ($last->metadata['tester_id'] ?? null) === $task->tester_id ? User::find($task->tester_id) : null;
+    }
+
+    /**
+     * The Jira accounts to choose from when Pilot couldn't tell which is the tester's.
+     *
+     * @return Collection<int, array{id: string, name: string, on: string, as: string, updated: ?string}>
+     */
+    public function accountChoices(Task $task, User $tester): Collection
+    {
+        return $this->people->choices($task, $tester);
+    }
+
+    /** Someone will assign the ticket in Jira themselves, so Pilot stops asking about it for this tester. */
+    public function leaveAssignment(Task $task, User $actor, User $tester): void
+    {
+        $this->audit->record($task->project->organisation, $actor, 'jira.assign_left', $task, ['key' => $task->external_id, 'tester_id' => $tester->id]);
+    }
+
+    /**
+     * Tries again to give the ticket to the tester. Test steps that still have to reach the ticket go first, so while
+     * there are any, retrying those is the way (it assigns the ticket too). Nothing is posted here.
+     */
+    public function retryAssignment(Task $task, User $actor, User $tester): bool
+    {
+        $task = $task->fresh(['project.organisation', 'creator', 'repository']);
+
+        if (! $task || ! $this->canAssignTester($task) || $this->testStepsUnsent($task) || ! $this->testerAwaitingTicket($task)?->is($tester)) {
+            return false;
+        }
+
+        $this->audit->record($task->project->organisation, $actor, 'jira.assign_requested', $task, ['key' => $task->external_id, 'tester_id' => $tester->id]);
+        $assigned = false;
+        $this->send($task, $this->linkFor($task), JiraProjectLink::STAGE_TESTER_ASKED, null, [], $this->assignment($task, $tester, $assigned));
+
+        return $assigned;
+    }
+
+    /** @return Closure(JiraConnection|JiraAppInstallation, ?User, string): void */
+    private function assignment(Task $task, User $tester, bool &$assigned = false): Closure
+    {
+        return function (JiraConnection|JiraAppInstallation $connection, ?User $user, string $who) use ($task, $tester, &$assigned): void {
+            $assigned = $this->assign($task, $user, $who, $connection, $tester);
+        };
+    }
+
+    /** @return array{0: string, 1: string, 2: TaskPlan} */
+    private function testStepsComment(Task $task, TaskPlan $plan): array
+    {
+        $intro = $task->plans()->whereNotNull('test_steps_posted_at')->exists()
+            ? 'The change was updated. Use these steps to check it instead of the earlier ones:'
+            : 'Ready for testing. Steps to check this change:';
+
+        return ['jira.test_steps_commented', $this->clip("{$intro}\n\n{$plan->test_steps}"), $plan];
+    }
+
+    /**
+     * Posts the comments a ticket is missing for every stage its task has reached, for tasks whose updates were missed or
+     * came before the Jira project asked for them. Skips comments already posted, so pressing it twice changes nothing.
+     * Never moves the ticket (A69): the team may have moved it on in Jira since, to a status Pilot knows nothing about.
+     *
+     * @return array{text: string, complete: bool, off: bool} what is and isn't on the ticket now; `off` when a setting kept a comment back
+     */
+    public function catchUp(Task $task, User $actor): array
     {
         $task = $task->fresh(['project.organisation', 'creator', 'repository']);
         $link = $task && ! $task->isWaitingForPickup() ? $this->linkFor($task) : null;
 
         if (! $link) {
-            return null;
+            return ['text' => 'Nothing was sent: this ticket\'s Jira project isn\'t linked in your team\'s repository defaults.', 'complete' => false, 'off' => false];
         }
 
         $reached = array_values(array_filter($link->stages(), fn (string $stage) => match ($stage) {
@@ -275,19 +475,76 @@ class JiraFollowThrough
             JiraProjectLink::STAGE_UAT => $this->posted($task, 'jira.uat_requested'),
             default => false,
         }));
-        $furthest = collect($reached)->reverse()->first(fn (string $stage) => $link->statusFor($stage) !== null) ?? end($reached);
         $comments = array_merge(...array_map(fn (string $stage) => $this->comments($task, $link, $stage), $reached));
 
-        $this->audit->record($task->project->organisation, $actor, 'jira.caught_up', $task, ['key' => $task->external_id]);
-        $clear = $this->send($task, $link, $furthest, $link->statusFor($furthest), $comments);
-
-        if (! $clear) {
-            return 'Another attempt is still going or Jira hasn\'t confirmed it, so that comment was left alone for now. Try again in two minutes.';
+        // Testing can start without the ticket moving to UAT. The steps are due then, but the ticket's status is left alone.
+        $testing = $this->testingStarted($task);
+        if ($testing && ! in_array(JiraProjectLink::STAGE_UAT, $reached, true)) {
+            array_push($comments, ...$this->comments($task, $link, JiraProjectLink::STAGE_UAT));
         }
 
-        return in_array(JiraProjectLink::STAGE_PLAN_APPROVED, $reached, true) && ! $link->commentsOnPlanApproved()
-            ? "The plan wasn't posted because plan comments are off for {$link->jira_project_key} in Settings."
-            : null;
+        $failures = fn (): int => AuditEvent::where('subject_type', $task->getMorphClass())->where('subject_id', $task->id)->where('action', 'jira.status_move_failed')->count();
+        $before = $failures();
+
+        $this->audit->record($task->project->organisation, $actor, 'jira.caught_up', $task, ['key' => $task->external_id]);
+        $clear = $this->send($task, $link, end($reached), null, $comments);
+
+        return $this->caughtUp($task->fresh(['project.organisation']), $link, $testing, $clear, $failures() > $before);
+    }
+
+    /** Moved to UAT, reviewed with the steps ticked, or someone asked to test, themselves included. */
+    private function testingStarted(Task $task): bool
+    {
+        return $this->posted($task, 'jira.uat_requested') || $this->posted($task, 'jira.test_steps_requested') || $task->testRuns()->exists();
+    }
+
+    /** @return array{text: string, complete: bool, off: bool} */
+    private function caughtUp(Task $task, JiraProjectLink $link, bool $testing, bool $clear, bool $failed): array
+    {
+        $on = [];
+        $off = [];
+        $missing = [];
+
+        if ($link->purpose !== JiraProjectLink::PURPOSE_SUPPORT) {
+            if ($plan = $this->planToPost($task)) {
+                if ($this->posted($task, 'jira.plan_commented', $plan->version)) {
+                    $on[] = "plan v{$plan->version}";
+                } elseif (! $link->commentsOnPlanApproved()) {
+                    $off[] = 'the plan';
+                } else {
+                    $missing[] = "plan v{$plan->version}";
+                }
+            }
+
+            if ($steps = $this->testStepsPlan($task)) {
+                // Steps from an earlier plan on the ticket don't count: testers need the ones for the change as it is now.
+                if ($steps->test_steps_posted_at !== null) {
+                    $on[] = 'the test steps';
+                } elseif (! $link->commentsTestSteps()) {
+                    $off[] = 'the test steps';
+                } elseif (! $testing) {
+                    $later = 'The test steps can go once testing starts.';
+                } else {
+                    $missing[] = 'the test steps';
+                }
+            }
+        }
+
+        $key = $link->jira_project_key;
+        $text = array_filter([
+            $on !== [] ? "On {$task->external_id}: ".implode(' and ', $on).'.' : null,
+            $off !== [] ? 'Not posted: '.implode(' and ', $off).', because '.(count($off) > 1 ? 'those comments are' : 'that comment is')." turned off for {$key}." : null,
+            $missing !== [] ? 'Not posted: '.implode(' and ', $missing).'.' : null,
+            $failed ? 'Jira didn\'t take everything. The conversation says why.' : null,
+            $clear ? null : 'Jira hasn\'t confirmed an earlier comment yet. Try again in two minutes.',
+            $later ?? null,
+        ]);
+
+        return [
+            'text' => $text === [] ? "Nothing was waiting to go to {$task->external_id}." : implode(' ', $text),
+            'complete' => $off === [] && $missing === [] && $clear && ! $failed,
+            'off' => $off !== [],
+        ];
     }
 
     /**
@@ -315,11 +572,13 @@ class JiraFollowThrough
      * The move and each comment are tried on their own, so a refused move never keeps the plan off the ticket.
      *
      * @param  list<array{0: string, 1: string, 2: ?TaskPlan}>  $comments
+     * @param  ?Closure(JiraConnection|JiraAppInstallation, ?User, string): void  $last  done after the rest, unless a comment failed
+     * @param  bool  $chosen  a person named this status, so it isn't second-guessed
      * @return bool false when a comment is held by an earlier attempt that may still succeed
      */
-    private function send(Task $task, JiraProjectLink $link, string $stage, ?string $target, array $comments): bool
+    private function send(Task $task, JiraProjectLink $link, string $stage, ?string $target, array $comments, ?Closure $last = null, bool $chosen = false): bool
     {
-        if ($target === null && $comments === []) {
+        if ($target === null && $comments === [] && $last === null) {
             return true;
         }
 
@@ -341,8 +600,8 @@ class JiraFollowThrough
             return true;
         }
 
-        $steps = $target === null ? [] : [function () use ($task, $link, $user, $who, $connection, $stage, $target): bool {
-            $this->moveTo($task, $link, $user, $who, $connection, $stage, $target);
+        $steps = $target === null ? [] : [function () use ($task, $link, $user, $who, $connection, $stage, $target, $chosen): bool {
+            $this->moveTo($task, $link, $user, $who, $connection, $stage, $target, $chosen);
 
             return true;
         }];
@@ -358,10 +617,26 @@ class JiraFollowThrough
                 });
         }
 
+        if ($last !== null) {
+            $steps['last'] = function () use ($last, $connection, $user, $who): bool {
+                $last($connection, $user, (string) $who);
+
+                return true;
+            };
+        }
+
         $clear = true;
         $reasons = [];
+        $commentFailed = false;
 
-        foreach ($steps as $step) {
+        foreach ($steps as $key => $step) {
+            if ($key === 'last' && $commentFailed) {
+                break;
+            }
+            // The move, when there is one, comes first.
+            $isComment = $key !== 'last' && ($target === null || $key !== 0);
+            $before = count($reasons);
+
             try {
                 $clear = $step() && $clear;
             } catch (JiraAppUnavailable) {
@@ -388,6 +663,7 @@ class JiraFollowThrough
                 report($e);
                 $reasons[] = 'Something went wrong while updating Jira.';
             }
+            $commentFailed = $commentFailed || ($isComment && count($reasons) > $before);
         }
 
         foreach (array_unique($reasons) as $reason) {
@@ -395,6 +671,85 @@ class JiraFollowThrough
         }
 
         return $clear;
+    }
+
+    /**
+     * One assignment of a ticket at a time, each checking who the tester is just before it writes, so a slow or repeated
+     * attempt never puts an earlier tester back over a newer one. Assigning the same person twice changes nothing in Jira.
+     */
+    private function assign(Task $task, ?User $user, string $who, JiraConnection|JiraAppInstallation $connection, User $tester): bool
+    {
+        $organisation = $task->project->organisation;
+
+        try {
+            $accountId = $this->people->accountId($task, $tester, $connection);
+        } catch (RequestException|ConnectionException) {
+            $this->assignFailed($task, $user, $tester, 'Jira didn\'t let me look up their account.');
+
+            return false;
+        }
+
+        if ($accountId === null) {
+            $this->assignFailed($task, $user, $tester, 'I couldn\'t tell for certain which Jira account is theirs, and I don\'t go by name. Someone who approves plans can choose it below, or they can link their Atlassian account on Pilot\'s Jira page.');
+
+            return false;
+        }
+
+        // Longer than a call to Jira can take, so a lock left by a process that died frees itself only once its call is over.
+        $lock = Cache::lock("pilot:jira-assign:{$task->id}", self::ASSIGN_LOCK_SECONDS);
+
+        try {
+            $lock->block(self::ASSIGN_WAIT_SECONDS);
+        } catch (LockTimeoutException) {
+            $this->assignFailed($task, $user, $tester, 'Another attempt hasn\'t finished yet. Try again in a minute.');
+
+            return false;
+        }
+
+        $answered = true;
+
+        try {
+            if (Task::whereKey($task->id)->value('tester_id') !== $tester->id) {
+                return false;
+            }
+
+            $this->jira->assignTo($connection, $organisation->jira_cloud_id, $task->external_id, $accountId);
+            $this->audit->record($organisation, $user, 'jira.assigned', $task, ['key' => $task->external_id, 'tester_id' => $tester->id, 'name' => $tester->name, ...$this->as($connection)]);
+            // What the next read of the ticket would find; saved quietly for the same reason as there.
+            $task->forceFill(['ticket_assignee' => mb_substr((string) $tester->name, 0, 255), 'ticket_assignee_user_id' => $tester->id])->saveQuietly();
+
+            return true;
+        } catch (ConnectionException) {
+            // Jira may still act on it, so the lock is left to run out rather than let a newer assignment be overtaken.
+            $answered = false;
+            $this->assignFailed($task, $user, $tester, 'Jira didn\'t answer. Try again in a minute.');
+
+            return false;
+        } catch (RequestException $e) {
+            $this->assignFailed($task, $user, $tester, match ($e->response->status()) {
+                400 => "Jira doesn't let {$tester->name} be assigned tickets in this Jira project.",
+                401, 403 => "{$who} isn't allowed to assign tickets in this Jira project.",
+                404 => "{$who} can't see this ticket in Jira any more.",
+                default => 'Jira did not accept the change.',
+            });
+
+            return false;
+        } finally {
+            if ($answered) {
+                $lock->release();
+            }
+        }
+    }
+
+    private function assignFailed(Task $task, ?User $user, User $tester, string $reason): void
+    {
+        $this->audit->record($task->project->organisation, $user, 'jira.assign_failed', $task, ['key' => $task->external_id, 'tester_id' => $tester->id, 'name' => $tester->name, 'reason' => $reason]);
+
+        $task->messages()->create([
+            'role' => TaskMessage::ROLE_ASSISTANT,
+            'status' => TaskMessage::STATUS_COMPLETE,
+            'body' => "I couldn't assign {$task->external_id} to {$tester->name} in Jira. {$reason} They're still the tester in Pilot. You can retry here, or assign the ticket in Jira yourself.",
+        ]);
     }
 
     /**
@@ -430,7 +785,7 @@ class JiraFollowThrough
         $stage = lcfirst(JiraProjectLink::STAGES[$event->metadata['stage'] ?? ''] ?? 'an update');
 
         return [
-            'state' => $event->action === 'jira.status_move_failed' ? 'failed' : 'done',
+            'state' => in_array($event->action, ['jira.status_move_failed', 'jira.assign_failed'], true) ? 'failed' : 'done',
             'key' => $key,
             'at' => $event->created_at,
             'text' => match ($event->action) {
@@ -438,6 +793,8 @@ class JiraFollowThrough
                 'jira.plan_commented' => 'Commented with plan v'.($event->metadata['version'] ?? '').'.',
                 'jira.pull_request_commented' => 'Commented with the pull request.',
                 'jira.test_steps_commented' => 'Commented with the test steps.',
+                'jira.assigned' => 'Assigned the ticket to '.($event->metadata['name'] ?? 'the tester').'.',
+                'jira.assign_failed' => "Couldn't assign the ticket to ".($event->metadata['name'] ?? 'the tester').'. '.($event->metadata['reason'] ?? ''),
                 default => "Couldn't update the ticket for \"{$stage}\". ".($event->metadata['reason'] ?? ''),
             },
         ];
@@ -494,11 +851,11 @@ class JiraFollowThrough
             $comments[] = ['jira.pull_request_commented', "Pilot opened a pull request for this ticket: {$task->pull_request_url}", null];
         }
 
-        if ($stage === JiraProjectLink::STAGE_UAT && $link->commentsTestSteps() && ! $task->plans()->whereNotNull('test_steps_posted_at')->exists()) {
-            $plan = $this->approvedPlans($task)->whereNotNull('test_steps')->reorder('version', 'desc')->first();
+        if ($stage === JiraProjectLink::STAGE_UAT && $link->commentsTestSteps()) {
+            $plan = $this->testStepsPlan($task);
 
-            if ($plan) {
-                $comments[] = ['jira.test_steps_commented', $this->clip("Ready for testing. Steps to check this change:\n\n{$plan->test_steps}"), $plan];
+            if ($plan && $plan->test_steps_posted_at === null) {
+                $comments[] = $this->testStepsComment($task, $plan);
             }
         }
 
@@ -519,18 +876,22 @@ class JiraFollowThrough
         return mb_strlen($text) > self::MAX_COMMENT ? mb_substr($text, 0, self::MAX_COMMENT - 40)."\n\n(Cut short. The full text is in Pilot.)" : $text;
     }
 
-    private function moveTo(Task $task, JiraProjectLink $link, ?User $user, string $who, JiraConnection|JiraAppInstallation $connection, string $stage, string $target): void
+    private function moveTo(Task $task, JiraProjectLink $link, ?User $user, string $who, JiraConnection|JiraAppInstallation $connection, string $stage, string $target, bool $chosen): void
     {
         $organisation = $task->project->organisation;
-        $current = $this->jira->statusOf($connection, $organisation->jira_cloud_id, $task->external_id);
+        $status = $this->jira->status($connection, $organisation->jira_cloud_id, $task->external_id);
 
-        if ($current === null) {
+        if ($status === null) {
             $this->failed($task, $user, $stage, "{$who} can't see this ticket in Jira any more.");
 
             return;
         }
 
-        if ($current === $target || $this->isFurtherOn($link, $stage, $current)) {
+        $current = $status['id'];
+
+        // Checked again here because the ticket may have moved since the move was suggested. A status someone picked by
+        // name, or pressing Move to UAT, is their own decision about where the ticket goes.
+        if ($current === $target || (! $chosen && ($this->isFurtherOn($link, $stage, $current) || $this->wouldGoBack($task, $stage, $status['category'])))) {
             return;
         }
 
@@ -576,7 +937,7 @@ class JiraFollowThrough
         $task->messages()->create([
             'role' => TaskMessage::ROLE_ASSISTANT,
             'status' => TaskMessage::STATUS_COMPLETE,
-            'body' => "I couldn't update {$task->external_id} in Jira for \"".lcfirst(JiraProjectLink::STAGES[$stage])."\". {$reason} The task carries on as normal. To try again, open Task details and press Send to Jira under Ticket.",
+            'body' => "I couldn't update {$task->external_id} in Jira for \"".lcfirst(JiraProjectLink::STAGES[$stage])."\". {$reason} The task carries on as normal. If a comment is missing, open Task details and press Send to Jira under Ticket. That never moves the ticket, so change its status in Jira if it needs it.",
         ]);
     }
 

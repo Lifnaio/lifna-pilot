@@ -1,12 +1,16 @@
 {
+    "id": "/dashboard",
     "name": "Lifna Pilot",
     "short_name": "Pilot",
+    "description": "Development tasks planned, written and tested by Pilot, with people in control.",
     "icons": [
         { "src": "/images/pilot-icon-192.png", "sizes": "192x192", "type": "image/png" },
-        { "src": "/images/pilot-icon-512.png", "sizes": "512x512", "type": "image/png" }
+        { "src": "/images/pilot-icon-512.png", "sizes": "512x512", "type": "image/png" },
+        { "src": "/images/pilot-icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
     ],
     "theme_color": "#6D28D9",
     "background_color": "#F7F8FA",
     "display": "standalone",
+    "scope": "/",
     "start_url": "/dashboard"
 }

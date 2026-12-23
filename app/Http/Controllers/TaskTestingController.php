@@ -20,10 +20,11 @@ class TaskTestingController extends Controller
     {
         $this->authorize('view', $project);
         $this->authorize('chat', $task);
-        $data = $request->validate(['tester_id' => ['required', 'integer'], 'email' => ['sometimes', 'boolean'], 'move_to_uat' => ['sometimes', 'boolean']]);
+        $data = $request->validate(['tester_id' => ['required', 'integer'], 'email' => ['sometimes', 'boolean'], 'move_to_uat' => ['sometimes', 'boolean'], 'post_notes' => ['sometimes', 'boolean'], 'assign_ticket' => ['sometimes', 'boolean']]);
         $tester = User::find($data['tester_id']);
-        // Moving the ticket is the same people's call as the Move to UAT button: those who approve plans (A46).
-        $moveToUat = $request->boolean('move_to_uat') && $request->user()->can('approvePlan', $project) && $this->jira->canMoveToUat($task);
+        // Changing the ticket is the same people's call as the Move to UAT button: those who approve plans (A46).
+        $changesTicket = $request->user()->can('approvePlan', $project);
+        $moveToUat = $changesTicket && $request->boolean('move_to_uat') && $this->jira->canMoveToUat($task);
 
         try {
             if (! $tester) {
@@ -34,14 +35,23 @@ class TaskTestingController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
-        if ($moveToUat) {
-            $this->jira->moveToUat($task, $request->user());
-        }
+        $ticket = $changesTicket
+            ? $this->jira->handToTester($task, $request->user(), $tester, $moveToUat, $request->boolean('post_notes'), $request->boolean('assign_ticket'))
+            : ['notes' => null, 'assigned' => null];
 
         return redirect()->to(route('projects.tasks.show', [$project, $task]).'#testing')->with('status', trim(($tester->is($request->user())
             ? 'Over to you: test it, then record the result here.'
             : "{$tester->name} has been asked to test it.".($request->boolean('email', true) && $tester->email_testing_requests ? ' They\'ve been emailed.' : ' They\'ll see it under Needs you.'))
-            .($moveToUat ? ' The ticket is on its way to UAT: the Jira updates line shows how it went.' : '')));
+            .($moveToUat ? ' The ticket is on its way to UAT: the Jira updates line shows how it went.' : '')
+            .match (true) {
+                $ticket['notes'] === 'sent' && $ticket['assigned'] => " The testing notes are on {$task->external_id}, and it's assigned to them in Jira.",
+                $ticket['notes'] === 'sent' => " The testing notes are on {$task->external_id}.",
+                $ticket['notes'] === 'waiting' => " An earlier attempt may still be posting the testing notes to {$task->external_id}. Check back in two minutes.",
+                $ticket['notes'] === 'failed' => " The testing notes didn't reach {$task->external_id}".($ticket['assigned'] === false ? ", so it isn't assigned to them yet" : '').'. You can retry from the conversation.',
+                (bool) $ticket['assigned'] => " {$task->external_id} is assigned to them in Jira.",
+                default => '',
+            }
+            .($ticket['assigned'] === false && $ticket['notes'] !== 'failed' ? " {$task->external_id} couldn't be assigned to them in Jira. The conversation says why." : '')));
     }
 
     public function record(Request $request, Project $project, Task $task, TaskTestRun $run): RedirectResponse

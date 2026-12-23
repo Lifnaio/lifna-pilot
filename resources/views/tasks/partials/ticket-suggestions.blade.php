@@ -1,4 +1,4 @@
-{{-- Pilot never changes a ticket by itself on this workflow: each update waits here for a person (A46). --}}
+{{-- Pilot never moves a ticket by itself: each move waits here for a person, and so do comments on most workflows (A46, A69). --}}
 @foreach ($ticketSuggestions as $suggestion)
     <x-task.decision kicker="Suggested ticket update" :title="'Update '.$task->external_id.' in Jira?'" :label="'Update '.$task->external_id.' in Jira: '.$suggestion->summary()"
         :lead="$suggestion->summary().'. Suggested for “'.lcfirst(\App\Models\JiraProjectLink::STAGES[$suggestion->stage] ?? $suggestion->stage).'”. Nothing changes in Jira until you accept, and Pilot\'s own state carries on either way.'"

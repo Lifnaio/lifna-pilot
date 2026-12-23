@@ -60,7 +60,7 @@ class SettingsNavigation
     {
         if (! $request->isMethod('GET') || $request->ajax() || $request->prefetch() || ! $request->hasSession() || $status !== 200
             || ! str_contains((string) $contentType, 'text/html')
-            || ! $request->routeIs('dashboard', 'tasks.index', 'tasks.create', 'projects.tasks.show', 'repositories.index')) {
+            || ! $request->routeIs('dashboard', 'tasks.index', 'tasks.new', 'tasks.create', 'projects.tasks.show', 'repositories.index')) {
             return;
         }
 

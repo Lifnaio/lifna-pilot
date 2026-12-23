@@ -8,7 +8,7 @@
     <x-lifna::page-header :title="$welcome ? 'Welcome to Pilot, '.\Illuminate\Support\Str::before(auth()->user()->name, ' ') : 'Overview'" :subtitle="$organisation ? ($welcome ? ($organisation->personal ? 'Your personal workspace' : $organisation->name) : $organisation->name.' · what needs your attention, what Pilot is doing, and what to pick up next') : null">
         @if ($canStart && ! $welcome)
             <x-slot:actions>
-                <x-lifna::button :href="route('tasks.create')" icon="lucide:plus" size="sm">New task</x-lifna::button>
+                <x-lifna::button :href="route('tasks.new')" icon="lucide:plus" size="sm">New task</x-lifna::button>
             </x-slot:actions>
         @endif
     </x-lifna::page-header>
@@ -120,7 +120,7 @@
                     <h2 class="text-sm font-semibold text-fg">Pilot is ready for {{ $organisation->name }}</h2>
                     <p class="mt-1 text-sm text-fg-muted">Start a task from a Jira ticket, a GitHub issue or your own words. Pilot plans first and waits for approval before it writes anything. You'll see tasks on repositories you can access on your Git provider.</p>
                     @if ($canStart)
-                        <div class="mt-4"><x-lifna::button :href="route('tasks.create')" icon="lucide:plus" size="sm">New task</x-lifna::button></div>
+                        <div class="mt-4"><x-lifna::button :href="route('tasks.new')" icon="lucide:plus" size="sm">New task</x-lifna::button></div>
                     @endif
                 @else
                     <h2 class="text-sm font-semibold text-fg">{{ $organisation->name }} is still being set up</h2>
@@ -237,7 +237,7 @@
                     <div class="mb-2 flex items-baseline justify-between gap-3">
                         <h2 id="ov-next" class="text-sm font-semibold text-fg">Tickets to pick up</h2>
                     </div>
-                    <div class="overflow-hidden rounded-card border border-line bg-surface shadow-surface" data-lazy-fragment="{{ route('dashboard.tickets') }}" data-lazy-error="Your tickets could not be loaded. Try a repository's Tickets tab.">
+                    <div class="overflow-hidden rounded-card border border-line bg-surface shadow-surface" data-lazy-fragment="{{ route('dashboard.tickets') }}" data-lazy-error="Your tickets could not be loaded. Try New task instead.">
                         <p class="flex items-center gap-2 px-4 py-3 text-sm text-fg-muted" data-lazy-loading>
                             <iconify-icon icon="lucide:loader-circle" class="animate-spin" aria-hidden="true"></iconify-icon> Looking for your tickets…
                         </p>

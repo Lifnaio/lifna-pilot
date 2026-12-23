@@ -53,6 +53,11 @@ class TaskWorkspace
         }
 
         if (is_string($asked) && isset(self::SCOPES[$asked])) {
+            // A search is a one-off look, so it leaves the sidebar's own list as the person chose it.
+            if (filled($request->query('q'))) {
+                return $asked;
+            }
+
             $request->session()->put('task_scope', $asked);
 
             return $asked;

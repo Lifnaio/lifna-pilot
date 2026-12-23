@@ -1,5 +1,6 @@
 import { addCollection } from 'iconify-icon';
 import lucide from 'virtual:lucide-icons';
+import { initNotifications } from '@lifnaio/ui/notifications';
 import { initAddPerson } from './add-person';
 import { initMentions } from './mentions';
 import { initQuestionCards } from './question-card';
@@ -10,11 +11,13 @@ import { initTicketPreview } from './ticket-preview';
 import { initAttachmentPreview } from './attachment-preview';
 import { initFormErrors } from './form-errors';
 import { initNavigation, initSubmitOnChange } from './navigation';
+import { initSidebarSearch } from './sidebar-search';
 import { initLazyFragments } from './lazy-fragment';
 import { initConfirm } from './confirm';
 import { initCopy } from './copy';
 import { initWorkflowBuilder } from './workflow-builder';
 import { initStartTask } from './start-task';
+import { initTicketSearch } from './ticket-search';
 
 // Icons are bundled so browsers never call the public Iconify API: self-hosted
 // installs must not make outbound requests the operator didn't configure.
@@ -24,6 +27,7 @@ initConfirm();
 initCopy();
 initNavigation();
 initSubmitOnChange();
+initSidebarSearch();
 initTaskChat();
 initTaskWorkspace();
 initChatComposer();
@@ -36,6 +40,8 @@ initFormErrors();
 initLazyFragments();
 initWorkflowBuilder();
 initStartTask();
+initTicketSearch();
+initNotifications();
 
 // A dialog whose form was refused opens again on the reload, so the errors are seen where they were made.
 document.querySelectorAll('dialog[data-open-on-load]').forEach((dialog) => window.lifnaOpenDialog?.(dialog.id));

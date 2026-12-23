@@ -266,9 +266,10 @@ export function initChatComposer(root = document) {
             const empty = !body.value.trim() && !files.length && !docs.length;
             if (send && !('sending' in form.dataset)) send.disabled = empty;
             if (stop && send) {
-                // A class, not the hidden attribute: the buttons' own display class would win over it.
+                // A class, not the hidden attribute: the buttons' own display class would win over it. Once Pilot has
+                // finished, task-chat.js takes Stop away and Send stays.
                 stop.classList.toggle('hidden', !empty);
-                send.classList.toggle('hidden', empty);
+                send.classList.toggle('hidden', empty && stop.isConnected);
             }
         };
         syncSend();

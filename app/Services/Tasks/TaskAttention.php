@@ -51,6 +51,7 @@ class TaskAttention
             $task->status === Task::STATUS_PR_CLOSED => $this->state(self::DONE, 'closed', 'Closed without merging', 'lucide:git-pull-request-closed'),
             $task->status === Task::STATUS_COMMENT_POSTED => $this->state(self::DONE, 'posted', 'Comment posted', 'lucide:circle-check'),
             $task->status === Task::STATUS_INVESTIGATED => $this->state(self::DONE, 'investigated', 'Investigation complete', 'lucide:circle-check'),
+            $task->status === Task::STATUS_NOT_NEEDED => $this->state(self::DONE, 'not_needed', 'No change needed', 'lucide:circle-check'),
 
             $task->status === Task::STATUS_IMPLEMENTING => $this->state(self::WORKING, 'building', $followUp ? 'Updating the pull request' : 'Writing the change', 'lucide:loader-circle'),
             $last?->status === TaskMessage::STATUS_QUEUED => $this->state(self::WORKING, 'overnight', $task->isTriage() ? 'Triaging overnight' : 'Planning overnight', 'lucide:moon'),
@@ -133,6 +134,23 @@ class TaskAttention
             fn ($a, $b) => array_search($a['state']['group'], self::ORDER, true) <=> array_search($b['state']['group'], self::ORDER, true),
             fn ($a, $b) => $b['task']->updated_at <=> $a['task']->updated_at,
         ])->values();
+    }
+
+    /**
+     * Which of a person's notification switches covers a reason: `email_` or `push_` followed by this.
+     *
+     * @return 'when_needed'|'review_requests'|'testing_requests'|'failures'
+     */
+    public static function kind(Task $task, string $reason): string
+    {
+        return match (true) {
+            in_array($reason, ['failed', 'checks'], true) => 'failures',
+            $reason === 'plan' && $task->plan_reviewer_id !== null => 'review_requests',
+            // Pilot used up its automatic fixes for failing checks and is waiting with a plan (A45).
+            $reason === 'plan' && $task->hasOpenPullRequest() && $task->hasFailingChecks() => 'failures',
+            in_array($reason, ['testing', 'test_ready'], true) => 'testing_requests',
+            default => 'when_needed',
+        };
     }
 
     /**

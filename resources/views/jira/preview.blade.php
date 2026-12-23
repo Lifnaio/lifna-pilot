@@ -75,7 +75,7 @@
             @if ($issue['task']?->isWaitingForPickup())
                 <form method="POST" action="{{ route('projects.jira.store', $project) }}" class="flex flex-wrap items-center gap-2" data-jira-preview-pickup>
                     @csrf
-                    <input type="hidden" name="repository_id" value="{{ $repository->id }}">
+                    @if ($repository)<input type="hidden" name="repository_id" value="{{ $repository->id }}">@endif
                     <input type="hidden" name="key" value="{{ $issue['key'] }}">
                     <x-lifna::button size="sm" variant="ghost" icon="lucide:eye" :href="route('projects.tasks.show', [$project, $issue['task']])">{{ $issue['task']->needs_design !== null ? 'Needs design' : 'Planned overnight' }}</x-lifna::button>
                     <x-lifna::button size="sm" icon="lucide:hand">Pick up</x-lifna::button>
@@ -85,9 +85,9 @@
             @else
                 <form method="POST" action="{{ route('projects.jira.store', $project) }}" class="flex flex-wrap items-center gap-2" data-jira-preview-pickup>
                     @csrf
-                    <input type="hidden" name="repository_id" value="{{ $repository->id }}">
+                    @if ($repository)<input type="hidden" name="repository_id" value="{{ $repository->id }}">@endif
                     <input type="hidden" name="key" value="{{ $issue['key'] }}">
-                    <span class="text-xs text-fg-muted">Goes to {{ ($issue['routed'] ?? $repository)->full_name }}</span>
+                    <span class="text-xs text-fg-muted">{{ ($goesTo = $issue['routed'] ?? $repository) ? 'Goes to '.$goesTo->full_name : 'You choose the repository next' }}</span>
                     <x-lifna::button size="sm" icon="lucide:hand">Pick up</x-lifna::button>
                     <x-lifna::button size="sm" variant="ghost" icon="lucide:moon" name="overnight" value="1" title="Pick up now and plan overnight at half price">Overnight</x-lifna::button>
                 </form>

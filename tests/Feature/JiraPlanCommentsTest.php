@@ -11,6 +11,7 @@ use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
+use App\Models\TaskTestRun;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Jira\JiraClient;
@@ -73,7 +74,7 @@ test('owners can turn on plan and test step comments for a Jira project, and the
 
     $this->actingAs($owner)->get(route('projects.settings', $project))
         ->assertSee('Comment with the plan once someone approves it')
-        ->assertSee('Comment with plain-English test steps when someone moves the ticket to UAT');
+        ->assertSee('Comment with plain-English test steps when someone reviews the pull request or moves the ticket to UAT');
 
     $this->put(route('projects.jira', $project), ['links' => [$project->id => [[
         'key' => 'SHOP', 'purpose' => 'work', 'comment_on_plan' => '1', 'comment_test_steps' => '1',
@@ -407,21 +408,15 @@ test('a stage reached inside an after-response job of a console command still up
     expect(jiraCommentsSent())->toHaveCount(1);
 });
 
-test('send to Jira catches a ticket up with the plan, the pull request and its status, once', function () {
+test('send to Jira posts the plan and the pull request once, and never moves the ticket', function () {
     [$owner, , $project, $task, $link] = planCommentsTeam(['comment_on_plan_approved' => true, 'comment_on_pull_request' => true]);
     $link->update(['status_moves' => ['picked_up' => '10001', 'uat' => '10003']]);
     approvedPlan($task);
-    // Catching up only moves to UAT once someone has asked for it.
+    // Even once someone has asked for UAT: the ticket may have moved on in Jira since.
     app(AuditLogger::class)->record($task->project->organisation, $owner, 'jira.uat_requested', $task, ['key' => 'SHOP-12']);
     $task->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
     Http::fake([
         'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/comment' => Http::response(['id' => '901'], 201),
-        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/transitions*' => Http::sequence()
-            ->push(['transitions' => [['id' => '31', 'name' => 'To UAT', 'to' => ['id' => '10003', 'name' => 'UAT']]]])
-            ->push(null, 204),
-        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12?fields=status' => Http::sequence()
-            ->push(['fields' => ['status' => ['id' => '10001']]])
-            ->push(['fields' => ['status' => ['id' => '10003']]]),
     ]);
 
     $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Send to Jira');
@@ -432,7 +427,8 @@ test('send to Jira catches a ticket up with the plan, the pull request and its s
         "Plan v1 was approved in Pilot by Sam Picker.\n\nChange the VAT rate in the basket.\n\n- Update the rate",
         'Pilot opened a pull request for this ticket: https://github.com/acme/shop/pull/7',
     ])
-        ->and(AuditEvent::where('action', 'jira.status_moved')->sole()->metadata['to'])->toBe('10003')
+        ->and(uatMovesSent())->toBe(0)
+        ->and(AuditEvent::where('action', 'jira.status_moved')->exists())->toBeFalse()
         ->and(AuditEvent::where('action', 'jira.caught_up')->count())->toBe(2);
 });
 
@@ -481,7 +477,8 @@ test('send to Jira says when plan comments are off, and plans Pilot approved its
     Http::fake();
 
     $this->actingAs($owner)->post(route('projects.tasks.jira', [$project, $task]))
-        ->assertSessionHas('status', fn ($status) => str_contains($status, 'plan comments are off for SHOP in Settings'));
+        ->assertSessionMissing('status')
+        ->assertSessionHas('warning', fn ($text) => str_contains($text, 'turned off for SHOP') && str_contains($text, 'the test steps'));
 
     $task->project->jiraLinks()->update(['comment_on_plan_approved' => true]);
     $this->post(route('projects.tasks.jira', [$project, $task]));
@@ -543,4 +540,110 @@ test('handing testing to someone can move the ticket to UAT in the same step, an
         ->and(AuditEvent::where('action', 'jira.uat_requested')->sole()->actor_id)->toBe($user->id)
         ->and(AuditEvent::where('action', 'task.testing_requested')->sole()->metadata)->toMatchArray(['email' => false]);
     Notification::assertNothingSent();
+});
+
+test('send to Jira reports the plan and test steps, and posts both once the settings are on', function () {
+    [$owner, , $project, $task, $link] = planCommentsTeam(['status_moves' => ['uat' => '10003']]);
+    $plan = approvedPlan($task);
+    $task->update(['status' => Task::STATUS_MERGED, 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7', 'merged_at' => now()]);
+    // Tested by the person themselves, without Move to UAT.
+    $task->testRuns()->create(['tester_id' => $owner->id, 'requested_by' => $owner->id, 'commits' => [], 'status' => TaskTestRun::STATUS_PASSED, 'recorded_at' => now()]);
+    fakeJiraComments();
+    $url = route('projects.tasks.jira', [$project, $task]);
+
+    $this->actingAs($owner)->followingRedirects()->post($url)
+        ->assertSee('Not posted: the plan and the test steps, because those comments are turned off for SHOP.')
+        ->assertSee(route('projects.settings', $project).'#jira', false)->assertDontSee('Sent to Jira.');
+    expect(jiraCommentsSent())->toBe([]);
+
+    $link->update(['comment_on_plan_approved' => true, 'comment_test_steps' => true]);
+    $this->followingRedirects()->post($url)->assertSee('On SHOP-12: plan v1 and the test steps.');
+
+    expect(jiraCommentsSent())->toHaveCount(2)
+        ->and($plan->fresh()->test_steps_posted_at)->not->toBeNull()
+        // Its status is the team's to move: testing it yourself never asked for UAT.
+        ->and(uatMovesSent())->toBe(0);
+
+    $this->post($url);
+    expect(jiraCommentsSent())->toHaveCount(2);
+});
+
+test('send to Jira says a refused plan isn\'t on the ticket, and keeps test steps back until testing starts', function () {
+    [$owner, , $project, $task] = planCommentsTeam(['comment_on_plan_approved' => true, 'comment_test_steps' => true]);
+    approvedPlan($task);
+    Http::fake(['api.atlassian.com/*' => Http::response(null, 400)]);
+
+    $this->actingAs($owner)->post(route('projects.tasks.jira', [$project, $task]))
+        ->assertSessionMissing('status')
+        ->assertSessionHas('warning', fn ($text) => str_contains($text, 'Not posted: plan v1') && str_contains($text, 'once testing starts') && ! str_contains($text, 'On SHOP-12'));
+});
+
+test('someone who can\'t change the settings is told who can', function () {
+    [, $organisation, $project, $task] = planCommentsTeam();
+    approvedPlan($task);
+    $reviewer = User::factory()->create();
+    $organisation->members()->attach($reviewer->id, ['role' => OrganisationRole::Reviewer, 'approves_plans' => true]);
+    Http::fake();
+
+    $this->actingAs($reviewer)->post(route('projects.tasks.jira', [$project, $task]))
+        ->assertSessionHas('warning', fn ($text) => str_contains($text, 'An owner or admin can change that'))->assertSessionMissing('warning_link');
+});
+
+test('plan and test step comments start ticked for a new Jira project and leave linked ones alone', function () {
+    [$owner, , $project] = planCommentsTeam();
+    config()->set('services.atlassian.client_id', 'client');
+    config()->set('services.atlassian.client_secret', 'secret');
+    Http::fake(['api.atlassian.com/*' => Http::response(['values' => [], 'isLast' => true])]);
+
+    $page = new DOMXPath(tap(new DOMDocument, fn ($dom) => @$dom->loadHTML($this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()->getContent())));
+    $checked = fn (int $row, string $name) => $page->query("//input[@type='checkbox' and @name='links[{$project->id}][{$row}][{$name}]']")->item(0)->hasAttribute('checked');
+
+    expect($checked(0, 'comment_on_plan'))->toBeFalse()->and($checked(0, 'comment_test_steps'))->toBeFalse()
+        ->and($checked(1, 'comment_on_plan'))->toBeTrue()->and($checked(1, 'comment_test_steps'))->toBeTrue()
+        ->and($checked(1, 'comment_on_pr'))->toBeFalse();
+});
+
+test('send to Jira leaves a merged, tested and archived task\'s ticket where the team put it', function () {
+    [$owner, , $project, $task] = planCommentsTeam(['comment_on_plan_approved' => true, 'status_moves' => ['picked_up' => '10001', 'uat' => '10003']]);
+    approvedPlan($task);
+    $task->update(['status' => Task::STATUS_MERGED, 'pull_request_number' => 337, 'pull_request_url' => 'https://github.com/acme/shop/pull/337', 'merged_at' => now(), 'testing_passed_at' => now(), 'archived_at' => now()]);
+    // "Ready to release" is a status Pilot was never told about, and Jira would allow the way back.
+    Http::fake([
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/comment' => Http::response(['id' => '901'], 201),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/transitions*' => Http::response(['transitions' => [['id' => '11', 'name' => 'Back', 'to' => ['id' => '10001', 'name' => 'In Progress']]]]),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12*' => Http::response(['fields' => ['status' => ['id' => '10007', 'name' => 'Ready to Release', 'statusCategory' => ['key' => 'indeterminate']]]]),
+    ]);
+
+    $this->actingAs($owner)->post(route('projects.tasks.jira', [$project, $task]));
+
+    expect(jiraCommentsSent())->toHaveCount(1)->and(uatMovesSent())->toBe(0);
+});
+
+test('send to Jira doesn\'t count an earlier plan\'s test steps as the ones for the change now', function () {
+    [$owner, , $project, $task] = planCommentsTeam(['comment_on_plan_approved' => true, 'comment_test_steps' => true]);
+    approvedPlan($task)->update(['status' => TaskPlan::STATUS_SUPERSEDED, 'test_steps_posted_at' => now()]);
+    $latest = approvedPlan($task, '1. Open the refund page.', 2);
+    fakeJiraComments();
+    $url = route('projects.tasks.jira', [$project, $task]);
+
+    $this->actingAs($owner)->post($url)
+        ->assertSessionHas('status', fn ($text) => str_contains($text, 'plan v2') && ! str_contains($text, 'and the test steps') && str_contains($text, 'once testing starts'));
+
+    $task->testRuns()->create(['tester_id' => $owner->id, 'requested_by' => $owner->id, 'commits' => [], 'status' => TaskTestRun::STATUS_PASSED, 'recorded_at' => now()]);
+    $this->post($url)->assertSessionHas('status', 'On SHOP-12: plan v2 and the test steps.');
+
+    expect(jiraCommentsSent())->toHaveCount(2)->and(jiraCommentsSent()[1])->toContain('Open the refund page.')
+        ->and($latest->fresh()->test_steps_posted_at)->not->toBeNull();
+});
+
+test('send to Jira posts test steps that Reviewed could not', function () {
+    [$owner, , $project, $task] = planCommentsTeam(['comment_test_steps' => true]);
+    $plan = approvedPlan($task);
+    $task->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
+    Http::fake(['api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/comment' => Http::sequence()->push(null, 400)->push(['id' => '901'], 201)]);
+
+    expect(app(JiraFollowThrough::class)->postTestSteps($task, $owner))->toBeFalse();
+    $this->actingAs($owner)->post(route('projects.tasks.jira', [$project, $task]));
+
+    expect($plan->fresh()->test_steps_posted_at)->not->toBeNull();
 });

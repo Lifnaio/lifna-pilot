@@ -353,6 +353,12 @@ class Task extends Model
         return $this->mode === self::MODE_TRIAGE;
     }
 
+    /** @return HasMany<JiraDelivery, $this> */
+    public function jiraDeliveries(): HasMany
+    {
+        return $this->hasMany(JiraDelivery::class);
+    }
+
     /** @return HasMany<JiraComment, $this> */
     public function jiraComments(): HasMany
     {

@@ -28,7 +28,7 @@ class JiraCommentController extends Controller
         $data = $request->validate(['body' => ['required', 'string', 'max:'.JiraCommentService::MAX_BODY]]);
 
         try {
-            $this->comments->post($jiraComment, $request->user(), $data['body']);
+            $posted = $this->comments->post($jiraComment, $request->user(), $data['body']);
         } catch (InvalidArgumentException $e) {
             return back()->withInput()->with('error', $e->getMessage());
         } catch (JiraNeedsReconnect $e) {
@@ -39,6 +39,11 @@ class JiraCommentController extends Controller
             return back()->withInput()->with('error', 'Jira could not be reached. Please try again.');
         }
 
-        return redirect()->route('projects.tasks.show', [$project, $task])->with('status', "Comment posted to {$task->external_id}.");
+        $back = redirect()->route('projects.tasks.show', [$project, $task]);
+
+        // An earlier try that Jira never confirmed had reached the ticket, so that one stands and this text wasn't sent.
+        return $posted->posted_body === trim($data['body'])
+            ? $back->with('status', "Comment posted to {$task->external_id}.")
+            : $back->with('error', "An earlier version of this comment had already reached {$task->external_id}, so your changes weren't posted. The task shows what Jira has.");
     }
 }

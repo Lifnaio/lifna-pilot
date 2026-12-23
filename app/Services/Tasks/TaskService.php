@@ -36,6 +36,7 @@ class TaskService
         private readonly JiraFollowThrough $followThrough,
         private readonly ChatImages $images,
         private readonly TaskRepositories $repositories,
+        private readonly WaitingMessages $waiting,
     ) {}
 
     /**
@@ -208,6 +209,8 @@ class TaskService
     }
 
     /**
+     * Sends a message to the agent. While it is replying or writing a change, the message waits and goes once it has finished.
+     *
      * @param  bool  $fixAndPush  the sender asks for the change straight away: the plan that answers this message
      *                            counts as approved by them and is pushed to the open pull request (decision A35)
      * @param  list<UploadedFile>  $images  screenshots to attach
@@ -238,10 +241,6 @@ class TaskService
             };
         }
 
-        if ($task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists()) {
-            throw new InvalidArgumentException('Wait for the agent to finish replying first.');
-        }
-
         if ($task->messages()->where('status', TaskMessage::STATUS_QUEUED)->exists()) {
             throw new InvalidArgumentException('The agent is planning this overnight. Choose Reply now if you don\'t want to wait.');
         }
@@ -253,25 +252,43 @@ class TaskService
         $prepared = $this->images->prepare($images);
         $preparedFiles = app(ChatFiles::class)->prepare($files);
 
-        $message = DB::transaction(function () use ($task, $actor, $body, $fixAndPush, $prepared, $preparedFiles) {
+        $message = DB::transaction(function () use ($task, $actor, $body, $fixAndPush, $prepared, $preparedFiles): TaskMessage {
+            // The lock decides between "still replying" and "just finished", so a message never waits for a reply that has ended.
+            Task::query()->whereKey($task->id)->lockForUpdate()->first();
+            $wait = $task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists();
+
+            // Fix and push approves the plan it leads to, so it is never saved up for work the person hasn't seen yet.
+            if ($wait && $fixAndPush) {
+                throw new InvalidArgumentException('Fix and push can\'t wait in line. Press it once Pilot has finished, or press Send and your message goes then.');
+            }
+
+            // Anything still waiting was written first, and gets the same reply.
+            if (! $wait) {
+                $this->waiting->join($task);
+            }
+
             $message = $task->messages()->create([
                 'user_id' => $actor->id,
                 'role' => TaskMessage::ROLE_USER,
                 'body' => $body,
                 'fix_and_push' => $fixAndPush,
+                'status' => $wait ? TaskMessage::STATUS_WAITING : TaskMessage::STATUS_COMPLETE,
             ]);
             $this->images->store($message, $actor, $prepared);
             app(ChatFiles::class)->store($message, $actor, $preparedFiles);
 
+            if ($fixAndPush) {
+                $this->audit->record($task->project->organisation, $actor, 'task.fix_and_push_requested', $task, ['pull_request' => $task->pull_request_number]);
+            }
+
+            if (! $wait) {
+                $this->askAgent($task);
+            }
+
             return $message;
         });
 
-        if ($fixAndPush) {
-            $this->audit->record($task->project->organisation, $actor, 'task.fix_and_push_requested', $task, ['pull_request' => $task->pull_request_number]);
-        }
-
         $task->touch();
-        $this->askAgent($task);
 
         return $message;
     }
@@ -342,11 +359,11 @@ class TaskService
             throw new InvalidArgumentException('There is nothing to retry.');
         }
 
-        $last->delete();
         $plan = $task->latestPlan();
 
         // A failed pull request attempt is retried as that, not as a new chat reply.
         if ($task->status === Task::STATUS_APPROVED && $plan?->status === TaskPlan::STATUS_APPROVED) {
+            $last->delete();
             $task->update(['status' => Task::STATUS_IMPLEMENTING]);
             $progress = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
             ImplementApprovedPlan::dispatchAfterResponse($plan, $progress);
@@ -354,7 +371,53 @@ class TaskService
             return;
         }
 
-        $this->askAgent($task);
+        DB::transaction(function () use ($task, $last): void {
+            Task::query()->whereKey($task->id)->lockForUpdate()->first();
+            $last->delete();
+            $this->waiting->join($task);
+            $this->askAgent($task);
+        });
+    }
+
+    /**
+     * Sends what people wrote while Pilot was busy, now that it has finished. Called at the end of every run; messages
+     * held for a person's decision stay where they are.
+     */
+    public function releaseWaiting(Task $task): void
+    {
+        DB::transaction(function () use ($task): void {
+            $fresh = Task::query()->whereKey($task->id)->lockForUpdate()->first();
+
+            if ($fresh && ! $this->isBusy($fresh) && $this->waiting->heldBy($fresh) === null && $this->waiting->join($fresh)) {
+                $this->askAgent($fresh);
+            }
+        });
+    }
+
+    /** Someone pressed Send now on messages held back after a change was stopped or failed. */
+    public function sendWaiting(Task $task): void
+    {
+        DB::transaction(function () use ($task): void {
+            $fresh = Task::query()->whereKey($task->id)->lockForUpdate()->firstOrFail();
+
+            if ($this->isBusy($fresh)) {
+                throw new InvalidArgumentException('Pilot is busy again. The waiting messages go once it has finished.');
+            }
+
+            if (! $this->waiting->join($fresh)) {
+                throw new InvalidArgumentException('There are no waiting messages to send.');
+            }
+
+            $this->askAgent($fresh);
+        });
+
+        $task->touch();
+    }
+
+    private function isBusy(Task $task): bool
+    {
+        return $task->status === Task::STATUS_IMPLEMENTING
+            || $task->messages()->whereIn('status', [TaskMessage::STATUS_PENDING, TaskMessage::STATUS_QUEUED])->exists();
     }
 
     /**
@@ -374,6 +437,12 @@ class TaskService
             // Resolving conflicts isn't a plan, so there is nothing to retry: the pull request is just open again.
             $resolvingConflicts = str_starts_with((string) $task->messages()->reorder('id', 'desc')->value('external_id'), ConflictResolver::PROGRESS_MARKER);
             $task->update(['status' => $resolvingConflicts ? Task::STATUS_PR_OPEN : Task::STATUS_APPROVED]);
+        }
+
+        // The process can also stop between the reply and sending what waited for it. The minute leaves a run that has only
+        // just finished to send them itself.
+        if ($task->waitingMessages()->exists() && $task->messages()->where('updated_at', '>', now()->subMinute())->doesntExist()) {
+            $this->releaseWaiting($task);
         }
     }
 

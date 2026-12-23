@@ -215,6 +215,49 @@ export function initChatComposer(root = document) {
             showSending(form, body.value, files);
         });
 
+        // Edit on a waiting message brings its words and attachments back here. They are fetched before the message is taken
+        // out of the queue, so a dropped connection can't lose them.
+        document.addEventListener('submit', async (event) => {
+            const edit = event.target.closest('form[data-edit-waiting]');
+            if (!edit || !form.isConnected) return;
+            event.preventDefault();
+            if ('busy' in edit.dataset) return;
+            edit.dataset.busy = '';
+
+            const message = edit.closest('[data-waiting-message]');
+            const text = message.querySelector('[data-waiting-body]')?.textContent ?? '';
+            const attached = [...message.querySelectorAll('[data-attachment]')];
+            const count = (kind) => attached.filter((link) => link.dataset.attachment === kind).length;
+            try {
+                if (files.length + count('image') > maxImages || docs.length + count('file') > maxDocs) {
+                    say('There isn\'t room for that message\'s attachments. Take some out of the message box first.');
+                    return;
+                }
+                const fetched = await Promise.all(attached.map(async (link) => {
+                    const response = await fetch(link.href);
+                    if (!response.ok) throw new Error('attachment');
+                    const blob = await response.blob();
+                    return new File([blob], link.dataset.filename, { type: blob.type.split(';')[0] });
+                }));
+                const response = await fetch(edit.action, { method: 'POST', body: new FormData(edit), headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+                if (response.status !== 204) {
+                    say(response.status === 409 ? await response.text() : 'That message could not be taken back. Reload the page and try again.');
+                    return;
+                }
+                message.remove();
+                say('');
+                body.value = [text, body.value].filter((part) => part.trim()).join('\n\n');
+                if (fetched.length) add(fetched);
+                body.dispatchEvent(new Event('input', { bubbles: true }));
+                body.focus();
+                body.setSelectionRange(text.length, text.length);
+            } catch {
+                say('That message could not be taken back. Check your connection and try again.');
+            } finally {
+                delete edit.dataset.busy;
+            }
+        });
+
         // As designed, Send can't be pressed with nothing to send, and while Pilot writes a change an empty box offers
         // Stop in Send's place. Without scripts both stay, and the server checks.
         const send = form.querySelector('[data-lifna-composer-send]');

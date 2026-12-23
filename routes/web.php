@@ -67,6 +67,7 @@ use App\Http\Controllers\TicketController;
 use App\Http\Controllers\TicketSuggestionController;
 use App\Http\Controllers\TwoFactorController;
 use App\Http\Controllers\TwoFactorRequirementController;
+use App\Http\Controllers\WaitingMessageController;
 use App\Http\Controllers\WorkflowController;
 use App\Http\Middleware\EnsureSuperAdmin;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -185,6 +186,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/projects/{project}/tasks/{task}/images/{image}', [TaskMessageController::class, 'image'])->scopeBindings()->name('projects.tasks.images.show');
     Route::get('/projects/{project}/tasks/{task}/files/{file}', [TaskMessageController::class, 'file'])->scopeBindings()->name('projects.tasks.files.show');
     Route::post('/projects/{project}/tasks/{task}/messages/{message}/answers', [TaskMessageController::class, 'answer'])->scopeBindings()->name('projects.tasks.messages.answer');
+    Route::post('/projects/{project}/tasks/{task}/waiting', [WaitingMessageController::class, 'send'])->scopeBindings()->name('projects.tasks.waiting.send');
+    Route::post('/projects/{project}/tasks/{task}/waiting/{waitingMessage}/edit', [WaitingMessageController::class, 'edit'])->scopeBindings()->whereNumber('waitingMessage')->name('projects.tasks.waiting.edit');
+    Route::delete('/projects/{project}/tasks/{task}/waiting/{waitingMessage}', [WaitingMessageController::class, 'destroy'])->scopeBindings()->whereNumber('waitingMessage')->name('projects.tasks.waiting.destroy');
     Route::post('/projects/{project}/tasks/{task}/repositories', [TaskRepositoryController::class, 'store'])->scopeBindings()->name('projects.tasks.repositories.store');
     Route::post('/projects/{project}/tasks/{task}/repositories/order', [TaskRepositoryController::class, 'move'])->scopeBindings()->name('projects.tasks.repositories.move');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/approve', [TaskPlanController::class, 'approve'])->scopeBindings()->name('projects.tasks.plans.approve');

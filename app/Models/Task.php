@@ -535,7 +535,7 @@ class Task extends Model
     /** @return HasOne<TaskMessage, $this> */
     public function latestMessage(): HasOne
     {
-        return $this->hasOne(TaskMessage::class)->latestOfMany('id');
+        return $this->hasOne(TaskMessage::class)->ofMany(['id' => 'max'], fn ($query) => $query->where('status', '!=', TaskMessage::STATUS_WAITING));
     }
 
     /**
@@ -608,10 +608,20 @@ class Task extends Model
         return $logins;
     }
 
-    /** @return HasMany<TaskMessage, $this> */
+    /**
+     * The conversation. A message still waiting for Pilot to finish isn't in it yet (see waitingMessages).
+     *
+     * @return HasMany<TaskMessage, $this>
+     */
     public function messages(): HasMany
     {
-        return $this->hasMany(TaskMessage::class)->orderBy('id');
+        return $this->hasMany(TaskMessage::class)->where('task_messages.status', '!=', TaskMessage::STATUS_WAITING)->orderBy('id');
+    }
+
+    /** @return HasMany<TaskMessage, $this> */
+    public function waitingMessages(): HasMany
+    {
+        return $this->hasMany(TaskMessage::class)->where('task_messages.status', TaskMessage::STATUS_WAITING)->orderBy('id');
     }
 
     /** @return HasMany<TaskHelperRun, $this> */

@@ -6,6 +6,7 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Services\Tasks\PlanImplementer;
+use App\Services\Tasks\TaskService;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Foundation\Bus\Dispatchable;
 
@@ -44,5 +45,6 @@ class ImplementApprovedPlan
         }
 
         $implementer->run($this->plan, $this->progress);
+        app(TaskService::class)->releaseWaiting($task);
     }
 }

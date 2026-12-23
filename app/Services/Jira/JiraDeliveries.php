@@ -14,7 +14,7 @@ use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * Posts each of a task's comments to its ticket once, however many people, retries or jobs ask for it (A62). Jira has
+ * Posts each of a task's comments to its ticket once, however many people, retries or jobs ask for it (A64). Jira has
  * no idempotency key of its own, so Pilot claims a row before it calls Jira and leaves the row's token on the comment.
  * An attempt that never heard back is looked up on the ticket before anything is posted again.
  *

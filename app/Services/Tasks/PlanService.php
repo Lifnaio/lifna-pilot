@@ -14,6 +14,7 @@ use App\Services\AuditLogger;
 use App\Services\Jira\JiraCommentService;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Workflows\WorkflowService;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -374,46 +375,16 @@ class PlanService
         [$ask, $kept, $build] = DB::transaction(function () use ($task, $repository, $actor): array {
             $task = Task::lockRow($task->id);
 
-            if ($task->isWaitingForPickup()) {
-                throw new InvalidArgumentException('Pick up this ticket first.');
-            }
-
-            if ($task->status === Task::STATUS_IMPLEMENTING) {
-                throw new InvalidArgumentException('Pilot is writing the approved change. Stop it first, or remove the repository once it has finished.');
-            }
-
-            if (in_array($task->status, [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE], true)) {
-                throw new InvalidArgumentException('This task is finished, so its repositories can\'t be changed.');
-            }
-
-            if ($task->messages()->whereIn('status', [TaskMessage::STATUS_PENDING, TaskMessage::STATUS_QUEUED])->exists()) {
-                throw new InvalidArgumentException('Wait for the agent to finish replying first.');
-            }
-
             $rows = TaskRepository::query()->where('task_id', $task->id)->lockForUpdate()->get();
             $row = $rows->firstWhere('project_repository_id', $repository->id)
                 ?? throw new InvalidArgumentException("{$repository->full_name} isn't on this task.");
 
-            if ($rows->count() < 2) {
-                throw new InvalidArgumentException('A task needs a repository. Add the right one first, then remove this one.');
-            }
-
-            if ($row->isOpen()) {
-                throw new InvalidArgumentException("Pilot has an open pull request in {$repository->full_name}. Close it first, then remove the repository.");
-            }
-
-            if ($rows->contains(fn (TaskRepository $each) => $each->status === Task::STATUS_MERGED)) {
-                throw new InvalidArgumentException('Part of this task has already merged, so its repositories can\'t be changed.');
+            if ($reason = $this->keepsRepository($task, $rows, $row, $repository->full_name)) {
+                throw new InvalidArgumentException($reason);
             }
 
             $plan = $task->plans()->reorder('version', 'desc')->lockForUpdate()->first();
-            $rest = $rows->reject(fn (TaskRepository $each) => $each->is($row));
-            // Every other repository already has its part of the approved plan, so there is nothing left to approve again.
-            $written = $plan?->status === TaskPlan::STATUS_APPROVED && $rest->contains(fn (TaskRepository $each) => $each->isOpen())
-                && $rest->every(fn (TaskRepository $each) => $each->implemented_plan_id === $plan->id);
-            $kept = in_array($plan?->status, [TaskPlan::STATUS_PROPOSED, TaskPlan::STATUS_APPROVED], true) && ($written
-                || PlanSections::leavesAlone($plan->body, $repository->full_name)
-                || ($row->status === TaskRepository::STATUS_UNCHANGED && $row->implemented_plan_id === $plan->id));
+            [$kept, $written] = $this->standsWithout($plan, $rows, $row, $repository->full_name);
 
             $this->repositories->remove($task, $repository, $actor);
 
@@ -454,6 +425,71 @@ class PlanService
         }
 
         return $kept;
+    }
+
+    /**
+     * The repositories that can be taken off this task now, and what doing so means, in words for the confirmation.
+     *
+     * @return array<int, array{name: string, consequence: string}> by repository id
+     */
+    public function removable(Task $task): array
+    {
+        $rows = TaskRepository::query()->where('task_id', $task->id)->with('repository')->get();
+        $plan = $task->latestPlan();
+
+        return $rows->filter(fn (TaskRepository $row) => $row->repository && $this->keepsRepository($task, $rows, $row, $row->repository->full_name) === null)
+            ->mapWithKeys(function (TaskRepository $row) use ($task, $rows, $plan): array {
+                [$kept, $written] = $this->standsWithout($plan, $rows, $row, $row->repository->full_name);
+                $approved = $plan?->status === TaskPlan::STATUS_APPROVED;
+
+                return [$row->project_repository_id => ['name' => $row->repository->full_name, 'consequence' => match (true) {
+                    $kept && $written => 'The other repositories already have their changes, so the approval stands and the task moves on to review.',
+                    $kept && $approved && $task->status === Task::STATUS_APPROVED => "Plan v{$plan->version} changes nothing there, so its approval stands. Pilot carries on with the other repositories straight away.",
+                    $kept => "Plan v{$plan->version} changes nothing there, so the plan stays as it is.",
+                    $approved => "Plan v{$plan->version} may change something there, so Pilot writes a new plan without it. You approve that before any code is written.",
+                    default => 'Pilot updates the plan without it. Nothing is written until the plan is approved.',
+                }]];
+            })->all();
+    }
+
+    /**
+     * Why a repository has to stay on the task for now, or null when it can go.
+     *
+     * @param  Collection<int, TaskRepository>  $rows
+     */
+    private function keepsRepository(Task $task, Collection $rows, TaskRepository $row, string $name): ?string
+    {
+        return match (true) {
+            $task->isWaitingForPickup() => 'Pick up this ticket first.',
+            $task->status === Task::STATUS_IMPLEMENTING => 'Pilot is writing the approved change. Stop it first, or remove the repository once it has finished.',
+            in_array($task->status, [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE], true) => 'This task is finished, so its repositories can\'t be changed.',
+            $task->messages()->whereIn('status', [TaskMessage::STATUS_PENDING, TaskMessage::STATUS_QUEUED])->exists() => 'Wait for the agent to finish replying first.',
+            $rows->count() < 2 => 'A task needs a repository. Add the right one first, then remove this one.',
+            $row->isOpen() => "Pilot has an open pull request in {$name}. Close it first, then remove the repository.",
+            $rows->contains(fn (TaskRepository $each) => $each->status === Task::STATUS_MERGED) => 'Part of this task has already merged, so its repositories can\'t be changed.',
+            default => null,
+        };
+    }
+
+    /**
+     * Whether the plan reads the same without this repository, and whether that is because every other repository already
+     * has its part of the approved plan, so there is nothing left to approve again.
+     *
+     * @param  Collection<int, TaskRepository>  $rows
+     * @return array{0: bool, 1: bool}
+     */
+    private function standsWithout(?TaskPlan $plan, Collection $rows, TaskRepository $row, string $name): array
+    {
+        if (! in_array($plan?->status, [TaskPlan::STATUS_PROPOSED, TaskPlan::STATUS_APPROVED], true)) {
+            return [false, false];
+        }
+
+        $rest = $rows->reject(fn (TaskRepository $each) => $each->is($row));
+        $written = $plan->status === TaskPlan::STATUS_APPROVED && $rest->contains(fn (TaskRepository $each) => $each->isOpen())
+            && $rest->every(fn (TaskRepository $each) => $each->implemented_plan_id === $plan->id);
+
+        return [$written || PlanSections::leavesAlone($plan->body, $name)
+            || ($row->status === TaskRepository::STATUS_UNCHANGED && $row->implemented_plan_id === $plan->id && ! PlanSections::expectsChange($plan->body, $name)), $written];
     }
 
     /** A plan that no longer matches the task's repositories, with any approval of it, makes way for a new one. */

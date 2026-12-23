@@ -410,3 +410,71 @@ test('a file named only to say it stays as it is doesn\'t stop the others', func
         ->and($built->body)->toContain("**project/analytics**\n\nNothing to change here for this plan. It only reads the table.")
         ->and($task->legIn($analytics->id)->leg->status)->toBe(TaskRepository::STATUS_UNCHANGED);
 });
+
+function removalPage(User $user, Project $project, Task $task)
+{
+    // The page shows a plan under the message that proposed it.
+    $task->plans()->whereNull('task_message_id')->get()->each(fn (TaskPlan $plan) => $plan->update(['task_message_id' => $task->messages()->create([
+        'role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'Here is the plan.'])->id]));
+
+    return test()->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+}
+
+test('the task page offers to remove a repository the plan leaves alone, and says what happens', function () {
+    [$user, $project, $task, $shop, $analytics] = removalTask(status: TaskPlan::STATUS_PROPOSED);
+
+    removalPage($user, $project, $task)
+        ->assertSee('data-left-alone', false)->assertSee('Nothing changes in project/analytics')->assertDontSee('Nothing changes in acme/shop')
+        ->assertSee('No changes')->assertDontSee('data-cannot-write', false)
+        ->assertSee('id="remove-repository-'.$analytics->id.'"', false)->assertSee('id="remove-repository-'.$shop->id.'"', false)
+        ->assertSee(route('projects.tasks.repositories.destroy', [$project, $task, $analytics]), false)
+        ->assertSee('Plan v1 changes nothing there, so the plan stays as it is.')
+        ->assertSee('Nothing is written until the plan is approved.');
+
+    removeFromTask($user, $project, $task, $analytics)->assertRedirect();
+    removalPage($user, $project, $task->fresh())->assertDontSee('data-left-alone', false)->assertDontSee('id="remove-repository-', false);
+});
+
+test('a plan that needs a repository Pilot can only read warns before approval', function () {
+    [$user, $project, $task] = removalTask(REMOVAL_CHANGES, TaskPlan::STATUS_PROPOSED);
+
+    removalPage($user, $project, $task)->assertSee('data-cannot-write', false)->assertSee('open a merge request in project/analytics')
+        ->assertDontSee('data-left-alone', false);
+
+    GitLabConnection::query()->first()->update(['scopes' => ['api']]);
+    removalPage($user, $project, $task)->assertDontSee('data-cannot-write', false);
+});
+
+test('a build that stopped in a repository offers to remove that one beside Try again', function () {
+    [$user, $project, $task] = removalTask(REMOVAL_CHANGES);
+    removalPage($user, $project, $task);
+    removalFailed($task);
+
+    removalPage($user, $project, $task)->assertSee('Try again')->assertSee('Remove project/analytics')->assertDontSee('Remove acme/shop</', false)
+        ->assertSee('Plan v1 may change something there, so Pilot writes a new plan without it.');
+});
+
+test('nobody is offered a removal that would be refused', function (Closure $arrange) {
+    [$user, $project, $task] = removalTask();
+    $arrange($task, $user);
+
+    removalPage($user, $project, $task->fresh())->assertDontSee('data-lifna-open="remove-repository-', false)->assertDontSee('id="remove-repository-', false);
+})->with([
+    'viewer' => [fn (Task $task, User $user) => $task->project->organisation->members()->updateExistingPivot($user->id, ['role' => OrganisationRole::Viewer])],
+    'building' => [function (Task $task) {
+        $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+        $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+    }],
+    'finished' => [fn (Task $task) => $task->update(['status' => Task::STATUS_MERGED])],
+]);
+
+test('removing a repository the plan names files in needs approval again, even if an earlier build recorded it as unchanged', function () {
+    [$user, $project, $task, , $analytics, $plan] = removalTask(REMOVAL_CHANGES);
+    TaskRepository::where('project_repository_id', $analytics->id)->update(['implemented_plan_id' => $plan->id, 'status' => TaskRepository::STATUS_UNCHANGED]);
+    Bus::fake();
+
+    removeFromTask($user, $project, $task, $analytics)->assertRedirect();
+
+    expect($plan->fresh()->status)->not->toBe(TaskPlan::STATUS_APPROVED);
+    Bus::assertNotDispatchedAfterResponse(ImplementApprovedPlan::class);
+});

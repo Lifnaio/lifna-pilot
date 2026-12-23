@@ -134,11 +134,15 @@
                         </div>
                         {{-- A failed conflict resolution is retried from the conflict notice, not by asking the agent. --}}
                         @if ($canChat && $loop->last && ! str_starts_with((string) $message->external_id, ConflictResolver::PROGRESS_MARKER))
-                            <div class="border-t border-line bg-subtle px-4 py-2.5">
+                            @php($failedIn = collect($removableRepositories)->search(fn ($removable) => str_starts_with((string) $message->error, "In {$removable['name']}: ")))
+                            <div class="flex flex-wrap items-center gap-2 border-t border-line bg-subtle px-4 py-2.5">
                                 <form method="POST" action="{{ route('projects.tasks.retry', [$project, $task]) }}">
                                     @csrf
                                     <x-lifna::button size="sm" variant="secondary" icon="lucide:rotate-ccw" class="max-sm:h-10">Try again</x-lifna::button>
                                 </form>
+                                @if ($failedIn !== false)
+                                    <x-lifna::button type="button" size="sm" variant="ghost" icon="lucide:x" class="max-sm:h-10" data-lifna-open="remove-repository-{{ $failedIn }}">Remove {{ $removableRepositories[$failedIn]['name'] }}</x-lifna::button>
+                                @endif
                             </div>
                         @endif
                     </div>
@@ -208,6 +212,7 @@
         </div>
     @endif
     @include('tasks.partials.waiting-messages')
+    @include('tasks.partials.remove-repository')
     @if (request()->ajax())
         {{-- The poller swaps these in so the header and the details keep up with the chat. --}}
         <template data-progress>@include('tasks.partials.progress')</template>

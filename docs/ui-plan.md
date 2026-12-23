@@ -15,9 +15,9 @@ Components Pilot needs that are generic enough to add to `lifna-ui` rather than 
 
 Icons: Iconify (`lucide:*`), as in Lifna. No hosting navigation (sites, backups, domains) appears anywhere in Pilot.
 
-### lifna-ui audit (21 Dec 2026, now on v0.3.1)
+### lifna-ui audit (21 Dec 2026, now on v0.3.2)
 
-Every screen is built from `lifna-ui` v0.3.1, the log viewer included: layout and navigation, page headers, cards, tables, tabs, form controls
+Every screen is built from `lifna-ui` v0.3.2, the log viewer included: layout and navigation, page headers, cards, tables, tabs, form controls
 (input, select, textarea, checkbox, toggle, combobox, search), buttons, links, badges, status dots, alerts, empty
 states, steps, composer, activity summary, message and settings rows. Raw `<select>` and `<textarea>` elements and the
 local logo wrapper were replaced with the shared components. What stays in Pilot, and why:
@@ -29,6 +29,7 @@ local logo wrapper were replaced with the shared components. What stays in Pilot
 | `task.message` | Wraps `lifna-ui`'s message pattern with Pilot's avatar rules (photo, Pilot tile, phone heading line). |
 | `sidebar.task` | One row of the task sidebar with Pilot's state, ticket and shared markers. |
 | `avatar` | Photo over two initials; `lifna-ui` has no avatar yet (proposed). |
+| Task search in the sidebar | A few CSS rules give `search-input` the box of `field-trigger`, so it matches the list picker and repository button beside it. Candidate for `lifna-ui`: a quiet `search-input`. |
 | `settings-page` | Pilot's You/Team settings navigation around `page-header`. |
 | `plan-limit`, `form-errors`, `favicon`, `two-factor-code-input` | Pilot behaviour (plan limits, error focus, icons, 2FA code entry); the sign-in redesign proposes `code-input` for `lifna-ui`. |
 

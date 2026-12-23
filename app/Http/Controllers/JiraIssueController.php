@@ -111,13 +111,13 @@ class JiraIssueController extends Controller
         $this->authorize('createTask', $project);
 
         $data = $request->validate([
-            'repository_id' => ['required', 'integer'],
+            'repository_id' => ['sometimes', 'integer'],
             'key' => ['required', 'string', 'max:61', Rule::regex(JiraIssueImporter::KEY_PATTERN)],
             'overnight' => ['sometimes', 'boolean'],
         ]);
 
         $organisation = $project->organisation;
-        $repository = $project->repositories()->findOrFail($data['repository_id']);
+        $repository = isset($data['repository_id']) ? $project->repositories()->findOrFail($data['repository_id']) : null;
         $connection = $organisation->hasJiraSite() ? $this->connections->connectionFor($organisation, $request->user()) : null;
 
         if (! $connection) {
@@ -127,6 +127,12 @@ class JiraIssueController extends Controller
         $startedAt = now()->subSecond();
 
         try {
+            $repository ??= $this->importer->repositoryFor($project, $connection, $data['key']);
+
+            if (! $repository) {
+                return redirect()->route('projects.tickets', $project)->with('error', "Choose which repository {$data['key']} belongs to under Filter, then pick it up. An owner or admin can set a default in Jira settings.");
+            }
+
             $task = $this->importer->import($project, $request->user(), $connection, $repository, $data['key'], $request->boolean('overnight'));
         } catch (JiraNeedsReconnect $e) {
             $this->connections->unlink($organisation, $request->user());
@@ -215,13 +221,13 @@ class JiraIssueController extends Controller
         $organisation = $project->organisation;
         $connection = $this->jira->isConfigured() && $organisation->hasJiraSite() ? $this->connections->connectionFor($organisation, $request->user()) : null;
         $repositories = $project->repositories()->orderBy('full_name')->get();
-        $repository = $repositories->firstWhere('id', (int) $request->query('repository')) ?? $repositories->firstWhere('jira_default', true) ?? $repositories->first();
+        $repository = $repositories->firstWhere('id', (int) $request->query('repository')) ?? $this->importer->defaultRepositoryFor($project, $key);
         $issue = null;
         $error = null;
 
         if (! $connection) {
             $error = 'Link your Atlassian account to preview Jira tickets.';
-        } elseif (! $repository) {
+        } elseif ($repositories->isEmpty()) {
             $error = 'Add a GitHub repository to this project first.';
         } else {
             try {

@@ -11,7 +11,7 @@ Pilot calls only the GitLab sites in `PILOT_GITLAB_HOSTS` (default `git.drupalco
 Each person connects their own personal access token, per team and per host, on a project's Add repository page. Only owners and admins can add repositories, so only they are asked for a token.
 
 - Pilot reads GitLab as that person, so GitLab's permissions for them apply, and it lists only projects where they have at least the Developer role. Issue forks on git.drupalcode.org (under `issue/`) are left out.
-- The token is checked with `/user` before it is saved. Where GitLab shows the token's scopes, one without `read_api` or `api` is refused. A `read_api` token only reads; merge requests need `api`, and the Add repository page marks a read-only token so it can be replaced.
+- The token is checked with `/user` before it is saved. Where GitLab shows the token's scopes, one without `read_api` or `api` is refused. A `read_api` token only reads; merge requests need `api`, and the Add repository page marks a read-only token so it can be replaced. On a task with several repositories, a read-only token only stops the build when the plan changes something in that repository.
 - Tokens are encrypted at rest, never shown again or logged, and audited by their last four characters.
 - A repository keeps using the token of the person who linked it. If they remove the token or leave the team, the token is deleted and the repository can't be read until someone links it again with their own.
 

@@ -359,20 +359,6 @@ class JiraClient
             ->throw();
     }
 
-    /** The id of the ticket's current status, or null when the ticket is gone or this person can't see it. */
-    public function statusOf(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key): ?string
-    {
-        $response = $this->site($connection, $cloudId)->get('/rest/api/3/issue/'.rawurlencode($key), ['fields' => 'status']);
-
-        if ($response->status() === 404) {
-            return null;
-        }
-
-        $id = $response->throw()->json('fields.status.id');
-
-        return $id === null ? null : (string) $id;
-    }
-
     /**
      * The ticket's current status, its category (new, indeterminate or done) and who it is assigned to, or null
      * when the ticket is gone or this person can't see it. Jira leaves out the assignee's email when their profile

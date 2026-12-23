@@ -122,11 +122,6 @@ class DemoJiraClient extends JiraClient
         });
     }
 
-    public function statusOf(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key): ?string
-    {
-        return $this->status($connection, $cloudId, $key)['id'] ?? null;
-    }
-
     public function status(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key): ?array
     {
         $ticket = $this->tickets()[strtoupper($key)] ?? null;

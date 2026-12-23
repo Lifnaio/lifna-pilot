@@ -897,3 +897,35 @@ test('label routes cannot point at another project\'s or team\'s repository', fu
         ->and($theirs->fresh()->jira_default)->toBeFalse()
         ->and($project->repositories()->where('jira_default', true)->exists())->toBeFalse();
 });
+
+test('a ticket picked up where no repository is shown is never given one by guesswork', function () {
+    [$owner, , $project] = jiraTeam();
+    $first = $project->repositories()->sole();
+    $first->update(['full_name' => 'acme/analytics']);
+    $shop = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']);
+    $link = linkJira($project, 'SHOP');
+    fakeAtlassian();
+    $this->actingAs($owner);
+
+    // Nothing says where SHOP tickets go, so the person chooses on the Tickets page.
+    $this->post(route('projects.jira.store', $project), ['key' => 'SHOP-12'])
+        ->assertRedirect(route('projects.tickets', $project))->assertSessionHas('error', fn ($error) => str_contains($error, 'Choose which repository SHOP-12 belongs to'));
+    expect(Task::count())->toBe(0);
+    $this->get(route('projects.jira.preview', [$project, 'SHOP-12']))->assertOk()->assertSee('You choose the repository next')->assertDontSee('Goes to acme/analytics');
+
+    // The Jira project's own repository is used even though another comes first by name.
+    $link->update(['default_repository_id' => $shop->id]);
+    $this->get(route('projects.jira.preview', [$project, 'SHOP-12']))->assertOk()->assertSee('Goes to acme/shop');
+    $this->post(route('projects.jira.store', $project), ['key' => 'SHOP-12'])->assertSessionMissing('error');
+    expect(Task::sole()->project_repository_id)->toBe($shop->id);
+});
+
+test('labels alone can say where a ticket picked up without a repository goes', function () {
+    [$owner, , $project] = jiraTeam();
+    $routed = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/zz-checkout', 'jira_labels' => ['Checkout']]);
+    linkJira($project, 'SHOP');
+    fakeAtlassian();
+
+    $this->actingAs($owner)->post(route('projects.jira.store', $project), ['key' => 'SHOP-12'])->assertSessionMissing('error');
+    expect(Task::sole()->project_repository_id)->toBe($routed->id);
+});

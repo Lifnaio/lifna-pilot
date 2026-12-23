@@ -3,7 +3,7 @@
     <x-lifna::brand-logo :brand="$ticket['source']" :label="['jira' => 'Jira', 'github' => 'GitHub', 'gitlab' => 'GitLab'][$ticket['source']]" />
     <div class="min-w-0 flex-1 basis-56">
         <a href="{{ $ticket['url'] }}" target="_blank" rel="noopener" class="block truncate text-sm font-medium text-fg hover:text-fg"
-            @if ($ticket['source'] === 'jira') data-jira-preview="{{ route('projects.jira.preview', [$project, $ticket['key'], 'repository' => $repository->id]) }}" @endif>{{ $ticket['title'] }}</a>
+            @if ($ticket['source'] === 'jira') data-jira-preview="{{ route('projects.jira.preview', [$project, $ticket['key'], 'repository' => $repository?->id]) }}" @endif>{{ $ticket['title'] }}</a>
         <p class="truncate text-xs text-fg-muted">
             <span class="font-mono">{{ $ticket['source'] === 'jira' ? $ticket['reference'] : '#'.$ticket['number'] }}</span>
             @foreach ($ticket['details'] as $detail) · {{ $detail }} @endforeach
@@ -22,7 +22,7 @@
         </a>
         <form method="POST" action="{{ route('projects.jira.store', $project) }}">
             @csrf
-            <input type="hidden" name="repository_id" value="{{ $repository->id }}">
+            @if ($repository)<input type="hidden" name="repository_id" value="{{ $repository->id }}">@endif
             <input type="hidden" name="key" value="{{ $ticket['key'] }}">
             <x-lifna::button size="sm" icon="lucide:hand">Pick up</x-lifna::button>
         </form>
@@ -37,7 +37,7 @@
         <form method="POST" action="{{ match ($ticket['source']) { 'jira' => route('projects.jira.store', $project), 'gitlab' => route('projects.gitlab-issues.store', $project), default => route('projects.issues.store', $project) } }}" class="flex items-center gap-1">
             @csrf
             @if ($ticket['source'] === 'jira')
-                <input type="hidden" name="repository_id" value="{{ $repository->id }}">
+                @if ($repository)<input type="hidden" name="repository_id" value="{{ $repository->id }}">@endif
                 <input type="hidden" name="key" value="{{ $ticket['key'] }}">
             @else
                 <input type="hidden" name="repository_id" value="{{ $ticket['repository_id'] }}">

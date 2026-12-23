@@ -23,7 +23,7 @@ use Psr\Http\Client\ClientInterface;
 class NotificationServiceProvider extends ServiceProvider
 {
     /** Saving only these changes nothing about who a task needs. */
-    private const IGNORED = ['attention_key', 'attention_since', 'attention_emailed_key', 'ticket_checked_at', 'ticket_files', 'ticket_files_checked_at', 'jira_comments_since', 'updated_at'];
+    private const IGNORED = ['attention_key', 'attention_since', 'attention_emailed_key', 'ticket_checked_at', 'ticket_files', 'ticket_files_checked_at', 'jira_comments_since', 'jira_comments_read_at', 'jira_comment_author', 'jira_comment_user_id', 'jira_unreadable', 'updated_at'];
 
     public function register(): void
     {

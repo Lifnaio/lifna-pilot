@@ -6,6 +6,10 @@
     $from = $lifecycleState === 'feedback' ? (int) collect($steps)->search(fn ($step) => $step['key'] === 'pull_request') : 0;
     $current = $failed ?? collect($steps)->slice($from)->first(fn ($step) => in_array($step['state'], ['waiting', 'current'], true));
     $position = collect($steps)->search(fn ($step) => $step === $current);
+    // A ticket comment isn't a step of the workflow, but it is what the task waits for.
+    if ($current && in_array($attention['state']['reason'], ['jira_comment', 'jira_unreadable'], true)) {
+        $current = [...$current, 'label' => $attention['state']['label'], 'state' => 'waiting', 'detail' => null];
+    }
     $timeline = ['done' => 'done', 'current' => 'current', 'waiting' => 'warning', 'failed' => 'failed', 'upcoming' => 'pending'];
     $tone = match (true) {
         $task->hasFailingChecks() || (bool) $failed => 'danger',
@@ -18,6 +22,8 @@
     $anchor = match (true) {
         (bool) $openQuestions => '#questions',
         $task->status === \App\Models\Task::STATUS_PLAN_READY => '#plan-v'.($task->latestPlan()?->version ?? 1),
+        (bool) ($jiraCommentId ?? null) => '#jira-comment',
+        $attention['state']['reason'] === 'jira_unreadable' => '#jira-unreadable',
         $ticketSuggestions->isNotEmpty() => '#ticket-suggestions',
         ($openTest ?? null) || ($testingReady ?? null) => '#testing',
         default => '#latest',
@@ -101,7 +107,7 @@
                     @if ($holder)
                         {{ \Illuminate\Support\Str::before($holder, ' · ') }}{{ \Illuminate\Support\Str::contains($holder, ' · ') ? ', '.\Illuminate\Support\Str::after($holder, ' · ') : '' }}. Nothing needs you.
                     @elseif ($lifecycleState === 'done')
-                        {{ $task->status === \App\Models\Task::STATUS_NOT_NEEDED ? 'Finished without a change.' : 'Delivered.' }} Nothing is outstanding.
+                        {{ $task->status === \App\Models\Task::STATUS_NOT_NEEDED ? 'Finished without a change.' : 'Delivered.' }} {{ ($jiraCommentId ?? null) ? 'A Jira comment to read.' : 'Nothing is outstanding.' }}
                     @elseif ($attention['state']['group'] === \App\Services\Tasks\TaskAttention::WORKING)
                         Pilot is working. Nothing needs you.
                     @else

@@ -25,4 +25,5 @@ Route::middleware(['web', EnsureDemoMode::class, 'auth'])->prefix('demo')->name(
     Route::get('/jira', [SimulatedJiraController::class, 'index'])->name('jira.site');
     Route::get('/jira/browse/{key}', [SimulatedJiraController::class, 'show'])->name('jira.ticket');
     Route::post('/jira/browse/{key}', [SimulatedJiraController::class, 'update'])->name('jira.ticket.update');
+    Route::post('/jira/browse/{key}/comments', [SimulatedJiraController::class, 'comment'])->name('jira.ticket.comment');
 });

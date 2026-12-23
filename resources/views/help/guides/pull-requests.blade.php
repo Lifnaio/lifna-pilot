@@ -3,6 +3,8 @@
 <h2>How the change is made</h2>
 <p>For now, Pilot writes the planned files through GitHub and doesn't run the repository's code, installs or tests itself. Your own checks in GitHub, such as GitHub Actions, run on the pull request as usual. If the agent decides nothing needs to change, the chat says why instead of opening an empty pull request.</p>
 
+<p>Pilot can also delete or move files. The plan lists each one under <strong>Files to delete</strong>, which is open on the plan card so you see it before you approve. Pilot never deletes a file that isn't on that list, and the pull request lists what was deleted. A plan that deletes files always waits for a person's approval, even one that answers failed checks or a <strong>Fix and push</strong>.</p>
+
 <h2>Review it in Pilot</h2>
 <p>When the pull request is open, people who can approve plans see a review card in the task. Look at the change on GitHub or GitLab, then choose:</p>
 <ul>

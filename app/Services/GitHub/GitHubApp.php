@@ -314,7 +314,7 @@ class GitHubApp
      * Commits files on top of $baseSha as one commit on a new branch, using the Git Data API so no
      * checkout is needed.
      *
-     * @param  array<string, string>  $files  path => full new contents
+     * @param  array<string, ?string>  $files  path => full new contents, or null to delete it
      */
     public function commitToNewBranch(int $installationId, string $fullName, string $baseSha, string $branch, array $files, string $message): string
     {
@@ -323,9 +323,7 @@ class GitHubApp
 
         $tree = $api->post("/repos/{$fullName}/git/trees", [
             'base_tree' => $baseTree,
-            'tree' => collect($files)->map(fn (string $content, string $path) => [
-                'path' => $path, 'mode' => '100644', 'type' => 'blob', 'content' => $content,
-            ])->values()->all(),
+            'tree' => $this->treeOf($files),
         ])->throw()->json('sha');
 
         $commit = $api->post("/repos/{$fullName}/git/commits", [
@@ -745,7 +743,7 @@ class GitHubApp
      * Adds one commit on top of $parentSha to an existing branch. The ref only moves forward, so if
      * anyone pushed in the meantime GitHub refuses (422) rather than losing their work.
      *
-     * @param  array<string, string>  $files  path => full new contents
+     * @param  array<string, ?string>  $files  path => full new contents, or null to delete it
      */
     public function commitToBranch(int $installationId, string $fullName, string $branch, string $parentSha, array $files, string $message): string
     {
@@ -754,9 +752,7 @@ class GitHubApp
 
         $tree = $api->post("/repos/{$fullName}/git/trees", [
             'base_tree' => $parentTree,
-            'tree' => collect($files)->map(fn (string $content, string $path) => [
-                'path' => $path, 'mode' => '100644', 'type' => 'blob', 'content' => $content,
-            ])->values()->all(),
+            'tree' => $this->treeOf($files),
         ])->throw()->json('sha');
 
         $commit = $api->post("/repos/{$fullName}/git/commits", [
@@ -766,6 +762,18 @@ class GitHubApp
         $api->patch("/repos/{$fullName}/git/refs/heads/".rawurlencode($branch), ['sha' => $commit, 'force' => false])->throw();
 
         return (string) $commit;
+    }
+
+    /**
+     * @param  array<string, ?string>  $files
+     * @return list<array<string, ?string>>
+     */
+    private function treeOf(array $files): array
+    {
+        // GitHub takes a null sha to mean the file is gone from the new tree.
+        return collect($files)->map(fn (?string $content, string $path) => [
+            'path' => $path, 'mode' => '100644', 'type' => 'blob', ...($content === null ? ['sha' => null] : ['content' => $content]),
+        ])->values()->all();
     }
 
     public function commentOnPullRequest(int $installationId, string $fullName, int $number, string $body): void

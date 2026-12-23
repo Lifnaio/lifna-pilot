@@ -122,7 +122,7 @@ test('a comment Jira saved without answering is found on the ticket, not posted 
         ->and(AuditEvent::where('action', 'jira.plan_commented')->exists())->toBeFalse();
 
     // Too soon: the first attempt may still be on its way.
-    $this->actingAs($user)->post(route('projects.tasks.jira', [$project, $task]))->assertSessionHas('status', fn ($status) => str_contains($status, 'Try again in two minutes'));
+    $this->actingAs($user)->post(route('projects.tasks.jira', [$project, $task]))->assertSessionHas('warning', fn ($text) => str_contains($text, 'Try again in two minutes'));
     expect($task->jiraDeliveries()->sole()->attempts)->toBe(1);
 
     $this->travel(JiraDeliveries::CLAIM_SECONDS + 1)->seconds();

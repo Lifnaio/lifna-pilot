@@ -256,14 +256,16 @@ class JiraFollowThrough
      * Brings a ticket up to date with every stage its task has reached, for tasks whose updates were missed or came
      * before the Jira project asked for them. Moves only to the furthest stage's status and never back, and skips
      * comments already posted, so pressing it twice changes nothing.
+     *
+     * @return array{text: string, complete: bool, off: bool} what is and isn't on the ticket now; `off` when a setting kept a comment back
      */
-    public function catchUp(Task $task, User $actor): ?string
+    public function catchUp(Task $task, User $actor): array
     {
         $task = $task->fresh(['project.organisation', 'creator', 'repository']);
         $link = $task && ! $task->isWaitingForPickup() ? $this->linkFor($task) : null;
 
         if (! $link) {
-            return null;
+            return ['text' => 'Nothing was sent: this ticket\'s Jira project isn\'t linked in your team\'s repository defaults.', 'complete' => false, 'off' => false];
         }
 
         $reached = array_values(array_filter($link->stages(), fn (string $stage) => match ($stage) {
@@ -278,16 +280,72 @@ class JiraFollowThrough
         $furthest = collect($reached)->reverse()->first(fn (string $stage) => $link->statusFor($stage) !== null) ?? end($reached);
         $comments = array_merge(...array_map(fn (string $stage) => $this->comments($task, $link, $stage), $reached));
 
+        // Testing can start without the ticket moving to UAT. The steps are due then, but the ticket's status is left alone.
+        $testing = $this->testingStarted($task);
+        if ($testing && ! in_array(JiraProjectLink::STAGE_UAT, $reached, true)) {
+            array_push($comments, ...$this->comments($task, $link, JiraProjectLink::STAGE_UAT));
+        }
+
+        $failures = fn (): int => AuditEvent::where('subject_type', $task->getMorphClass())->where('subject_id', $task->id)->where('action', 'jira.status_move_failed')->count();
+        $before = $failures();
+
         $this->audit->record($task->project->organisation, $actor, 'jira.caught_up', $task, ['key' => $task->external_id]);
         $clear = $this->send($task, $link, $furthest, $link->statusFor($furthest), $comments);
 
-        if (! $clear) {
-            return 'Another attempt is still going or Jira hasn\'t confirmed it, so that comment was left alone for now. Try again in two minutes.';
+        return $this->caughtUp($task->fresh(['project.organisation']), $link, $testing, $clear, $failures() > $before);
+    }
+
+    private function testingStarted(Task $task): bool
+    {
+        return $this->posted($task, 'jira.uat_requested') || $task->testRuns()->exists();
+    }
+
+    /** @return array{text: string, complete: bool, off: bool} */
+    private function caughtUp(Task $task, JiraProjectLink $link, bool $testing, bool $clear, bool $failed): array
+    {
+        $on = [];
+        $off = [];
+        $missing = [];
+
+        if ($link->purpose !== JiraProjectLink::PURPOSE_SUPPORT) {
+            if ($plan = $this->planToPost($task)) {
+                if ($this->posted($task, 'jira.plan_commented', $plan->version)) {
+                    $on[] = "plan v{$plan->version}";
+                } elseif (! $link->commentsOnPlanApproved()) {
+                    $off[] = 'the plan';
+                } else {
+                    $missing[] = "plan v{$plan->version}";
+                }
+            }
+
+            if ($task->plans()->whereNotNull('test_steps_posted_at')->exists()) {
+                $on[] = 'the test steps';
+            } elseif ($this->approvedPlans($task)->whereNotNull('test_steps')->exists()) {
+                if (! $link->commentsTestSteps()) {
+                    $off[] = 'the test steps';
+                } elseif (! $testing) {
+                    $later = 'The test steps can go once testing starts.';
+                } else {
+                    $missing[] = 'the test steps';
+                }
+            }
         }
 
-        return in_array(JiraProjectLink::STAGE_PLAN_APPROVED, $reached, true) && ! $link->commentsOnPlanApproved()
-            ? "The plan wasn't posted because plan comments are off for {$link->jira_project_key} in Settings."
-            : null;
+        $key = $link->jira_project_key;
+        $text = array_filter([
+            $on !== [] ? "On {$task->external_id}: ".implode(' and ', $on).'.' : null,
+            $off !== [] ? 'Not posted: '.implode(' and ', $off).', because '.(count($off) > 1 ? 'those comments are' : 'that comment is')." turned off for {$key}." : null,
+            $missing !== [] ? 'Not posted: '.implode(' and ', $missing).'.' : null,
+            $failed ? 'Jira didn\'t take everything. The conversation says why.' : null,
+            $clear ? null : 'Jira hasn\'t confirmed an earlier comment yet. Try again in two minutes.',
+            $later ?? null,
+        ]);
+
+        return [
+            'text' => $text === [] ? "Nothing was waiting to go to {$task->external_id}." : implode(' ', $text),
+            'complete' => $off === [] && $missing === [] && $clear && ! $failed,
+            'off' => $off !== [],
+        ];
     }
 
     /**

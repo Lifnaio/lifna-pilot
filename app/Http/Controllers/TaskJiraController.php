@@ -19,9 +19,19 @@ class TaskJiraController extends Controller
         $this->authorize('approvePlan', $project);
         abort_if($task->isWaitingForPickup(), 403);
 
-        $note = $this->jira->catchUp($task, $request->user());
+        $result = $this->jira->catchUp($task, $request->user());
+        $back = redirect()->route('projects.tasks.show', [$project, $task]);
 
-        return redirect()->route('projects.tasks.show', [$project, $task])->with('status', trim('Sent to Jira. The Jira updates line shows how it went. '.$note));
+        if ($result['complete']) {
+            return $back->with('status', $result['text']);
+        }
+        if (! $result['off']) {
+            return $back->with('warning', $result['text']);
+        }
+
+        return $request->user()->can('update', $project)
+            ? $back->with('warning', $result['text'].' Turn on what you want posted, then press Send to Jira again.')->with('warning_link', ['label' => 'Choose Jira updates in Settings', 'url' => route('projects.settings', $project).'#jira'])
+            : $back->with('warning', $result['text'].' An owner or admin can change that in Settings.');
     }
 
     /** Moving to UAT hands the change to testers, which is the same people's call as approving the plan that made it. */

@@ -129,11 +129,12 @@
         <div class="group-has-[[data-purpose-support]:checked]/link:hidden">
             <x-lifna::checkbox name="{{ $field }}[comment_on_pr]" value="1" :checked="$link?->comment_on_pull_request" label="Comment on the ticket with the pull request link when one opens" />
         </div>
+        {{-- Ticked for a project being linked now; a linked one keeps what its team chose (A68). --}}
         <div class="group-has-[[data-purpose-support]:checked]/link:hidden">
-            <x-lifna::checkbox name="{{ $field }}[comment_on_plan]" value="1" :checked="$link?->comment_on_plan_approved" label="Comment with the plan once someone approves it" />
+            <x-lifna::checkbox name="{{ $field }}[comment_on_plan]" value="1" :checked="$link === null || $link->comment_on_plan_approved" label="Comment with the plan once someone approves it" />
         </div>
         <div class="group-has-[[data-purpose-support]:checked]/link:hidden">
-            <x-lifna::checkbox name="{{ $field }}[comment_test_steps]" value="1" :checked="$link?->comment_test_steps" label="Comment with plain-English test steps when someone moves the ticket to UAT" />
+            <x-lifna::checkbox name="{{ $field }}[comment_test_steps]" value="1" :checked="$link === null || $link->comment_test_steps" label="Comment with plain-English test steps when someone moves the ticket to UAT" />
         </div>
     </fieldset>
 

@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
- * Support triage: the agent drafts a Jira comment, and nothing reaches Jira until a person with approval rights posts it.
+ * For support triage, and for a plan the team rejected in favour of a comment (A65): the agent drafts a Jira comment, and nothing reaches Jira until a person with approval rights posts it.
  */
 class JiraCommentService
 {
@@ -29,26 +29,65 @@ class JiraCommentService
 
     public function recordFromReply(Task $task, TaskMessage $reply): ?JiraComment
     {
-        if (! $task->isTriage() || ! preg_match('#<jira_comment>(.*?)</jira_comment>#s', (string) $reply->body, $match) || trim($match[1]) === '') {
+        if (! ($task->isTriage() || $task->takesCommentInsteadOfPlan()) || ! preg_match('#<jira_comment>(.*?)</jira_comment>#s', (string) $reply->body, $match) || trim($match[1]) === '') {
             return null;
         }
 
         return DB::transaction(function () use ($task, $reply, $match): JiraComment {
             // Before the drafts, in the order JiraDeliveries locks them, so a draft being posted right now finishes or refuses first.
-            Task::whereKey($task->id)->lockForUpdate()->first();
+            Task::lockRow($task->id);
             // A new draft replaces the old one, so nobody can post a draft the agent has since revised.
-            $task->jiraComments()->where('status', JiraComment::STATUS_PROPOSED)->update(['status' => JiraComment::STATUS_SUPERSEDED]);
+            $this->supersedeDrafts($task);
 
             $comment = $task->jiraComments()->create([
                 'task_message_id' => $reply->id,
                 'body' => mb_substr(trim($match[1]), 0, self::MAX_BODY),
             ]);
 
-            $reply->update(['body' => trim(preg_replace('#<jira_comment>.*?</jira_comment>#s', '', (string) $reply->body))]);
+            $reply->update(['body' => trim(preg_replace(['#<jira_comment>.*?</jira_comment>#s', '#<plan>.*?</plan>#s', '#<test_steps>.*?</test_steps>#s'], '', (string) $reply->body))]);
             $task->update(['status' => Task::STATUS_COMMENT_READY]);
 
             return $comment;
         });
+    }
+
+    /**
+     * Sets aside the task's drafts, so none can be posted any more. One that Jira has or may have is kept, because it can
+     * still turn out to be on the ticket: posting it again asks Jira, and refuses if it isn't there and has been replaced.
+     * Call it with the task's row locked, which is what a claim to post waits for.
+     *
+     * @return bool false when a draft was kept
+     */
+    public function supersedeDrafts(Task $task): bool
+    {
+        $kept = false;
+
+        foreach ($task->jiraComments()->where('status', JiraComment::STATUS_PROPOSED)->get() as $draft) {
+            if ($this->mayBeInJira($draft)) {
+                $kept = true;
+            } else {
+                $draft->update(['status' => JiraComment::STATUS_SUPERSEDED]);
+            }
+        }
+
+        return ! $kept;
+    }
+
+    /** Being sent now, or sent without an answer. */
+    private function mayBeInJira(JiraComment $comment): bool
+    {
+        return in_array($this->deliveries->state($comment->task, self::deliveryName($comment)), [JiraDelivery::STATUS_SENDING, JiraDelivery::STATUS_UNCONFIRMED], true);
+    }
+
+    private static function deliveryName(JiraComment $comment): string
+    {
+        return 'reply:'.$comment->id;
+    }
+
+    /** A newer draft or plan has taken this one's place. */
+    private function isReplaced(JiraComment $comment, Task $task): bool
+    {
+        return $task->jiraComments()->where('id', '>', $comment->id)->exists() || (! $task->isTriage() && ! $task->takesCommentInsteadOfPlan());
     }
 
     /**
@@ -82,10 +121,10 @@ class JiraCommentService
         }
 
         try {
-            $sent = $this->deliveries->post($task, 'reply:'.$comment->id, $connection, $organisation->jira_cloud_id, $actor, $body,
+            $sent = $this->deliveries->post($task, self::deliveryName($comment), $connection, $organisation->jira_cloud_id, $actor, $body,
                 function (JiraDelivery $delivery, Task $locked) use ($comment, $task, $organisation): void {
                     $comment = $comment->fresh();
-                    $current = $comment->status === JiraComment::STATUS_PROPOSED;
+                    $current = $locked->status === Task::STATUS_COMMENT_READY && ! $this->isReplaced($comment, $locked);
                     $comment->update([
                         'status' => JiraComment::STATUS_POSTED,
                         'posted_by' => $delivery->submitted_by,
@@ -94,7 +133,7 @@ class JiraCommentService
                         'posted_at' => now(),
                     ]);
 
-                    // A draft written while Jira was answering has moved the task on, and still needs someone to post it.
+                    // A draft or plan written while Jira was answering has moved the task on, and is what waits for a person now.
                     if ($current) {
                         $locked->update(['status' => Task::STATUS_COMMENT_POSTED]);
                     }
@@ -106,10 +145,23 @@ class JiraCommentService
                     ]);
                 },
                 function (Task $locked, bool $maybePosted) use ($comment): void {
-                    if (! $maybePosted && $comment->fresh()->status !== JiraComment::STATUS_PROPOSED) {
+                    $comment->refresh();
+
+                    if ($comment->status !== JiraComment::STATUS_PROPOSED || (! $maybePosted && $this->isReplaced($comment, $locked))) {
                         throw new InvalidArgumentException('This draft has been replaced or already posted.');
                     }
                 });
+        } catch (InvalidArgumentException $e) {
+            // Kept only while Jira might have had it. Now that it doesn't, a replaced draft goes the way of the others.
+            DB::transaction(function () use ($comment): void {
+                $task = Task::lockRow($comment->task_id);
+
+                if ($comment->refresh()->status === JiraComment::STATUS_PROPOSED && $this->isReplaced($comment, $task) && ! $this->mayBeInJira($comment)) {
+                    $comment->update(['status' => JiraComment::STATUS_SUPERSEDED]);
+                }
+            });
+
+            throw $e;
         } catch (JiraAppUnavailable) {
             throw new InvalidArgumentException($this->app->unavailableReason($organisation));
         } catch (JiraUnconfirmed) {

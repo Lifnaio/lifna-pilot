@@ -62,8 +62,16 @@ class TaskProgress
         $steps[] = match (true) {
             $approved !== null => $this->step('review', 'Plan approved', self::DONE, "v{$approved->version} by ".$approved->approverName(), $approved->decided_at),
             $latest?->status === TaskPlan::STATUS_PROPOSED => $this->step('review', 'Plan review', self::CURRENT, "v{$latest->version} is waiting for approval", $latest->created_at),
+            $latest?->status === TaskPlan::STATUS_REJECTED => $this->step('review', 'Plan rejected', self::DONE, "v{$latest->version} by ".($latest->decider?->name ?? 'a former member'), $latest->decided_at),
             default => $this->step('review', 'Plan review', self::UPCOMING, null, null),
         };
+
+        // Rejected as not needed: nothing is built, so what is left is the comment for the ticket, or nothing at all.
+        if ($latest?->status === TaskPlan::STATUS_REJECTED && ! $task->hasOpenPullRequest()) {
+            return [...$steps, ...($task->status === Task::STATUS_NOT_NEEDED
+                ? [$this->step('done', 'No change needed', self::DONE, 'Finished without a change or a comment', $task->updated_at)]
+                : [...$this->draftingStep($task), ...$this->commentSteps($task)])];
+        }
 
         // Investigation only: the approved findings are the outcome, so there is no build, pull request or merge to show.
         if (! $this->workflows->settingsFor($task)->build && ! $task->hasOpenPullRequest()) {
@@ -151,7 +159,7 @@ class TaskProgress
     /** @return list<array{key: string, label: string, state: string, detail: ?string, at: ?Carbon}> */
     private function triageSteps(Task $task): array
     {
-        $latest = $task->jiraComments()->with('poster:id,name')->latest('id')->first();
+        $latest = $task->jiraComments()->latest('id')->first();
         $overnight = $task->messages()->where('status', TaskMessage::STATUS_QUEUED)->exists();
 
         return [
@@ -161,6 +169,36 @@ class TaskProgress
                 ($answered = $this->answeredAt($task)) !== null => $this->step('triage', 'Waiting on you', self::WAITING, $this->waitingDetail($task), $answered),
                 default => $this->step('triage', 'Triage', self::CURRENT, 'The agent is looking into the ticket', $task->created_at),
             },
+            ...$this->commentSteps($task),
+        ];
+    }
+
+    /**
+     * Pilot writing the comment that stands in for a rejected plan, or asking something first. Nothing once there is a draft.
+     *
+     * @return list<array{key: string, label: string, state: string, detail: ?string, at: ?Carbon}>
+     */
+    private function draftingStep(Task $task): array
+    {
+        if ($task->status !== Task::STATUS_PLANNING) {
+            return [];
+        }
+
+        return [($answered = $this->answeredAt($task)) !== null
+            ? $this->step('drafting', 'Waiting on you', self::WAITING, $this->waitingDetail($task), $answered)
+            : $this->step('drafting', 'Drafting the comment', self::CURRENT, "For {$task->external_id}, in place of the plan", $task->updated_at)];
+    }
+
+    /**
+     * Drafted, read by a person, posted: for a support ticket, and for a plan rejected in favour of a comment.
+     *
+     * @return list<array{key: string, label: string, state: string, detail: ?string, at: ?Carbon}>
+     */
+    private function commentSteps(Task $task): array
+    {
+        $latest = $task->jiraComments()->with('poster:id,name')->latest('id')->first();
+
+        return [
             match ($latest?->status) {
                 JiraComment::STATUS_POSTED => $this->step('comment_review', 'Comment reviewed', self::DONE, 'by '.($latest->poster?->name ?? 'a former member'), $latest->posted_at),
                 JiraComment::STATUS_PROPOSED => $this->step('comment_review', 'Comment review', self::CURRENT, 'A draft is waiting to be posted', $latest->created_at),

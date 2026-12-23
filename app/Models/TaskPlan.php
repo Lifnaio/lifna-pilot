@@ -16,6 +16,9 @@ class TaskPlan extends Model
 
     public const STATUS_CHANGES_REQUESTED = 'changes_requested';
 
+    /** Decided not to be needed: nothing is built, and a comment on the ticket may stand in for it (A65). */
+    public const STATUS_REJECTED = 'rejected';
+
     public const STATUS_SUPERSEDED = 'superseded';
 
     /** Recorded on a follow-up plan Pilot approved itself to fix failing checks (A17). */

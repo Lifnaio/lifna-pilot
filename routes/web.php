@@ -224,6 +224,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/reviewer', [TaskPlanController::class, 'reviewer'])->scopeBindings()->name('projects.tasks.plans.reviewer');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/changes', [TaskPlanController::class, 'requestChanges'])->scopeBindings()->name('projects.tasks.plans.changes');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/reject', [TaskPlanController::class, 'reject'])->scopeBindings()->name('projects.tasks.plans.reject');
+    Route::post('/projects/{project}/tasks/{task}/plans/{plan}/rest', [TaskPlanController::class, 'rest'])->scopeBindings()->middleware('throttle:20,1')->name('projects.tasks.plans.rest');
+    Route::post('/projects/{project}/tasks/{task}/plans/{plan}/as-built', [TaskPlanController::class, 'asBuilt'])->scopeBindings()->name('projects.tasks.plans.as-built');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/finish', [TaskPlanController::class, 'finish'])->scopeBindings()->name('projects.tasks.plans.finish');
     Route::post('/projects/{project}/tasks/{task}/jira-comments/{jiraComment}', [JiraCommentController::class, 'post'])->scopeBindings()->name('projects.tasks.jira-comments.post');
     Route::get('/projects/{project}/tasks/{task}/deploys', [TaskDeployController::class, 'show'])->scopeBindings()->name('projects.tasks.deploys');

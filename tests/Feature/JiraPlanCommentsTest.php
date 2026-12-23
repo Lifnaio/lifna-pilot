@@ -74,7 +74,7 @@ test('owners can turn on plan and test step comments for a Jira project, and the
 
     $this->actingAs($owner)->get(route('projects.settings', $project))
         ->assertSee('Comment with the plan once someone approves it')
-        ->assertSee('Comment with plain-English test steps when someone moves the ticket to UAT');
+        ->assertSee('Comment with plain-English test steps when someone reviews the pull request or moves the ticket to UAT');
 
     $this->put(route('projects.jira', $project), ['links' => [$project->id => [[
         'key' => 'SHOP', 'purpose' => 'work', 'comment_on_plan' => '1', 'comment_test_steps' => '1',
@@ -617,4 +617,33 @@ test('send to Jira leaves a merged, tested and archived task\'s ticket where the
     $this->actingAs($owner)->post(route('projects.tasks.jira', [$project, $task]));
 
     expect(jiraCommentsSent())->toHaveCount(1)->and(uatMovesSent())->toBe(0);
+});
+
+test('send to Jira doesn\'t count an earlier plan\'s test steps as the ones for the change now', function () {
+    [$owner, , $project, $task] = planCommentsTeam(['comment_on_plan_approved' => true, 'comment_test_steps' => true]);
+    approvedPlan($task)->update(['status' => TaskPlan::STATUS_SUPERSEDED, 'test_steps_posted_at' => now()]);
+    $latest = approvedPlan($task, '1. Open the refund page.', 2);
+    fakeJiraComments();
+    $url = route('projects.tasks.jira', [$project, $task]);
+
+    $this->actingAs($owner)->post($url)
+        ->assertSessionHas('status', fn ($text) => str_contains($text, 'plan v2') && ! str_contains($text, 'and the test steps') && str_contains($text, 'once testing starts'));
+
+    $task->testRuns()->create(['tester_id' => $owner->id, 'requested_by' => $owner->id, 'commits' => [], 'status' => TaskTestRun::STATUS_PASSED, 'recorded_at' => now()]);
+    $this->post($url)->assertSessionHas('status', 'On SHOP-12: plan v2 and the test steps.');
+
+    expect(jiraCommentsSent())->toHaveCount(2)->and(jiraCommentsSent()[1])->toContain('Open the refund page.')
+        ->and($latest->fresh()->test_steps_posted_at)->not->toBeNull();
+});
+
+test('send to Jira posts test steps that Reviewed could not', function () {
+    [$owner, , $project, $task] = planCommentsTeam(['comment_test_steps' => true]);
+    $plan = approvedPlan($task);
+    $task->update(['status' => Task::STATUS_PR_OPEN, 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7']);
+    Http::fake(['api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12/comment' => Http::sequence()->push(null, 400)->push(['id' => '901'], 201)]);
+
+    expect(app(JiraFollowThrough::class)->postTestSteps($task, $owner))->toBeFalse();
+    $this->actingAs($owner)->post(route('projects.tasks.jira', [$project, $task]));
+
+    expect($plan->fresh()->test_steps_posted_at)->not->toBeNull();
 });

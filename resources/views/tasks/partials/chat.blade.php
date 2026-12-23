@@ -80,6 +80,8 @@
                     </div>
                 @endif
             </x-lifna::activity-summary>
+        @elseif ($message->id === ($jiraCommentId ?? null))
+            @include('tasks.partials.ticket-comment')
         @elseif ($message->isFromJira())
             <x-lifna::activity-summary :title="$activityTitle('Jira', $message->body)" icon="lucide:ticket" :meta="$ago($message->created_at)" :open="$message->id === $latestId" data-jira-activity :data-message="$message->id">
                 <div class="pilot-prose leading-6">{!! $markdown($message->body) !!}</div>
@@ -214,6 +216,9 @@
                 </button>
             @endforeach
         </div>
+    @endif
+    @if ($jiraUnreadable ?? null)
+        @include('tasks.partials.ticket-unreadable')
     @endif
     @include('tasks.partials.waiting-messages')
     @include('tasks.partials.remove-repository')

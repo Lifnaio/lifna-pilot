@@ -25,6 +25,7 @@ use App\Http\Controllers\JiraAppController;
 use App\Http\Controllers\JiraCommentController;
 use App\Http\Controllers\JiraConnectionController;
 use App\Http\Controllers\JiraIssueController;
+use App\Http\Controllers\JiraTicketCommentController;
 use App\Http\Controllers\LifnaConnectionController;
 use App\Http\Controllers\LogSettingsController;
 use App\Http\Controllers\MemberController;
@@ -208,6 +209,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/projects/{project}/tasks/{task}/images/{image}', [TaskMessageController::class, 'image'])->scopeBindings()->name('projects.tasks.images.show');
     Route::get('/projects/{project}/tasks/{task}/files/{file}', [TaskMessageController::class, 'file'])->scopeBindings()->name('projects.tasks.files.show');
     Route::post('/projects/{project}/tasks/{task}/messages/{message}/answers', [TaskMessageController::class, 'answer'])->scopeBindings()->name('projects.tasks.messages.answer');
+    Route::post('/projects/{project}/tasks/{task}/jira-comments/{message}/plan', [JiraTicketCommentController::class, 'plan'])->scopeBindings()->whereNumber('message')->name('projects.tasks.jira-comments.plan');
+    Route::post('/projects/{project}/tasks/{task}/jira-comments/{message}/read', [JiraTicketCommentController::class, 'read'])->scopeBindings()->whereNumber('message')->name('projects.tasks.jira-comments.read');
+    Route::post('/projects/{project}/tasks/{task}/jira-comments/{message}/follow-up', [JiraTicketCommentController::class, 'followUp'])->scopeBindings()->whereNumber('message')->name('projects.tasks.jira-comments.follow-up');
     Route::post('/projects/{project}/tasks/{task}/waiting', [WaitingMessageController::class, 'send'])->scopeBindings()->name('projects.tasks.waiting.send');
     Route::post('/projects/{project}/tasks/{task}/waiting/{waitingMessage}/edit', [WaitingMessageController::class, 'edit'])->scopeBindings()->whereNumber('waitingMessage')->name('projects.tasks.waiting.edit');
     Route::delete('/projects/{project}/tasks/{task}/waiting/{waitingMessage}', [WaitingMessageController::class, 'destroy'])->scopeBindings()->whereNumber('waitingMessage')->name('projects.tasks.waiting.destroy');

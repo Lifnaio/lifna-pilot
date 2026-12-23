@@ -221,6 +221,17 @@ class DemoJiraClient extends JiraClient
         });
     }
 
+    /** A comment somebody writes on the simulated ticket page, rather than one Pilot posts. */
+    public function commentAs(string $key, string $person, string $text): void
+    {
+        $id = (string) $this->store->next('jira:comment-id', 50001);
+        $this->change($key, function (array $state) use ($id, $person, $text) {
+            $state['comments'][] = ['id' => $id, 'author' => DemoWorld::people()[$person]['name'], 'author_id' => $person, 'created' => now()->toIso8601String(), 'body' => $text, 'from_pilot' => false];
+
+            return $state;
+        });
+    }
+
     public function assign(string $key, ?string $person): void
     {
         $this->change($key, fn (array $state) => [...$state, 'assignee' => $person]);

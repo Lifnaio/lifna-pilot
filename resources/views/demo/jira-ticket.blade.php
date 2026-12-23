@@ -15,6 +15,22 @@
                         <li class="text-fg-muted">No comments yet.</li>
                     @endforelse
                 </ul>
+                <form method="POST" action="{{ route('demo.jira.ticket.comment', $ticket['key']) }}" class="mt-4 space-y-3 border-t border-line pt-4">
+                    @csrf
+                    <div>
+                        <x-lifna::label for="author">Comment as</x-lifna::label>
+                        <x-lifna::select id="author" name="author">
+                            @foreach ($people as $key => $person)
+                                <option value="{{ $key }}">{{ $person['name'] }}</option>
+                            @endforeach
+                        </x-lifna::select>
+                    </div>
+                    <div>
+                        <x-lifna::label for="comment">Comment</x-lifna::label>
+                        <x-lifna::textarea id="comment" name="comment" rows="3" required maxlength="2000" />
+                    </div>
+                    <x-lifna::button variant="secondary">Add comment</x-lifna::button>
+                </form>
             </x-lifna::card>
         </div>
         <x-lifna::card :level="2" title="Details">

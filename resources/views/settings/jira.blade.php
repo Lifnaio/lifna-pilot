@@ -115,6 +115,28 @@
                 </x-lifna::card>
             @endif
 
+            @if ($accountMatches->isNotEmpty())
+                <x-lifna::card :level="2" title="Jira accounts confirmed by hand" subtitle="Used when a ticket is assigned to someone whose account Pilot can't find by itself." data-jira-accounts>
+                    <ul class="divide-y divide-line">
+                        @foreach ($accountMatches as $match)
+                            <li class="flex items-center justify-between gap-3 py-3 text-sm first:pt-0 last:pb-0">
+                                <span class="min-w-0">
+                                    <span class="block break-words text-fg">{{ $match->user->name }} is {{ $match->account_name }} in Jira</span>
+                                    <span class="block text-xs text-fg-muted">Confirmed by {{ $match->confirmer?->name ?? 'a former member' }} on {{ $match->updated_at->format('j M Y') }}</span>
+                                </span>
+                                @if ($canRemoveMatches || $match->user_id === auth()->id())
+                                    <form method="POST" action="{{ route('settings.jira.accounts.destroy', $match) }}">
+                                        @csrf
+                                        @method('DELETE')
+                                        <x-lifna::button size="sm" variant="secondary" class="max-sm:h-10" aria-label="Remove {{ $match->user->name }}'s Jira account">Remove</x-lifna::button>
+                                    </form>
+                                @endif
+                            </li>
+                        @endforeach
+                    </ul>
+                </x-lifna::card>
+            @endif
+
             @if ($organisation->hasJiraSite() && $projects->isNotEmpty())
                 <x-lifna::card :level="2" title="Jira projects" subtitle="Which Jira projects Pilot works from, their pick-up rules, plan ahead and comments are part of the repository defaults." data-jira-project-list>
                     <div class="flex flex-wrap items-center gap-3">

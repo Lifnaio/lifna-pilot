@@ -14,9 +14,10 @@
 <ul>
     <li><strong>Approve plan</strong> to let Pilot write the change.</li>
     <li><strong>Request changes</strong> and say what should change. The agent writes a new version of the plan.</li>
+    <li><strong>Reject plan</strong> when no code change is needed. On a Jira task, Pilot can draft a comment for the ticket instead: read it, edit it and choose <strong>Post to Jira</strong>, and the task is done. You can also finish without a comment. Rejecting a follow-up plan leaves the open pull request as it is.</li>
     <li><strong>Ask someone to review</strong> to hand the plan to a teammate who can approve it. Only people who can open every repository on the task are offered.</li>
 </ul>
-<p>Each plan is numbered (v1, v2 and so on). Approval belongs to one version: a new plan replaces the old one, so an approval never carries over to content nobody has read. Earlier versions stay readable from the version switcher on the plan.</p>
+<p>Each plan is numbered (v1, v2 and so on). Approval belongs to one version: a new plan replaces the old one, so an approval never carries over to content nobody has read. Earlier versions stay readable from the version switcher on the plan. If you change your mind about a finished task, write in its chat and ask for a new plan.</p>
 
 <h2>Who can approve</h2>
 <p>Owners and admins can always approve. They choose which developers and reviewers can approve as well with <strong>Approves plans</strong> under <strong>Settings</strong>, <strong>Members</strong>, one person at a time, so one developer can approve while others can't. Each plan says who can approve it. Viewers can never approve.</p>

@@ -378,7 +378,10 @@ class TaskService
         if ($task->status === Task::STATUS_IMPLEMENTING && ! $task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists()) {
             // Resolving conflicts isn't a plan, so there is nothing to retry: the pull request is just open again.
             $resolvingConflicts = str_starts_with((string) $task->messages()->reorder('id', 'desc')->value('external_id'), ConflictResolver::PROGRESS_MARKER);
-            $task->update(['status' => $resolvingConflicts ? Task::STATUS_PR_OPEN : Task::STATUS_APPROVED]);
+            // Only if it still says so: a build that finished since this page read the task has already moved it on.
+            Task::whereKey($task->id)->where('status', Task::STATUS_IMPLEMENTING)
+                ->update(['status' => $resolvingConflicts ? Task::STATUS_PR_OPEN : Task::STATUS_APPROVED]);
+            $task->refresh();
         }
     }
 

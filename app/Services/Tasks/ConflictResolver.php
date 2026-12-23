@@ -289,6 +289,9 @@ class ConflictResolver
         }
 
         $ourFiles = collect($ours['files'])->keyBy('path');
+        // Deleted on both sides is agreement, and GitHub refuses a tree that deletes a file the branch no longer has.
+        $theirs['files'] = array_values(array_filter($theirs['files'], fn ($f) => $f['status'] !== 'removed' || ($ourFiles[$f['path']]['status'] ?? null) !== 'removed'));
+        $survey['base_changes'] = $theirs['files'];
         $ourPaths = $ourFiles->keys()->merge($ourFiles->pluck('previous')->filter())->unique();
         $both = collect($theirs['files'])->filter(fn ($f) => $ourPaths->contains($f['path']) || ($f['previous'] && $ourPaths->contains($f['previous'])));
 

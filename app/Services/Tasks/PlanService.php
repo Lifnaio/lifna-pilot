@@ -82,6 +82,11 @@ class PlanService
             return $plan;
         }
 
+        // Deleting is approved by someone who has seen which files go (A76), so neither shortcut below applies.
+        if (PlanSections::deletions($plan->body) !== []) {
+            return $plan;
+        }
+
         if ($this->answersFailedChecks($task, $reply)) {
             // Changes a person asked for are still unanswered, so this plan may carry them: it is theirs to approve.
             // After a rejected plan too: a person said no to the last fix, so the next one isn't pushed without them.

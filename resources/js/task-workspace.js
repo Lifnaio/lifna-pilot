@@ -112,9 +112,9 @@ function initTesting() {
 }
 
 function initPlanCard() {
-    // Delegated, because the chat (and the plan card in it) is replaced each time it refreshes.
+    // The review card opens Make changes the same way. Delegated, because the chat (and the plan card in it) is replaced each time it refreshes.
     document.addEventListener('click', (event) => {
-        const card = event.target.closest('[data-plan-card]');
+        const card = event.target.closest('[data-plan-card], [data-review-card]');
         if (!card) return;
         const show = event.target.closest('[data-plan-show]');
         if (show) {
@@ -133,7 +133,7 @@ function initPlanCard() {
         if (buttons) buttons.hidden = want !== '';
         card.querySelectorAll('[data-plan-buttons] [data-plan-mode]').forEach((b) => b.setAttribute('aria-expanded', String(b.dataset.planMode === want)));
         const panel = card.querySelector(`[data-plan-panel="${want}"]`);
-        (panel?.querySelector('textarea, input:not([disabled])') ?? (want === '' ? card.querySelector(`[data-plan-buttons] [data-plan-mode]`) : null))?.focus();
+        (panel?.querySelector('textarea, input:not([disabled], [type="hidden"])') ?? (want === '' ? card.querySelector(`[data-plan-buttons] [data-plan-mode]`) : null))?.focus();
         // On a phone the form opens under the fold: bring its buttons above the message box, not only the field that took focus.
         panel?.scrollIntoView({ block: 'nearest' });
     });

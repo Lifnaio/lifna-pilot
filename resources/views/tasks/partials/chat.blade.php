@@ -187,6 +187,9 @@
     @if (isset($repositoryRows) && ! $pending && $task->status === \App\Models\Task::STATUS_PR_OPEN && $task->hasFailingChecks())
         @include('tasks.partials.check-failing')
     @endif
+    @if (($reviewDue ?? false) && ! $pending)
+        @include('tasks.partials.review')
+    @endif
     @if (($openTest ?? null) || ($testingReady ?? null))
         @include('tasks.partials.testing')
     @endif

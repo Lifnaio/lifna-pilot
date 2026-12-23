@@ -12,7 +12,7 @@ use Illuminate\Support\Collection;
 
 /**
  * Hand-overs between people, shown as short lines in the conversation so it reads as one story: who was asked to review a
- * plan or to test, and what the tester recorded. Read from the records those actions already keep; nothing new is stored.
+ * plan or to test, who reviewed the pull request, and what the tester recorded. Read from the records those actions already keep; nothing new is stored.
  */
 class TaskActivity
 {
@@ -44,6 +44,10 @@ class TaskActivity
         $people = User::whereIn('id', $reviews->map(fn ($event) => $event->metadata['reviewer_id'] ?? null)->merge($reviews->pluck('actor_id'))->filter()->unique())->get(['id', 'name'])->keyBy('id');
         $reviews = $reviews->map(fn (AuditEvent $event) => ['at' => $event->created_at, 'text' => $name($people->get($event->actor_id)).' asked '.$object($people->get($event->metadata['reviewer_id'] ?? 0)).' to review plan v'.($event->metadata['version'] ?? '').'.']);
 
-        return $tests->merge($reviews)->sortBy('at')->values();
+        $reviewed = AuditEvent::query()->where('subject_type', $task->getMorphClass())->where('subject_id', $task->id)
+            ->where('action', 'task.reviewed')->with('actor:id,name')->oldest('id')->get()
+            ->map(fn (AuditEvent $event) => ['at' => $event->created_at, 'text' => $name($event->actor).' reviewed the change at '.PullRequestReview::commitLabel($event->metadata['commits'] ?? []).'.']);
+
+        return $tests->merge($reviews)->merge($reviewed)->sortBy('at')->values();
     }
 }

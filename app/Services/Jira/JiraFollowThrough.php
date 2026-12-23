@@ -241,6 +241,53 @@ class JiraFollowThrough
         $this->send($task, $link, JiraProjectLink::STAGE_UAT, $link->statusFor(JiraProjectLink::STAGE_UAT), $this->comments($task, $link, JiraProjectLink::STAGE_UAT));
     }
 
+    /** The latest approved plan with steps for a tester, whichever plan was approved after it. */
+    public function testStepsPlan(Task $task): ?TaskPlan
+    {
+        return $this->approvedPlans($task)->whereNotNull('test_steps')->reorder('version', 'desc')->first();
+    }
+
+    /** Whether someone reviewing the pull request can send its test steps to the ticket: a linked ticket that doesn't have these steps yet. */
+    public function canPostTestSteps(Task $task): bool
+    {
+        $link = $task->pull_request_url && ! $task->isWaitingForPickup() ? $this->linkFor($task) : null;
+        $plan = $link !== null && $link->purpose !== JiraProjectLink::PURPOSE_SUPPORT ? $this->testStepsPlan($task) : null;
+
+        return $plan !== null && $plan->test_steps_posted_at === null;
+    }
+
+    /** What the Jira project's own setting says about test step comments, before a person chooses for one review. */
+    public function postsTestSteps(Task $task): bool
+    {
+        return $this->linkFor($task)?->commentsTestSteps() ?? false;
+    }
+
+    /** A person reviewed the pull request and chose to post its test steps. True when Jira took them; otherwise the chat says why. */
+    public function postTestSteps(Task $task, User $actor): bool
+    {
+        $task = $task->fresh(['project.organisation', 'creator', 'repository']);
+
+        if (! $task || ! $this->canPostTestSteps($task)) {
+            return false;
+        }
+
+        $plan = $this->testStepsPlan($task);
+        $this->audit->record($task->project->organisation, $actor, 'jira.test_steps_requested', $task, ['key' => $task->external_id, 'version' => $plan->version]);
+        $this->send($task, $this->linkFor($task), JiraProjectLink::STAGE_REVIEWED, null, [$this->testStepsComment($task, $plan)]);
+
+        return $plan->fresh()->test_steps_posted_at !== null;
+    }
+
+    /** @return array{0: string, 1: string, 2: TaskPlan} */
+    private function testStepsComment(Task $task, TaskPlan $plan): array
+    {
+        $intro = $task->plans()->whereNotNull('test_steps_posted_at')->exists()
+            ? 'The change was updated. Use these steps to check it instead of the earlier ones:'
+            : 'Ready for testing. Steps to check this change:';
+
+        return ['jira.test_steps_commented', $this->clip("{$intro}\n\n{$plan->test_steps}"), $plan];
+    }
+
     /**
      * Brings a ticket up to date with every stage its task has reached, for tasks whose updates were missed or came
      * before the Jira project asked for them. Moves only to the furthest stage's status and never back, and skips
@@ -416,10 +463,10 @@ class JiraFollowThrough
         }
 
         if ($stage === JiraProjectLink::STAGE_UAT && $link->commentsTestSteps() && ! $task->plans()->whereNotNull('test_steps_posted_at')->exists()) {
-            $plan = $this->approvedPlans($task)->whereNotNull('test_steps')->reorder('version', 'desc')->first();
+            $plan = $this->testStepsPlan($task);
 
             if ($plan) {
-                $comments[] = ['jira.test_steps_commented', $this->clip("Ready for testing. Steps to check this change:\n\n{$plan->test_steps}"), $plan];
+                $comments[] = $this->testStepsComment($task, $plan);
             }
         }
 

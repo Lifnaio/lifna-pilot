@@ -182,7 +182,11 @@ class AgentReplier
         private readonly PullRequestChecks $pullRequestChecks,
         private readonly PullRequestConflicts $pullRequestConflicts,
         private readonly LinkedPullRequests $linkedPullRequests,
+        private readonly DesignContext $designs,
     ) {}
+
+    /** The look again at a design tool for the reply under way, when it was given any. */
+    private ?DesignContext $design = null;
 
     /** The pull request comments tool for the reply under way, when the task has an open GitHub pull request. */
     private ?PullRequestComments $pullRequest = null;
@@ -228,6 +232,7 @@ class AgentReplier
         $tools?->orVersions($this->linked);
         $files = $this->attachments->start($task);
         $screenshots = $this->images->start($task);
+        $this->design = $this->designs->start($reply);
         $tickets = $this->tickets->start($task);
         $logs = $this->logSearch->start($task);
         $health = $this->siteHealth->start($task);
@@ -235,7 +240,7 @@ class AgentReplier
         $this->checks = $task->isTriage() ? null : $this->pullRequestChecks->start($task);
         $this->merge = $task->isTriage() ? null : $this->pullRequestConflicts->start($task);
         $explore = $tools !== null && CodeExplorer::enabled();
-        $definitions = [...($tools?->definitions() ?? []), ...($explore ? [CodeExplorer::definition()] : []), ...($files ? [$files->definition()] : []), ...($screenshots ? [$screenshots->definition()] : []), ...($tickets ? [$tickets->definition()] : []), ...($logs ? [$logs->definition()] : []), ...($health ? [$health->definition()] : []), ...($this->pullRequest ? [$this->pullRequest->definition()] : []), ...($this->checks ? [$this->checks->definition()] : []), ...($this->merge?->definitions() ?? []), ...($this->linked?->any() ? [$this->linked->definition()] : []), AgentQuestions::definition()];
+        $definitions = [...($tools?->definitions() ?? []), ...($explore ? [CodeExplorer::definition()] : []), ...($files ? [$files->definition()] : []), ...($screenshots ? [$screenshots->definition()] : []), ...($this->design ? [$this->design->definition()] : []), ...($tickets ? [$tickets->definition()] : []), ...($logs ? [$logs->definition()] : []), ...($health ? [$health->definition()] : []), ...($this->pullRequest ? [$this->pullRequest->definition()] : []), ...($this->checks ? [$this->checks->definition()] : []), ...($this->merge?->definitions() ?? []), ...($this->linked?->any() ? [$this->linked->definition()] : []), AgentQuestions::definition()];
         $helpers = ['helpers' => 0, 'files_read' => 0];
         $messages = $request['messages'];
         $usage = ['input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'cache_write_1h_tokens' => 0];
@@ -327,7 +332,7 @@ class AgentReplier
     private function lookedAt(?RepositoryTools $tools, ?TicketAttachments $files, array $helpers, ?ChatImages $screenshots = null, ?JiraTicketReader $tickets = null, ?LogSearch $logs = null, ?SiteHealth $health = null): ?string
     {
         $repository = $this->withHelpers($tools?->summary(), $helpers);
-        $more = implode('; ', array_filter([$files?->summary(), $screenshots?->summary(), $tickets?->summary(), $logs?->summary(), $health?->summary(), $this->pullRequest?->summary(), $this->checks?->summary(), $this->merge?->summary(), $this->linked?->summary()]));
+        $more = implode('; ', array_filter([$files?->summary(), $screenshots?->summary(), $this->design?->summary(), $tickets?->summary(), $logs?->summary(), $health?->summary(), $this->pullRequest?->summary(), $this->checks?->summary(), $this->merge?->summary(), $this->linked?->summary()]));
 
         if ($more === '') {
             return $repository;
@@ -372,6 +377,9 @@ class AgentReplier
             return null;
         }
 
+        // First, because opening a linked design decides whether the agent is told how to plan from one.
+        $designs = $this->designs->forReply($task, $reply, $withTools);
+
         return [
             'api_key' => $credential->api_key,
             'model' => $credential->chatModel(),
@@ -379,7 +387,7 @@ class AgentReplier
                 $withTools ? $this->logSearch->start($task)?->providerName() : null, $withTools && JiraTicketReader::readableKeys($task) !== [],
                 $withTools ? $this->logSearch->offFor($task) : null,
                 $withTools && $this->siteHealth->start($task) !== null, $withTools ? $this->liveSiteOff($task) : null),
-            'messages' => $this->history($task, $reply, $withTools),
+            'messages' => $this->withDesigns($this->history($task, $reply, $withTools), $designs),
             'max_tokens' => (int) config('pilot.ai.max_reply_tokens'),
         ];
     }
@@ -519,6 +527,7 @@ class AgentReplier
                         $block->name === AgentQuestions::TOOL => ['content' => 'Each question needs its text and two to four options, each with a label.', 'error' => true],
                         $block->name === 'read_attachment' && $files !== null => $files->run((array) $block->input),
                         $block->name === ChatImages::TOOL && $screenshots !== null => $screenshots->run((array) $block->input),
+                        $block->name === DesignContext::TOOL && $this->design !== null => $this->design->run((array) $block->input),
                         $block->name === JiraTicketReader::TOOL && $tickets !== null => $tickets->run((array) $block->input),
                         $block->name === LogSearch::TOOL && $logs !== null => $logs->run((array) $block->input),
                         $block->name === SiteHealth::TOOL && $health !== null => $health->run(),
@@ -648,6 +657,10 @@ class AgentReplier
             $instructions .= "\n\n".self::JIRA_INSTRUCTIONS;
         }
 
+        if (! $task->isTriage() && $task->designs()->onTask()->whereHas('snapshots')->exists()) {
+            $instructions .= "\n\n".DesignContext::INSTRUCTIONS;
+        }
+
         if ($liveSiteOff !== null) {
             $instructions .= "\n\n".sprintf(self::LIVE_SITE_OFF_INSTRUCTIONS, $liveSiteOff, $this->liveSite->label($task));
         } elseif ($logs !== null) {
@@ -754,6 +767,31 @@ class AgentReplier
             } else {
                 $turns[] = ['role' => $message->role, 'content' => $content];
             }
+        }
+
+        return $turns;
+    }
+
+    /**
+     * Designs go last, after everything that has been said: they are the same whoever added them, and what came before
+     * keeps its place.
+     *
+     * @param  list<array{role: string, content: string|list<array<string, mixed>>}>  $turns
+     * @param  list<array<string, mixed>>  $designs
+     * @return list<array{role: string, content: string|list<array<string, mixed>>}>
+     */
+    private function withDesigns(array $turns, array $designs): array
+    {
+        if ($designs === []) {
+            return $turns;
+        }
+
+        $last = array_key_last($turns);
+
+        if ($turns[$last]['role'] === 'user') {
+            $turns[$last]['content'] = $this->join($turns[$last]['content'], $designs);
+        } else {
+            $turns[] = ['role' => 'user', 'content' => $designs];
         }
 
         return $turns;

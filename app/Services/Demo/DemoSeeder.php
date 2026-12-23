@@ -5,6 +5,7 @@ namespace App\Services\Demo;
 use App\Enums\OrganisationRole;
 use App\Http\Controllers\Demo\DemoGuideController;
 use App\Models\AiCredential;
+use App\Models\FigmaConnection;
 use App\Models\GitHubInstallation;
 use App\Models\GitLabConnection;
 use App\Models\HostingConnection;
@@ -93,7 +94,7 @@ class DemoSeeder
     private array $added = [];
 
     /** Raised when fixtures are added or reshaped, so the report says which version a preview now holds. */
-    public const VERSION = 4;
+    public const VERSION = 5;
 
     /** Ledger in the demo store: fixture key => [id, version], plus the dataset version last applied. */
     public const LEDGER = 'fixtures';
@@ -311,6 +312,11 @@ class DemoSeeder
             ]);
         }
 
+        FigmaConnection::query()->firstOrCreate(['user_id' => $this->users['chris']->id], [
+            'figma_user_id' => 'demo', 'name' => DemoWorld::people()['chris']['name'], 'access_token' => 'demo-simulated-token',
+            'refresh_token' => 'demo-simulated-token', 'expires_at' => now()->addYears(5),
+        ]);
+
         HostingConnection::query()->where('organisation_id', $this->team->id)->where('provider', 'lifna')->exists() || HostingConnection::query()->create([
             'organisation_id' => $this->team->id, 'provider' => 'lifna', 'credential' => 'demo-simulated-token', 'credential_hint' => 'demo',
             'label' => 'Lifna Cloud (simulated)', 'verified_at' => now(), 'created_by' => $this->users['chris']->id,
@@ -478,7 +484,7 @@ class DemoSeeder
             ['retest', 6, 'Retest needed: lifna-ui empty states', 'Priya passed the test, then Pilot pushed another commit, so the pass no longer counts and testing is offered again.', 'Chris or Priya', 15],
             ['conflict', 7, 'Merge conflicts: lifna-pilot audit log filters', 'The custom Client sites workflow leaves conflicts to people. Resolve them on the simulated GitHub page, or ask Pilot to.', 'Chris', 15],
             ['changes', 8, 'Changes requested in code review: lifna-pilot export button', 'Sam asked for changes on the pull request. The Client sites workflow waits for a person rather than answering reviews automatically.', 'Chris', 15],
-            ['journey', 12, 'The main journey: PIL-431 UAT results', 'Across lifna-pilot and lifna-ui, plan version 2 waiting for approval. Approve it and follow the whole journey live.', 'Chris'],
+            ['journey', 12, 'The main journey: PIL-431 UAT results', 'Across lifna-pilot and lifna-ui, plan version 2 waiting for approval. Its Figma design has changed since. Update or keep the plan, then approve it and follow the whole journey live.', 'Chris'],
             ['checks_by_hand', 9, 'A failed check to fix: lifna-energy tariff rounding', 'The Checks by hand workflow has automatic fixes off, so the failing check waits for a person. Read its log, then press Fix with Pilot.', 'Chris', 15],
         ];
 

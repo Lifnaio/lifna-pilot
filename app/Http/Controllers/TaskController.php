@@ -17,6 +17,7 @@ use App\Services\Hosting\PreviewFinder;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Jira\JiraTicketStatus;
 use App\Services\Tasks\ConflictResolver;
+use App\Services\Tasks\DesignChanges;
 use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PlanReviewers;
 use App\Services\Tasks\PlanService;
@@ -25,6 +26,7 @@ use App\Services\Tasks\PullRequestSync;
 use App\Services\Tasks\TaskActivity;
 use App\Services\Tasks\TaskAttention;
 use App\Services\Tasks\TaskCollaborators;
+use App\Services\Tasks\TaskDesigns;
 use App\Services\Tasks\TaskLifecycle;
 use App\Services\Tasks\TaskLiveSite;
 use App\Services\Tasks\TaskProgress;
@@ -93,6 +95,7 @@ class TaskController extends Controller
 
         return view('tasks.show', [
             ...$data,
+            'designsDue' => app(DesignChanges::class)->isDue($task),
             'preview' => $this->previews->for($task),
             'jiraUpdate' => $this->jira->lastUpdate($task),
             'planNotPosted' => $this->jira->planNotPosted($task),
@@ -196,7 +199,7 @@ class TaskController extends Controller
         $task->refresh();
         $this->overnight->pollTask($task);
 
-        $messages = $task->messages()->with('user:id,name,github_user_id', 'images', 'files', 'helperRuns')->get();
+        $messages = $task->messages()->with('user:id,name,github_user_id', 'images', 'files', 'attachedDesigns.latestSnapshot', 'helperRuns')->get();
         $notes = $task->notes()->with('author:id,name,github_user_id')->get();
 
         $task->load('creator:id,name,github_user_id', 'repository', 'repositories', 'latestMessage', 'workflowVersion.workflow:id,name', 'planReviewer:id,name', 'tester:id,name');
@@ -228,7 +231,7 @@ class TaskController extends Controller
             'repositoryCandidates' => $canAdd ? app(TaskRepositories::class)->candidates($task) : collect(),
             'canShare' => $this->collaborators->canShare($task, $request->user()),
             'messages' => $messages,
-            'waitingMessages' => $waiting = $task->waitingMessages()->with('user:id,name,github_user_id', 'images', 'files')->get(),
+            'waitingMessages' => $waiting = $task->waitingMessages()->with('user:id,name,github_user_id', 'images', 'files', 'attachedDesigns.latestSnapshot')->get(),
             'waitingHeldBy' => $held = $waiting->isEmpty() ? null : app(WaitingMessages::class)->heldBy($task),
             // Between a reply ending and the waiting messages going, nothing is pending, but more is about to happen.
             'waitingToGo' => $held === null && $waiting->contains(fn ($message) => app(WaitingMessages::class)->mayStillSend($task, $message)),
@@ -272,6 +275,30 @@ class TaskController extends Controller
             'liveSiteShortLabel' => $this->liveSite->shortLabel($task),
             'logsNotSetUp' => $this->liveSite->logsNotSetUp($task),
             'canSetUpLogs' => $request->user()->can('manageIntegrations', $project->organisation),
+            ...$this->designData($request, $project, $task),
+        ];
+    }
+
+    /**
+     * What the Designs card, the plan and the notice about a changed design show. Shared with TaskDesignController, which
+     * draws the same parts again when Figma has something new.
+     *
+     * @return array<string, mixed>
+     */
+    public function designData(Request $request, Project $project, Task $task): array
+    {
+        $plan = $task->latestPlan();
+
+        return [
+            'project' => $project,
+            'task' => $task,
+            'designs' => $task->designs()->onTask()->with('user:id,name', 'user.figmaConnection', 'latestSnapshot')->get(),
+            'figmaAvailable' => app(TaskDesigns::class)->isAvailable(),
+            'figmaConnection' => $request->user()->figmaConnection,
+            'canEditDesigns' => ! $task->isWaitingForPickup() && $request->user()->can('chat', $task),
+            'designPlan' => $plan,
+            'designChanges' => $plan ? app(DesignChanges::class)->since($plan) : collect(),
+            'canKeepPlan' => ! $task->isWaitingForPickup() && $request->user()->can('approvePlan', $project),
         ];
     }
 

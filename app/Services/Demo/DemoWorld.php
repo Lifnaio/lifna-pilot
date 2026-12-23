@@ -15,6 +15,11 @@ use Illuminate\Support\Str;
  */
 final class DemoWorld
 {
+    /** The frames PIL-431 links to. Any other link in a demonstration opens the desktop one. */
+    public const FIGMA_DESKTOP = '1:2';
+
+    public const FIGMA_PHONE = '1:3';
+
     public const TEAM = 'Lifna';
 
     public const OTHER_TEAM = 'Westbrook Studio';
@@ -261,7 +266,7 @@ final class DemoWorld
         return [
             'PIL-431' => ['summary' => 'Let testers record UAT results in Pilot', 'type' => 'Story', 'status' => 'In Progress', 'assignee' => 'chris', 'reporter' => 'sam', 'priority' => 'High', 'labels' => ['lifna-pilot', 'uat'],
                 'repositories' => ['Lifnaio/lifna-pilot', 'Lifnaio/lifna-ui'], 'task' => 'uat',
-                'description' => "As a tester I want to record a pass or fail against the latest commit, so the team knows whether a change works before it merges.\n\nAcceptance criteria\n1. A tester can pass or fail a task against its latest commit.\n2. A fail returns the task to Implement with the tester's note.\n3. Every result is recorded in the audit log.\n4. The tested commit is shown next to each result."],
+                'description' => "As a tester I want to record a pass or fail against the latest commit, so the team knows whether a change works before it merges.\n\nAcceptance criteria\n1. A tester can pass or fail a task against its latest commit.\n2. A fail returns the task to Implement with the tester's note.\n3. Every result is recorded in the audit log.\n4. The tested commit is shown next to each result.\n\nDesigns\n".self::figmaUrl(self::FIGMA_DESKTOP)."\n".self::figmaUrl(self::FIGMA_PHONE)],
             'PIL-412' => ['summary' => 'Show CI checks for every repository on a task', 'type' => 'Story', 'status' => 'In Review', 'assignee' => 'chris', 'reporter' => 'morgan', 'priority' => 'High', 'labels' => ['lifna-pilot'],
                 'repositories' => ['Lifnaio/lifna-pilot', 'Lifnaio/lifna-ui'], 'task' => 'ci',
                 'description' => "As a developer I want to see every CI check for each repository on a task in one place.\n\nAcceptance criteria\n1. Task details list each repository's checks.\n2. A failed check shows a short summary and a link to the CI provider.\n3. Fix with Pilot is offered beside a failed check."],
@@ -358,5 +363,10 @@ final class DemoWorld
                     'summary' => 'Vite: dev server can serve files outside the project root', 'patched_version' => '8.0.9', 'vulnerable_range' => '< 8.0.9'],
             ],
         ];
+    }
+
+    public static function figmaUrl(string $node): string
+    {
+        return 'https://www.figma.com/design/DemoPilotUatResults0001/Pilot-UAT-results?node-id='.str_replace(':', '-', $node);
     }
 }

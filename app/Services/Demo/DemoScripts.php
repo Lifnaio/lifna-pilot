@@ -182,6 +182,10 @@ final class DemoScripts
             $plan .= "\n\nChanged: {$changed}";
         }
 
+        if ($design = self::designSection($task)) {
+            $plan .= "\n\n## Design\n\n{$design}";
+        }
+
         $plan .= "\n\n## Implementation plan\n\n".collect($story['steps'])->map(fn ($step, $i) => ($i + 1).'. '.$step)->implode("\n");
 
         foreach ($repositories as $name) {
@@ -206,6 +210,28 @@ final class DemoScripts
         $order = count($repositories) > 1 ? "\n<merge_order>\n".implode("\n", self::mergeOrder($repositories))."\n</merge_order>" : '';
 
         return "{$intro}\n\n<plan>\n{$plan}\n</plan>\n<test_steps>\n".collect($story['test_steps'])->map(fn ($step, $i) => ($i + 1).'. '.$step)->implode("\n")."\n</test_steps>{$order}\n\nApprove it, ask for changes, or ask someone else to review it.";
+    }
+
+    /** What a plan says about the task's Figma designs, or null when it has none. */
+    private static function designSection(Task $task): ?string
+    {
+        $specs = $task->designs()->onTask()->with('latestSnapshot')->get()->pluck('latestSnapshot.spec')->filter();
+
+        if ($specs->isEmpty()) {
+            return null;
+        }
+
+        $different = [
+            'The purple `#5B2BE0` isn\'t one of your colours, so Pilot uses the lifna-ui accent.',
+            'There is no frame for a fail without a note. Pilot adds an error message under the box.',
+        ];
+        $built = 'The Pass and Fail choices, note box and Save button already exist in lifna-ui. Only the result card is new.';
+
+        if ($specs->contains(fn (string $spec) => str_contains($spec, 'Add a screenshot'))) {
+            $built .= ' Screenshots use the file picker from the message box.';
+        }
+
+        return "**Built from your components**\n\n{$built}\n\n**Different from the design**\n\n".collect($different)->map(fn ($line) => "- {$line}")->implode("\n");
     }
 
     /** A plan that only fixes the checks that failed. */

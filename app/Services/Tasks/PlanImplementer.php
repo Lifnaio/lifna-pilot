@@ -122,7 +122,11 @@ class PlanImplementer
         private readonly GitProviders $providers,
         private readonly SitePhpVersion $sitePhp,
         private readonly LinkedPullRequests $linked,
+        private readonly DesignContext $designs,
     ) {}
+
+    /** @var list<array<string, mixed>> the pictures and measurements the plan was written from */
+    private array $designBlocks = [];
 
     /** Said to the team when Composer regenerated a lock during this run. */
     private string $lockNote = '';
@@ -144,6 +148,7 @@ class PlanImplementer
         try {
             $this->lockNote = '';
             $this->siblings = null;
+            $this->designBlocks = $this->designs->forBuild($plan);
             $legs = $task->legs();
             $summary = $legs->count() === 1
                 ? $this->implement($task, $plan, $progress, $usage).$this->lockNote
@@ -756,7 +761,7 @@ class PlanImplementer
                 'additionalProperties' => false,
             ],
         ]];
-        $messages = [['role' => 'user', 'content' => $planText]];
+        $messages = [['role' => 'user', 'content' => $this->withDesigns($planText)]];
         $said = '';
         $nudged = false;
 
@@ -976,11 +981,11 @@ class PlanImplementer
      */
     private function writeInOneReply(AiCredential $credential, array $system, string $context, bool $followUp, RepositoryTools $tools, array &$usage): ?array
     {
-        return $this->ask($credential, $system, $context
+        return $this->ask($credential, $system, $this->withDesigns($context
             .($followUp
                 ? "\nReturn the complete new contents of each file you write whole in files, edits to existing files in edits, a one-line commit message, and in pull_request_body a short note for the reviewers on what this commit changes and why. Leave pull_request_title empty."
                 : "\nReturn the complete new contents of each file you write whole in files, edits to existing files in edits, a one-line commit message, and a pull request title and description that explain the change and how to check it.")
-            ."\nIf you can't make the change, return no files or edits and explain why in note, in a sentence or two for the team.", [
+            ."\nIf you can't make the change, return no files or edits and explain why in note, in a sentence or two for the team."), [
                 'type' => 'object',
                 'properties' => [
                     'files' => ['type' => 'array', 'items' => [
@@ -1017,7 +1022,8 @@ class PlanImplementer
      */
     private function writeFileByFile(AiCredential $credential, array $system, string $context, array $write, array $alsoNamed, array $large, callable $original, bool $followUp, RepositoryTools $tools, TaskMessage $progress, array &$usage): array
     {
-        $shared = ['type' => 'text', 'text' => $context, 'cacheControl' => ['type' => 'ephemeral']];
+        // Pictures first, so the cached part ends with the text and covers them too.
+        $shared = [...$this->designBlocks, ['type' => 'text', 'text' => $context, 'cacheControl' => ['type' => 'ephemeral']]];
         $files = [];
         $written = '';
 
@@ -1027,7 +1033,7 @@ class PlanImplementer
             $problem = null;
 
             for ($attempt = 1; $attempt <= 2; $attempt++) {
-                $result = $this->ask($credential, $system, [$shared, ['type' => 'text', 'text' => ($written !== '' ? "You have already written these files for this change:\n{$written}\n" : '')
+                $result = $this->ask($credential, $system, [...$shared, ['type' => 'text', 'text' => ($written !== '' ? "You have already written these files for this change:\n{$written}\n" : '')
                     ."Now write {$path}. Return either its complete new contents in content, or edits to its current contents in edits and leave content empty. If the plan turns out not to need a change to it, set unchanged to true and leave both empty."
                     .($problem ? "\n\nYour last answer for {$path} could not be applied: {$problem} Read the file again where you need to, and answer again." : '')]], [
                         'type' => 'object',
@@ -1071,7 +1077,7 @@ class PlanImplementer
 
         if ($alsoNamed !== []) {
             // Asking first keeps a plan that only mentions files for context from costing a reply per file.
-            $wanted = $this->ask($credential, $system, [$shared, ['type' => 'text', 'text' => ($written !== '' ? "You have written these files for this change:\n{$written}\n" : '')
+            $wanted = $this->ask($credential, $system, [...$shared, ['type' => 'text', 'text' => ($written !== '' ? "You have written these files for this change:\n{$written}\n" : '')
                 .'Which of these files that the approved plan names does the change still need you to create or change: '.implode(', ', $alsoNamed).'? List them in paths, or none.']], [
                     'type' => 'object',
                     'properties' => ['paths' => ['type' => 'array', 'items' => ['type' => 'string']]],
@@ -1087,7 +1093,7 @@ class PlanImplementer
 
         $progress->update(['body' => 'Opening the pull request']);
 
-        $summary = $this->ask($credential, $system, [$shared, ['type' => 'text', 'text' => ($written !== '' ? "You have written these files for this change:\n{$written}\n" : "You found that no file needed a change.\n")
+        $summary = $this->ask($credential, $system, [...$shared, ['type' => 'text', 'text' => ($written !== '' ? "You have written these files for this change:\n{$written}\n" : "You found that no file needed a change.\n")
             .($followUp
                 ? 'Return a one-line commit message, and in pull_request_body a short note for the reviewers on what this commit changes and why. Leave pull_request_title empty.'
                 : 'Return a one-line commit message, and a pull request title and description that explain the change and how to check it.')
@@ -1211,6 +1217,12 @@ class PlanImplementer
         }
 
         return $content;
+    }
+
+    /** @return string|list<array<string, mixed>> */
+    private function withDesigns(string $text): string|array
+    {
+        return $this->designBlocks === [] ? $text : [...$this->designBlocks, ['type' => 'text', 'text' => $text]];
     }
 
     private function explanation(string $note): ?string

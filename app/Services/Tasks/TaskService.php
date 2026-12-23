@@ -10,6 +10,7 @@ use App\Models\JiraProjectLink;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
+use App\Models\TaskDesign;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
@@ -161,6 +162,8 @@ class TaskService
                 $this->repositories->add($task, $repository, $actor);
             }
 
+            app(TaskDesigns::class)->note($task, (string) $task->description, $actor, $task->source === Task::SOURCE_MANUAL ? TaskDesign::SOURCE_LINK : TaskDesign::SOURCE_TICKET);
+
             return $task;
         });
 
@@ -192,6 +195,8 @@ class TaskService
 
             if ($claimed) {
                 $this->audit->record($task->project->organisation, $actor, 'task.picked_up', $task, array_filter(['external_id' => $task->external_id]));
+                // Opened as the person whose task it now is, not whoever turned planning ahead on.
+                $task->designs()->where('status', TaskDesign::STATUS_UNREAD)->update(['user_id' => $actor->id]);
             }
 
             return $claimed;
@@ -220,9 +225,10 @@ class TaskService
      *                            counts as approved by them and is pushed to the open pull request (decision A35)
      * @param  list<UploadedFile>  $images  screenshots to attach
      * @param  list<UploadedFile>  $files  text files to attach, such as a log
+     * @param  list<int>  $designs  Figma designs from the sender's message box
      * @param  int|null  $repositoryId  the repository a Fix and push is about, on a task with several; one that isn't the task's is ignored
      */
-    public function sendMessage(Task $task, User $actor, string $body, bool $fixAndPush = false, array $images = [], ?int $repositoryId = null, array $files = []): TaskMessage
+    public function sendMessage(Task $task, User $actor, string $body, bool $fixAndPush = false, array $images = [], ?int $repositoryId = null, array $files = [], array $designs = []): TaskMessage
     {
         if ($task->isWaitingForPickup()) {
             throw new InvalidArgumentException('Pick up this ticket first.');
@@ -237,7 +243,7 @@ class TaskService
         }
 
         // Pressing Fix and push with nothing typed is a go-ahead in itself, so it mustn't be refused as an empty message.
-        if ($fixAndPush && trim($body) === '' && $images === [] && $files === []) {
+        if ($fixAndPush && trim($body) === '' && $images === [] && $files === [] && $designs === []) {
             $leg = $repositoryId !== null ? $task->legIn($repositoryId) : null;
             $body = match (true) {
                 $leg?->hasFailingChecks() => "Fix the failing checks on the pull request in {$leg->repository->full_name} and push the fix.",
@@ -250,14 +256,14 @@ class TaskService
             throw new InvalidArgumentException('The agent is planning this overnight. Choose Reply now if you don\'t want to wait.');
         }
 
-        if (trim($body) === '' && $images === [] && $files === []) {
+        if (trim($body) === '' && $images === [] && $files === [] && $designs === []) {
             throw new InvalidArgumentException('Write a message or attach a screenshot.');
         }
 
         $prepared = $this->images->prepare($images);
         $preparedFiles = app(ChatFiles::class)->prepare($files);
 
-        $message = DB::transaction(function () use ($task, $actor, $body, $fixAndPush, $prepared, $preparedFiles): TaskMessage {
+        $message = DB::transaction(function () use ($task, $actor, $body, $fixAndPush, $prepared, $preparedFiles, $designs): TaskMessage {
             // The lock decides between "still replying" and "just finished", so a message never waits for a reply that has ended.
             Task::query()->whereKey($task->id)->lockForUpdate()->first();
             $wait = $task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists();
@@ -281,6 +287,11 @@ class TaskService
             ]);
             $this->images->store($message, $actor, $prepared);
             app(ChatFiles::class)->store($message, $actor, $preparedFiles);
+            app(TaskDesigns::class)->attach($message, $actor, $designs);
+            // Links written in the text count too, once the message has gone.
+            if (! $wait) {
+                app(TaskDesigns::class)->note($task, $body, $actor, message: $message);
+            }
 
             if ($fixAndPush) {
                 $this->audit->record($task->project->organisation, $actor, 'task.fix_and_push_requested', $task, ['pull_request' => $task->pull_request_number]);

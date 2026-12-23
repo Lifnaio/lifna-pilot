@@ -27,6 +27,17 @@ Configurable workflow definitions and builder, agency/agent policies and limits,
 
 Preview provider interface, manual URL provider, Lifna Core provider, signed integration API and callbacks (`docs/api/core-integration-v1.md`), security-remediation tasks, end-to-end tests against a Core stub.
 
+## Monitoring and testing
+
+Each step waits for the project owner's approval of the one before (`docs/monitoring.md`).
+
+1. Screens and demonstration, behind `PILOT_MONITORING`. In review.
+2. Findings in one table with history (O20), fed by the checks that already work: vulnerability alerts, site watching.
+3. Checks that need no new access: error log groups, site security settings, SEO.
+4. A connector for queues, scheduled jobs and site search.
+5. Browser journeys and regressions, where O21 decides they run.
+6. Business figures (O19, O22, O23).
+
 ## Phase 5: open-source and commercial readiness
 
 Installation guide, signed releases and update process, contributor guide, external security review, backup and restore, monitoring, more providers.

@@ -66,6 +66,7 @@ CI runs Pint, `composer audit`, `npm test` (the conversation's scripts, in `test
 | `resources/views/components/layouts/` | `guest` and `app` layouts, built from `<x-lifna::…>` components |
 | `app/Services/Admin/`, `app/Console/Commands/SuperAdminCommand.php` | Super admin area across all teams (decision A18) |
 | `app/Services/Notifications/` | Push notifications and the number on the app icon (`docs/notifications.md`) |
+| `app/Services/Monitoring/`, `app/Services/Testing/` | Monitoring and Testing screens, off unless `PILOT_MONITORING` or a demonstration (`docs/monitoring.md`) |
 | `app/Services/` | All business logic |
 | `app/Policies/` | Authorisation; reuse, never bypass |
 | `docs/` | Architecture, threat model, roadmap, API contracts, decisions |

@@ -1,0 +1,13 @@
+<x-monitoring.page area="testing" title="Testing" pageTitle="Browser journeys" subtitle="What people do on a site, checked in a browser." current="journeys">
+    @if ($canEdit)<x-slot:actions><x-lifna::button size="sm" icon="lucide:plus" :href="route('testing.journeys.create')">New journey</x-lifna::button></x-slot:actions> @endif
+    @if (! $available)<x-testing.unavailable />
+    @elseif ($journeys->isEmpty())<x-lifna::card padding="p-0"><x-lifna::empty-state icon="lucide:route" title="No journeys yet" :level="2" description="A journey walks through a site like a person would: open a page, press things, check what appears.">@if ($canEdit)<x-slot:action><x-lifna::button icon="lucide:plus" :href="route('testing.journeys.create')">New journey</x-lifna::button></x-slot:action> @endif</x-lifna::empty-state></x-lifna::card>
+    @else
+        <x-lifna::table caption="Browser journeys"><thead class="border-b border-line text-left text-xs text-fg-muted"><tr>@foreach (['Journey', 'Website', 'Runs', 'Approval', 'Latest result'] as $column)<th scope="col" class="px-4 py-2 font-medium">{{ $column }}</th>@endforeach</tr></thead>
+            <tbody class="divide-y divide-line">@foreach ($journeys as $journey)
+                <tr class="align-top" data-journey="{{ $journey->key }}"><td class="px-4 py-3 sm:min-w-[15rem]" data-primary data-label="Journey"><a href="{{ route('testing.journeys.show', $journey->key) }}" class="font-medium text-fg underline-offset-2 hover:underline">{{ $journey->name }}</a><span class="mt-0.5 block text-xs text-fg-muted">{{ $journey->description }}</span></td>
+                    <td class="px-4 py-3 text-fg-muted" data-label="Website"><span>{{ $journey->site->name }}<span class="block text-xs">{{ $journey->environment }}</span></span></td><td class="px-4 py-3 text-fg-muted" data-label="Runs">{{ $journey->runsWhen() }}</td>
+                    <td class="whitespace-nowrap px-4 py-3" data-label="Approval"><x-monitoring.status :of="null" :label="$journey->isApproved() ? 'Approved' : 'Needs reading'" :tone="$journey->isApproved() ? 'success' : 'warning'" /></td>
+                    <td class="whitespace-nowrap px-4 py-3" data-label="Latest result">@if ($journey->lastRun)<a href="{{ route('testing.runs.show', $journey->lastRun->key) }}" class="inline-block underline-offset-2 hover:underline"><x-monitoring.status :of="$journey->lastRun" /><span class="block text-xs text-fg-muted">{{ $journey->lastRun->startedAt->diffForHumans() }}</span></a>@else<x-monitoring.status :of="null" label="Never run" tone="pending" />@endif</td></tr>@endforeach</tbody></x-lifna::table>
+    @endif
+</x-monitoring.page>

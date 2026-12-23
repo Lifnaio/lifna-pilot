@@ -56,6 +56,9 @@ Right (fixed, ~380 px): conversation with the agent, execution progress (stage s
 ### Workflow builder
 Vertical list of stages (not a free-form canvas): drag to reorder, toggle enable, assign reviewers. Stage type shown by icon and colour: automated (grey), AI (purple), human review (amber), preview (blue), condition (outline). Stages locked by agency policy show a lock and cannot be disabled. A run view reuses the same list with the current stage, the responsible person and failures highlighted.
 
+### Monitoring and Testing
+Two sidebar items, each with its sections as tabs (a menu on phones). Every section is a plain list or table: finding, severity, status, last seen, task. Colour marks only a state or a severity, always beside a word. A finding reads top to bottom: why it matters, what to do next, likely causes, evidence, history; status, place and dates sit in the side column. Charts are for one check on one website, never on the overview. `docs/monitoring.md` has the rules.
+
 ### Projects, Agents, Integrations, Settings
 Standard Lifna list + detail pages built from `card`, `page-header`, `badge` and `empty-state`.
 

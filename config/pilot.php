@@ -190,6 +190,12 @@ return [
         'governing_law' => env('PILOT_GOVERNING_LAW'),
     ],
 
+    // The Monitoring and Testing screens (docs/monitoring.md). Off until the product owner has approved the interface and
+    // the checks behind it are built; a demonstration environment turns them on with simulated data.
+    'monitoring' => [
+        'enabled' => (bool) env('PILOT_MONITORING', false),
+    ],
+
     // Demonstration data and simulated integrations for preview environments (docs/demo-environments.md, decision A56).
     // Off unless the operator turns it on. When on, Pilot sends nothing to Anthropic, GitHub, GitLab, Jira, hosting or mail
     // providers: every integration is simulated, and background work runs only when someone acts.

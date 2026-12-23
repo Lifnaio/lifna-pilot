@@ -75,6 +75,10 @@
         </form>
     </x-lifna::card>
 
+    @if (\App\Services\Monitoring\Monitoring::enabled())
+        <p class="mt-4 max-w-3xl text-sm text-fg-muted">What Pilot monitors here is set under <a href="{{ route('settings.monitoring', ['repository' => $repository->id]) }}" class="font-medium text-accent-fg hover:underline">Monitoring for this repository</a>.</p>
+    @endif
+
     <p class="mt-4 max-w-3xl text-sm text-fg-muted" data-integrations-moved>
         Jira, preview sites, site watching and error logs for this repository are set with the
         <a href="{{ route('settings.defaults') }}" class="font-medium text-accent-fg hover:underline">repository defaults</a>, where each repository can have its own.

@@ -35,6 +35,9 @@
             @if ($disconnected)
                 <p class="border-b border-line px-4 py-3 text-sm text-warning-fg sm:px-5">Pilot can't read this repository: the GitLab token that linked it was removed. Remove it and add it again with your own token.</p>
             @endif
+            @if ($watching)
+                @include('projects.repositories.monitoring')
+            @endif
             @if ($repository->watch_site)
             <x-repository-section :title="'Live site · '.($repository->hosting_site_name ?: $repository->full_name)" data-site-findings
                 :subtitle="$repository->watch_checked_at ? 'Checked '.$repository->watch_checked_at->diffForHumans().' · every 15 minutes' : 'Waiting for the first check.'">

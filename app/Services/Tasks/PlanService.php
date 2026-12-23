@@ -3,8 +3,6 @@
 namespace App\Services\Tasks;
 
 use App\Jobs\ImplementApprovedPlan;
-use App\Models\JiraComment;
-use App\Models\JiraDelivery;
 use App\Models\JiraProjectLink;
 use App\Models\ProjectRepository;
 use App\Models\Task;
@@ -12,7 +10,7 @@ use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AuditLogger;
-use App\Services\Jira\JiraDeliveries;
+use App\Services\Jira\JiraCommentService;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Support\Facades\DB;
@@ -28,7 +26,7 @@ class PlanService
         private readonly JiraFollowThrough $followThrough,
         private readonly WorkflowService $workflows,
         private readonly TaskRepositories $repositories,
-        private readonly JiraDeliveries $deliveries,
+        private readonly JiraCommentService $comments,
     ) {}
 
     /** Turns a <plan>…</plan> block in an agent reply into a new plan version awaiting review. */
@@ -43,11 +41,12 @@ class PlanService
         $undecided = $task->latestPlan()?->status;
 
         $plan = DB::transaction(function () use ($task, $reply, $match): TaskPlan {
+            Task::lockRow($task->id);
             // A new plan replaces any earlier one, so an old approval can never apply to new content.
             $task->plans()->whereIn('status', [TaskPlan::STATUS_PROPOSED, TaskPlan::STATUS_APPROVED])
                 ->update(['status' => TaskPlan::STATUS_SUPERSEDED]);
             // A comment drafted in place of a rejected plan no longer fits once there is a new one to decide.
-            $task->jiraComments()->where('status', JiraComment::STATUS_PROPOSED)->update(['status' => JiraComment::STATUS_SUPERSEDED]);
+            $this->comments->supersedeDrafts($task);
             // A review was asked for one version; the new one is anyone's again.
             $task->update(['plan_reviewer_id' => null]);
 
@@ -268,15 +267,16 @@ class PlanService
 
             $this->audit->record($task->project->organisation, $actor, 'task.plan_rejected', $plan, ['task_id' => $task->id, 'version' => $plan->version, 'comment' => $comment]);
 
-            // Kept in the conversation even when Pilot isn't asked for anything, so it knows if someone writes again later.
-            if (! $comment) {
-                $task->messages()->create(['user_id' => $actor->id, 'role' => TaskMessage::ROLE_USER, 'body' => $this->rejection($plan, $note)]);
-            }
-        });
+            // With the decision, so a crash can't leave a rejected plan and nobody asked for the comment.
+            if ($comment) {
+                $this->tasks->sendMessage($task, $actor, $this->rejection($plan, $note)."\n\nDraft a comment for {$task->external_id} instead.");
 
-        if ($comment) {
-            $this->tasks->sendMessage($task->fresh(), $actor, $this->rejection($plan, $note)."\n\nDraft a comment for {$task->external_id} instead.");
-        }
+                return;
+            }
+
+            // Kept in the conversation even when Pilot isn't asked for anything, so it knows if someone writes again later.
+            $task->messages()->create(['user_id' => $actor->id, 'role' => TaskMessage::ROLE_USER, 'body' => $this->rejection($plan, $note)]);
+        });
     }
 
     private function rejection(TaskPlan $plan, ?string $note): string
@@ -292,7 +292,7 @@ class PlanService
     public function finishWithoutComment(TaskPlan $plan, User $actor): void
     {
         DB::transaction(function () use ($plan, $actor): void {
-            $task = Task::whereKey($plan->task_id)->lockForUpdate()->firstOrFail();
+            $task = Task::lockRow($plan->task_id);
 
             if ($task->latestPlan()?->id !== $plan->id || ! $task->takesCommentInsteadOfPlan() || ! in_array($task->status, [Task::STATUS_PLANNING, Task::STATUS_COMMENT_READY], true)) {
                 throw new InvalidArgumentException('There is no comment to skip on this task.');
@@ -302,14 +302,11 @@ class PlanService
                 throw new InvalidArgumentException('Wait for the agent to finish replying first.');
             }
 
-            $draft = $task->jiraComments()->where('status', JiraComment::STATUS_PROPOSED)->first();
-
-            // It may already be on the ticket, so "finished without a comment" could be untrue. Posting again settles it.
-            if ($draft && in_array($this->deliveries->state($task, 'reply:'.$draft->id), [JiraDelivery::STATUS_SENDING, JiraDelivery::STATUS_UNCONFIRMED], true)) {
+            // One may already be on the ticket, so "finished without a comment" could be untrue. Posting again settles it.
+            if (! $this->comments->supersedeDrafts($task)) {
                 throw new InvalidArgumentException('Jira hasn\'t confirmed whether it took this comment. Choose Post to Jira again in two minutes: Pilot checks the ticket first, so it isn\'t posted twice.');
             }
 
-            $draft?->update(['status' => JiraComment::STATUS_SUPERSEDED]);
             $task->update(['status' => Task::STATUS_NOT_NEEDED]);
             $this->audit->record($task->project->organisation, $actor, 'task.finished_without_comment', $task, ['version' => $plan->version]);
         });
@@ -351,6 +348,7 @@ class PlanService
                 $this->audit->record($organisation, $actor, 'task.workflow_changed', $task, ['reason' => 'repository_added', 'workflow_version_id' => $needed->id]);
             }
 
+            Task::lockRow($task->id);
             $plan = $task->plans()->reorder('version', 'desc')->lockForUpdate()->first();
             if ($plan && $plan->status === TaskPlan::STATUS_PROPOSED) {
                 $plan->approvers()->detach();
@@ -368,6 +366,7 @@ class PlanService
 
     private function lockedLatest(TaskPlan $plan): TaskPlan
     {
+        Task::lockRow($plan->task_id);
         $fresh = TaskPlan::whereKey($plan->id)->lockForUpdate()->first();
 
         if (! $fresh || $fresh->status !== TaskPlan::STATUS_PROPOSED) {

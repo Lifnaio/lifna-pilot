@@ -369,6 +369,16 @@ class Task extends Model
         return $this->hasMany(JiraComment::class);
     }
 
+    /**
+     * The task's row, locked until the transaction ends. Anything that decides a plan, replaces or drops a drafted
+     * comment, or records one as posted takes this first and only then reads what it decides on, so two people
+     * acting at once are put in order (A65). Never held while Jira is called.
+     */
+    public static function lockRow(int $id): self
+    {
+        return static::withoutGlobalScope(RepositoryAccessScope::class)->whereKey($id)->lockForUpdate()->firstOrFail();
+    }
+
     /** The team decided the latest plan isn't needed, so Pilot may draft a comment for the ticket in its place (A65). */
     public function takesCommentInsteadOfPlan(): bool
     {

@@ -3,6 +3,7 @@
 namespace App\Services\Jira;
 
 use App\Models\JiraComment;
+use App\Models\JiraDelivery;
 use App\Models\JiraProjectLink;
 use App\Models\Task;
 use App\Models\TaskMessage;
@@ -33,8 +34,9 @@ class JiraCommentService
         }
 
         return DB::transaction(function () use ($task, $reply, $match): JiraComment {
+            Task::lockRow($task->id);
             // A new draft replaces the old one, so nobody can post a draft the agent has since revised.
-            $task->jiraComments()->where('status', JiraComment::STATUS_PROPOSED)->update(['status' => JiraComment::STATUS_SUPERSEDED]);
+            $this->supersedeDrafts($task);
 
             $comment = $task->jiraComments()->create([
                 'task_message_id' => $reply->id,
@@ -46,6 +48,39 @@ class JiraCommentService
 
             return $comment;
         });
+    }
+
+    /**
+     * Sets aside the task's drafts, so none can be posted any more. One that Jira has or may have is kept, because it can
+     * still turn out to be on the ticket: posting it again asks Jira, and refuses if it isn't there and has been replaced.
+     * Call it with the task's row locked, which is what a claim to post waits for.
+     *
+     * @return bool false when a draft was kept
+     */
+    public function supersedeDrafts(Task $task): bool
+    {
+        $kept = false;
+
+        foreach ($task->jiraComments()->where('status', JiraComment::STATUS_PROPOSED)->get() as $draft) {
+            if (in_array($this->deliveries->state($task, self::deliveryName($draft)), [JiraDelivery::STATUS_SENDING, JiraDelivery::STATUS_UNCONFIRMED], true)) {
+                $kept = true;
+            } else {
+                $draft->update(['status' => JiraComment::STATUS_SUPERSEDED]);
+            }
+        }
+
+        return ! $kept;
+    }
+
+    private static function deliveryName(JiraComment $comment): string
+    {
+        return 'reply:'.$comment->id;
+    }
+
+    /** A newer draft or plan has taken this one's place. */
+    private function isReplaced(JiraComment $comment, Task $task): bool
+    {
+        return $task->jiraComments()->where('id', '>', $comment->id)->exists() || (! $task->isTriage() && ! $task->takesCommentInsteadOfPlan());
     }
 
     /**

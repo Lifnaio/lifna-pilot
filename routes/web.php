@@ -28,6 +28,7 @@ use App\Http\Controllers\JiraIssueController;
 use App\Http\Controllers\LifnaConnectionController;
 use App\Http\Controllers\LogSettingsController;
 use App\Http\Controllers\MemberController;
+use App\Http\Controllers\NeedsYouController;
 use App\Http\Controllers\NotificationSettingsController;
 use App\Http\Controllers\OnboardingWorkflowController;
 use App\Http\Controllers\OrganisationSwitchController;
@@ -146,6 +147,7 @@ Route::middleware('auth')->group(function () {
     Route::put('/settings/notifications/teams', [NotificationSettingsController::class, 'updateTeams'])->name('settings.notifications.teams');
 
     // The installed app and its settings page talk to these (docs/notifications.md). Each acts on the browser that asks.
+    Route::get('/notifications/needs-you/{organisation}', NeedsYouController::class)->whereNumber('organisation')->name('needs-you');
     Route::get('/notifications/state', [PushDeviceController::class, 'state'])->name('push.state');
     Route::post('/notifications/device', [PushDeviceController::class, 'store'])->middleware('throttle:20,1')->name('push.device');
     Route::delete('/notifications/device', [PushDeviceController::class, 'destroyCurrent'])->name('push.device.destroy-current');

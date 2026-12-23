@@ -818,3 +818,26 @@ test('devices get names people recognise', function (string $agent, bool $touch,
 test('the key command prints a pair and saves nothing', function () {
     $this->artisan('pilot:push-keys')->expectsOutputToContain('VAPID_PRIVATE_KEY=')->assertSuccessful();
 });
+
+test('a page left open can ask for its bell again, and gets what the number counts', function () {
+    [$sam, $acme, $project] = pushTeam();
+    $task = pushTask($project, $sam);
+
+    $this->actingAs($sam)->get(route('needs-you', $acme))->assertOk()->assertSee('Nothing needs you')->assertHeader('Cache-Control', 'no-store, private');
+
+    // Pilot asks something while the page stays open.
+    pushQuestion($task);
+    $this->get(route('needs-you', $acme))->assertSee('1 task needs you')->assertSee('Secret basket fix')->assertSee('Questions to answer');
+    expect(app(NotificationBadge::class)->current($sam)['count'])->toBe(1);
+    $this->get(route('settings.notifications'))->assertSee('data-bell="'.route('needs-you', $acme, absolute: false).'"', false);
+});
+
+test('the bell can\'t be asked for about a team the person isn\'t in', function () {
+    [$sam] = pushTeam();
+    [$alex, $other, $project] = pushTeam(name: 'Other');
+    pushQuestion(pushTask($project, $alex));
+
+    $this->actingAs($sam)->get(route('needs-you', $other))->assertNotFound()->assertDontSee('Secret basket fix');
+    auth()->logout();
+    $this->get(route('needs-you', $other))->assertRedirect(route('login'));
+});

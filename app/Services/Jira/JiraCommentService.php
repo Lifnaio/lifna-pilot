@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
- * Support triage: the agent drafts a Jira comment, and nothing reaches Jira until a person with approval rights posts it.
+ * For support triage, and for a plan the team rejected in favour of a comment (A65): the agent drafts a Jira comment, and nothing reaches Jira until a person with approval rights posts it.
  */
 class JiraCommentService
 {
@@ -28,7 +28,7 @@ class JiraCommentService
 
     public function recordFromReply(Task $task, TaskMessage $reply): ?JiraComment
     {
-        if (! $task->isTriage() || ! preg_match('#<jira_comment>(.*?)</jira_comment>#s', (string) $reply->body, $match) || trim($match[1]) === '') {
+        if (! ($task->isTriage() || $task->takesCommentInsteadOfPlan()) || ! preg_match('#<jira_comment>(.*?)</jira_comment>#s', (string) $reply->body, $match) || trim($match[1]) === '') {
             return null;
         }
 
@@ -41,7 +41,7 @@ class JiraCommentService
                 'body' => mb_substr(trim($match[1]), 0, self::MAX_BODY),
             ]);
 
-            $reply->update(['body' => trim(preg_replace('#<jira_comment>.*?</jira_comment>#s', '', (string) $reply->body))]);
+            $reply->update(['body' => trim(preg_replace(['#<jira_comment>.*?</jira_comment>#s', '#<plan>.*?</plan>#s', '#<test_steps>.*?</test_steps>#s'], '', (string) $reply->body))]);
             $task->update(['status' => Task::STATUS_COMMENT_READY]);
 
             return $comment;

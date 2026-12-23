@@ -29,10 +29,13 @@ interface GitProvider
     /** The commit a branch points at, or null when the branch doesn't exist. */
     public function branchHead(ProjectRepository $repository, string $branch): ?string;
 
+    /** Whether the host protects a branch, so that Pilot must leave it to people. */
+    public function isProtected(ProjectRepository $repository, string $branch): bool;
+
     /**
      * Any pull request or merge request in the repository, or null when there is none with this number.
      *
-     * @return array{number: int, title: string, body: string, author: string, state: string, draft: bool, head_ref: string, head_sha: string, base_ref: string, fork: bool}|null
+     * @return array{number: int, title: string, body: string, author: string, state: string, draft: bool, head_ref: string, head_sha: string, base_ref: string, fork: bool, url: string}|null
      */
     public function pullRequest(ProjectRepository $repository, int $number): ?array;
 

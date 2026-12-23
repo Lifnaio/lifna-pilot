@@ -36,7 +36,8 @@ When a plan on a GitLab repository is approved, Pilot writes the files with Clau
 - The description ends with an AI-assisted note naming the task, the plan version and who approved it. Follow-up commits carry the same note in their message.
 - A later approved plan while the merge request is open adds a commit to the same branch. Pilot checks the branch hasn't moved since it started, and stops if it has.
 - Pilot never comments on the merge request and never merges. It checks the merge request when someone views the task, and on the scheduled check, and finishes the task when it is merged or closed. Reviews and pipelines don't come into the task yet (O8), so pass review notes on in the chat.
-- The agent can read any merge request or branch in the task's repositories once a team member links or names it in the chat (A74): its description, changes and code, and comments from people with at least the Developer role. It needs only `read_api`, and Pilot writes nothing there.
+- The agent can read any merge request or branch in the task's repositories once a team member links or names it in the chat (A74): its description, changes and code, and comments from people with at least the Developer role. Reading needs only `read_api`.
+- When the team asks, a plan can add commits to such a merge request (A75), which needs a token with `api`. The approver confirms the merge request and branch, and the task then follows it. Forks and protected or default branches are refused. As on Pilot's own merge requests, pipelines and conflicts aren't followed, so nothing is fixed there without a plan.
 - Workflow, secret and out-of-plan paths are refused exactly as on GitHub.
 
 ## Not built yet

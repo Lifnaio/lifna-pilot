@@ -130,7 +130,7 @@ test('the agent reviews a linked pull request it did not open, and reads its cod
 
     $bodies = collect($sent)->map(fn ($each) => json_decode((string) $each['request']->getBody(), true));
     $result = fn (int $i) => $bodies[$i]['messages'][array_key_last($bodies[$i]['messages'])]['content'][0]['content'];
-    expect($bodies[0]['system'][0]['text'])->toContain('The team has named: #2775 in acme/shop')->toContain('never to one somebody else opened')
+    expect($bodies[0]['system'][0]['text'])->toContain('The team has named: #2775 in acme/shop')->toContain('Reading one never changes it')
         ->and(collect($bodies[0]['tools'])->pluck('name'))->toContain('read_pull_request');
 
     expect($result(1))->toContain('Video thumbnails')->toContain('Branch feature/thumbs into develop')

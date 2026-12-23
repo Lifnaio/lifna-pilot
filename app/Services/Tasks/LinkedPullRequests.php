@@ -140,6 +140,12 @@ class LinkedPullRequests
         return array_filter($this->numbers) !== [];
     }
 
+    /** Whether someone who can read the repository named this pull request. */
+    public function names(ProjectRepository $repository, int $number): bool
+    {
+        return in_array($number, $this->numbers[$repository->full_name] ?? [], true);
+    }
+
     /** What the agent may read, for its instructions and the tools' own descriptions. */
     public function listing(): string
     {
@@ -249,7 +255,7 @@ class LinkedPullRequests
     {
         $label = $this->label($repository, $number);
 
-        if (! in_array($number, $this->numbers[$repository->full_name] ?? [], true)) {
+        if (! $this->names($repository, $number)) {
             throw new RepositoryUnavailable("Pilot can read a pull request only once a team member has linked or named it in the chat, and nobody has named {$label} in {$repository->full_name}.");
         }
 

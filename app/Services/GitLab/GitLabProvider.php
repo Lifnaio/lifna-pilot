@@ -46,6 +46,11 @@ class GitLabProvider implements GitProvider
         return $this->gitlab->branchHead($this->connection($repository), $repository->gitlab_project_id, $branch);
     }
 
+    public function isProtected(ProjectRepository $repository, string $branch): bool
+    {
+        return $this->gitlab->isBranchProtected($this->connection($repository), $repository->gitlab_project_id, $branch);
+    }
+
     public function pullRequest(ProjectRepository $repository, int $number): ?array
     {
         return $this->gitlab->mergeRequestDetails($this->connection($repository), $repository->gitlab_project_id, $number);

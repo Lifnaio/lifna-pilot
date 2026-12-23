@@ -305,6 +305,11 @@ class GitHubApp
             ->json('object.sha');
     }
 
+    public function isBranchProtected(int $installationId, string $fullName, string $branch): bool
+    {
+        return (bool) $this->repo($installationId)->get("/repos/{$fullName}/branches/".rawurlencode($branch))->throw()->json('protected');
+    }
+
     /**
      * Commits files on top of $baseSha as one commit on a new branch, using the Git Data API so no
      * checkout is needed.
@@ -360,7 +365,7 @@ class GitHubApp
     /**
      * A pull request as someone reading it sees it, whoever opened it.
      *
-     * @return array{number: int, title: string, body: string, author: string, state: string, draft: bool, head_ref: string, head_sha: string, base_ref: string, fork: bool}|null
+     * @return array{number: int, title: string, body: string, author: string, state: string, draft: bool, head_ref: string, head_sha: string, base_ref: string, fork: bool, url: string}|null
      */
     public function pullRequestDetails(int $installationId, string $fullName, int $number): ?array
     {
@@ -382,6 +387,7 @@ class GitHubApp
             'head_ref' => (string) $pr['head']['ref'],
             'head_sha' => (string) $pr['head']['sha'],
             'base_ref' => (string) $pr['base']['ref'],
+            'url' => (string) ($pr['html_url'] ?? $this->webUrl("/{$fullName}/pull/{$number}")),
             // A deleted fork has no repository left, and is still not this one.
             'fork' => strcasecmp((string) ($pr['head']['repo']['full_name'] ?? ''), $fullName) !== 0,
         ];

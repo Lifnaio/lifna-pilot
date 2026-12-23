@@ -338,7 +338,8 @@ class PlanImplementer
         $base = $followUp ? $task->branch : $repository->pullRequestBase();
 
         if ($followUp) {
-            $planText .= "\n\nThis is a follow-up to pull request #{$task->pull_request_number}. The files below are as they are on its branch, {$base}, and your changes become a new commit on that branch.";
+            $planText .= "\n\nThis is a follow-up to pull request #{$task->pull_request_number}. The files below are as they are on its branch, {$base}, and your changes become a new commit on that branch."
+                .($task->pull_request_author ? " {$task->pull_request_author} opened it, not Pilot, so leave the work already there as it is except where the plan changes it." : '');
         }
 
         $noBase = fn () => new PlanImplementationFailed($followUp

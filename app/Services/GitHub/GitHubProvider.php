@@ -53,6 +53,11 @@ class GitHubProvider implements GitProvider
         }
     }
 
+    public function isProtected(ProjectRepository $repository, string $branch): bool
+    {
+        return $this->github->isBranchProtected($this->installationId($repository), $repository->full_name, $branch);
+    }
+
     public function pullRequest(ProjectRepository $repository, int $number): ?array
     {
         return $this->github->pullRequestDetails($this->installationId($repository), $repository->full_name, $number);

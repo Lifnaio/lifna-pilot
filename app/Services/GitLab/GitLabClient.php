@@ -286,6 +286,11 @@ class GitLabClient
         return (string) $response->json('commit.id');
     }
 
+    public function isBranchProtected(GitLabConnection $connection, int $projectId, string $branch): bool
+    {
+        return (bool) $this->answered($this->for($connection)->get("/projects/{$projectId}/repository/branches/".rawurlencode($branch)))->json('protected');
+    }
+
     /**
      * Commits whole files in one commit through GitLab's commits API, so nothing is cloned or pushed.
      * With $startSha the branch is created from that commit; without it the commit goes on top of the
@@ -360,7 +365,7 @@ class GitLabClient
     /**
      * A merge request as someone reading it sees it, whoever opened it.
      *
-     * @return array{number: int, title: string, body: string, author: string, state: string, draft: bool, head_ref: string, head_sha: string, base_ref: string, fork: bool}|null
+     * @return array{number: int, title: string, body: string, author: string, state: string, draft: bool, head_ref: string, head_sha: string, base_ref: string, fork: bool, url: string}|null
      */
     public function mergeRequestDetails(GitLabConnection $connection, int $projectId, int $iid): ?array
     {
@@ -382,6 +387,7 @@ class GitLabClient
             'head_ref' => (string) $mergeRequest['source_branch'],
             'head_sha' => (string) $mergeRequest['sha'],
             'base_ref' => (string) $mergeRequest['target_branch'],
+            'url' => (string) ($mergeRequest['web_url'] ?? ''),
             'fork' => (int) ($mergeRequest['source_project_id'] ?? 0) !== $projectId,
         ];
     }

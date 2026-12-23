@@ -113,6 +113,59 @@ class PlanSections
     }
 
     /**
+     * Whether the plan says outright that nothing changes in this repository. Anything less than plain, such as a missing
+     * section, a file named in it or a "but", counts as a change: approved work is never dropped on a guess.
+     */
+    public static function leavesAlone(string $markdown, string $repository): bool
+    {
+        $section = self::under($markdown, $repository);
+
+        return $section !== null
+            && self::paths($section) === []
+            && preg_match('/^[\s*_>-]*(?:no (?:code |file )?changes?(?: (?:is|are))?(?: (?:needed|required|planned))?(?: (?:here|in this repository))?|nothing (?:to change|changes)(?: here)?)[\s*_]*(?:[.:;,]|$)/i', $section) === 1
+            && preg_match('/\b(?:but|except|however|unless|apart from|other than|instead|although)\b/i', $section) !== 1;
+    }
+
+    /** How many files the plan names under this repository's heading. */
+    public static function filesIn(string $markdown, string $repository): int
+    {
+        return count(self::paths((string) self::under($markdown, $repository)));
+    }
+
+    /** Everything under a repository's own heading, smaller headings included, or null unless there is exactly one. */
+    private static function under(string $markdown, string $repository): ?string
+    {
+        $found = [];
+        $level = null;
+        $fenced = false;
+
+        foreach (preg_split('/\R/', $markdown) ?: [] as $line) {
+            if (preg_match('/^\s*(```|~~~)/', $line)) {
+                $fenced = ! $fenced;
+            }
+
+            if (! $fenced && preg_match('/^(#{1,6})\s+(.+?)\s*#*\s*$/', $line, $match)) {
+                if (strcasecmp(trim($match[2], " \t*_:`"), $repository) === 0) {
+                    $level = strlen($match[1]);
+                    $found[] = '';
+
+                    continue;
+                }
+
+                if ($level !== null && strlen($match[1]) <= $level) {
+                    $level = null;
+                }
+            }
+
+            if ($level !== null) {
+                $found[array_key_last($found)] .= $line."\n";
+            }
+        }
+
+        return count($found) === 1 ? trim($found[0]) : null;
+    }
+
+    /**
      * File paths a plan names, in backticks or bare, the way the implementer reads them.
      *
      * @return list<string>

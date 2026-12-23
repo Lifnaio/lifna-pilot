@@ -34,6 +34,21 @@ class TaskRepositoryController extends Controller
             ->with('status', "{$repository->full_name} added. Pilot is updating the plan, which needs approving again before any code is written there.");
     }
 
+    public function destroy(Request $request, Project $project, Task $task, ProjectRepository $repository, PlanService $plans): RedirectResponse
+    {
+        $this->authorize('view', $project);
+        $this->authorize('createTask', $project);
+
+        try {
+            $kept = $plans->removeRepository($task, $repository, $request->user());
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('projects.tasks.show', [$project, $task])
+            ->with('status', "{$repository->full_name} removed.".($kept ? '' : ' Pilot is updating the plan, which needs approving again before any code is written.'));
+    }
+
     /** Moves a repository earlier or later in the order people are asked to merge in. */
     public function move(Request $request, Project $project, Task $task, TaskRepositories $repositories): RedirectResponse
     {

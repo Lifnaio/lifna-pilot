@@ -331,12 +331,13 @@ class RepositoryAccess
             ->delete();
     }
 
-    /** @return Collection<int, ProjectRepository> every repository the task works on, whoever is asking */
+    /** @return Collection<int, ProjectRepository> every repository the task works on, or did before it was removed, whoever is asking */
     public function repositoriesOf(Task $task): Collection
     {
         return self::unrestricted(fn () => ProjectRepository::query()
             ->where(fn ($query) => $query->whereKey($task->project_repository_id)
-                ->orWhereIn('id', DB::table('task_repositories')->where('task_id', $task->id)->select('project_repository_id')))
+                ->orWhereIn('id', DB::table('task_repositories')->where('task_id', $task->id)->select('project_repository_id'))
+                ->orWhereIn('id', DB::table('task_removed_repositories')->where('task_id', $task->id)->select('project_repository_id')))
             ->with('project.organisation', 'installation')
             ->get());
     }

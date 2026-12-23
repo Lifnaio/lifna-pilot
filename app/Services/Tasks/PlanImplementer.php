@@ -131,6 +131,8 @@ class PlanImplementer
      */
     private ?Collection $siblings = null;
 
+    private ?TaskPlan $plan = null;
+
     public function run(TaskPlan $plan, TaskMessage $progress): void
     {
         $task = $plan->task()->with('project.organisation', 'repository.installation')->first();
@@ -177,6 +179,7 @@ class PlanImplementer
     private function implementEach(Task $task, Collection $legs, TaskPlan $plan, TaskMessage $progress, array &$usage): string
     {
         $this->siblings = $legs;
+        $this->plan = $plan;
         $parts = [];
         $changed = 0;
 
@@ -192,6 +195,15 @@ class PlanImplementer
 
             if ($leg->leg->implemented_plan_id === $plan->id) {
                 $changed += $leg->leg->status === TaskRepository::STATUS_UNCHANGED ? 0 : 1;
+
+                continue;
+            }
+
+            // The person who approved the plan approved leaving this repository alone, so nothing about it, such as a
+            // token that can only read, may hold up the others.
+            if (PlanSections::leavesAlone($plan->body, $name)) {
+                $leg->leg->update(['implemented_plan_id' => $plan->id, 'status' => $leg->leg->status ?? TaskRepository::STATUS_UNCHANGED]);
+                $parts[] = "**{$name}**\n\nNothing to change here for this plan.";
 
                 continue;
             }
@@ -252,7 +264,14 @@ class PlanImplementer
             return '';
         }
 
-        $lines = $this->siblings->map(function (Task $leg) use ($task) {
+        $changing = $this->siblings->reject(fn (Task $leg) => $leg->leg->id !== $task->leg->id && $leg->pull_request_number === null
+            && ($leg->leg->status === TaskRepository::STATUS_UNCHANGED || PlanSections::leavesAlone((string) $this->plan?->body, $leg->repository->full_name)));
+
+        if ($changing->count() < 2) {
+            return '';
+        }
+
+        $lines = $changing->map(function (Task $leg) use ($task) {
             $name = $leg->repository->full_name;
 
             return '- '.match (true) {
@@ -283,7 +302,12 @@ class PlanImplementer
             throw new PlanImplementationFailed($reason);
         }
 
-        $gitlab = $repository->isGitLab() ? $this->gitlabWriter($repository) : null;
+        $gitlab = $repository->isGitLab() ? $this->gitlabConnection($repository) : null;
+        // Refused before Claude is asked anything, unless this is one repository of several and the plan names no file in
+        // it: then the agent first looks whether anything has to change there at all, which only needs reading.
+        if ($gitlab && ($this->siblings === null || PlanSections::filesIn($plan->body, $repository->full_name) > 0)) {
+            $this->assertCanWrite($gitlab, $repository);
+        }
         $installationId = $gitlab ? 0 : (int) $repository->installation->installation_id;
         $system = [
             ['text' => self::INSTRUCTIONS],
@@ -339,6 +363,10 @@ class PlanImplementer
 
         if ($write === [] && $locks === []) {
             throw new NothingToChange('The agent did not name any files to change. Reply in the chat to adjust the plan, or try again.', $this->explanation($choice['note']));
+        }
+
+        if ($gitlab) {
+            $this->assertCanWrite($gitlab, $repository);
         }
 
         // Files the approved plan names are covered by its approval (A12) even when the lookup step
@@ -535,22 +563,23 @@ class PlanImplementer
     }
 
     /**
-     * The token Pilot writes with on GitLab: the one that linked the repository, whose owner must
-     * still be on the team. A token known to be read-only is refused before Claude is asked anything.
+     * The token Pilot uses on GitLab: the one that linked the repository, whose owner must still be
+     * on the team.
      */
-    private function gitlabWriter(ProjectRepository $repository): GitLabConnection
+    private function gitlabConnection(ProjectRepository $repository): GitLabConnection
     {
         try {
-            $connection = $this->gitlabRepositories->connection($repository);
+            return $this->gitlabRepositories->connection($repository);
         } catch (RepositoryUnavailable $e) {
             throw new PlanImplementationFailed($e->getMessage());
         }
+    }
 
-        if ($connection->scopes !== null && ! in_array('api', $connection->scopes, true)) {
+    private function assertCanWrite(GitLabConnection $connection, ProjectRepository $repository): void
+    {
+        if ($connection->onlyReads()) {
             throw new PlanImplementationFailed("The GitLab token linked to {$repository->full_name} can only read. To let Pilot open merge requests, {$connection->user->name} can replace it with a token that has the api scope on the Add repository page.");
         }
-
-        return $connection;
     }
 
     /**

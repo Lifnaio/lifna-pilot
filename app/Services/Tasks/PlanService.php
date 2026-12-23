@@ -8,6 +8,7 @@ use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
+use App\Models\TaskRepository;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Jira\JiraCommentService;
@@ -350,18 +351,118 @@ class PlanService
 
             Task::lockRow($task->id);
             $plan = $task->plans()->reorder('version', 'desc')->lockForUpdate()->first();
-            if ($plan && $plan->status === TaskPlan::STATUS_PROPOSED) {
-                $plan->approvers()->detach();
-                $plan->update([
-                    'status' => TaskPlan::STATUS_CHANGES_REQUESTED, 'decided_by' => $actor->id, 'decided_at' => now(),
-                    'decision_note' => "{$repository->full_name} was added to the task after this plan was written, so it needs a new plan and a fresh approval.",
-                ]);
-                $task->update(['status' => Task::STATUS_PLANNING]);
-                $this->audit->record($organisation, $actor, 'task.plan_approval_invalidated', $plan, ['task_id' => $task->id, 'version' => $plan->version, 'reason' => 'repository_added']);
+            // An approved plan that failed before it was built goes too, or Try again would build it in a repository it never covered.
+            if ($plan && ($plan->status === TaskPlan::STATUS_PROPOSED || ($plan->status === TaskPlan::STATUS_APPROVED && $task->fresh()->status === Task::STATUS_APPROVED))) {
+                $this->setAside($task, $plan, $actor, 'repository_added', "{$repository->full_name} was added to the task after this plan was written, so it needs a new plan and a fresh approval.");
             }
         });
 
         $this->tasks->sendMessage($task->fresh(), $actor, "I added {$repository->full_name} to this task. Update the plan to say what has to change there, so it can be approved.");
+    }
+
+    /**
+     * Takes a repository off a task that is already under way. A plan that says nothing changes there reads the same
+     * without it, so its approval stands, and a build that had stopped carries on. Otherwise this is a material change
+     * (A47): the plan is set aside, approvals with it, and Pilot is asked for a new one.
+     *
+     * @return bool whether the plan, and any approval of it, still stands
+     *
+     * @throws InvalidArgumentException
+     */
+    public function removeRepository(Task $task, ProjectRepository $repository, User $actor): bool
+    {
+        [$ask, $kept, $build] = DB::transaction(function () use ($task, $repository, $actor): array {
+            $task = Task::lockRow($task->id);
+
+            if ($task->isWaitingForPickup()) {
+                throw new InvalidArgumentException('Pick up this ticket first.');
+            }
+
+            if ($task->status === Task::STATUS_IMPLEMENTING) {
+                throw new InvalidArgumentException('Pilot is writing the approved change. Stop it first, or remove the repository once it has finished.');
+            }
+
+            if (in_array($task->status, [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE], true)) {
+                throw new InvalidArgumentException('This task is finished, so its repositories can\'t be changed.');
+            }
+
+            if ($task->messages()->whereIn('status', [TaskMessage::STATUS_PENDING, TaskMessage::STATUS_QUEUED])->exists()) {
+                throw new InvalidArgumentException('Wait for the agent to finish replying first.');
+            }
+
+            $rows = TaskRepository::query()->where('task_id', $task->id)->lockForUpdate()->get();
+            $row = $rows->firstWhere('project_repository_id', $repository->id)
+                ?? throw new InvalidArgumentException("{$repository->full_name} isn't on this task.");
+
+            if ($rows->count() < 2) {
+                throw new InvalidArgumentException('A task needs a repository. Add the right one first, then remove this one.');
+            }
+
+            if ($row->isOpen()) {
+                throw new InvalidArgumentException("Pilot has an open pull request in {$repository->full_name}. Close it first, then remove the repository.");
+            }
+
+            if ($rows->contains(fn (TaskRepository $each) => $each->status === Task::STATUS_MERGED)) {
+                throw new InvalidArgumentException('Part of this task has already merged, so its repositories can\'t be changed.');
+            }
+
+            $plan = $task->plans()->reorder('version', 'desc')->lockForUpdate()->first();
+            $rest = $rows->reject(fn (TaskRepository $each) => $each->is($row));
+            // Every other repository already has its part of the approved plan, so there is nothing left to approve again.
+            $written = $plan?->status === TaskPlan::STATUS_APPROVED && $rest->contains(fn (TaskRepository $each) => $each->isOpen())
+                && $rest->every(fn (TaskRepository $each) => $each->implemented_plan_id === $plan->id);
+            $kept = in_array($plan?->status, [TaskPlan::STATUS_PROPOSED, TaskPlan::STATUS_APPROVED], true) && ($written
+                || PlanSections::leavesAlone($plan->body, $repository->full_name)
+                || ($row->status === TaskRepository::STATUS_UNCHANGED && $row->implemented_plan_id === $plan->id));
+
+            $this->repositories->remove($task, $repository, $actor);
+
+            if (! $kept) {
+                if (in_array($plan?->status, [TaskPlan::STATUS_PROPOSED, TaskPlan::STATUS_APPROVED], true)) {
+                    $this->setAside($task, $plan, $actor, 'repository_removed', "{$repository->full_name} was taken off the task after this plan was written, so it needs a new plan and a fresh approval.");
+                }
+
+                // After a rejected plan the team has asked for something else, so Pilot isn't sent back to planning.
+                return [$plan?->status !== TaskPlan::STATUS_REJECTED, false, null];
+            }
+
+            $stopped = $task->status === Task::STATUS_APPROVED && $plan->status === TaskPlan::STATUS_APPROVED;
+            $last = $task->messages()->reorder('id', 'desc')->first();
+            if ($stopped && $last?->role === TaskMessage::ROLE_ASSISTANT && $last->status === TaskMessage::STATUS_FAILED) {
+                // As Try again does: the failure is answered by what follows.
+                $last->delete();
+            }
+
+            $task->messages()->create(['user_id' => $actor->id, 'role' => TaskMessage::ROLE_USER,
+                'body' => "I removed {$repository->full_name} from this task. The rest of plan v{$plan->version} is unchanged".($plan->status === TaskPlan::STATUS_APPROVED ? ', so its approval still stands.' : '.')]);
+
+            if (! $stopped) {
+                return [false, true, null];
+            }
+
+            $task->update(['status' => $written ? Task::STATUS_PR_OPEN : Task::STATUS_IMPLEMENTING]);
+
+            return [false, true, $written ? null : [$plan, $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING])]];
+        });
+
+        if ($build) {
+            ImplementApprovedPlan::dispatchAfterResponse(...$build);
+        }
+
+        if ($ask) {
+            $this->tasks->sendMessage($task->fresh(), $actor, "I removed {$repository->full_name} from this task. Update the plan without it, so it can be approved.");
+        }
+
+        return $kept;
+    }
+
+    /** A plan that no longer matches the task's repositories, with any approval of it, makes way for a new one. */
+    private function setAside(Task $task, TaskPlan $plan, User $actor, string $reason, string $note): void
+    {
+        $plan->approvers()->detach();
+        $plan->update(['status' => TaskPlan::STATUS_CHANGES_REQUESTED, 'decided_by' => $actor->id, 'decided_at' => now(), 'decision_note' => $note]);
+        $task->update(['status' => Task::STATUS_PLANNING, 'plan_reviewer_id' => null]);
+        $this->audit->record($task->project->organisation, $actor, 'task.plan_approval_invalidated', $plan, ['task_id' => $task->id, 'version' => $plan->version, 'reason' => $reason]);
     }
 
     private function lockedLatest(TaskPlan $plan): TaskPlan

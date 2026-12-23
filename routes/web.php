@@ -208,6 +208,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/tasks/{task}/messages/{message}/answers', [TaskMessageController::class, 'answer'])->scopeBindings()->name('projects.tasks.messages.answer');
     Route::post('/projects/{project}/tasks/{task}/repositories', [TaskRepositoryController::class, 'store'])->scopeBindings()->name('projects.tasks.repositories.store');
     Route::post('/projects/{project}/tasks/{task}/repositories/order', [TaskRepositoryController::class, 'move'])->scopeBindings()->name('projects.tasks.repositories.move');
+    Route::delete('/projects/{project}/tasks/{task}/repositories/{repository}', [TaskRepositoryController::class, 'destroy'])->scopeBindings()->name('projects.tasks.repositories.destroy');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/approve', [TaskPlanController::class, 'approve'])->scopeBindings()->name('projects.tasks.plans.approve');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/reviewer', [TaskPlanController::class, 'reviewer'])->scopeBindings()->name('projects.tasks.plans.reviewer');
     Route::post('/projects/{project}/tasks/{task}/plans/{plan}/changes', [TaskPlanController::class, 'requestChanges'])->scopeBindings()->name('projects.tasks.plans.changes');

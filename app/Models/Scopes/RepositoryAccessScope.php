@@ -40,7 +40,11 @@ class RepositoryAccessScope implements Scope
                 $on->whereColumn('ra_pr.id', "{$table}.project_repository_id")
                     ->orWhereExists(fn (Query $also) => $also->selectRaw('1')->from('task_repositories as ra_tr')
                         ->whereColumn('ra_tr.task_id', "{$table}.id")
-                        ->whereColumn('ra_tr.project_repository_id', 'ra_pr.id'));
+                        ->whereColumn('ra_tr.project_repository_id', 'ra_pr.id'))
+                    // Taken off the task, but the conversation may still quote its code.
+                    ->orWhereExists(fn (Query $removed) => $removed->selectRaw('1')->from('task_removed_repositories as ra_rr')
+                        ->whereColumn('ra_rr.task_id', "{$table}.id")
+                        ->whereColumn('ra_rr.project_repository_id', 'ra_pr.id'));
             }));
         }
     }

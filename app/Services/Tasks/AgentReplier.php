@@ -126,7 +126,7 @@ class AgentReplier
 
     private const OTHER_REPOSITORIES_INSTRUCTIONS = 'This task works across several repositories of the same team: %1$s, the main one, and %2$s. '
         .'Your repository tools read %1$s unless you pass `repository` with another one\'s name, so look at each repository the change touches before you plan. '
-        .'Write one plan for the whole change, with a section headed with each repository\'s full name that says what changes there and why, and say so plainly when a repository needs no change. '
+        .'Write one plan for the whole change, with a section headed with each repository\'s full name that says what changes there and why. When a repository needs no change, start its section with "No change needed." and then only the reason, naming no files. '
         .'When one repository depends on another, say which has to merge first, and after the plan add the order between <merge_order> and </merge_order> tags, one repository name per line, first to merge first. '
         .'Once a person approves the plan, Pilot carries it out in each repository in that order, with a branch and a pull request in each. People merge them, and the task is done only when every one has merged.';
 

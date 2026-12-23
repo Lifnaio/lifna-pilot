@@ -56,6 +56,14 @@ class DemoPlanImplementer extends PlanImplementer
                     continue;
                 }
 
+                // As PlanImplementer: a repository the plan leaves alone gets no pull request.
+                if ($legs->count() > 1 && PlanSections::leavesAlone((string) $plan->body, $leg->repository->full_name)) {
+                    $leg->leg->update(['implemented_plan_id' => $plan->id, 'status' => $leg->leg->status ?? TaskRepository::STATUS_UNCHANGED]);
+                    $parts[] = "**{$leg->repository->full_name}**\n\nNothing to change here for this plan.";
+
+                    continue;
+                }
+
                 $leg->buildingAcross = $legs->count() > 1;
                 $files = $this->filesFor($plan, $leg);
                 $summary = $this->implementLeg($leg, $plan, $progress, $files);

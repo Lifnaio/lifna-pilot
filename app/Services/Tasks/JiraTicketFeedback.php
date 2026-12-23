@@ -41,7 +41,8 @@ class JiraTicketFeedback
     {
         $tasks = Task::query()
             ->where('source', Task::SOURCE_JIRA)
-            ->whereNotNull('pull_request_number')->whereNotNull('branch')
+            // With several repositories, the main one may have no pull request while another's is open.
+            ->where(fn ($q) => $q->where(fn ($q) => $q->whereNotNull('pull_request_number')->whereNotNull('branch'))->orWhere('open_pull_requests', '>', 0))
             ->whereNotIn('status', Task::FINISHED)
             ->whereHas('project.organisation', fn ($q) => $q->whereNotNull('jira_cloud_id'))
             ->with('project.organisation', 'creator')

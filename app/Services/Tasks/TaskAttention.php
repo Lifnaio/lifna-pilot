@@ -66,6 +66,10 @@ class TaskAttention
             $task->status === Task::STATUS_PLANNING && $last?->role === TaskMessage::ROLE_ASSISTANT && $last->status === TaskMessage::STATUS_COMPLETE => $this->state(self::NEEDS_YOU, 'questions', 'Questions to answer', 'lucide:message-circle-question', $last),
             $task->status === Task::STATUS_PLANNING => $this->state(self::WORKING, 'planning', $task->isTriage() ? 'Triaging' : 'Planning', 'lucide:loader-circle'),
 
+            // Pilot asked something or couldn't answer, about a tester's comment on the ticket say: people have to act before the
+            // pull request moves on. Conflicts keep their own reason, because a failed attempt at them is a failed reply too.
+            $task->status === Task::STATUS_PR_OPEN && app(MergeReadiness::class)->of($task) !== MergeReadiness::CONFLICTS && ($reply = $this->replyToActOn($task)) !== null => $reply,
+
             // Failing checks come before reviews: nobody should merge on red, and Pilot may be fixing them already.
             // Ready to merge comes from MergeReadiness, as everywhere else: approved, green, and tested first when the workflow says so.
             $task->status === Task::STATUS_PR_OPEN => match (app(MergeReadiness::class)->of($task)) {
@@ -90,6 +94,42 @@ class TaskAttention
     }
 
     /**
+     * What the task needs from people other than its tester. The tester's job is still to record a result, but
+     * a question or a failed reply that arrives meanwhile is for the rest of the team, not hidden behind the test.
+     *
+     * @return array{group: string, reason: string, label: string, icon: string, key: ?string}
+     */
+    public function besidesTesting(Task $task): array
+    {
+        $state = $this->of($task);
+
+        return $state['reason'] === 'testing' ? $this->replyToActOn($task) ?? $state : $state;
+    }
+
+    /** Whether recording a test result is all this person was asked for. Someone testing their own task still answers Pilot. */
+    public function onlyTests(User $user, Task $task): bool
+    {
+        return $this->of($task)['reason'] === 'testing' && $task->tester_id === $user->id && $task->created_by !== $user->id;
+    }
+
+    /**
+     * Pilot's latest message, when it asks the team something or failed, on a task whose status doesn't already say so.
+     *
+     * @return array{group: string, reason: string, label: string, icon: string, key: ?string}|null
+     */
+    private function replyToActOn(Task $task): ?array
+    {
+        $last = $task->latestMessage;
+
+        return match (true) {
+            $last?->role !== TaskMessage::ROLE_ASSISTANT || $last->wasStoppedByPerson() => null,
+            $last->status === TaskMessage::STATUS_FAILED => $this->state(self::NEEDS_YOU, 'failed', 'Reply failed, try again', 'lucide:triangle-alert', $last),
+            $last->status === TaskMessage::STATUS_COMPLETE && $last->questions !== null => $this->state(self::NEEDS_YOU, 'questions', 'Questions to answer', 'lucide:message-circle-question', $last),
+            default => null,
+        };
+    }
+
+    /**
      * While the pull request is open, a ticket assigned to someone else in Jira (a tester in UAT, say) is theirs
      * to move on, so this person isn't asked to review or merge it. Questions, plans and failures still need the team.
      */
@@ -108,7 +148,7 @@ class TaskAttention
         $abilities = [];
 
         return $tasks->map(function (Task $task) use ($user, &$abilities) {
-            $state = $this->of($task);
+            $state = $this->onlyTests($user, $task) ? $this->of($task) : $this->besidesTesting($task);
 
             // Testing this workflow does in Pilot is Pilot's to hand out, unless Jira already has the ticket in UAT.
             $testingDue = ! $task->ticket_in_uat && app(MergeReadiness::class)->of($task) === MergeReadiness::NEEDS_TESTING;

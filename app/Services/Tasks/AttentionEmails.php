@@ -33,7 +33,7 @@ class AttentionEmails
 
         Task::query()->pickedUp()->notArchived()
             ->openWork()
-            ->with('latestMessage:id,task_id,role,status,error', 'planReviewer:id,name', 'tester:id,name', 'project.organisation', 'creator', 'collaborators')
+            ->with('latestMessage:id,task_id,role,status,error,questions', 'planReviewer:id,name', 'tester:id,name', 'project.organisation', 'creator', 'collaborators')
             ->chunkById(200, function ($tasks) use (&$sent) {
                 foreach ($tasks as $task) {
                     $sent += (int) $this->check($task);
@@ -45,7 +45,7 @@ class AttentionEmails
 
     private function check(Task $task): bool
     {
-        $state = $this->attention->of($task);
+        $state = $this->attention->besidesTesting($task);
         $key = $state['key'];
 
         if ($key !== $task->attention_key) {
@@ -75,6 +75,7 @@ class AttentionEmails
         // Failures go to whoever picked the task up; the rest to everyone on it. Never people who have
         // left the team (involves() checks), turned this kind of email off, or can't act on this reason.
         $people = collect($preference === 'email_failures' ? [$task->creator] : [$task->creator, ...$task->collaborators])->filter()->unique('id')
+            ->reject(fn (User $person) => $this->attention->onlyTests($person, $task))
             ->filter(fn (User $person) => $person->{$preference} && $task->involves($person)
                 // A failure is news for the owner even when someone else has to approve the way forward.
                 && ($preference === 'email_failures' || $this->attention->canAct($person, $task, $state['reason']))

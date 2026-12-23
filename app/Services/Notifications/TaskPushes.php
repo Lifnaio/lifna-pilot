@@ -312,6 +312,6 @@ class TaskPushes
 
     private function tasks()
     {
-        return Task::query()->whereHas('project.organisation')->with('latestMessage:id,task_id,role,status,error', 'planReviewer', 'tester', 'project.organisation', 'creator', 'collaborators');
+        return Task::query()->whereHas('project.organisation')->with('latestMessage:id,task_id,role,status,error,questions', 'planReviewer', 'tester', 'project.organisation', 'creator', 'collaborators');
     }
 }

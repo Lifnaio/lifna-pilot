@@ -333,7 +333,7 @@ class GitLabClient
         return ['number' => (int) $mergeRequest['iid'], 'url' => (string) $mergeRequest['web_url'], 'draft' => (bool) ($mergeRequest['draft'] ?? $draft)];
     }
 
-    /** @return array{state: string, merged_at: ?string, merged_by: ?string, draft: bool}|null */
+    /** @return array{state: string, merged_at: ?string, merged_by: ?string, draft: bool, head_sha: ?string, mergeable: ?bool, checks_failed: bool}|null */
     public function mergeRequest(GitLabConnection $connection, int $projectId, int $iid): ?array
     {
         $response = $this->for($connection)->get("/projects/{$projectId}/merge_requests/{$iid}");
@@ -349,6 +349,11 @@ class GitLabClient
             'merged_at' => $mergeRequest['merged_at'] ?? null,
             'merged_by' => $mergeRequest['merged_by']['username'] ?? $mergeRequest['merge_user']['username'] ?? null,
             'draft' => (bool) ($mergeRequest['draft'] ?? $mergeRequest['work_in_progress'] ?? false),
+            'head_sha' => $mergeRequest['sha'] ?? null,
+            // False only when GitLab knows of conflicts; it works them out after each push.
+            'mergeable' => ($mergeRequest['has_conflicts'] ?? false) ? false : null,
+            // Only a pipeline for the commit at the head says anything about it.
+            'checks_failed' => ($mergeRequest['head_pipeline']['status'] ?? null) === 'failed' && ($mergeRequest['head_pipeline']['sha'] ?? null) === ($mergeRequest['sha'] ?? null),
         ];
     }
 

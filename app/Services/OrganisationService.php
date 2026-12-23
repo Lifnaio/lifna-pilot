@@ -147,6 +147,7 @@ class OrganisationService
             $organisation->members()->detach($member->id);
             // Pilot acts on GitLab as the person whose token it holds, so it must stop once they have left.
             $organisation->gitlabConnections()->where('user_id', $member->id)->delete();
+            $organisation->jiraAccountMatches()->where('user_id', $member->id)->delete();
             $this->audit->record($organisation, $actor, 'member.removed', $member);
         });
 

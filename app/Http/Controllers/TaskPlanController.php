@@ -48,6 +48,37 @@ class TaskPlanController extends Controller
         return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest');
     }
 
+    /** The plan isn't needed: finish the task, or have Pilot draft a comment for the ticket instead (A65). */
+    public function reject(Request $request, Project $project, Task $task, TaskPlan $plan): RedirectResponse
+    {
+        $this->authorizePlan($project, $task, $plan);
+        $data = $request->validate(['reason' => ['nullable', 'string', 'max:5000'], 'comment' => ['sometimes', 'boolean']]);
+        $comment = (bool) ($data['comment'] ?? false);
+
+        try {
+            $this->plans->reject($plan, $request->user(), $data['reason'] ?? null, $comment);
+        } catch (InvalidArgumentException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+
+        return $comment
+            ? redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest')
+            : redirect()->route('projects.tasks.show', [$project, $task])->with('status', "Plan v{$plan->version} rejected.");
+    }
+
+    public function finish(Request $request, Project $project, Task $task, TaskPlan $plan): RedirectResponse
+    {
+        $this->authorizePlan($project, $task, $plan);
+
+        try {
+            $this->plans->finishWithoutComment($plan, $request->user());
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('projects.tasks.show', [$project, $task])->with('status', 'Task finished without a comment.');
+    }
+
     /** Asks one teammate to review the plan; it shows under their Needs you and they get an email. */
     public function reviewer(Request $request, Project $project, Task $task, TaskPlan $plan): RedirectResponse
     {

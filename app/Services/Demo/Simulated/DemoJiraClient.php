@@ -163,6 +163,35 @@ class DemoJiraClient extends JiraClient
         $this->moveTo($key, $status);
     }
 
+    public function assignTo(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key, string $accountId): void
+    {
+        $this->assign($key, $accountId);
+    }
+
+    /** Demo people are their own account ids. */
+    public function ownAccountId(JiraConnection $connection, string $cloudId): ?string
+    {
+        return $this->personFor($connection);
+    }
+
+    public function peopleOn(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $projectKey): array
+    {
+        $people = [];
+
+        foreach (collect($this->tickets())->where(fn (array $ticket) => Str::before($ticket['key'], '-') === $projectKey)->sortByDesc('updated') as $ticket) {
+            foreach (['assignee', 'reporter'] as $as) {
+                $id = $ticket[$as] ?? null;
+
+                if (isset(DemoWorld::people()[$id])) {
+                    // Priya hides their email, as many people do in Jira, so confirming an account by hand can be tried.
+                    $people[$id] ??= ['id' => $id, 'name' => DemoWorld::people()[$id]['name'], 'email' => $id === 'priya' ? null : DemoWorld::email($id), 'on' => $ticket['key'], 'as' => $as, 'updated' => $ticket['updated']];
+                }
+            }
+        }
+
+        return array_values($people);
+    }
+
     public function isAdmin(JiraConnection $connection, string $cloudId): bool
     {
         return true;

@@ -133,7 +133,7 @@
             <x-lifna::checkbox name="{{ $field }}[comment_on_plan]" value="1" :checked="$link?->comment_on_plan_approved" label="Comment with the plan once someone approves it" />
         </div>
         <div class="group-has-[[data-purpose-support]:checked]/link:hidden">
-            <x-lifna::checkbox name="{{ $field }}[comment_test_steps]" value="1" :checked="$link?->comment_test_steps" label="Comment with plain-English test steps when someone moves the ticket to UAT" />
+            <x-lifna::checkbox name="{{ $field }}[comment_test_steps]" value="1" :checked="$link?->comment_test_steps" label="Comment with plain-English test steps when someone reviews the pull request or moves the ticket to UAT" />
         </div>
     </fieldset>
 

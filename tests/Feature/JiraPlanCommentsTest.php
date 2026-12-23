@@ -73,7 +73,7 @@ test('owners can turn on plan and test step comments for a Jira project, and the
 
     $this->actingAs($owner)->get(route('projects.settings', $project))
         ->assertSee('Comment with the plan once someone approves it')
-        ->assertSee('Comment with plain-English test steps when someone moves the ticket to UAT');
+        ->assertSee('Comment with plain-English test steps when someone reviews the pull request or moves the ticket to UAT');
 
     $this->put(route('projects.jira', $project), ['links' => [$project->id => [[
         'key' => 'SHOP', 'purpose' => 'work', 'comment_on_plan' => '1', 'comment_test_steps' => '1',

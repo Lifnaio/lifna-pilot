@@ -101,7 +101,7 @@
                     @if ($holder)
                         {{ \Illuminate\Support\Str::before($holder, ' · ') }}{{ \Illuminate\Support\Str::contains($holder, ' · ') ? ', '.\Illuminate\Support\Str::after($holder, ' · ') : '' }}. Nothing needs you.
                     @elseif ($lifecycleState === 'done')
-                        Delivered. Nothing is outstanding.
+                        {{ $task->status === \App\Models\Task::STATUS_NOT_NEEDED ? 'Finished without a change.' : 'Delivered.' }} Nothing is outstanding.
                     @elseif ($attention['state']['group'] === \App\Services\Tasks\TaskAttention::WORKING)
                         Pilot is working. Nothing needs you.
                     @else

@@ -67,6 +67,11 @@ class Organisation extends Model
     }
 
     /** @return HasMany<JiraConnection, $this> */
+    public function jiraAccountMatches(): HasMany
+    {
+        return $this->hasMany(JiraAccountMatch::class);
+    }
+
     public function jiraConnections(): HasMany
     {
         return $this->hasMany(JiraConnection::class);

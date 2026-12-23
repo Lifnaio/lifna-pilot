@@ -120,7 +120,7 @@ class TaskWorkspace
             ->when(filled($search), fn (Builder $query) => $query->where(fn (Builder $match) => $match
                 ->where('title', 'like', '%'.addcslashes((string) $search, '%_\\').'%')
                 ->orWhere('external_id', 'like', '%'.addcslashes((string) $search, '%_\\').'%')))
-            ->with('latestMessage:id,task_id,role,status,error', 'planReviewer:id,name', 'tester:id,name', 'creator:id,name', 'repository:id,project_id,full_name,provider', 'repositories:project_repositories.id,project_repositories.full_name')
+            ->with('latestMessage:id,task_id,role,status,error,questions', 'planReviewer:id,name', 'tester:id,name', 'creator:id,name', 'repository:id,project_id,full_name,provider', 'repositories:project_repositories.id,project_repositories.full_name')
             ->withSharedCount()
             ->latest('updated_at')
             ->limit($limit)

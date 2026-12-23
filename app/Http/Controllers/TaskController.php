@@ -17,6 +17,7 @@ use App\Services\Hosting\PreviewFinder;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Jira\JiraTicketStatus;
 use App\Services\Tasks\ConflictResolver;
+use App\Services\Tasks\JiraCommentAlerts;
 use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PlanReviewers;
 use App\Services\Tasks\PlanService;
@@ -205,7 +206,10 @@ class TaskController extends Controller
         return [
             'project' => $project,
             'task' => $task,
-            'attention' => $this->attention->forUser($request->user(), collect([$task]))->first(),
+            'attention' => $attention = $this->attention->forUser($request->user(), collect([$task]))->first(),
+            // The ticket comment to act on, when that is what this person's task waits for.
+            'jiraCommentId' => $attention['state']['reason'] === TaskAttention::JIRA_COMMENT ? $task->jira_comment_message_id : null,
+            'jiraUnreadable' => app(JiraCommentAlerts::class)->unreadable($task, $request->user()),
             // Pilot stops fixing failed checks on its own at the workflow's limit and says so on the plan it is holding (A45).
             'checkFixPause' => $task->status === Task::STATUS_PLAN_READY && $task->hasFailingChecks() ? app(PlanService::class)->checkFixPause($task) : null,
             'ticketSuggestions' => $task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)->oldest('id')->get()->each->setRelation('task', $task),

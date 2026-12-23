@@ -205,6 +205,10 @@ class PlanService
 
             $plan->update(['status' => TaskPlan::STATUS_APPROVED, 'decided_by' => $actor?->id, 'decided_at' => now(), 'decision_note' => $note]);
             $task->update(['plan_reviewer_id' => null]);
+            if ($actor) {
+                // A ticket comment from before the plan was part of what they decided on.
+                $task->jiraCommentRead($plan->task_message_id ?? 0);
+            }
             $this->audit->record($task->project->organisation, $actor, $actor ? 'task.plan_approved' : 'task.plan_approved_automatically', $plan, array_filter(['task_id' => $task->id, 'version' => $plan->version, 'reason' => $note]));
 
             if ($target !== null && $actor) {
@@ -323,6 +327,7 @@ class PlanService
                 default => Task::STATUS_NOT_NEEDED,
             }]);
 
+            $task->jiraCommentRead($plan->task_message_id ?? 0);
             $this->audit->record($task->project->organisation, $actor, 'task.plan_rejected', $plan, ['task_id' => $task->id, 'version' => $plan->version, 'comment' => $comment]);
 
             // With the decision, so a crash can't leave a rejected plan and nobody asked for the comment.

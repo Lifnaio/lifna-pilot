@@ -31,8 +31,8 @@ class TaskPushes
     /** A claimed send that never reported back (the process was stopped) may be tried again after this. */
     private const CLAIM_MINUTES = 2;
 
-    /** A stop was somebody's own choice, so it isn't news. */
-    private const NOT_PUSHED = ['stopped'];
+    /** A stop was somebody's own choice, so it isn't news. An unreadable ticket would be news about every task at once. */
+    private const NOT_PUSHED = ['stopped', TaskAttention::JIRA_UNREADABLE];
 
     /** @var array<int, true> */
     private array $changed = [];
@@ -312,6 +312,6 @@ class TaskPushes
 
     private function tasks()
     {
-        return Task::query()->whereHas('project.organisation')->with('latestMessage:id,task_id,role,status,error', 'planReviewer', 'tester', 'project.organisation', 'creator', 'collaborators');
+        return Task::query()->whereHas('project.organisation')->with('latestMessage:id,task_id,role,status,error,questions', 'planReviewer', 'tester', 'project.organisation', 'creator', 'collaborators');
     }
 }

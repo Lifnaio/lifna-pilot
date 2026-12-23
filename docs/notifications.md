@@ -22,9 +22,9 @@ No queue worker is needed. Like Pilot's other background work, messages go out a
 - **The number** is how many tasks the bell lists, across every team the person belongs to and hasn't muted. A task with several things outstanding counts once. Tasks Pilot is working on, waiting for someone else, archived, or in a repository the person can't read don't count.
 - **A push** goes to people on the task: whoever picked it up, its collaborators, its plan reviewer and its tester. Failures go only to whoever picked it up. Approvers who aren't on a task see it in the bell and the number but aren't sent it.
 - **Kinds** are the same four as for email, each with its own switch. Pushes arrive at once; emails keep their ten-minute wait. A pull request that is ready to merge is pushed but not emailed.
-- **Never pushed**: someone pressing Stop, and anything that was already waiting when the device was turned on or a team unmuted.
+- **Never pushed**: someone pressing Stop, a Jira ticket Pilot can't read, a person's own Jira comment, and anything that was already waiting when the device was turned on or a team unmuted.
 
-An open pull request that GitHub reviewers haven't answered is "In review", not "Needs you" (an existing rule), so it adds nothing until it is approved, changes are requested or testing is wanted.
+An open pull request that GitHub reviewers haven't answered is "In review", not "Needs you" (an existing rule), so it adds nothing until it is approved, changes are requested, testing is wanted, Pilot asks a question or can't reply, or somebody comments on its Jira ticket (`docs/jira.md`). Someone asked only to test keeps seeing the test; everyone else on the task sees the question or the comment.
 
 ## How it works
 

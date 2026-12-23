@@ -12,7 +12,7 @@ A demonstration environment is a disposable copy of Pilot, such as a Laravel Clo
 When it is on:
 
 - GitHub, GitLab, Jira, Claude (chat and batch), the Lifna Cloud hosting provider and email are replaced by simulations. Their state is kept in the database (the `cache` table, under `demo:`), so it survives deployments and is removed with the database.
-- Laravel's HTTP client refuses every outbound request, as a last line of defence.
+- Laravel's HTTP client refuses every outbound request, as a last line of defence. Push notifications don't go through it and stay off unless `PILOT_DEMO_PUSH=true`.
 - Email goes to an in-app outbox (**/demo/outbox**). Each person sees only the email sent to them and the invitations they sent. After a password reset or sign-up, an **Open the simulated email** button on the page opens that message; a signed-out browser sees only the messages it caused, never a shared test account's.
 - Sign-up, invitations and email changes accept only `@demo.lifna.test` addresses, so nobody types a real one and the next deployment's seed isn't refused.
 - Connecting a service is simulated from start to finish: GitHub shows a page standing in for its install and authorise steps, the AI key is `sk-ant-demo`, and any text works as a GitLab token. Real-looking keys (`sk-ant-api…`, `glpat-…`) are refused, so none is stored in a preview.
@@ -67,6 +67,7 @@ Previews don't inherit variables, so the automation needs all of these. Cloud pr
 | `PILOT_DEMO_PASSWORD` | Required. A secret of at least 12 characters: the password of every test account. The seed command refuses without it, and never prints it |
 | `PILOT_REGISTRATION` | `false` |
 | `PILOT_DEMO_REGISTRATION` | `false`, or `true` to test sign-up and onboarding |
+| `PILOT_DEMO_PUSH` | leave unset, or `true` to try push notifications on real devices. Needs `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` too: make a pair for previews only, never production's. Messages then go to the browsers' push services, the one thing a demonstration sends outside itself |
 | `QUEUE_CONNECTION` | `sync` |
 | `CACHE_STORE` | `redis` |
 | `SESSION_DRIVER` | `redis` |

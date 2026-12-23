@@ -14,7 +14,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\DB;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 
-#[Fillable(['name', 'email', 'password', 'github_username', 'email_when_needed', 'email_review_requests', 'email_testing_requests', 'email_failures'])]
+#[Fillable(['name', 'email', 'password', 'github_username', 'email_when_needed', 'email_review_requests', 'email_testing_requests', 'email_failures', 'push_when_needed', 'push_review_requests', 'push_testing_requests', 'push_failures', 'push_task_names', 'app_badge'])]
 #[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
@@ -26,6 +26,9 @@ class User extends Authenticatable implements MustVerifyEmail
      * being added or mentioned), testing requests, and failures on tasks I picked up.
      */
     public const EMAIL_PREFERENCES = ['email_when_needed', 'email_review_requests', 'email_testing_requests', 'email_failures'];
+
+    /** The same four for push notifications, on the devices the person turned them on for. */
+    public const PUSH_PREFERENCES = ['push_when_needed', 'push_review_requests', 'push_testing_requests', 'push_failures'];
 
     protected static function booted(): void
     {
@@ -39,7 +42,8 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /** @var array<string, mixed> */
-    protected $attributes = ['email_when_needed' => true, 'email_review_requests' => true, 'email_testing_requests' => true, 'email_failures' => true];
+    protected $attributes = ['email_when_needed' => true, 'email_review_requests' => true, 'email_testing_requests' => true, 'email_failures' => true,
+        'push_when_needed' => true, 'push_review_requests' => true, 'push_testing_requests' => true, 'push_failures' => true, 'push_task_names' => false, 'app_badge' => true];
 
     /**
      * Get the attributes that should be cast.
@@ -60,6 +64,12 @@ class User extends Authenticatable implements MustVerifyEmail
             'email_review_requests' => 'boolean',
             'email_testing_requests' => 'boolean',
             'email_failures' => 'boolean',
+            'push_when_needed' => 'boolean',
+            'push_review_requests' => 'boolean',
+            'push_testing_requests' => 'boolean',
+            'push_failures' => 'boolean',
+            'push_task_names' => 'boolean',
+            'app_badge' => 'boolean',
             'blocked_at' => 'datetime',
             'erased_at' => 'datetime',
             'dashboard_layout' => 'array',
@@ -116,7 +126,7 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->belongsToMany(Organisation::class)
             ->using(Membership::class)
             ->as('membership')
-            ->withPivot('role')
+            ->withPivot('role', 'push_muted')
             ->withTimestamps();
     }
 

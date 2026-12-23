@@ -50,9 +50,10 @@ cp .env.example .env && php artisan key:generate
 php artisan migrate
 ./vendor/bin/pest
 ./vendor/bin/pint
+npm test
 ```
 
-CI runs Pint, `composer audit` and Pest against SQLite and MySQL 8.
+CI runs Pint, `composer audit`, the script tests in `tests/js/` and Pest against SQLite and MySQL 8.
 
 ## Code map
 

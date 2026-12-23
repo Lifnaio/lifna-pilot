@@ -1,5 +1,7 @@
 // The task page: a conversation that scrolls inside the viewport and a details panel that people can close on
 // wide screens. The message box grows by itself (lifna-ui's composer).
+import { initKeyboard, keepPlaceOnResize } from './keyboard';
+
 const DETAILS_KEY = 'pilot-task-details';
 
 export function initTaskWorkspace() {
@@ -19,6 +21,7 @@ export function initTaskWorkspace() {
         if (decision) thread.scrollTop += (decision.closest('[data-plan]') ?? decision).getBoundingClientRect().top - thread.getBoundingClientRect().top - 16;
         else thread.scrollTop = thread.scrollHeight;
     }
+    keepPlaceOnResize(thread);
 }
 
 function initDetails() {
@@ -64,38 +67,6 @@ function initMentionButton() {
             body.dispatchEvent(new Event('input', { bubbles: true }));
         });
     });
-}
-
-// A phone's on-screen keyboard covers the bottom of the page without resizing it. Sizing the workspace
-// to what is actually visible keeps the message box above the keyboard, and the header gives its row
-// back while someone is typing.
-// iOS also moves the page up to show the focused field, and leaves it there after the workspace gets
-// shorter, which puts the message box at the top of the screen. --pilot-vv-top is how far it moved, so
-// the workspace can follow what is on screen.
-function initKeyboard() {
-    const viewport = window.visualViewport;
-    if (!viewport) return;
-
-    let tallest = viewport.height;
-    let width = viewport.width;
-
-    const update = () => {
-        if (viewport.width !== width) {
-            width = viewport.width;
-            tallest = viewport.height;
-        }
-        tallest = Math.max(tallest, viewport.height);
-        const keyboard = tallest - viewport.height > 150;
-        document.documentElement.toggleAttribute('data-keyboard', keyboard);
-        document.documentElement.style.setProperty('--pilot-vh', `${viewport.height}px`);
-        // pageTop counts both ways iOS moves: scrolling the page, and sliding the visible area down it.
-        document.documentElement.style.setProperty('--pilot-vv-top', keyboard ? `${Math.max(0, viewport.pageTop)}px` : '0px');
-    };
-
-    viewport.addEventListener('resize', update);
-    viewport.addEventListener('scroll', update);
-    window.addEventListener('scroll', update, { passive: true });
-    update();
 }
 
 // The plan card: a version switcher that shows one version at a time, and Request changes or Ask someone to review

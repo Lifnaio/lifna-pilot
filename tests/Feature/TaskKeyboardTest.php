@@ -1,11 +1,18 @@
 <?php
 
-// There is no browser in this suite, so this only guards the two halves of the fix staying together: the script
-// measures how far iOS moved the page, and the stylesheet moves the workspace by the same amount.
+// What the script decides is tested in tests/js. There is no browser in this suite, so this guards the other half: the
+// names the script sets are the ones the stylesheet and the task page use.
 test('the task page follows the visible area while a phone keyboard is open', function () {
-    expect(file_get_contents(resource_path('js/task-workspace.js')))
-        ->toContain("setProperty('--pilot-vv-top'")
-        ->toContain("viewport.addEventListener('scroll', update)")
-        ->and(file_get_contents(resource_path('css/app.css')))
-        ->toMatch('/html\[data-keyboard\] \.pilot-workspace-main \{[^}]*top: var\(--pilot-vv-top, 0px\)/');
+    $script = file_get_contents(resource_path('js/keyboard.js'));
+    $styles = file_get_contents(resource_path('css/app.css'));
+
+    foreach (['data-keyboard', 'data-keyboard-short', '--pilot-vh', '--pilot-vv-top'] as $name) {
+        expect($script)->toContain("'{$name}'")->and($styles)->toContain($name);
+    }
+
+    expect($styles)->toMatch('/html\[data-keyboard\] \.pilot-workspace-main \{[^}]*top: var\(--pilot-vv-top, 0px\)/')
+        ->and(file_get_contents(resource_path('views/tasks/show.blade.php')))
+        ->toContain('data-task-header')
+        ->toContain('data-task-thread')
+        ->toContain('data-composer-dock');
 });

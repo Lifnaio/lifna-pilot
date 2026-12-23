@@ -247,6 +247,26 @@ test('the task stays in Writing the change until every repository is written, ev
         ->and($task->fresh()->open_pull_requests)->toBe(2);
 });
 
+test('Build the rest goes only to the repository whose files are missing', function () {
+    [$user, $project, $task, $repositories] = legsTeam(['shop', 'api']);
+    $plan = $task->plans()->sole();
+    $plan->update(['body' => "## acme/api\nChange `src/api.php`.\n## acme/shop\nChange `src/shop.php` and `src/basket.php`."]);
+    legsClaude(...[...legsWrite('src/api.php'), ...legsWrite('src/shop.php'), legsText(json_encode(['paths' => [], 'leave' => []]))]);
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]));
+
+    expect($task->fresh()->unbuiltFiles($plan->fresh()))->toBe(['acme/shop' => ['src/basket.php']]);
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertSee('Build the rest on #7')->assertSee('Pilot built 2 of the 3 files plan v1 needs.');
+
+    $sent = legsClaude(...legsWrite('src/basket.php'));
+    $this->post(route('projects.tasks.plans.rest', [$project, $task, $plan]))->assertRedirect();
+
+    expect($sent)->toHaveCount(2)
+        ->and(legsBody($sent, 0)['messages'][0]['content'])->toContain('You are now working in acme/shop only')->toContain('An earlier build left these files out')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->fresh()->partBuiltPlan())->toBeNull()
+        ->and($task->fresh()->open_pull_requests)->toBe(2);
+});
+
 test('a failure in one repository keeps the others\' work, and trying again carries on from there', function () {
     [$user, $project, $task] = legsTeam(['shop', 'api']);
     config()->set('testing.refuse_pull_requests', ['shop']);

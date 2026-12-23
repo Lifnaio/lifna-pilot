@@ -5,6 +5,16 @@
 
 <p>Pilot can also delete or move files. The plan lists each one under <strong>Files to delete</strong>, which is open on the plan card so you see it before you approve. Pilot never deletes a file that isn't on that list, and the pull request lists what was deleted. A plan that deletes files always waits for a person's approval, even one that answers failed checks or a <strong>Fix and push</strong>.</p>
 
+<p>A plan that names more than 20 files is built in parts. The plan shows them before you approve, and one approval covers them all: each part is its own commit on the same pull request, and the review waits until every part is in. If a part fails, <strong>Try again</strong> carries on from that part.</p>
+
+<h2>When part of the plan isn't built</h2>
+<p>Pilot compares the change with the files the plan names. If some are still missing, the task shows them instead of asking for a review, and the testing notes wait. People who can approve plans choose:</p>
+<ul>
+    <li><strong>Build the rest</strong> writes the missing files on the same pull request. The plan's approval already covers them.</li>
+    <li><strong>Make changes</strong> asks Pilot for a new plan, which replaces the old one.</li>
+    <li><strong>Review as it is</strong> goes on without them.</li>
+</ul>
+
 <h2>Review it in Pilot</h2>
 <p>When the pull request is open, people who can approve plans see a review card in the task. Look at the change on GitHub or GitLab, then choose:</p>
 <ul>

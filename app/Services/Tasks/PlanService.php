@@ -42,6 +42,7 @@ class PlanService
         // Read before the new plan replaces it: a plan people were still deciding on can't be swapped for one that
         // approves itself, whoever or whatever asked for the new one.
         $undecided = $task->latestPlan()?->status;
+        $halfBuilt = $task->partBuiltPlan() !== null;
 
         // Looked up before the transaction: it asks GitHub or GitLab.
         $target = preg_match('#<add_to>(.*?)</add_to>#s', (string) $reply->body, $named) ? $this->targets->propose($task, trim($named[1])) : null;
@@ -81,7 +82,8 @@ class PlanService
         // The team chose to let Pilot fix its own failing checks without waiting for approval (A17),
         // up to the workflow's limit (A45). Past it the plan waits for a person like any other.
         // Nor does a plan ever approve itself on to, or on top of, somebody else's pull request: a person sees which one first.
-        if ($undecided === TaskPlan::STATUS_PROPOSED || $target !== null || $buildsOn !== null) {
+        // Nor while an earlier plan is half built: the new one replaces it, so a person sees what becomes of the rest.
+        if ($undecided === TaskPlan::STATUS_PROPOSED || $target !== null || $buildsOn !== null || $halfBuilt) {
             return $plan;
         }
 
@@ -241,6 +243,69 @@ class PlanService
         if ($approved) {
             $this->followThrough->reached($plan->task, JiraProjectLink::STAGE_PLAN_APPROVED);
         }
+    }
+
+    /**
+     * Builds the files an approved plan's build left out. They were approved with the plan, so this carries that approval
+     * out and never stands in for one: a plan that has been replaced can't be built on.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function buildRest(TaskPlan $plan, User $actor): void
+    {
+        [$plan, $progress] = DB::transaction(function () use ($plan, $actor): array {
+            $plan = $this->lockedPartBuilt($plan);
+            $task = $plan->task;
+
+            if ($plan->status !== TaskPlan::STATUS_APPROVED || $task->latestPlan()?->id !== $plan->id) {
+                throw new InvalidArgumentException("Plan v{$plan->version} has been replaced by a newer one. Ask Pilot in the chat for a plan for the rest.");
+            }
+
+            $names = $task->unbuiltFiles($plan);
+            foreach ($task->openLegs() as $leg) {
+                if (isset($names[$leg->repository?->full_name])) {
+                    $plan->recordBuild([...$plan->buildIn($leg->project_repository_id), 'rest' => true]);
+                }
+            }
+
+            $task->update(['status' => Task::STATUS_IMPLEMENTING]);
+            $this->audit->record($task->project->organisation, $actor, 'task.plan_rest_requested', $plan, ['task_id' => $task->id, 'version' => $plan->version, 'files' => collect($names)->flatten()->count()]);
+
+            return [$plan, $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING])];
+        });
+
+        ImplementApprovedPlan::dispatchAfterResponse($plan, $progress);
+    }
+
+    /**
+     * A person looked at what is missing and chose to go on without it, so the review and testing follow as usual.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function acceptAsBuilt(TaskPlan $plan, User $actor): void
+    {
+        DB::transaction(function () use ($plan, $actor): void {
+            $plan = $this->lockedPartBuilt($plan);
+            $files = collect($plan->task->unbuiltFiles($plan))->flatten()->count();
+            $plan->update(['build' => [...$plan->build, 'accepted_by' => $actor->id]]);
+            $this->audit->record($plan->task->project->organisation, $actor, 'task.plan_accepted_part_built', $plan, ['task_id' => $plan->task_id, 'version' => $plan->version, 'files' => $files]);
+            $plan->task->touch();
+        });
+    }
+
+    private function lockedPartBuilt(TaskPlan $plan): TaskPlan
+    {
+        $task = Task::lockRow($plan->task_id);
+
+        if ($task->status !== Task::STATUS_PR_OPEN || $task->isArchived() || $task->partBuiltPlan()?->id !== $plan->id) {
+            throw new InvalidArgumentException('Nothing in this plan is waiting to be built.');
+        }
+
+        if ($task->messages()->whereIn('status', [TaskMessage::STATUS_PENDING, TaskMessage::STATUS_QUEUED])->exists()) {
+            throw new InvalidArgumentException('Wait for the agent to finish replying first.');
+        }
+
+        return $plan->fresh()->setRelation('task', $task);
     }
 
     /**

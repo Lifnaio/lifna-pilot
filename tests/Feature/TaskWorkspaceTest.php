@@ -297,12 +297,15 @@ test('a task cannot start on, or reach into, another team\'s repository', functi
     [, , , $theirs] = workspaceTeam(OrganisationRole::Owner, 'rival/secret');
     workspaceClaude('Which pages?');
 
-    $this->actingAs($sam)->post(route('tasks.store'), ['description' => 'Read their code', 'repository_id' => $theirs->id])->assertNotFound();
+    $this->actingAs($sam)->post(route('tasks.store'), ['description' => 'Read their code', 'repository_id' => $theirs->id])->assertSessionHasErrors(['repository_id' => TaskRepositories::UNAVAILABLE]);
 
-    // An id from another team in "also" is dropped by the team-scoped lookup, so the task stays on its own repository.
-    $this->post(route('tasks.store'), ['description' => 'Read their code', 'repository_id' => $shop->id, 'also' => [$theirs->id]])->assertRedirect();
-    $task = Task::sole();
-    expect($task->repositories->pluck('full_name')->all())->toBe(['acme/shop']);
+    // One it can't use stops the task, rather than starting it on the rest, and what was typed is kept.
+    $this->from(route('tasks.create'))->post(route('tasks.store'), ['description' => 'Read their code', 'repository_id' => $shop->id, 'also' => [$theirs->id]])
+        ->assertRedirect(route('tasks.create'))->assertSessionHasErrors('repository_id');
+    expect(Task::count())->toBe(0);
+    $this->get(route('tasks.create'))->assertSee('Read their code')->assertSee('data-repository-chip="'.$shop->id.'"', false)->assertDontSee('rival/secret');
+
+    $task = workspaceTask($project, $shop, $sam, 'Own code');
 
     // The service refuses it too, whoever calls it.
     expect(fn () => app(TaskRepositories::class)->add($task, $theirs, $sam))->toThrow(InvalidArgumentException::class, 'its own team');

@@ -8,6 +8,7 @@ use App\Models\ProjectRepository;
 use App\Services\Billing\Billing;
 use App\Services\CurrentOrganisation;
 use App\Services\ProjectService;
+use App\Services\Tasks\TaskRepositories;
 use App\Services\Tasks\TaskService;
 use App\Services\Tasks\TicketPicker;
 use App\Services\Workflows\WorkflowService;
@@ -26,6 +27,7 @@ class TaskStartController extends Controller
     public function __construct(
         private readonly CurrentOrganisation $current,
         private readonly TaskService $tasks,
+        private readonly TaskRepositories $taskRepositories,
         private readonly Billing $billing,
         private readonly ProjectService $projects,
         private readonly WorkflowService $workflows,
@@ -62,16 +64,25 @@ class TaskStartController extends Controller
         $organisation = $this->organisation($request);
         $data = $request->validated();
 
-        // Looked up inside the team, so an id from another team is simply not found.
-        $repository = $this->repositories($organisation)->with('project')->findOrFail($data['repository_id']);
+        // Looked up inside the team, so an id from another team reads the same as one that was removed.
+        try {
+            $chosen = $this->taskRepositories->chosen($organisation, $request->user(), [$data['repository_id'], ...($data['also'] ?? [])]);
+        } catch (InvalidArgumentException $e) {
+            return back()->withInput()->withErrors(['repository_id' => $e->getMessage()]);
+        }
+
+        $repository = $chosen->first();
+        $also = $chosen->slice(1);
         $project = $repository->project;
         $this->authorize('view', $project);
         $this->authorize('createTask', $project);
 
-        $also = $this->repositories($organisation)->whereKey($data['also'] ?? [])->get();
-
         // A workflow from another team is not found, the same as a repository from one.
-        $workflow = filled($data['workflow_id'] ?? null) ? $organisation->workflows()->findOrFail($data['workflow_id']) : null;
+        $workflow = filled($data['workflow_id'] ?? null) ? $organisation->workflows()->find($data['workflow_id']) : null;
+
+        if (filled($data['workflow_id'] ?? null) && ! $workflow) {
+            return back()->withInput()->withErrors(['workflow_id' => WorkflowService::UNAVAILABLE]);
+        }
 
         try {
             $task = $this->tasks->create($project, $request->user(), $data['title'] ?? null, $data['description'], $repository, $request->boolean('overnight'), $also, $workflow);

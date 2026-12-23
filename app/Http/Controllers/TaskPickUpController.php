@@ -6,9 +6,11 @@ use App\Http\Requests\PickUpTicketRequest;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
+use App\Models\Task;
 use App\Services\Billing\Billing;
 use App\Services\Billing\PlanLimitReached;
 use App\Services\CurrentOrganisation;
+use App\Services\Tasks\TaskRepositories;
 use App\Services\Tasks\TicketPicker;
 use App\Services\Tasks\TicketReference;
 use App\Services\Workflows\WorkflowService;
@@ -30,6 +32,7 @@ class TaskPickUpController extends Controller
     public function __construct(
         private readonly CurrentOrganisation $current,
         private readonly TicketPicker $picker,
+        private readonly TaskRepositories $repositories,
         private readonly WorkflowService $workflows,
         private readonly Billing $billing,
     ) {}
@@ -96,31 +99,61 @@ class TaskPickUpController extends Controller
         $reference = TicketReference::parse($data['ticket']) ?? abort(422);
         $found = $this->picker->find($project, $request->user(), $reference, $data['source']);
 
+        // Back to this ticket, with everything that was typed, whichever page the form was sent from.
+        $again = fn () => redirect()->route('tasks.new', ['q' => $data['ticket'], 'source' => $data['source']])->withInput();
+
         if (! $found['ticket']) {
-            return back()->withInput()->with('error', $found['error']);
+            return $again()->with('error', $found['error']);
         }
 
-        // Looked up inside the team, and only among repositories this person can open, so any other id is simply not found.
-        $repository = filled($data['repository_id'] ?? null) ? $project->repositories()->findOrFail($data['repository_id']) : null;
-        $also = $project->repositories()->whereKey($data['also'] ?? [])->get();
-        $workflow = filled($data['workflow_id'] ?? null) ? $organisation->workflows()->findOrFail($data['workflow_id']) : null;
-        $existing = $found['ticket']['task'];
-        $already = $existing && ! $existing->isWaitingForPickup();
+        $ticket = $found['ticket'];
+        $existing = $ticket['task'];
+
+        if ($existing && ! $existing->isWaitingForPickup()) {
+            return $this->opened($project, $existing);
+        }
+
+        // An issue's own repository always comes first; everything else chosen is added to it.
+        $ids = collect([$ticket['repository_model']?->id, $data['repository_id'] ?? null, ...($data['also'] ?? [])])->filter();
 
         try {
-            $task = $this->picker->pickUp($project, $request->user(), $found['ticket'], $repository, $also, $workflow, $request->boolean('overnight'));
+            $chosen = $this->repositories->chosen($organisation, $request->user(), $ids);
+        } catch (InvalidArgumentException $e) {
+            return $again()->withErrors(['repository_id' => $e->getMessage()]);
+        }
+
+        if ($existing && $ids->diff($existing->repositories->modelKeys())->isNotEmpty()) {
+            return $again()->with('error', 'Pilot started planning this ticket while you were choosing, in its own repositories. Check them below before you pick it up.');
+        }
+
+        $workflow = filled($data['workflow_id'] ?? null) ? $organisation->workflows()->find($data['workflow_id']) : null;
+
+        if (filled($data['workflow_id'] ?? null) && ! $workflow) {
+            return $again()->withErrors(['workflow_id' => WorkflowService::UNAVAILABLE]);
+        }
+
+        try {
+            $task = $this->picker->pickUp($project, $request->user(), $ticket, $chosen->first(), $chosen->slice(1), $workflow, $request->boolean('overnight'));
         } catch (PlanLimitReached $e) {
             throw $e;
         } catch (RequestException|ConnectionException) {
-            return back()->withInput()->with('error', 'The ticket could not be read. Please try again.');
+            return $again()->with('error', 'The ticket could not be read. Please try again.');
         } catch (InvalidArgumentException $e) {
             return str_contains($e->getMessage(), 'plan approvals')
-                ? back()->withInput()->withErrors(['workflow_id' => $e->getMessage()])
-                : back()->withInput()->with('error', $e->getMessage());
+                ? $again()->withErrors(['workflow_id' => $e->getMessage()])
+                : $again()->with('error', $e->getMessage());
         }
 
+        // Someone else picked it up in the moment since it was read: theirs is the task, with the repositories they chose.
+        return $existing || $task->wasRecentlyCreated
+            ? redirect()->route('projects.tasks.show', [$project, $task])
+            : $this->opened($project, $task);
+    }
+
+    private function opened(Project $project, Task $task): RedirectResponse
+    {
         return redirect()->route('projects.tasks.show', [$project, $task])
-            ->with('status', $already ? 'This ticket is already a task in Pilot, so here it is.'.($task->archived_at ? ' It is archived; restore it to carry on.' : '') : null);
+            ->with('status', 'This ticket is already a task in Pilot, so here it is.'.($task->archived_at ? ' It is archived; restore it to carry on.' : ''));
     }
 
     /** @param  array<string, mixed>  $ticket */
@@ -132,7 +165,7 @@ class TaskPickUpController extends Controller
         $suggested = $main ?? $ticket['suggested']['repository'] ?? $preferred;
         $workflows = $organisation->workflows()->with('latestVersion')->orderByDesc('is_default')->orderBy('name')->get();
         $chosen = $request->session()->hasOldInput('ticket')
-            ? collect([$main?->id ?? old('repository_id'), ...(array) old('also', [])])
+            ? collect([$main?->id, old('repository_id'), ...(array) old('also', [])])
             : collect([$suggested?->id]);
         $chosen = $chosen->filter()->map(fn ($id) => $repositories->firstWhere('id', (int) $id))->filter()->unique('id')->values();
         $move = $ticket['source'] === 'jira' ? $this->picker->jiraMove($project, $request->user(), $ticket['reference']) : null;

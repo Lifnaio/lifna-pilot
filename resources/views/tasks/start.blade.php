@@ -43,7 +43,7 @@
                         empty-label="No repository matches"
                         :value="$chosen->pluck('id')->all()"
                         :options="$repositories->map(fn ($repository) => ['value' => $repository->id, 'label' => $repository->full_name, 'group' => $repository->owner()])->all()"
-                        :error="[...$errors->get('repository_id'), ...$errors->get('also')]"
+                        :error="[...$errors->get('repository_id'), ...$errors->get('also'), ...\Illuminate\Support\Arr::flatten($errors->get('also.*'))]"
                         hint="The first is the main repository: its settings apply. Pilot plans and writes the change in each one. Everyone on the task needs access to all of them." />
                     <ul class="mt-2 flex flex-wrap gap-1.5 empty:hidden" aria-label="Chosen repositories" data-repository-chips>
                         @foreach ($chosen as $repository)

@@ -1,17 +1,22 @@
 <?php
 
 use App\Enums\OrganisationRole;
+use App\Models\GitHubInstallation;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\User;
+use App\Services\ProjectService;
 use App\Services\Repositories\RepositoryAccess;
+use App\Services\Tasks\TaskRepositories;
 use App\Services\Tasks\TicketPicker;
 use App\Services\Tasks\TicketReference;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 
 /** A team on Jira, GitHub and gitlab.com, with Sam signed in to each. */
@@ -329,7 +334,7 @@ test('a pasted link opens the ticket ready to pick up', function () {
     expect(Task::sole()->repositories()->pluck('full_name')->all())->toBe(['acme/shop', 'acme/api']);
 });
 
-test('GitHub and GitLab issues are picked up in their own repository, whatever main repository is sent', function (string $text, string $source, string $reference) {
+test('GitHub and GitLab issues are picked up in their own repository, with whatever else was chosen added to it', function (string $text, string $source, string $reference) {
     [$sam, $project, $shop, $api, $site] = pickerTeam();
     pickerServices();
 
@@ -337,7 +342,8 @@ test('GitHub and GitLab issues are picked up in their own repository, whatever m
     $this->post(route('tasks.new.store'), ['ticket' => $reference, 'source' => $source, 'repository_id' => $api->id])->assertRedirect();
 
     $task = Task::sole();
-    expect($task->external_id)->toBe($reference)->and($task->project_repository_id)->toBe(($source === 'github' ? $shop : $site)->id);
+    expect($task->external_id)->toBe($reference)->and($task->project_repository_id)->toBe(($source === 'github' ? $shop : $site)->id)
+        ->and($task->repositories->contains($api))->toBeTrue();
 })->with([
     'GitHub' => ['https://github.com/acme/shop/issues/7', 'github', 'acme/shop#7'],
     'GitLab' => ['https://gitlab.com/acme/web/site/-/issues/7', 'gitlab', 'acme/web/site#7'],
@@ -396,7 +402,7 @@ test('the server refuses what the page would not offer', function () {
     $from()->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira'])->assertSessionHas('error', 'Choose at least one repository.');
     $project->organisation->forceFill(['repository_access' => 'provider'])->save();
     DB::table('repository_access')->insert(['project_repository_id' => $shop->id, 'user_id' => $sam->id, 'permission' => 'write', 'allowed' => true, 'checked_at' => now()]);
-    $from()->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $api->id])->assertNotFound();
+    $from()->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $api->id])->assertSessionHasErrors(['repository_id' => TaskRepositories::UNAVAILABLE]);
     $this->get(route('tasks.new', ['q' => 'SHOP-12']))->assertOk()->assertDontSee('acme/api');
     expect(Task::query()->count())->toBe(0);
 });
@@ -414,7 +420,7 @@ test('people who cannot start tasks, and other teams, get nothing', function () 
     }
 
     [$rival] = pickerTeam();
-    $this->actingAs($rival)->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $shop->id])->assertNotFound();
+    $this->actingAs($rival)->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $shop->id])->assertSessionHasErrors(['repository_id' => TaskRepositories::UNAVAILABLE]);
     expect(Task::query()->count())->toBe(0);
 });
 
@@ -435,4 +441,156 @@ test('a repository\'s menu opens pickup for that repository', function () {
     $this->get(route('tasks.new', ['repository' => $shop->id]))->assertOk()->assertSee('data-pick-up-repository', false);
     // The Jira ticket has no rule of its own, so the repository someone came from is the one offered.
     $this->get(route('tasks.new', ['repository' => $shop->id, 'q' => 'SHOP-12']))->assertSee('data-repository-chip="'.$shop->id.'"', false);
+});
+
+/** Turns on "follow GitHub and GitLab", with what the host last said about each repository. */
+function pickerFollowsHosts(Project $project, User $user, array $allowed, ?DateTimeInterface $checked = null): void
+{
+    $project->organisation->forceFill(['repository_access' => 'provider'])->save();
+    foreach ($allowed as $repository) {
+        DB::table('repository_access')->insert(['project_repository_id' => $repository->id, 'user_id' => $user->id, 'permission' => 'write', 'allowed' => true, 'checked_at' => $checked ?? now()]);
+    }
+}
+
+test('one repository that can no longer be used stops the pickup, and keeps the rest of the form', function (string $why) {
+    [$sam, $project, $shop, $api, $site] = pickerTeam();
+    [, , $theirs] = pickerTeam();
+    $workflow = app(WorkflowService::class)->defaultFor($project->organisation);
+    $id = $api->id;
+    pickerServices();
+    match ($why) {
+        'removed' => $api->delete(),
+        'hidden' => pickerFollowsHosts($project, $sam, [$shop, $site]),
+        'another team' => $id = $theirs->id,
+        'never existed' => $id = 999999,
+    };
+
+    $response = $this->actingAs($sam)->post(route('tasks.new.store'), [
+        'ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $shop->id, 'also' => [$id, $site->id], 'workflow_id' => $workflow->id, 'overnight' => '1',
+    ])->assertRedirect(route('tasks.new', ['q' => 'SHOP-12', 'source' => 'jira']));
+    expect(Task::query()->count())->toBe(0);
+
+    // The same words whatever the reason, so a hidden repository is never given away.
+    $html = $this->get($response->headers->get('Location'))->assertOk()
+        ->assertSee(e(TaskRepositories::UNAVAILABLE), false)
+        ->assertSeeInOrder(['data-repository-chip="'.$shop->id.'"', 'data-repository-chip="'.$site->id.'"'], false)
+        ->assertDontSee('data-repository-chip="'.$id.'"', false)
+        ->getContent();
+    expect($html)->toMatch('/name="overnight"[^>]*checked/');
+
+    // Sent again with what is left, it starts on exactly those.
+    $this->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $shop->id, 'also' => [$site->id]])->assertSessionHasNoErrors();
+    expect(Task::sole()->repositories()->pluck('full_name')->all())->toBe(['acme/shop', 'acme/web/site']);
+})->with(['removed', 'hidden', 'another team', 'never existed']);
+
+test('a main repository that has gone is not quietly replaced by the next one', function () {
+    [$sam, $project, $shop, $api] = pickerTeam();
+    pickerServices();
+    $gone = $shop->id;
+    $shop->delete();
+
+    $this->actingAs($sam)->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $gone, 'also' => [$api->id]])->assertSessionHasErrors('repository_id');
+    expect(Task::query()->count())->toBe(0);
+});
+
+test('access lost while the form was open is noticed, because the host is asked again', function () {
+    [$sam, $project, $shop, $api] = pickerTeam();
+    foreach ([$shop, $api] as $repository) {
+        $repository->update(['github_installation_id' => $repository->github_installation_id ?? GitHubInstallation::factory()->for($project->organisation)->create()->id]);
+    }
+    pickerFollowsHosts($project, $sam, [$shop, $api], now()->subMinutes(RepositoryAccess::VERIFY_AFTER_MINUTES + 1));
+    Http::fake([
+        'api.github.com/repos/acme/shop/collaborators/sam-dev/permission' => Http::response(['permission' => 'write', 'role_name' => 'write', 'user' => ['id' => $sam->github_user_id, 'login' => 'sam-dev']]),
+        'api.github.com/repos/acme/api/collaborators/sam-dev/permission' => Http::response(['message' => 'Not Found'], 404),
+    ]);
+    pickerServices();
+
+    $this->actingAs($sam)->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $shop->id, 'also' => [$api->id]])->assertSessionHasErrors('repository_id');
+    expect(Task::query()->count())->toBe(0);
+    $this->get(route('tasks.new', ['q' => 'SHOP-12']))->assertOk()->assertDontSee('acme/api');
+});
+
+test('a workflow that has gone, or more repositories than a task can have, is refused with the form kept', function () {
+    [$sam, $project, $shop, $api, $site] = pickerTeam();
+    $more = ProjectRepository::factory()->count(3)->for($project)->create()->modelKeys();
+    pickerServices();
+    $this->actingAs($sam)->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $shop->id, 'workflow_id' => 999999])
+        ->assertSessionHasErrors(['workflow_id' => WorkflowService::UNAVAILABLE])->assertSessionHasInput('repository_id', $shop->id);
+
+    // Four added to an issue's own repository, and a fifth sent as the main one.
+    $this->post(route('tasks.new.store'), ['ticket' => 'acme/shop#7', 'source' => 'github', 'repository_id' => $api->id, 'also' => [$site->id, ...$more]])->assertSessionHasErrors('repository_id');
+    expect(Task::query()->count())->toBe(0);
+});
+
+test('what changed after the ticket was shown is checked again when it is picked up', function (string $change) {
+    [$sam, $project, $shop] = pickerTeam();
+    pickerServices();
+    $github = in_array($change, ['closed', 'issues off', 'label rule'], true);
+    $this->actingAs($sam)->get(route('tasks.new', ['q' => $github ? 'acme/shop#7' : 'SHOP-12']))->assertOk()->assertSee('Pick up and start planning');
+
+    Http::swap(new Factory);
+    match ($change) {
+        'reassigned' => pickerServices(['assignee' => ['displayName' => 'Priya Shah']], mine: false),
+        'done' => pickerServices(['status' => ['name' => 'Done', 'statusCategory' => ['key' => 'done']]]),
+        'closed' => pickerServices(github: ['state' => 'closed']),
+        default => pickerServices(),
+    };
+    match ($change) {
+        'issues off' => $shop->update(['show_issues' => false]),
+        'label rule' => $shop->update(['issue_labels' => ['pilot']]),
+        'made a viewer' => $project->organisation->members()->updateExistingPivot($sam->id, ['role' => OrganisationRole::Viewer]),
+        default => null,
+    };
+
+    $response = $this->post(route('tasks.new.store'), $github
+        ? ['ticket' => 'acme/shop#7', 'source' => 'github', 'repository_id' => $shop->id]
+        : ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $shop->id]);
+    $change === 'made a viewer' ? $response->assertForbidden() : $response->assertSessionHas('error');
+    expect(Task::query()->count())->toBe(0);
+})->with(['reassigned', 'done', 'closed', 'issues off', 'label rule', 'made a viewer']);
+
+test('a plan started overnight while someone was choosing is shown to them, not swapped for their choice', function () {
+    [$sam, $project, $shop, $api] = pickerTeam();
+    pickerServices();
+    $task = Task::factory()->for($project)->create(['source' => Task::SOURCE_JIRA, 'external_id' => 'SHOP-12', 'project_repository_id' => $shop->id, 'planned_ahead_at' => now()]);
+
+    $this->actingAs($sam)->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $shop->id, 'also' => [$api->id]])->assertSessionHas('error');
+    expect($task->fresh()->picked_up_at)->toBeNull();
+});
+
+test('after the upgrade, repositories that were in different groups are all searched, and tasks from each are found', function () {
+    [$sam, $project, $shop, $api, $site] = pickerTeam();
+    $second = Project::factory()->for($project->organisation)->create();
+    $third = Project::factory()->for($project->organisation)->create();
+    $api->update(['project_id' => $second->id]);
+    $site->update(['project_id' => $third->id]);
+    $visible = Task::factory()->for($third)->create(['source' => Task::SOURCE_GITLAB_ISSUE, 'external_id' => 'acme/web/site#7', 'project_repository_id' => $site->id, 'created_by' => $sam->id]);
+    Task::factory()->for($second)->create(['source' => Task::SOURCE_JIRA, 'external_id' => 'SHOP-12', 'title' => 'Hidden work', 'project_repository_id' => $api->id]);
+
+    $migration = require database_path('migrations/2026_12_21_000300_merge_projects_into_one_per_team.php');
+    (fn () => $this->mergeTeam($project->organisation_id))->call($migration);
+    pickerFollowsHosts($project, $sam, [$shop, $site]);
+    pickerServices();
+
+    expect($project->organisation->projects()->count())->toBe(1);
+    $this->actingAs($sam)->get(route('tasks.new.tickets', ['q' => '7']))->assertOk()->assertSee('Gift wrap option')->assertSee('Contact form')->assertSee(route('projects.tasks.show', [$project, $visible]));
+    $this->get(route('tasks.new', ['q' => 'SHOP-12']))->assertOk()->assertSee('can&#039;t open', false)->assertDontSee('Hidden work')->assertDontSee('acme/api');
+
+    // A repository's shortcut and a task across two former groups both work.
+    $this->get(route('tasks.new', ['repository' => $site->id]))->assertOk()->assertSee('data-pick-up-repository', false);
+    $this->post(route('tasks.new.store'), ['ticket' => 'acme/shop#7', 'source' => 'github', 'also' => [$site->id]])->assertSessionHasNoErrors();
+    expect(Task::query()->where('external_id', 'acme/shop#7')->sole()->repositories()->pluck('full_name')->all())->toBe(['acme/shop', 'acme/web/site']);
+});
+
+test('nothing in Pilot gives a team a second group', function () {
+    [$sam, $project] = pickerTeam();
+    $projects = app(ProjectService::class);
+
+    expect($projects->workspaceFor($project->organisation, $sam)->is($project))->toBeTrue()
+        ->and($project->organisation->projects()->count())->toBe(1);
+
+    // workspaceFor() is the only way in: TicketPicker::project() relies on it, so a new one has to be thought about there.
+    $creates = collect(File::allFiles(app_path()))->reject(fn ($file) => $file->getFilename() === 'ProjectService.php')
+        ->filter(fn ($file) => preg_match('/projects\(\)->(create|save|make|restore)|\bProject::(query\(\)->)?(create|forceCreate|firstOrCreate|withTrashed|onlyTrashed)|new Project\b(?!\w)|ProjectService::class\)->create|projects->create\(/', $file->getContents()));
+    expect($creates->map->getRelativePathname()->values()->all())->toBe([]);
 });

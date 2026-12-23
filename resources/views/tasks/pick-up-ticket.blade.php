@@ -73,7 +73,7 @@
                             empty-label="No repository matches"
                             :value="$chosen->reject(fn ($repository) => $main?->is($repository))->pluck('id')->all()"
                             :options="$repositories->reject(fn ($repository) => $main?->is($repository))->map(fn ($repository) => ['value' => $repository->id, 'label' => $repository->full_name, 'group' => $repository->owner()])->values()->all()"
-                            :error="[...$errors->get('repository_id'), ...$errors->get('also')]"
+                            :error="[...$errors->get('repository_id'), ...$errors->get('also'), ...\Illuminate\Support\Arr::flatten($errors->get('also.*'))]"
                             :hint="trim(($reason ?? ($main || $chosen->isNotEmpty() ? '' : 'Choose where the change belongs.')).' The first is the main repository: its settings apply. Everyone on the task needs access to all of them.')" />
                         <ul class="mt-2 flex flex-wrap gap-1.5 empty:hidden" aria-label="Chosen repositories" data-repository-chips>
                             @foreach ($chosen as $repository)

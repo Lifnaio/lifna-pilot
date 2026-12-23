@@ -17,6 +17,8 @@ use InvalidArgumentException;
 
 class WorkflowService
 {
+    public const UNAVAILABLE = 'That workflow can\'t be used any more. Choose another.';
+
     public function __construct(private readonly AuditLogger $audit) {}
 
     /** Every team has a default workflow; one is made with today's behaviour the first time it's needed. */

@@ -15,7 +15,7 @@
         <iconify-icon icon="lucide:list-filter" class="text-base text-fg-muted" aria-hidden="true"></iconify-icon>Filters{{ $narrowed ? ' ('.$narrowed.' chosen)' : '' }}
         <iconify-icon icon="lucide:chevron-down" class="ml-auto text-fg-muted group-aria-expanded/filters:rotate-180" aria-hidden="true"></iconify-icon>
     </button>
-    <div id="finding-filters" class="grid gap-2 max-sm:mt-2 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] max-sm:[[data-js]_.peer[aria-expanded=false]~&]:hidden">
+    <div id="finding-filters" class="grid gap-2 max-sm:mt-2 sm:grid-cols-3 lg:grid-cols-4 max-sm:[[data-js]_.peer[aria-expanded=false]~&]:hidden">
         @foreach ($show as $key)
             <div>
                 <label for="filter-{{ $key }}" class="mb-1 block text-xs text-fg-muted">{{ $labels[$key] }}</label>

@@ -1,4 +1,4 @@
-// New task: keeps the chosen repositories in the order people picked them (the first is the main one), and shows which
+// New task, described or picked up from a ticket: keeps the chosen repositories in the order people picked them (the first is the main one), and shows which
 // workflow the task will follow and whether every repository's plan-approval rule is met. The server checks both again
 // when the task starts (WorkflowService::versionForTask); this only says so before anyone presses Start planning.
 export function initStartTask() {
@@ -14,6 +14,8 @@ export function initStartTask() {
     const workflowSelect = form.querySelector('#workflow_id');
     const submit = form.querySelector('[data-start-submit]');
     const limit = Number(root.dataset.limit || 5);
+    // An issue belongs to its repository, so that one stays first and can't be taken off.
+    const main = root.dataset.main || null;
     let order = [...fields.querySelectorAll('input')].map((input) => input.value);
 
     const option = (id) => root.querySelector(`[role="option"][data-value="${CSS.escape(id)}"]`);
@@ -31,6 +33,10 @@ export function initStartTask() {
                 main.className = 'font-sans text-fg-muted';
                 main.textContent = 'main';
                 li.append(main);
+            }
+            if (id === main) {
+                li.classList.replace('pr-1', 'pr-2');
+                return li;
             }
             const remove = document.createElement('button');
             remove.type = 'button';
@@ -104,8 +110,9 @@ export function initStartTask() {
     };
 
     // An empty field is explained beside it, where the server would put its own message, and the first one gets the focus.
+    const description = form.querySelector('#description');
     const required = {
-        description: { input: form.querySelector('#description'), missing: (input) => input.value.trim() === '', after: (input) => input },
+        ...(description && { description: { input: description, missing: (input) => input.value.trim() === '', after: (input) => input } }),
         repositories: { input: root.querySelector('[role="combobox"]'), missing: () => order.length === 0, after: () => root.querySelector('[data-lifna-combobox]') },
     };
     const mark = (key, invalid) => {
@@ -134,12 +141,12 @@ export function initStartTask() {
         event.preventDefault();
         required[missing[0]].input.focus();
     });
-    required.description.input.addEventListener('input', () => {
-        if (required.description.input.hasAttribute('aria-invalid') && !required.description.missing(required.description.input)) mark('description', false);
+    description?.addEventListener('input', () => {
+        if (description.hasAttribute('aria-invalid') && !required.description.missing(description)) mark('description', false);
     });
 
     root.addEventListener('lifna:change', (event) => {
-        const values = (event.detail?.values ?? []).map(String);
+        const values = [...(main ? [main] : []), ...(event.detail?.values ?? []).map(String)];
         order = [...order.filter((id) => values.includes(id)), ...values.filter((id) => !order.includes(id))];
         if (order.length > limit) {
             // Over the cap: undo the last pick rather than silently dropping one.

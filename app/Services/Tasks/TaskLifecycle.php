@@ -34,7 +34,7 @@ class TaskLifecycle
         }
 
         return match ($task->status) {
-            Task::STATUS_MERGED, Task::STATUS_PR_CLOSED, Task::STATUS_COMMENT_POSTED, Task::STATUS_INVESTIGATED => self::DONE,
+            Task::STATUS_MERGED, Task::STATUS_PR_CLOSED, Task::STATUS_COMMENT_POSTED, Task::STATUS_INVESTIGATED, Task::STATUS_NOT_NEEDED => self::DONE,
             Task::STATUS_PR_OPEN, Task::STATUS_COMMENT_READY => self::FEEDBACK,
             Task::STATUS_IMPLEMENTING => self::IMPLEMENT,
             // A follow-up plan on an open pull request is still feedback on work that exists.

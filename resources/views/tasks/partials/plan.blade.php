@@ -4,11 +4,14 @@
     $repositoryNames = $repositories->pluck('full_name')->filter()->values()->all();
     $versions = $plans->values()->sortBy('version')->values();
     $decide = $status === 'proposed' && $isLatest;
+    // A comment can only take the plan's place where there is a ticket to comment on and no pull request still to finish.
+    $canComment = $decide && $task->source === \App\Models\Task::SOURCE_JIRA && $project->organisation->hasJiraSite() && ! $task->hasOpenPullRequest();
     $reviewer = $decide ? $task->planReviewer : null;
     $badgeFor = fn ($version) => match ($version->status) {
         'proposed' => $task->planReviewer ? ['neutral', 'With '.$task->planReviewer->name.' for review'] : ['warning', 'Awaiting approval'],
         'approved' => ['success', 'Approved'],
         'changes_requested' => ['neutral', 'Changes requested'],
+        'rejected' => ['neutral', 'Rejected'],
         default => ['neutral', 'Replaced by v'.$versions->last()->version],
     };
     $historyNote = function ($version) use ($versions) {
@@ -20,6 +23,7 @@
         'proposed' => 'Current, waiting for approval',
         'approved' => 'Approved by '.$version->approverName().' '.$version->decided_at?->diffForHumans(),
         'changes_requested' => 'Changes requested by '.($version->decider?->name ?? 'a former member'),
+        'rejected' => 'Rejected by '.($version->decider?->name ?? 'a former member'),
         default => 'Replaced by a newer version',
     };
 @endphp
@@ -161,6 +165,7 @@
                             @endif
                         </form>
                         <x-lifna::button variant="secondary" icon="lucide:pencil" class="max-sm:h-10" data-plan-mode="changes" aria-expanded="false" aria-controls="plan-changes-{{ $plan->id }}">Request changes</x-lifna::button>
+                        <x-lifna::button variant="ghost" icon="lucide:circle-x" class="max-sm:h-10" data-plan-mode="reject" aria-expanded="false" aria-controls="plan-reject-{{ $plan->id }}">Reject plan</x-lifna::button>
                         @if (($reviewCandidates ?? collect())->isNotEmpty() && ! $reviewer)
                             <x-lifna::button variant="ghost" icon="lucide:user-plus" class="max-sm:h-10" data-plan-mode="review" data-ask-reviewer aria-expanded="false" aria-controls="plan-review-{{ $plan->id }}">Ask someone to review</x-lifna::button>
                         @endif
@@ -171,6 +176,32 @@
                         <x-lifna::textarea id="note-{{ $plan->id }}" name="note" rows="3" required maxlength="5000" placeholder="Pilot will revise the plan and ask again." class="mt-1.5" />
                         <div class="mt-2 flex flex-wrap gap-2">
                             <x-lifna::button icon="lucide:send" class="max-sm:h-10">Send to Pilot</x-lifna::button>
+                            <x-lifna::button type="button" variant="ghost" class="max-sm:h-10" data-plan-mode="">Cancel</x-lifna::button>
+                        </div>
+                    </form>
+                    <form id="plan-reject-{{ $plan->id }}" method="POST" action="{{ route('projects.tasks.plans.reject', [$project, $task, $plan]) }}" hidden data-plan-panel="reject" data-reject-plan>
+                        @csrf
+                        @if ($canComment)
+                            <fieldset class="space-y-2">
+                                <legend class="mb-2 text-sm font-medium text-fg">Reject plan v{{ $plan->version }}. What should happen instead?</legend>
+                                @foreach ([
+                                    ['1', "Comment on {$task->external_id}", 'Pilot drafts the comment. You read and edit it before it is posted, then the task is done.'],
+                                    ['0', 'Finish without a comment', 'The task is done and nothing is sent to Jira.'],
+                                ] as [$value, $choice, $consequence])
+                                    <label class="flex cursor-pointer items-start gap-2.5 rounded-control border border-line bg-surface px-3 py-2.5 has-[:checked]:border-fg">
+                                        <input type="radio" name="comment" value="{{ $value }}" @checked($value === '1') class="mt-0.5 h-4 w-4 border-line-control text-accent focus:ring-accent">
+                                        <span class="min-w-0 text-sm"><span class="block font-medium text-fg">{{ $choice }}</span><span class="block text-xs text-fg-muted">{{ $consequence }}</span></span>
+                                    </label>
+                                @endforeach
+                            </fieldset>
+                        @else
+                            <p class="text-sm font-medium text-fg">Reject plan v{{ $plan->version }}?</p>
+                            <p class="mt-0.5 text-xs text-fg-muted">{{ $task->hasOpenPullRequest() ? 'Nothing is added, and the open pull request stays as it is.' : 'Nothing is built, and the task is done.' }}</p>
+                        @endif
+                        <label for="reason-{{ $plan->id }}" class="mt-3 block text-sm font-medium text-fg">Why isn't it needed? <span class="font-normal text-fg-muted">Optional</span></label>
+                        <x-lifna::textarea id="reason-{{ $plan->id }}" name="reason" rows="2" maxlength="5000" :placeholder="$canComment ? 'Pilot uses this in the comment.' : ''" class="mt-1.5" />
+                        <div class="mt-2 flex flex-wrap gap-2">
+                            <x-lifna::button icon="lucide:circle-x" class="max-sm:h-10">Reject plan</x-lifna::button>
                             <x-lifna::button type="button" variant="ghost" class="max-sm:h-10" data-plan-mode="">Cancel</x-lifna::button>
                         </div>
                     </form>
@@ -199,6 +230,8 @@
             </footer>
         @elseif ($status === 'changes_requested' && $plan->decision_note)
             <p class="border-t border-line px-4 py-2 text-sm text-fg-muted"><span class="sr-only">Requested change: </span>“{{ $plan->decision_note }}”</p>
+        @elseif ($status === 'rejected')
+            <p class="border-t border-line px-4 py-2 text-sm text-fg-muted" data-plan-rejected>Rejected by {{ $plan->decider?->name ?? 'a former member' }}{{ $plan->decision_note ? ': “'.$plan->decision_note.'”' : '' }}</p>
         @endif
     </section>
 @endif

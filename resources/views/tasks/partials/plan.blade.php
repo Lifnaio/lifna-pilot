@@ -9,6 +9,9 @@
     $reviewer = $decide ? $task->planReviewer : null;
     // Somebody else's pull request this plan adds to, if any (A75).
     $target = $decide ? $plan->target : null;
+    // An open pull request whose code this plan needs, if any (A77).
+    $buildsOn = $decide ? $plan->builds_on : null;
+    $buildsOnLabel = $buildsOn ? $plan->buildsOnLabel() : null;
     $targetLabel = $target ? $plan->targetLabel() : null;
     $targetRepository = $target ? $repositories->firstWhere('id', $target['repository_id']) : null;
     // GitLab checks and conflicts aren't followed, so nothing is fixed there without a plan.
@@ -232,6 +235,37 @@
                 </div>
             </div>
         @endif
+        @if ($buildsOn && $buildsOn['blocked'])
+            <div class="border-t border-line p-4" data-plan-builds-on-blocked>
+                <x-lifna::alert tone="warning" :live="false" :title="'Pilot can\'t build on '.$buildsOnLabel.' yet'">
+                    This plan needs code from {{ $buildsOnLabel }}. {{ $buildsOn['blocked'] }}
+                    @if ($canApprove && ($buildsOn['temporary'] || ($buildsOn['unnamed'] ?? false)))
+                        <x-slot:actions>
+                            @if ($buildsOn['temporary'])
+                                <form method="POST" action="{{ route('projects.tasks.plans.approve', [$project, $task, $plan]) }}">
+                                    @csrf
+                                    <x-lifna::button size="sm" variant="secondary" icon="lucide:refresh-cw" class="max-sm:h-10">Check again and approve</x-lifna::button>
+                                </form>
+                            @else
+                                <form method="POST" action="{{ route('projects.tasks.plans.changes', [$project, $task, $plan]) }}">
+                                    @csrf
+                                    <input type="hidden" name="note" value="Read {{ $buildsOnLabel }}, then update the plan to build on it.">
+                                    <x-lifna::button size="sm" variant="secondary" icon="lucide:git-pull-request" class="max-sm:h-10">Read {{ $buildsOnLabel }} and update the plan</x-lifna::button>
+                                </form>
+                            @endif
+                        </x-slot:actions>
+                    @endif
+                </x-lifna::alert>
+            </div>
+        @elseif ($buildsOn)
+            <div class="flex items-start gap-3 border-t border-line px-4 py-3.5 text-sm" data-plan-builds-on>
+                <iconify-icon icon="lucide:git-pull-request-arrow" class="mt-0.5 flex-shrink-0 text-base text-fg-muted" aria-hidden="true"></iconify-icon>
+                <div class="min-w-0 flex-1">
+                    <p class="font-medium text-fg [overflow-wrap:anywhere]">Builds on <a href="{{ $buildsOn['url'] }}" target="_blank" rel="noopener" class="underline underline-offset-2">{{ $buildsOnLabel }} {{ $buildsOn['title'] }}</a>, which is still open</p>
+                    <p class="mt-0.5 text-fg-muted">Pilot starts from its branch, <span class="font-mono text-xs text-fg [overflow-wrap:anywhere]">{{ $buildsOn['branch'] }}</span>, and opens a separate pull request. Merge {{ $buildsOnLabel }} first.</p>
+                </div>
+            </div>
+        @endif
         @if ($decide)
             {{-- Pinned to the bottom of the conversation while the plan is on screen, so the decision is never under the composer. --}}
             <footer class="sticky bottom-0 z-10 rounded-b-card border-t border-line bg-subtle px-4 py-3" data-plan-actions>
@@ -242,7 +276,7 @@
                     <div class="flex flex-wrap items-center gap-2" data-plan-buttons>
                         @if ($target && ! $target['blocked'])
                             <x-lifna::button type="button" icon="lucide:git-pull-request" class="max-sm:h-10" data-lifna-open="add-to-pull-request-{{ $plan->id }}">Approve and add to {{ $targetLabel }}</x-lifna::button>
-                        @elseif (! $target)
+                        @elseif (! $target && ! ($buildsOn['blocked'] ?? null))
                         <form method="POST" action="{{ route('projects.tasks.plans.approve', [$project, $task, $plan]) }}">
                             @csrf
                             @if ($task->hasOpenPullRequest())

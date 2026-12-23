@@ -5,6 +5,7 @@ namespace App\Services\Tasks;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
+use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\GitLab\GitLabClient;
 use App\Services\GitLab\GitLabProvider;
@@ -100,7 +101,7 @@ class LinkedPullRequests
     }
 
     /**
-     * Only team members' own words: GitHub and Jira activity, and an imported ticket's description, are written outside Pilot.
+     * Only team members' own words, and the plan one of them approved: GitHub and Jira activity, and an imported ticket's description, are written outside Pilot.
      *
      * @return Collection<int, array{0: User, 1: string}>
      */
@@ -111,6 +112,14 @@ class LinkedPullRequests
 
         if ($task->source === Task::SOURCE_MANUAL && $task->creator) {
             $said->prepend([$task->creator, (string) $task->description]);
+        }
+
+        // Someone who read and approved a plan has agreed to what it names. One that Pilot approved, or that Fix and push
+        // approved before anyone saw it, says nothing about what a person wants read.
+        $plan = $task->plans()->where('status', TaskPlan::STATUS_APPROVED)->with('decider')->latest('version')->first();
+
+        if ($plan?->decider && $plan->decision_note !== TaskPlan::FIX_AND_PUSH_NOTE) {
+            $said->push([$plan->decider, (string) $plan->body]);
         }
 
         return $said->filter(fn (array $each) => $each[0] !== null)->values();

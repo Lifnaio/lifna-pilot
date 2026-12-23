@@ -88,24 +88,34 @@
                         @endif
                         <x-lifna::nav-toggle for="sidebar" action="collapse" />
                     </div>
-                    <form method="GET" action="{{ route('tasks.index') }}" role="search" aria-label="Search tasks" data-sidebar-hide class="space-y-2">
+                    <form method="GET" action="{{ route('tasks.index') }}" role="search" aria-label="Search tasks" data-sidebar-hide data-sidebar-search>
                         <x-lifna::search-input name="q" label="Search tasks" />
                     </form>
                     {{-- The list and the repository filter share one row; a chosen repository adds a line that says so and clears it. --}}
                     <div class="flex items-center gap-2" data-sidebar-hide data-sidebar-filters>
-                        <form method="GET" action="{{ url()->current() }}" class="min-w-0 flex-1" data-task-scope>
-                            <label for="task-scope" class="sr-only">Show</label>
-                            <x-lifna::select id="task-scope" name="scope" data-submit-on-change>
-                                @foreach (\App\Services\Tasks\TaskWorkspace::SCOPES as $key => $label)
-                                    <option value="{{ $key }}" @selected($taskScope === $key)>{{ $label }}</option>
-                                @endforeach
-                            </x-lifna::select>
-                            <noscript><x-lifna::button size="sm" variant="secondary" class="mt-2 w-full">Show</x-lifna::button></noscript>
-                        </form>
+                        {{-- Both are lifna-ui's field-trigger, so they share one box with each other and with Search in the header. --}}
+                        <x-lifna::dropdown id="task-scope" class="min-w-0 flex-1" data-task-scope>
+                            <x-slot:trigger>
+                                <x-lifna::field-trigger id="task-scope-button" data-lifna-menu-button aria-haspopup="menu" aria-expanded="false" aria-controls="task-scope-menu">
+                                    <x-slot:leading><iconify-icon icon="lucide:list-filter" class="text-base"></iconify-icon></x-slot:leading>
+                                    {{ \App\Services\Tasks\TaskWorkspace::SCOPES[$taskScope] ?? \App\Services\Tasks\TaskWorkspace::SCOPES[\App\Services\Tasks\TaskWorkspace::MINE] }}
+                                    <x-slot:trailing><iconify-icon icon="lucide:chevrons-up-down" class="text-sm"></iconify-icon></x-slot:trailing>
+                                    <x-slot:after><span class="sr-only">, choose which tasks to show</span></x-slot:after>
+                                </x-lifna::field-trigger>
+                            </x-slot:trigger>
+                            @foreach (\App\Services\Tasks\TaskWorkspace::SCOPES as $key => $label)
+                                <x-lifna::dropdown-item :href="url()->current().'?'.http_build_query(['scope' => $key])" :checked="$taskScope === $key">{{ $label }}</x-lifna::dropdown-item>
+                            @endforeach
+                        </x-lifna::dropdown>
                         @if ($sidebarRepositories->count() > 1)
                             @php($repoUrl = fn ($id) => url()->current().'?'.http_build_query(['scope' => $taskScope, 'repo' => $id]))
-                            <x-lifna::dropdown id="task-repository" icon="lucide:folder-git-2" size="md" align="right" width="lg" class="max-sm:[&_[data-lifna-menu-button]]:h-10 max-sm:[&_[data-lifna-menu-button]]:w-10"
-                                :ariaLabel="'Repository: '.($sidebarRepository?->full_name ?? 'every repository')" data-task-repository>
+                            @php($repoLabel = 'Repository: '.($sidebarRepository?->full_name ?? 'every repository'))
+                            <x-lifna::dropdown id="task-repository" align="right" width="lg" class="flex-shrink-0" data-task-repository>
+                                <x-slot:trigger>
+                                    <x-lifna::field-trigger id="task-repository-button" class="w-11 justify-center lg:w-9 [&_[data-sidebar-label]]:hidden" :aria-label="$repoLabel" :title="$repoLabel" data-lifna-menu-button aria-haspopup="menu" aria-expanded="false" aria-controls="task-repository-menu">
+                                        <x-slot:leading><iconify-icon icon="lucide:folder-git-2" class="text-base"></iconify-icon></x-slot:leading>
+                                    </x-lifna::field-trigger>
+                                </x-slot:trigger>
                                 <x-lifna::dropdown-item :href="$repoUrl('')" :checked="! $sidebarRepository">Every repository</x-lifna::dropdown-item>
                                 <x-lifna::dropdown-separator />
                                 @foreach ($sidebarRepositories as $option)

@@ -85,6 +85,22 @@ test('the sidebar opens on my tasks and remembers the list I choose', function (
     expect($tasks($this->get(route('dashboard', ['scope' => 'everything']))->getContent()))->toContain('Shipped last week');
 });
 
+test('the sidebar\'s list picker and repository button are the shared control, and each list is a link that keeps you on the page', function () {
+    [$sam, , $project, $shop] = workspaceTeam();
+    ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/docs']);
+    workspaceTask($project, $shop, $sam, 'Fix VAT rounding');
+
+    $html = $this->actingAs($sam)->get(route('repositories.index', ['scope' => 'feedback']))->assertOk()->getContent();
+
+    foreach (['task-scope-button', 'task-repository-button'] as $id) {
+        expect($html)->toMatch('/<button[^>]*data-lifna-field-trigger[^>]*id="'.$id.'"/');
+    }
+    foreach (TaskWorkspace::SCOPES as $key => $label) {
+        expect($html)->toContain('href="'.route('repositories.index', ['scope' => $key]).'"');
+    }
+    expect($html)->toContain('<span class="sr-only">, choose which tasks to show</span>');
+});
+
 test('the sidebar narrows to one repository, remembers it, and never offers another team\'s', function () {
     [$sam, $organisation, $project, $shop] = workspaceTeam();
     $docs = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/docs']);

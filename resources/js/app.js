@@ -10,6 +10,7 @@ import { initChatComposer } from './chat-composer';
 import { initTicketPreview } from './ticket-preview';
 import { initAttachmentPreview } from './attachment-preview';
 import { initFormErrors } from './form-errors';
+import { initNeedsYou } from './needs-you';
 import { initNavigation, initSubmitOnChange } from './navigation';
 import { initSidebarSearch } from './sidebar-search';
 import { initLazyFragments } from './lazy-fragment';
@@ -43,7 +44,10 @@ initWorkflowBuilder();
 initStartTask();
 initTicketSearch();
 initJiraSettings();
-initNotifications();
+initNeedsYou();
+const notifications = initNotifications();
+// The icon's number is asked for at the same moment as the bell, so the two agree.
+document.addEventListener('pilot:settled', () => notifications?.sync({ now: true }).catch(() => {}));
 
 // A dialog whose form was refused opens again on the reload, so the errors are seen where they were made.
 document.querySelectorAll('dialog[data-open-on-load]').forEach((dialog) => window.lifnaOpenDialog?.(dialog.id));

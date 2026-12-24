@@ -48,7 +48,7 @@ Every change is in the team's audit trail as `platform.free_plan_granted`, `…_
 
 ## Setting it up
 
-1. In Stripe, create a product "Pilot Team" with two recurring prices in GBP, per unit: £20 monthly and £192 yearly. Turn on Stripe Tax and register for UK VAT.
+1. In Stripe, create a product "Pilot Team" with two recurring prices in GBP, per unit: £20 monthly and £192 yearly, both with tax not included (Stripe's automatic setting includes VAT in pound prices, while Pilot shows them plus VAT, and it can't be changed on a price later). Turn on Stripe Tax and register for UK VAT.
 2. In the customer portal settings, allow updating payment methods, viewing invoices, updating tax ids, cancelling at the end of the period and switching between the two prices, with quantity changes off (seats follow members).
 3. Add a webhook endpoint at `https://<your host>/stripe/webhook` for `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.updated`, `customer.deleted`, `payment_method.automatically_updated`, `invoice.payment_action_required` and `invoice.payment_succeeded`. Choose the API version Cashier uses (`Stripe\Util\ApiVersion::CURRENT`, `2026-08-26.dahlia` at Cashier 16.12).
 4. Set `PILOT_BILLING=true`, `STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET`, `PILOT_STRIPE_PRICE_MONTHLY`, `PILOT_STRIPE_PRICE_YEARLY`, `CASHIER_CURRENCY=gbp` and `CASHIER_CURRENCY_LOCALE=en_GB`, then run the migrations.

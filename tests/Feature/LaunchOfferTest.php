@@ -79,7 +79,7 @@ function launchWebhook(string $type, Organisation $team, array $metadata = []): 
     ]]]));
 }
 
-test('a first checkout carries the introductory price and its terms to Stripe', function (bool $couponExists) {
+test('a first checkout carries the go-live offer and its terms to Stripe', function (bool $couponExists) {
     [$team, $owner] = launchTeam();
     $requests = launchFakeStripe($couponExists);
 
@@ -115,7 +115,7 @@ test('the last day runs to midnight in the UK', function () {
     expect(app(LaunchOffer::class)->running())->toBeFalse();
 });
 
-test('a team\'s own discount wins over the introductory price', function () {
+test('a team\'s own discount wins over the go-live offer', function () {
     [$team, $owner] = launchTeam();
     $team->forceFill(['discount_percent' => 50, 'stripe_coupon_id' => 'coupon_abc', 'discount_granted_at' => now()])->save();
     $requests = launchFakeStripe();
@@ -138,7 +138,7 @@ test('the billing page shows what a team pays now and what it pays later', funct
         ->assertSee('£144 for the first year');
 });
 
-test('Stripe\'s webhook records the introductory price for that team only, until it runs out', function () {
+test('Stripe\'s webhook records the go-live offer for that team only, until it runs out', function () {
     [$team, $owner] = launchTeam();
     [$other] = launchTeam();
     launchSubscribe($team);
@@ -147,7 +147,7 @@ test('Stripe\'s webhook records the introductory price for that team only, until
 
     expect($team->fresh())->discount_percent->toBe(25)->discount_months->toBe(12)->stripe_coupon_id->toBe('pilot-launch-25-12m')
         ->and($other->fresh()->hasDiscount())->toBeFalse()
-        ->and($team->auditEvents()->where('action', 'billing.subscription_started')->sole()->metadata['introductory_percent'])->toBe('25')
+        ->and($team->auditEvents()->where('action', 'billing.subscription_started')->sole()->metadata['go_live_offer_percent'])->toBe('25')
         ->and(app(IncomeReport::class)->summary()['mrr'])->toBe(30.0);
     $this->actingAs($owner)->get('/settings/billing')->assertSee('takes 25% off that until 10 January 2028');
 
@@ -156,7 +156,7 @@ test('Stripe\'s webhook records the introductory price for that team only, until
     $this->actingAs($owner)->get('/settings/billing')->assertOk()->assertDontSee('data-discount', false);
 });
 
-test('a team that cancels does not get the introductory price again', function () {
+test('a team that cancels does not get the go-live offer again', function () {
     [$team, $owner] = launchTeam();
     launchSubscribe($team, 'canceled', '2027-01-09 00:00:00');
     $team->forceFill(['discount_percent' => 25, 'discount_months' => 12, 'stripe_coupon_id' => 'pilot-launch-25-12m', 'discount_granted_at' => now()->subMonth()])->save();
@@ -169,7 +169,7 @@ test('a team that cancels does not get the introductory price again', function (
     expect($requests['/v1/checkout/sessions'])->not->toHaveKey('discounts');
 });
 
-test('removing one team\'s introductory price leaves the shared coupon for everyone else', function () {
+test('removing one team\'s go-live offer leaves the shared coupon for everyone else', function () {
     [$team, $owner] = launchTeam();
     launchSubscribe($team);
     $team->forceFill(['discount_percent' => 25, 'discount_months' => 12, 'stripe_coupon_id' => 'pilot-launch-25-12m', 'discount_granted_at' => now()])->save();
@@ -182,14 +182,15 @@ test('removing one team\'s introductory price leaves the shared coupon for every
     expect($team->fresh()->hasDiscount())->toBeFalse();
 });
 
-test('the pricing page gives the introductory price, its last day and the price that follows', function () {
+test('the pricing page gives the go-live offer, its last day and the price that follows', function () {
     $this->get('/pricing')->assertOk()
-        ->assertSee('Introductory price if you choose Team by 31 March 2027')
+        ->assertSee('Go-live offer, then £20 a seat a month')
+        ->assertSee('Choose Team by 31 March 2027.')
         ->assertSee('£12 a seat a month, then £16')
-        ->assertSee('How does the introductory price work?');
+        ->assertSee('How does the go-live offer work?');
 
     config(['pilot.billing.launch_offer.percent' => 0]);
     $this->get('/pricing')->assertOk()
         ->assertSee('£16 a seat a month paid yearly')
-        ->assertDontSee('ntroductory price');
+        ->assertDontSee('o-live offer');
 });

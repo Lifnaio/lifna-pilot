@@ -7,7 +7,7 @@ Paid plans are for Lifna-managed Pilot. A self-hosted install leaves `PILOT_BILL
 | Plan | Price | Limits |
 | --- | --- | --- |
 | Starter | Free | 3 active repositories, 3 seats (including pending invitations), 25 new tasks a month |
-| Team | £20 a seat a month, or £16 a seat a month paid yearly. Introductory price for the first 12 months: £15, or £12 paid yearly | None: unlimited repositories and tasks |
+| Team | £20 a seat a month, or £16 a seat a month paid yearly. Go-live offer for the first 12 months: £15, or £12 paid yearly | None: unlimited repositories and tasks |
 | Self-hosted | Free and open source | None (`PILOT_BILLING` off) |
 
 Owners, admins and developers are seats. Reviewers and viewers are free on every plan and never count against Starter. Workflow building and automated security updates are on every plan, Starter included. AI usage is not part of the plan and carries no markup: each team uses its own AI provider key.
@@ -18,9 +18,9 @@ The limits apply to starting new things: repositories, paid members and tasks. W
 
 A failed payment keeps the Team plan while Stripe retries (`Cashier::keepPastDueSubscriptionsActive()`), and the billing page asks the owner to update their card.
 
-## Introductory price
+## Go-live offer
 
-A team choosing the Team plan for the first time by 31 March 2027 (UK time) gets 25% off for 12 months. It is described everywhere as an introductory price with its end date and the price that follows, never as a crossed-out "was" price, because nobody has paid the full price yet and UK advertising rules treat that as misleading.
+A team choosing the Team plan for the first time by 31 March 2027 (UK time) gets 25% off for 12 months. It is described everywhere as a go-live offer with its end date and the price that follows, never as a crossed-out "was" price, because nobody has paid the full price yet and UK advertising rules treat that as misleading.
 
 - Checkout adds it. Pilot creates one Stripe coupon, `pilot-launch-25-12m`, the first time it is needed, so there is nothing to set up in Stripe. Don't delete it there while the offer runs.
 - A team that already has its own discount keeps that instead, and a team that has had a Team plan before doesn't get it again.
@@ -50,7 +50,7 @@ Every change is in the team's audit trail as `platform.free_plan_granted`, `…_
 
 1. In Stripe, create a product "Pilot Team" with two recurring prices in GBP, per unit: £20 monthly and £192 yearly. Turn on Stripe Tax and register for UK VAT.
 2. In the customer portal settings, allow updating payment methods, viewing invoices, updating tax ids, cancelling at the end of the period and switching between the two prices, with quantity changes off (seats follow members).
-3. Add a webhook endpoint at `https://<your host>/stripe/webhook` for `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.updated`, `customer.deleted`, `payment_method.automatically_updated`, `invoice.payment_action_required` and `invoice.payment_succeeded`.
+3. Add a webhook endpoint at `https://<your host>/stripe/webhook` for `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.updated`, `customer.deleted`, `payment_method.automatically_updated`, `invoice.payment_action_required` and `invoice.payment_succeeded`. Choose the API version Cashier uses (`Stripe\Util\ApiVersion::CURRENT`, `2026-08-26.dahlia` at Cashier 16.12).
 4. Set `PILOT_BILLING=true`, `STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET`, `PILOT_STRIPE_PRICE_MONTHLY`, `PILOT_STRIPE_PRICE_YEARLY`, `CASHIER_CURRENCY=gbp` and `CASHIER_CURRENCY_LOCALE=en_GB`, then run the migrations.
 
 Stripe charges its own prices, and Pilot shows `pilot.billing.seat_price`, so change both together. Test and live mode share nothing in Stripe: live mode needs its own product, prices, portal settings, webhook and secret, and a team that checked out in test mode has a test customer id that must be cleared before it can pay.

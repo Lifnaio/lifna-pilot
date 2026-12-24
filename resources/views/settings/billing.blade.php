@@ -39,7 +39,7 @@
                     </p>
                 </div>
                 @if ($launchPriceEnds)
-                    <p class="mt-3 text-sm text-fg-muted" data-discount>Your introductory price takes {{ $organisation->discount_percent }}% off that until {{ $launchPriceEnds->format('j F Y') }}. Your invoices show the discount.</p>
+                    <p class="mt-3 text-sm text-fg-muted" data-discount>Your go-live offer takes {{ $organisation->discount_percent }}% off that until {{ $launchPriceEnds->format('j F Y') }}. Your invoices show the discount.</p>
                 @elseif ($organisation->hasDiscount() && ! $hasLaunchPrice)
                     <p class="mt-3 text-sm text-fg-muted" data-discount>Includes {{ $organisation->discount_percent }}% off{{ $organisation->discount_months ? ' for your first '.trans_choice(':count month|:count months', $organisation->discount_months) : '' }}. Your invoices show the discount.</p>
                 @endif
@@ -76,7 +76,7 @@
             @endif
 
             @if ($launchOffer)
-                <x-lifna::alert tone="info" title="Introductory price" data-launch-offer>
+                <x-lifna::alert tone="info" title="Go-live offer" data-launch-offer>
                     Choose the Team plan by {{ $launchOffer->endsOn()->format('j F Y') }} and pay {{ $launchOffer->percent() }}% less for your first {{ $launchOffer->months() }} months. Checkout adds it for you.
                 </x-lifna::alert>
             @endif

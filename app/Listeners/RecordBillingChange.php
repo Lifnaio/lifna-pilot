@@ -46,7 +46,7 @@ class RecordBillingChange
             'status' => $subscription['status'] ?? null,
             'seats' => $subscription['quantity'] ?? $subscription['items']['data'][0]['quantity'] ?? null,
             'price' => $subscription['items']['data'][0]['price']['id'] ?? null,
-            'introductory_percent' => $action === 'billing.subscription_started' ? ($metadata['launch_percent'] ?? null) : null,
+            'go_live_offer_percent' => $action === 'billing.subscription_started' ? ($metadata['launch_percent'] ?? null) : null,
             'cancel_at_period_end' => ($subscription['cancel_at_period_end'] ?? false) ?: null,
         ], fn ($value) => $value !== null));
     }

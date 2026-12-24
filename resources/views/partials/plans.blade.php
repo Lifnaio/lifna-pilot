@@ -14,9 +14,11 @@
             'Workflow builder and automated security updates',
         ], 'cta' => [$canRegister ? 'Start free' : 'Sign in', $start]],
         ['name' => 'Team', 'price' => $money($intro['monthly'] ?? $seatPrice['monthly']), 'per' => $intro
-            ? 'a seat a month for your first '.$launchOffer->months().' months, then '.$money($seatPrice['monthly']).'. Paid yearly: '.$money($intro['yearly']).' a seat a month, then '.$money($seatPrice['yearly'])
+            ? 'a seat a month for your first '.$launchOffer->months().' months'
             : 'a seat a month, or '.$money($seatPrice['yearly']).' a seat a month paid yearly',
-            'offer' => $intro ? 'Introductory price if you choose Team by '.$launchOffer->endsOn()->format('j F Y') : null, 'featured' => true, 'list' => [
+            'offer' => $intro ? 'Go-live offer, then '.$money($seatPrice['monthly']).' a seat a month' : null,
+            'terms' => $intro ? 'Paid yearly: '.$money($intro['yearly']).' a seat a month, then '.$money($seatPrice['yearly']).'. Choose Team by '.$launchOffer->endsOn()->format('j F Y').'.' : null,
+            'featured' => true, 'list' => [
             'Unlimited active repositories and tasks',
             'Owners, admins and developers are seats',
             'Reviewers and viewers are free, so clients can approve plans at no cost',

@@ -89,7 +89,7 @@
                     <ul class="mt-2 list-disc space-y-1 pl-5">
                         <li>Starter is free, within the limits shown on the <a href="{{ route('pricing') }}" class="{{ $link }}">pricing page</a>.</li>
                         <li>Team is charged per seat: {{ $money(config('pilot.billing.seat_price.monthly')) }} a seat a month, or {{ $money(config('pilot.billing.seat_price.yearly')) }} a seat a month paid yearly, plus VAT where it applies. Owners, admins and developers are seats; reviewers and viewers are free.</li>
-                        <li>If your team joins on an introductory price, it lasts for the number of months shown when you join. The full price above applies after that.</li>
+                        <li>If your team joins on a go-live offer, it lasts for the number of months shown when you join. The full price above applies after that.</li>
                         <li>Payments are taken by Stripe. A plan renews automatically at the end of each month or year until it is cancelled.</li>
                         <li>When members are added, removed or change role, the number of seats changes and the difference is added to or taken off your next invoice.</li>
                         <li>We will give at least 30 days' notice before changing the price of a plan you are on. The change applies from your next renewal.</li>

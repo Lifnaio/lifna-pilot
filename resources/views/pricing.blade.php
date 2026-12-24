@@ -19,7 +19,7 @@
 
     if ($launchOffer) {
         $intro = $launchOffer->seatPrice();
-        array_unshift($faq, ['How does the introductory price work?', 'Choose the Team plan by '.$launchOffer->endsOn()->format('j F Y').' and each seat is '.$money($intro['monthly']).' a month, or '.$money($intro['yearly']).' a month paid yearly, for your first '.$launchOffer->months().' months. After that it is '.$money($seatPrice['monthly']).', or '.$money($seatPrice['yearly']).' paid yearly. It applies to a team\'s first Team plan, checkout adds it for you, and you can cancel before the price changes.']);
+        array_unshift($faq, ['How does the go-live offer work?', 'Choose the Team plan by '.$launchOffer->endsOn()->format('j F Y').' and each seat is '.$money($intro['monthly']).' a month, or '.$money($intro['yearly']).' a month paid yearly, for your first '.$launchOffer->months().' months. After that it is '.$money($seatPrice['monthly']).', or '.$money($seatPrice['yearly']).' paid yearly. It applies to a team\'s first Team plan, checkout adds it for you, and you can cancel before the price changes.']);
     }
 @endphp
 <x-marketing.layout

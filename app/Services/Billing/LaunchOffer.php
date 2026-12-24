@@ -6,7 +6,7 @@ use App\Models\Organisation;
 use Carbon\CarbonImmutable;
 
 /**
- * The introductory price for teams choosing the Team plan for the first time (decision A83).
+ * The go-live offer for teams choosing the Team plan for the first time (decision A83).
  * One Stripe coupon is shared by every team on the same terms, so its id says what the terms are.
  */
 class LaunchOffer
@@ -109,7 +109,7 @@ class LaunchOffer
         ])->save();
     }
 
-    /** When a team's introductory price stops, or null when it isn't on one or it has already stopped. */
+    /** When a team's go-live offer stops, or null when it isn't on one or it has already stopped. */
     public function endsFor(Organisation $organisation): ?CarbonImmutable
     {
         if (! $this->isLaunchCoupon($organisation->stripe_coupon_id) || ! $organisation->discount_granted_at || ! $organisation->discount_months) {

@@ -125,7 +125,7 @@ return [
         ],
         // Pounds a seat a month. Shown on every page with prices; Stripe's prices are what is charged, so change both.
         'seat_price' => ['monthly' => 20, 'yearly' => 16],
-        // Introductory price for a team's first Team plan (decision A83). Pilot makes the Stripe coupon itself.
+        // Go-live offer for a team's first Team plan (decision A83). Pilot makes the Stripe coupon itself.
         // Set the percent to 0 to stop offering it; teams already on it keep it.
         'launch_offer' => [
             'percent' => (int) env('PILOT_LAUNCH_DISCOUNT', 25),

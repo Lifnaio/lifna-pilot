@@ -90,7 +90,7 @@ test('with billing on, the landing page shows the plans and prices', function ()
         ->assertOk()
         ->assertSee('Plans and prices')
         ->assertSee('£15')
-        ->assertSee('for your first 12 months, then £20')
+        ->assertSee('Go-live offer, then £20 a seat a month')
         ->assertSee('3 active repositories')
         ->assertSee('href="#plans"', false);
 });

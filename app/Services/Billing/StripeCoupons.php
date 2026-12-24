@@ -7,7 +7,7 @@ use Laravel\Cashier\Cashier;
 use Laravel\Cashier\Subscription;
 use Stripe\Exception\InvalidRequestException;
 
-/** The Stripe calls behind discounts and the introductory price, kept apart so tests never reach Stripe. */
+/** The Stripe calls behind discounts and the go-live offer, kept apart so tests never reach Stripe. */
 class StripeCoupons
 {
     /** A coupon, not a promotion code: nobody can type it at checkout, so it only reaches the team it was made for. */
@@ -25,7 +25,7 @@ class StripeCoupons
     }
 
     /**
-     * The one coupon behind the introductory price, made the first time a team needs it. It has no expiry in
+     * The one coupon behind the go-live offer, made the first time a team needs it. It has no expiry in
      * Stripe: Pilot decides who gets it, and a checkout opened on the last day can still be finished.
      */
     public function ensureLaunch(LaunchOffer $offer): string
@@ -38,7 +38,7 @@ class StripeCoupons
                 'percent_off' => $offer->percent(),
                 'duration' => 'repeating',
                 'duration_in_months' => $offer->months(),
-                'name' => "Introductory price, {$offer->percent()}% off",
+                'name' => "Go-live offer, {$offer->percent()}% off",
             ]);
         } catch (InvalidRequestException $e) {
             // The id carries the terms, so one that already exists is the same offer.

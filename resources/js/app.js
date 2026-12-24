@@ -20,6 +20,7 @@ import { initWorkflowBuilder } from './workflow-builder';
 import { initStartTask } from './start-task';
 import { initTicketSearch } from './ticket-search';
 import { initJourneyForm } from './journey-form';
+import { initJiraSettings } from './jira-settings';
 
 // Icons are bundled so browsers never call the public Iconify API: self-hosted
 // installs must not make outbound requests the operator didn't configure.
@@ -44,6 +45,7 @@ initWorkflowBuilder();
 initStartTask();
 initTicketSearch();
 initJourneyForm();
+initJiraSettings();
 initNeedsYou();
 const notifications = initNotifications();
 // The icon's number is asked for at the same moment as the bell, so the two agree.

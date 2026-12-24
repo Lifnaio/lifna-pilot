@@ -127,7 +127,7 @@ test('owners turn on planning ahead for a Jira project, with a nightly cap, and 
     $event = AuditEvent::where('action', 'project.jira_links_changed')->latest('id')->first();
     expect($event->metadata['to'])->toContain('SHOP work plan-ahead:25 plan-ahead-comment');
 
-    $this->get(route('projects.settings', $project))->assertSee('Plan To Do tickets overnight')->assertSee('Runs at 1 AM UK time as Pat Planner');
+    $this->get(route('projects.settings', $project))->assertSee('To Do tickets nobody has picked up')->assertSee('from 1 AM UK time')->assertSee('Runs as Pat Planner.');
 
     $this->put(route('projects.jira', $project), ['links' => [$project->id => [['key' => 'SHOP', 'plan_ahead' => '1', 'plan_ahead_per_night' => '500']]]])
         ->assertSessionHasErrors('links.*.*.plan_ahead_per_night');

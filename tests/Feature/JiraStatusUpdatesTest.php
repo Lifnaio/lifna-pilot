@@ -73,11 +73,12 @@ test('owners map each stage to one of the Jira project\'s statuses, and the chan
     ]);
 
     $this->actingAs($owner)->get(route('projects.settings', $project))
-        ->assertSee('Update the Jira ticket as the task moves on')
-        ->assertSee('Move to UAT button')
+        ->assertSee('Updates to Jira')
+        ->assertSee('Pilot always asks first. Nothing moves until someone says so on the task.')
+        ->assertSee('When someone presses Move to UAT')
         ->assertDontSee('Pull request merged')
         ->assertSee('Move to In review')
-        ->assertSee('Comment on the ticket with the pull request link when one opens');
+        ->assertSeeInOrder(['Comment on the ticket with', 'The pull request link']);
 
     $this->put(route('projects.jira', $project), ['links' => [$project->id => [[
         'key' => 'SHOP', 'purpose' => 'work',

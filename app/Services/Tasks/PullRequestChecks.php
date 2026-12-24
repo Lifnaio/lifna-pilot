@@ -174,6 +174,8 @@ class PullRequestChecks
             $text .= "\n\nEnd of the log:\n```\n{$log}\n```";
         } elseif (trim($run['text']) !== '') {
             $text .= "\n\n```\n".Str::limit(trim($run['text']), self::MAX_LOG_CHARS)."\n```";
+        } elseif ($run['app'] === 'github-actions') {
+            $text .= "\n\nPilot couldn't read this check's log. If that keeps happening, give Pilot's GitHub App read-only access to Actions on GitHub, or paste the failing lines here.";
         }
 
         // Goes into the conversation and to the AI provider, and a check can print whatever its author likes.

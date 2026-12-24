@@ -409,7 +409,7 @@ test('owners link several Jira projects to a Pilot project, with a purpose and p
     [$owner, , $project] = jiraTeam();
     fakeAtlassian();
 
-    $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()->assertSee('Linked Jira projects')->assertSee('No Jira projects linked yet.')->assertSee('Add a Jira project');
+    $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()->assertSee('Jira projects')->assertSee('No Jira projects linked yet.')->assertSee('Add a Jira project');
 
     $this->actingAs($owner)->put(route('projects.jira', $project), ['links' => [$project->id => [
         ['key' => 'shop', 'purpose' => 'work'],
@@ -679,8 +679,8 @@ test('owners save filters for a linked Jira project from its own workflow, and i
     fakeAtlassian();
 
     $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()
-        ->assertSee('Saved filters')->assertSee('Only tickets labelled')
-        ->assertSeeInOrder(['Hide tickets in these statuses', 'Backlog', 'Code review', 'Released']);
+        ->assertSee('Which tickets')->assertSee('Only tickets labelled')
+        ->assertSeeInOrder(['Hide tickets that are in', 'Backlog', 'Code review', 'Released']);
 
     $this->put(route('projects.jira', $project), ['links' => [$project->id => [
         ['key' => 'SHOP', 'purpose' => 'work', 'filter_label' => 'AUC', 'hidden_statuses' => ['10003', '10002', '10003']],
@@ -764,7 +764,7 @@ test('owners choose to pick up tickets when they reach a status, and it is audit
     linkJira($project, 'SHOP');
 
     $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()
-        ->assertSee('Pick up tickets automatically')->assertSee('When they reach a status')->assertSee("Start a task when a ticket that isn't a task yet reaches one of these statuses", false);
+        ->assertSee('Pick up tickets automatically')->assertSee('Reaches a status you choose')->assertSee('Statuses that start a task');
 
     $this->put(route('projects.jira', $project), ['links' => [$project->id => [
         ['key' => 'SHOP', 'purpose' => 'work', 'pickup' => '1', 'overnight' => '1', 'trigger' => 'status', 'pickup_statuses' => ['10002']],
@@ -820,7 +820,7 @@ test('owners send tickets to a repository by label, and it is audited', function
     linkJira($project, 'SHOP');
     fakeAtlassian();
 
-    $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()->assertSee('Send tickets to a repository by label');
+    $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()->assertSee('Which repository tickets go to');
 
     $this->put(route('projects.jira', $project), [
         'links' => [$project->id => [['key' => 'SHOP', 'purpose' => 'work']]],
@@ -845,7 +845,7 @@ test('a project with one repository has no label routing', function () {
     linkJira($project, 'SHOP');
     fakeAtlassian();
 
-    $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()->assertDontSee('Send tickets to a repository by label');
+    $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()->assertDontSee('Which repository tickets go to');
 });
 
 test('a ticket goes to the repository its label is routed to, by hand or automatically', function () {

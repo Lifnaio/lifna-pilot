@@ -38,7 +38,7 @@ test('repository defaults bring the team\'s workflow, Jira, issues, hosting and 
         ->assertOk()
         ->assertSeeInOrder([
             'Repository defaults', 'Workflow', 'Change in Workflows',
-            'Linked Jira projects on Acme', 'SHOP', 'Its tickets go to', 'Send tickets to a repository by label',
+            'Jira projects', 'on Acme', 'SHOP', 'Which repository tickets go to', 'From Jira project', 'Everything else goes to',
             'Issues', 'acme/shop', 'acme/site',
             'Preview sites', 'Upsun project ID',
             'Watch the live site',

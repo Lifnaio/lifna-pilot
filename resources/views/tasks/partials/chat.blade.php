@@ -52,6 +52,10 @@
         @if ($message->isFromGitHub())
             {{-- Pull request activity from GitHub folds to a line; the newest one, and a conflict that needs someone, stay open. --}}
             @php($needsAction = $message->id === ($conflictMessageId ?? null))
+            @if ($needsAction)
+                {{-- See conflicts in Task details comes here. --}}
+                <span id="conflicts" class="sr-only scroll-mt-4"></span>
+            @endif
             <x-lifna::activity-summary :title="$activityTitle('GitHub', $message->body)" icon="lucide:github" :meta="$ago($message->created_at)" :open="$needsAction || $message->id === $latestId" data-github-activity :data-message="$message->id">
                 @foreach ($withLogs($message->body) as $part)
                     @if ($loop->odd)

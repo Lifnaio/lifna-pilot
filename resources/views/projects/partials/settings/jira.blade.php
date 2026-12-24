@@ -1,6 +1,10 @@
 @php
     $jiraKeys = $project->jiraLinks->pluck('jira_project_key')->all();
-    $jiraSummary = ! $jiraConfigured ? 'Not set up on this Pilot' : ($jiraKeys === [] ? 'No Jira projects linked' : \Illuminate\Support\Arr::join($jiraKeys, ', ', ' and ').' linked');
+    $jiraNames = array_column($jiraProjects ?? [], 'name', 'key');
+    $jiraPicksUp = $project->jiraLinks->contains(fn ($link) => $link->picksUp());
+    $jiraPaused = collect($pickupBlockers ?? [])->filter()->isNotEmpty();
+    $jiraSummary = ! $jiraConfigured ? 'Not set up on this Pilot' : ($jiraKeys === [] ? 'No Jira projects linked'
+        : \Illuminate\Support\Arr::join(array_map(fn ($key) => $jiraNames[$key] ?? $key, $jiraKeys), ', ', ' and ').($jiraPaused ? ' · automatic pick-up is paused' : ($jiraPicksUp ? ' · picks up tickets automatically' : '')));
     // The Jira form is the only one on this page without a form marker, so a refused save with no marker is its own.
     $jiraOpen = $errors->any() && old('form') === null;
 @endphp
@@ -27,31 +31,35 @@
             </x-lifna::alert>
         @endunless
 
-        <x-lifna::card :level="2" :title="'Linked Jira projects on '.$organisation->jira_site_name" subtitle="Pick-up rules, saved filters, status updates, comments and planning ahead for each Jira project." data-project-jira>
-            <form method="POST" action="{{ route('projects.jira', $project) }}" class="space-y-4">
-                @csrf
-                @method('PUT')
+        <form method="POST" action="{{ route('projects.jira', $project) }}" class="space-y-6" data-project-jira>
+            @csrf
+            @method('PUT')
+            <section class="space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h3 class="text-sm font-semibold text-fg">Jira projects <span class="font-normal text-fg-muted">on {{ $organisation->jira_site_name }}</span></h3>
+                    <x-lifna::button size="sm" variant="secondary" type="button" icon="lucide:plus" data-link-add aria-controls="jira-new-link" :aria-expanded="$jiraKeys === [] ? 'true' : 'false'" :hidden="$jiraKeys === []">Add a Jira project</x-lifna::button>
+                </div>
                 @forelse ($project->jiraLinks as $i => $link)
                     @include('projects.partials.settings.jira-link', ['index' => $i])
                 @empty
                     <p class="text-sm text-fg-muted">No Jira projects linked yet.</p>
                 @endforelse
-                <details class="rounded-control border border-dashed border-line-strong open:border-solid open:border-line" @if ($project->jiraLinks->isEmpty()) open @endif>
-                    <summary class="flex cursor-pointer list-none items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-accent-fg hover:text-fg [&::-webkit-details-marker]:hidden">
-                        <iconify-icon icon="lucide:plus"></iconify-icon> Add a Jira project
-                    </summary>
-                    <div class="border-t border-line">
-                        @include('projects.partials.settings.jira-link', ['index' => $project->jiraLinks->count(), 'link' => null])
-                    </div>
-                </details>
-                @if ($repositories->count() > 1)
-                    @include('projects.partials.settings.jira-routes')
-                @endif
+                <div id="jira-new-link" class="space-y-3" @if ($jiraKeys !== []) hidden @endif>
+                    @include('projects.partials.settings.jira-link', ['index' => $project->jiraLinks->count(), 'link' => null])
+                    @if ($jiraKeys !== [])
+                        <x-lifna::button size="sm" variant="ghost" type="button" data-link-cancel>Don't add a project</x-lifna::button>
+                    @endif
+                </div>
+            </section>
+            @if ($repositories->count() > 1)
+                @include('projects.partials.settings.jira-routes')
+            @endif
+            @if (count($jiraKeys) > 1)
                 <p class="text-xs text-fg-muted">When you pick up a ticket by hand, the list opens on the first Jira project set to build changes.</p>
-                <x-lifna::field-error :messages="collect($errors->get('links.*'))->flatten()->unique()->all()" />
-                <x-lifna::button icon="lucide:check">Save Jira settings</x-lifna::button>
-            </form>
-        </x-lifna::card>
+            @endif
+            <x-lifna::field-error :messages="collect($errors->get('links.*'))->flatten()->unique()->all()" />
+            <x-lifna::button icon="lucide:check">Save Jira settings</x-lifna::button>
+        </form>
     @endif
     </div>
 </x-lifna::disclosure>

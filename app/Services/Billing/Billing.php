@@ -14,6 +14,11 @@ class Billing
 
     public const INTERVALS = ['monthly', 'yearly'];
 
+    public function __construct(
+        private readonly LaunchOffer $launchOffer,
+        private readonly StripeCoupons $coupons,
+    ) {}
+
     public function enabled(): bool
     {
         return (bool) config('pilot.billing.enabled');
@@ -149,9 +154,18 @@ class Billing
 
     public function checkoutUrl(Organisation $organisation, User $actor, string $interval): string
     {
+        $coupon = $organisation->hasDiscount() ? $organisation->stripe_coupon_id : null;
+        $metadata = [];
+
+        if ($this->launchOffer->availableTo($organisation)) {
+            $coupon = $this->coupons->ensureLaunch($this->launchOffer);
+            $metadata = $this->launchOffer->metadata();
+        }
+
         $checkout = $organisation->newSubscription(self::SUBSCRIPTION, config("pilot.billing.prices.{$interval}"))
             ->quantity(max(1, $this->paidSeats($organisation)))
-            ->withCoupon($organisation->hasDiscount() ? $organisation->stripe_coupon_id : null)
+            ->withCoupon($coupon)
+            ->withMetadata($metadata)
             ->collectTaxIds()
             ->checkout([
                 'success_url' => route('settings.billing', ['checkout' => 'done']),

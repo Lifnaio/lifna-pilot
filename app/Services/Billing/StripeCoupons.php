@@ -5,8 +5,9 @@ namespace App\Services\Billing;
 use App\Models\Organisation;
 use Laravel\Cashier\Cashier;
 use Laravel\Cashier\Subscription;
+use Stripe\Exception\InvalidRequestException;
 
-/** The Stripe calls behind a super admin's discount, kept apart so tests never reach Stripe. */
+/** The Stripe calls behind discounts and the go-live offer, kept apart so tests never reach Stripe. */
 class StripeCoupons
 {
     /** A coupon, not a promotion code: nobody can type it at checkout, so it only reaches the team it was made for. */
@@ -21,6 +22,32 @@ class StripeCoupons
         ], fn ($value) => $value !== null));
 
         return $coupon->id;
+    }
+
+    /**
+     * The one coupon behind the go-live offer, made the first time a team needs it. It has no expiry in
+     * Stripe: Pilot decides who gets it, and a checkout opened on the last day can still be finished.
+     */
+    public function ensureLaunch(LaunchOffer $offer): string
+    {
+        $id = $offer->couponId();
+
+        try {
+            Cashier::stripe()->coupons->create([
+                'id' => $id,
+                'percent_off' => $offer->percent(),
+                'duration' => 'repeating',
+                'duration_in_months' => $offer->months(),
+                'name' => "Go-live offer, {$offer->percent()}% off",
+            ]);
+        } catch (InvalidRequestException $e) {
+            // The id carries the terms, so one that already exists is the same offer.
+            if ($e->getStripeCode() !== 'resource_already_exists') {
+                throw $e;
+            }
+        }
+
+        return $id;
     }
 
     public function apply(Subscription $subscription, string $couponId): void

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Billing\LaunchOffer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -9,7 +10,7 @@ use Illuminate\View\View;
 
 class HomeController extends Controller
 {
-    public function __invoke(Request $request): View|RedirectResponse
+    public function __invoke(Request $request, LaunchOffer $launchOffer): View|RedirectResponse
     {
         if ($request->user()) {
             return redirect()->route('dashboard');
@@ -20,6 +21,7 @@ class HomeController extends Controller
             // Prices only mean something where Lifna charges for Pilot; a self-hosted install has no plans or limits.
             'billing' => config('pilot.billing.enabled'),
             'seatPrice' => config('pilot.billing.seat_price'),
+            'launchOffer' => $launchOffer->running() ? $launchOffer : null,
             'starter' => config('pilot.billing.starter'),
         ]);
     }

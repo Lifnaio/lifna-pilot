@@ -1,8 +1,9 @@
-{{-- The three plans, shared by the landing and pricing pages. Needs $starter, $seatPrice and $canRegister. --}}
+{{-- The three plans, shared by the landing and pricing pages. Needs $starter, $seatPrice, $launchOffer (null when none is running) and $canRegister. --}}
 @php
     $money = fn (int|float $pounds) => '£'.number_format($pounds, floor($pounds) == $pounds ? 0 : 2);
     $start = $canRegister ? route('register') : route('login');
     $team = $canRegister ? route('register', ['account' => 'team']) : route('login');
+    $intro = $launchOffer?->seatPrice();
     // Plans and limits come from config/pilot.php, the same values the app enforces.
     $tiers = [
         ['name' => 'Starter', 'price' => 'Free', 'per' => 'managed by Lifna', 'list' => [
@@ -12,7 +13,10 @@
             'Reviewers and viewers are free',
             'Workflow builder and automated security updates',
         ], 'cta' => [$canRegister ? 'Start free' : 'Sign in', $start]],
-        ['name' => 'Team', 'price' => $money($seatPrice['monthly']), 'per' => 'a seat a month, or '.$money($seatPrice['yearly']).' a seat a month paid yearly', 'featured' => true, 'list' => [
+        ['name' => 'Team', 'price' => $money($intro['monthly'] ?? $seatPrice['monthly']), 'per' => $intro
+            ? 'a seat a month for your first '.$launchOffer->months().' months, then '.$money($seatPrice['monthly']).'. Paid yearly: '.$money($intro['yearly']).' a seat a month, then '.$money($seatPrice['yearly'])
+            : 'a seat a month, or '.$money($seatPrice['yearly']).' a seat a month paid yearly',
+            'offer' => $intro ? 'Introductory price if you choose Team by '.$launchOffer->endsOn()->format('j F Y') : null, 'featured' => true, 'list' => [
             'Unlimited active repositories and tasks',
             'Owners, admins and developers are seats',
             'Reviewers and viewers are free, so clients can approve plans at no cost',

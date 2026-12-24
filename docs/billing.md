@@ -1,13 +1,13 @@
 # Billing
 
-Paid plans are for Lifna-managed Pilot. A self-hosted install leaves `PILOT_BILLING` off: there is no billing page, no Stripe webhook and no plan limits. See decisions A21 and A22.
+Paid plans are for Lifna-managed Pilot. A self-hosted install leaves `PILOT_BILLING` off: there is no billing page, no Stripe webhook and no plan limits. See decisions A21, A22 and A83.
 
 ## Plans
 
 | Plan | Price | Limits |
 | --- | --- | --- |
 | Starter | Free | 3 active repositories, 3 seats (including pending invitations), 25 new tasks a month |
-| Team | £15 a seat a month, or £12 a seat a month paid yearly | None: unlimited repositories and tasks |
+| Team | £20 a seat a month, or £16 a seat a month paid yearly. Introductory price for the first 12 months: £15, or £12 paid yearly | None: unlimited repositories and tasks |
 | Self-hosted | Free and open source | None (`PILOT_BILLING` off) |
 
 Owners, admins and developers are seats. Reviewers and viewers are free on every plan and never count against Starter. Workflow building and automated security updates are on every plan, Starter included. AI usage is not part of the plan and carries no markup: each team uses its own AI provider key.
@@ -17,6 +17,16 @@ Owners, admins and developers are seats. Reviewers and viewers are free on every
 The limits apply to starting new things: repositories, paid members and tasks. Work on existing tasks carries on. A team that already has more than Starter allows, for example repositories connected before billing was turned on, keeps all of it; the billing page explains that only adding more is refused. Tasks a team deleted still count for that month. If a plan ends, the team's data is kept and the Starter limits apply again.
 
 A failed payment keeps the Team plan while Stripe retries (`Cashier::keepPastDueSubscriptionsActive()`), and the billing page asks the owner to update their card.
+
+## Introductory price
+
+A team choosing the Team plan for the first time by 31 March 2027 (UK time) gets 25% off for 12 months. It is described everywhere as an introductory price with its end date and the price that follows, never as a crossed-out "was" price, because nobody has paid the full price yet and UK advertising rules treat that as misleading.
+
+- Checkout adds it. Pilot creates one Stripe coupon, `pilot-launch-25-12m`, the first time it is needed, so there is nothing to set up in Stripe. Don't delete it there while the offer runs.
+- A team that already has its own discount keeps that instead, and a team that has had a Team plan before doesn't get it again.
+- The terms travel on the Stripe subscription, and the webhook copies them to the team, so the billing page can say when the price changes and recurring revenue takes the discount off. When the plan ends, they are cleared.
+- Yearly plans get it on the first year's invoice. Someone who switches from monthly to yearly during their first 12 months gets it on that yearly invoice too.
+- `PILOT_LAUNCH_DISCOUNT` is the percentage (`0` stops offering it) and `PILOT_LAUNCH_DISCOUNT_ENDS` the last day. Neither changes the price for teams already on it.
 
 ## Free plans and discounts
 
@@ -38,9 +48,11 @@ Every change is in the team's audit trail as `platform.free_plan_granted`, `…_
 
 ## Setting it up
 
-1. In Stripe, create a product "Pilot Team" with two recurring prices in GBP, per unit: £15 monthly and £144 yearly. Turn on Stripe Tax and register for UK VAT.
+1. In Stripe, create a product "Pilot Team" with two recurring prices in GBP, per unit: £20 monthly and £192 yearly. Turn on Stripe Tax and register for UK VAT.
 2. In the customer portal settings, allow updating payment methods, viewing invoices, updating tax ids, cancelling at the end of the period and switching between the two prices, with quantity changes off (seats follow members).
 3. Add a webhook endpoint at `https://<your host>/stripe/webhook` for `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.updated`, `customer.deleted`, `payment_method.automatically_updated`, `invoice.payment_action_required` and `invoice.payment_succeeded`.
 4. Set `PILOT_BILLING=true`, `STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET`, `PILOT_STRIPE_PRICE_MONTHLY`, `PILOT_STRIPE_PRICE_YEARLY`, `CASHIER_CURRENCY=gbp` and `CASHIER_CURRENCY_LOCALE=en_GB`, then run the migrations.
+
+Stripe charges its own prices, and Pilot shows `pilot.billing.seat_price`, so change both together. Test and live mode share nothing in Stripe: live mode needs its own product, prices, portal settings, webhook and secret, and a team that checked out in test mode has a test customer id that must be cleared before it can pay.
 
 Without `STRIPE_WEBHOOK_SECRET` the webhook route is not registered at all, because an empty secret would let anyone sign a forged event.

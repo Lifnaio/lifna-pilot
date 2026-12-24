@@ -9,6 +9,9 @@
             <h3 class="text-[15px] font-semibold">{{ $tier['name'] }}</h3>
             <p class="mt-2 font-mono text-2xl">{{ $tier['price'] }}</p>
             <p class="text-[13px] text-fg-subtle">{{ $tier['per'] }}</p>
+            @if ($tier['offer'] ?? null)
+                <p class="mt-2 text-[13px] font-medium text-fg" data-launch-offer>{{ $tier['offer'] }}</p>
+            @endif
             <ul class="mt-4 flex-1 list-disc space-y-1.5 pl-5 text-sm text-fg-muted">
                 @foreach ($tier['list'] as $line)
                     <li>{{ $line }}</li>

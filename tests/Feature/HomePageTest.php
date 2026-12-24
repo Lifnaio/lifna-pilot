@@ -90,6 +90,7 @@ test('with billing on, the landing page shows the plans and prices', function ()
         ->assertOk()
         ->assertSee('Plans and prices')
         ->assertSee('£15')
+        ->assertSee('for your first 12 months, then £20')
         ->assertSee('3 active repositories')
         ->assertSee('href="#plans"', false);
 });
@@ -157,7 +158,7 @@ test('the landing page links to pricing when billing is on', function () {
 });
 
 test('the pricing page shows the plans from the billing config', function () {
-    config(['pilot.billing.enabled' => true, 'pilot.billing.seat_price.monthly' => 18, 'pilot.billing.starter.tasks_per_month' => 40, 'pilot.billing.starter.active_repositories' => 4]);
+    config(['pilot.billing.enabled' => true, 'pilot.billing.launch_offer.percent' => 0, 'pilot.billing.seat_price.monthly' => 18, 'pilot.billing.starter.tasks_per_month' => 40, 'pilot.billing.starter.active_repositories' => 4]);
 
     $this->get('/pricing')
         ->assertOk()
@@ -177,7 +178,7 @@ test('a self-hosted install without billing shows no prices', function () {
 
     $this->get('/')
         ->assertOk()
-        ->assertDontSee('£15')
+        ->assertDontSee('£')
         ->assertDontSee('/pricing', false)
         ->assertSee('Open source under the Apache-2.0 licence.');
 

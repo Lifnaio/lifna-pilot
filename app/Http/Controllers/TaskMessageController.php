@@ -10,6 +10,7 @@ use App\Models\TaskMessage;
 use App\Services\Tasks\AgentQuestions;
 use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PullRequestSync;
+use App\Services\Tasks\TaskDesigns;
 use App\Services\Tasks\TaskMentions;
 use App\Services\Tasks\TaskService;
 use App\Services\Tasks\TaskStopper;
@@ -36,7 +37,7 @@ class TaskMessageController extends Controller
         $this->authorize('view', $project);
         $this->authorize('chat', $task);
         $data = $request->validate([
-            'body' => ['required_without_all:images,files,fix_and_push', 'nullable', 'string', 'max:20000'],
+            'body' => ['required_without_all:images,files,designs,fix_and_push', 'nullable', 'string', 'max:20000'],
             'fix_and_push' => ['nullable', 'boolean'],
             // Which of the task's repositories a Fix with Pilot is for, when it works on several.
             'repository_id' => ['nullable', 'integer'],
@@ -44,6 +45,9 @@ class TaskMessageController extends Controller
             'images' => ['array', 'max:'.config('pilot.chat_images.per_message')],
             // The service checks the bytes; this only stops oversized uploads early.
             'images.*' => ['file', 'max:'.intdiv((int) config('pilot.chat_images.max_bytes'), 1024)],
+            // Figma designs from the message box; the service checks they are the sender's own.
+            'designs' => ['array', 'max:'.TaskDesigns::LIMIT],
+            'designs.*' => ['integer'],
             'files' => ['array', 'max:'.config('pilot.chat_files.per_message')],
             'files.*' => ['file', 'max:'.intdiv((int) config('pilot.chat_files.max_bytes'), 1024)],
         ], [
@@ -56,6 +60,7 @@ class TaskMessageController extends Controller
         $body = (string) ($data['body'] ?? '');
         $images = $request->file('images', []);
         $files = $request->file('files', []);
+        $designs = array_map(intval(...), $data['designs'] ?? []);
         // Errors go back to the message box: shown at the top of a long chat, they looked like the button did nothing.
         $toComposer = fn (string $error) => redirect()->to(route('projects.tasks.show', [$project, $task]).'#composer')
             ->withInput()->with('composer_error', $error);
@@ -65,7 +70,7 @@ class TaskMessageController extends Controller
                 $this->tasks->chooseModel($task, $request->user(), $data['chat_model'] ?? null);
             }
 
-            if ($images === [] && $files === []) {
+            if ($images === [] && $files === [] && $designs === []) {
                 $mentioned = $this->mentions->post($task, $request->user(), $body);
                 if ($mentioned !== null) {
                     return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest')
@@ -73,10 +78,10 @@ class TaskMessageController extends Controller
                 }
             } elseif ($this->mentions->mentioned($task, $body)->reject(fn ($person) => $person->is($request->user()))->isNotEmpty()) {
                 // Notes are for people and screenshots are for the agent, so a message can't be both.
-                return $toComposer('Notes to teammates can\'t carry screenshots or files yet. Send the attachment to the agent without the @mention, or the note without the attachment.');
+                return $toComposer('Notes to teammates can\'t carry screenshots, files or designs yet. Send the attachment to the agent without the @mention, or the note without the attachment.');
             }
 
-            $message = $this->tasks->sendMessage($task, $request->user(), $body, (bool) ($data['fix_and_push'] ?? false), $images, isset($data['repository_id']) ? (int) $data['repository_id'] : null, $files);
+            $message = $this->tasks->sendMessage($task, $request->user(), $body, (bool) ($data['fix_and_push'] ?? false), $images, isset($data['repository_id']) ? (int) $data['repository_id'] : null, $files, $designs);
         } catch (InvalidArgumentException $e) {
             return $toComposer($e->getMessage());
         }

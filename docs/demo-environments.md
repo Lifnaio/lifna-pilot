@@ -11,7 +11,7 @@ A demonstration environment is a disposable copy of Pilot, such as a Laravel Clo
 
 When it is on:
 
-- GitHub, GitLab, Jira, Claude (chat and batch), the Lifna Cloud hosting provider and email are replaced by simulations. Their state is kept in the database (the `cache` table, under `demo:`), so it survives deployments and is removed with the database.
+- GitHub, GitLab, Jira, Figma, Claude (chat and batch), the Lifna Cloud hosting provider and email are replaced by simulations. Their state is kept in the database (the `cache` table, under `demo:`), so it survives deployments and is removed with the database.
 - Laravel's HTTP client refuses every outbound request, as a last line of defence. Push notifications don't go through it and stay off unless `PILOT_DEMO_PUSH=true`.
 - Email goes to an in-app outbox (**/demo/outbox**). Each person sees only the email sent to them and the invitations they sent. After a password reset or sign-up, an **Open the simulated email** button on the page opens that message; a signed-out browser sees only the messages it caused, never a shared test account's.
 - Sign-up, invitations and email changes accept only `@demo.lifna.test` addresses, so nobody types a real one and the next deployment's seed isn't refused.
@@ -76,7 +76,7 @@ Previews don't inherit variables, so the automation needs all of these. Cloud pr
 | `MAIL_MAILER` | `log` (demo mode sends to the outbox anyway; no mail credentials) |
 | `PILOT_CHAT_IMAGES_DISK` | the preview bucket's disk name, if you attach one |
 
-Leave out every real credential: no `GITHUB_APP_*`, Jira, GitLab, Anthropic, Resend or Stripe keys. Optional: `PILOT_DEMO_STEP_SECONDS` (default `2`) sets how long each simulated step takes.
+Leave out every real credential: no `GITHUB_APP_*`, Jira, GitLab, Figma, Anthropic, Resend or Stripe keys. Optional: `PILOT_DEMO_STEP_SECONDS` (default `2`) sets how long each simulated step takes.
 
 `APP_URL` can be left to Cloud's preview domain. If you set `PILOT_DEMO_FORBIDDEN_HOSTS`, include production's host.
 
@@ -141,7 +141,7 @@ Lifna has six repositories on the simulated GitHub, grouped by Git organisation 
 
 Twenty-two tasks, listed with links and what each is for in **/demo**. Between them they cover:
 
-- **Planning:** the main multi-repository journey (PIL-431, plan v2 waiting), questions before a plan, a plan review request, a plan changed after approval, an investigation, and an archived investigation.
+- **Planning:** the main multi-repository journey (PIL-431, plan v2 waiting, with a Figma design that has changed since), questions before a plan, a plan review request, a plan changed after approval, an investigation, and an archived investigation.
 - **Building and checks:** a build that failed and can be tried again, checks that still fail after Pilot's automatic fixes (PIL-412, where the next plan needs approval first), and a failed check left for a person to fix with **Fix with Pilot**.
 - **Review and testing:** changes requested in code review, merge conflicts, a tester at work (FERN-71), a failed test, a retest after a new commit, testing after merging, and a pull request ready to merge.
 - **Finished work:** a merged task, and a pull request closed without merging.
@@ -156,6 +156,7 @@ Everything a person does starts the same work Pilot would do, simulated:
 
 - Approve a plan and Pilot writes the change file by file, opens draft pull requests on the simulated GitHub, waits for CI, and reports the result. A failure starts Pilot's automatic fix, up to the workflow's limit.
 - Pull request links open a simulated GitHub page where you can mark it ready, approve or request changes, merge, close, or re-run the checks (with or without a failure). Merging a multi-repository task's last pull request finishes the task.
+- Any Figma frame link can be pasted into a message or added in Task details; each opens the same sample design. Links to Figma itself go nowhere real.
 - Ticket links open the simulated Jira, where you can move or assign tickets.
 - Preview links open a placeholder for the preview site.
 

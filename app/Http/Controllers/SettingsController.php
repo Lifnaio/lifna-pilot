@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\CurrentOrganisation;
+use App\Services\Figma\FigmaClient;
 use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
 use App\Services\Hosting\HostingProviders;
@@ -25,7 +26,7 @@ class SettingsController extends Controller
      * Every service Pilot can connect to for this team, with whether it is set up. Read-only: each
      * row links to the page that manages it, and only for people allowed to.
      */
-    public function integrations(Request $request, CurrentOrganisation $current, GitHubApp $github, GitLabClient $gitlab, HostingProviders $hosting, LogProviders $logs): View
+    public function integrations(Request $request, CurrentOrganisation $current, GitHubApp $github, GitLabClient $gitlab, HostingProviders $hosting, LogProviders $logs, FigmaClient $figma): View
     {
         $organisation = $current->for($request->user());
         abort_unless($organisation, 404);
@@ -45,6 +46,13 @@ class SettingsController extends Controller
         $tickets = [['jira', 'Jira', $organisation->hasJiraSite() ? $organisation->jira_site_name : 'Pick up and update Jira tickets from Pilot',
             $organisation->hasJiraSite() ? 'success' : 'neutral', $organisation->hasJiraSite() ? 'Connected' : 'Not set up', route('settings.jira'), false]];
 
+        $design = [];
+        if ($figma->isConfigured()) {
+            $account = $request->user()->figmaConnection;
+            $design[] = ['figma', 'Figma', $account ? "Your account is connected as {$account->name}" : 'Show designs on tasks and build from them',
+                $account ? 'success' : 'neutral', $account ? 'Connected' : 'Not connected', route('settings.figma'), false];
+        }
+
         $connected = $organisation->hostingConnections()->get()->keyBy('provider');
         $logged = $organisation->logConnections()->get()->keyBy('provider');
         $previews = [];
@@ -56,7 +64,7 @@ class SettingsController extends Controller
         }
 
         // The first field names the brand, for its logo. The last field says whether managing needs the integrations permission (hosting, logs and the GitHub app do).
-        $groups = collect(['Code' => $code, 'Tickets' => $tickets, 'Previews and logs' => $previews])
+        $groups = collect(['Code' => $code, 'Tickets' => $tickets, 'Design' => $design, 'Previews and logs' => $previews])
             ->map(fn (array $rows) => array_map(fn (array $row) => [...$row, 'can' => ($row[6] ?? true) === false || $admin], $rows))
             ->filter();
 

@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['task_id', 'task_message_id', 'version', 'body', 'test_steps', 'test_steps_posted_at', 'status', 'decided_by', 'decided_at', 'decision_note', 'target', 'build'])]
+#[Fillable(['task_id', 'task_message_id', 'version', 'body', 'test_steps', 'test_steps_posted_at', 'status', 'decided_by', 'decided_at', 'decision_note', 'target', 'build', 'designs'])]
 class TaskPlan extends Model
 {
     public const STATUS_PROPOSED = 'proposed';
@@ -29,7 +29,7 @@ class TaskPlan extends Model
 
     protected function casts(): array
     {
-        return ['decided_at' => 'datetime', 'test_steps_posted_at' => 'datetime', 'version' => 'integer', 'target' => 'array', 'build' => 'array'];
+        return ['decided_at' => 'datetime', 'test_steps_posted_at' => 'datetime', 'version' => 'integer', 'target' => 'array', 'build' => 'array', 'designs' => 'array'];
     }
 
     /**

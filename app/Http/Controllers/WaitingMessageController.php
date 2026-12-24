@@ -38,7 +38,7 @@ class WaitingMessageController extends Controller
         $toComposer = redirect()->to(route('projects.tasks.show', [$project, $task]).'#composer');
 
         try {
-            $body = $this->waiting->takeBack($task, $waitingMessage, $request->user());
+            $body = $this->waiting->takeBack($task, $waitingMessage, $request->user(), $request->ajax());
         } catch (InvalidArgumentException $e) {
             return $request->ajax() ? response($e->getMessage(), 409) : $toComposer->with('composer_error', $e->getMessage());
         }

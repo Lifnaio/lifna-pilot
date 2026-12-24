@@ -16,12 +16,14 @@ use App\Services\Demo\DemoStore;
 use App\Services\Demo\DemoWorld;
 use App\Services\Demo\Simulated\DemoAnthropicChat;
 use App\Services\Demo\Simulated\DemoAnthropicKeyVerifier;
+use App\Services\Demo\Simulated\DemoFigmaClient;
 use App\Services\Demo\Simulated\DemoGitHubApp;
 use App\Services\Demo\Simulated\DemoGitLabClient;
 use App\Services\Demo\Simulated\DemoJiraClient;
 use App\Services\Demo\Simulated\DemoOutboxTransport;
 use App\Services\Demo\Simulated\DemoPlanImplementer;
 use App\Services\Demo\Simulated\SimulatedIntegrationRefused;
+use App\Services\Figma\FigmaClient;
 use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
 use App\Services\Jira\JiraClient;
@@ -342,8 +344,28 @@ it('swaps every integration for a simulation and refuses outbound requests', fun
         ->and(app(AnthropicKeyVerifier::class))->toBeInstanceOf(DemoAnthropicKeyVerifier::class)
         ->and(app(JiraClient::class))->toBeInstanceOf(DemoJiraClient::class)
         ->and(app(GitLabClient::class))->toBeInstanceOf(DemoGitLabClient::class)
+        ->and(app(FigmaClient::class))->toBeInstanceOf(DemoFigmaClient::class)
         ->and(app(PlanImplementer::class))->toBeInstanceOf(DemoPlanImplementer::class)
         ->and(config('pilot.github_sign_in'))->toBeFalse();
+});
+
+it('has a Figma design that changed after its plan, and a new version follows it', function () {
+    seedDemo();
+    $task = demoTask('journey');
+    $chris = demoUser('chris');
+    $page = route('projects.tasks.show', [$task->project, $task]);
+
+    $this->actingAs($chris)->get($page)->assertOk()->assertSee('Record result, desktop')->assertSee('Built from your components')->assertDontSee('after this plan was written');
+    $this->post(route('projects.tasks.designs.check', [$task->project, $task]))->assertOk()->assertSee('New text: "Add a screenshot"');
+
+    $this->post(route('projects.tasks.plans.design.update', [$task->project, $task, $task->plans()->reorder('version', 'desc')->first()]))->assertSessionHas('status');
+    $latest = $task->plans()->reorder('version', 'desc')->first();
+    expect($latest->version)->toBe(3)->and($latest->body)->toContain('Screenshots use the file picker');
+    $this->get($page)->assertDontSee('Keep plan v');
+
+    // Connecting is simulated too, start to finish.
+    $this->delete(route('settings.figma.destroy'));
+    $this->followingRedirects()->post(route('figma.connect'))->assertOk()->assertSee('Chris Archer');
 });
 
 it('labels every page as a demonstration, signed in or not', function () {

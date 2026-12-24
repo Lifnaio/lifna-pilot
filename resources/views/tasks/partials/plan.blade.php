@@ -51,6 +51,7 @@
                 $parts = \App\Services\Tasks\PlanSections::present($version->body, $repositoryNames);
                 $current = $version->is($plan);
                 [$tone, $label] = $badgeFor($version);
+                $designSection = $version->designs ? collect($parts['sections'])->first(fn ($section) => strcasecmp($section['title'], \App\Services\Tasks\PlanSections::DESIGN) === 0) : null;
             @endphp
             <div @if (! $current) hidden @endif data-plan-version="{{ $version->version }}" aria-label="Plan version {{ $version->version }}" role="group">
                 <header class="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-line px-4 py-2.5">
@@ -99,7 +100,11 @@
                 </div>
 
                 <div class="divide-y divide-line border-t border-line">
+                    @if ($version->designs)
+                        @include('tasks.partials.plan-design', ['section' => $designSection, 'snapshots' => app(\App\Services\Tasks\DesignContext::class)->usedBy($version)])
+                    @endif
                     @foreach ($parts['sections'] as $section)
+                        @continue($section === $designSection)
                         {{-- Shown open beside Approve plan while the plan is waiting. --}}
                         @continue($current && $decide && strcasecmp($section['title'], \App\Services\Tasks\PlanSections::CONCERNS) === 0)
                         {{-- Nobody should approve a deletion without having had it in front of them. --}}
@@ -160,6 +165,7 @@
             </div>
         @endforeach
 
+        @include('tasks.partials.design-changed')
         @if ($decide && ($concerns = \App\Services\Tasks\PlanSections::concerns((string) $plan->body)))
             <div class="border-t border-line p-4" data-plan-concerns>
                 <x-lifna::alert tone="warning" :live="false" title="Check before approving">

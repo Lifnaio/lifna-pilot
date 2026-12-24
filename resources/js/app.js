@@ -7,6 +7,7 @@ import { initQuestionCards } from './question-card';
 import { initTaskChat } from './task-chat';
 import { initTaskWorkspace } from './task-workspace';
 import { initChatComposer } from './chat-composer';
+import { initDesigns } from './designs';
 import { initTicketPreview } from './ticket-preview';
 import { initAttachmentPreview } from './attachment-preview';
 import { initFormErrors } from './form-errors';
@@ -27,6 +28,8 @@ addCollection(lucide);
 
 initConfirm();
 initCopy();
+// First, because a design opens on this page and the navigation bar is for clicks that leave it.
+initDesigns();
 initNavigation();
 initSubmitOnChange();
 initSidebarSearch();

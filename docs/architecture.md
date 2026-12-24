@@ -39,7 +39,7 @@ Each module is a folder of services, models and policies in the one app. Modules
 | Execution | Workers, job leases, sandboxes, logs | Phase 2 |
 | Context | Retrieval, redaction, prompt assembly | Phase 2 |
 | Hosting | Hosting provider interface, preview environments (Upsun first, Vallic Cloud), generic URL, Lifna | Phase 4 (Upsun previews built early) |
-| Integrations | GitHub, Jira, Lifna Core API | Phases 1–4 |
+| Integrations | GitHub, Jira, Figma (`docs/figma.md`), Lifna Core API | Phases 1–4 |
 
 ## Tenancy model
 

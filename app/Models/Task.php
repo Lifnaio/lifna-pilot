@@ -27,10 +27,11 @@ class Task extends Model
     {
         static::addGlobalScope(new RepositoryAccessScope);
 
-        // A deleted task is closed for good, so its screenshots go with it.
+        // A deleted task is closed for good, so its screenshots and designs go with it.
         static::deleted(function (Task $task) {
             $task->images()->get()->each->delete();
             $task->files()->get()->each->delete();
+            $task->designs()->get()->each->delete();
         });
 
         // The main repository is always on the task's list of repositories, however the task was made.
@@ -711,6 +712,12 @@ class Task extends Model
     public function files(): HasMany
     {
         return $this->hasMany(ChatFile::class)->orderBy('id');
+    }
+
+    /** @return HasMany<TaskDesign, $this> */
+    public function designs(): HasMany
+    {
+        return $this->hasMany(TaskDesign::class)->orderBy('id');
     }
 
     /** @return HasMany<ChatImage, $this> */

@@ -15,6 +15,7 @@
     @elseif (! $task->isTriage())
         @include('tasks.partials.repositories')
     @endif
+    @include('tasks.partials.designs')
     @include('tasks.partials.preview')
     @include('tasks.partials.ticket')
     @include('tasks.partials.people')

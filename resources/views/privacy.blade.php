@@ -55,6 +55,10 @@
                         <dd class="mt-1">When you link Jira, we store the Jira site your team connected (its ID, name and address) and the OAuth access and refresh tokens Atlassian issues for your account. The tokens are encrypted. Pilot asks for permission to read Jira work items and to add comments. It only adds a comment when a person in your team reviews it and chooses to post it, and the comment is posted as that person. We never see your Atlassian password.</dd>
                     </div>
                     <div>
+                        <dt class="font-medium text-fg">Connected Figma accounts and designs</dt>
+                        <dd class="mt-1">When you connect Figma, we store your Figma account's ID and name and the access tokens Figma issues, encrypted. Pilot can only read. For each design you add to a task we keep a picture of that frame, its sizes, colours and text, the file's name, and the name of whoever last edited the file. They are shown to people who can open the task and sent to your AI provider with it. We never see your Figma password.</dd>
+                    </div>
+                    <div>
                         <dt class="font-medium text-fg">AI provider keys</dt>
                         <dd class="mt-1">The Anthropic API key your team adds, encrypted, plus its last few characters so you can tell keys apart.</dd>
                     </div>
@@ -129,7 +133,7 @@
             <section>
                 <h2 class="text-base font-semibold text-fg">How long we keep it</h2>
                 <p class="mt-2">
-                    We keep your data while your account or team uses Pilot. Disconnecting Jira deletes the stored Atlassian tokens straight away, and you can remove the GitHub App from GitHub at any time.
+                    We keep your data while your account or team uses Pilot. Disconnecting Jira or Figma deletes the stored tokens straight away, saved Figma designs are deleted when their task finishes, and you can remove the GitHub App from GitHub at any time.
                     Sessions expire after a period of inactivity. If you ask us to delete your account, we delete your personal data within 30 days, except where we must keep something by law.
                 </p>
             </section>

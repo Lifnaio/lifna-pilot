@@ -40,7 +40,7 @@ final class DemoWorld
      */
     public static function people(): array
     {
-        $all = ['Lifnaio/lifna-pilot' => 'admin', 'Lifnaio/lifna-ui' => 'admin', 'Lifnaio/lifna-core' => 'admin', 'Lifnaio/lifna-energy' => 'admin', 'fernhill/fernhill-drupal' => 'admin', 'Lifnaio/billing-ledger' => 'admin', 'westbrook/brochure-site' => 'admin'];
+        $all = ['Lifnaio/lifna-pilot' => 'admin', 'Lifnaio/lifna-ui' => 'admin', 'Lifnaio/lifna-core' => 'admin', 'Lifnaio/lifna-energy' => 'admin', 'fernhill/fernhill-drupal' => 'admin', 'fernhill/saltmarsh-auctions' => 'admin', 'fernhill/harbour-lane-site' => 'admin', 'Lifnaio/billing-ledger' => 'admin', 'westbrook/brochure-site' => 'admin'];
 
         return [
             'chris' => ['name' => 'Chris Archer', 'role' => 'owner', 'github' => 'chris-archer', 'github_id' => 70_000_001, 'approves' => true, 'access' => $all, 'other_team' => 'developer',
@@ -51,7 +51,7 @@ final class DemoWorld
                 'access' => ['Lifnaio/lifna-pilot' => 'write', 'Lifnaio/lifna-ui' => 'write', 'Lifnaio/lifna-core' => 'write', 'Lifnaio/lifna-energy' => 'write', 'Lifnaio/billing-ledger' => 'write'],
                 'about' => 'Developer and plan approver. Asks others to review plans.'],
             'priya' => ['name' => 'Priya Shah', 'role' => 'reviewer', 'github' => 'priya-shah', 'github_id' => 70_000_004, 'approves' => true,
-                'access' => ['Lifnaio/lifna-pilot' => 'read', 'Lifnaio/lifna-ui' => 'read', 'fernhill/fernhill-drupal' => 'read'],
+                'access' => ['Lifnaio/lifna-pilot' => 'read', 'Lifnaio/lifna-ui' => 'read', 'fernhill/fernhill-drupal' => 'read', 'fernhill/saltmarsh-auctions' => 'read'],
                 'about' => 'Reviewer and tester. Records UAT results and reviews plans she is asked to.'],
             'taylor' => ['name' => 'Taylor Brooks', 'role' => 'developer', 'github' => 'taylor-brooks', 'github_id' => 70_000_005,
                 'access' => ['Lifnaio/lifna-pilot' => 'write', 'Lifnaio/lifna-ui' => 'write'],
@@ -160,6 +160,10 @@ final class DemoWorld
                 'description' => 'Internal billing ledger. Only a few people can read it.'],
             'fernhill/fernhill-drupal' => ['id' => 82_000_001, 'provider' => 'github', 'installation' => self::CLIENT_INSTALLATION, 'default_branch' => 'main', 'private' => true, 'stack' => 'drupal',
                 'description' => 'Fernhill Pottery\'s Drupal Commerce shop (a fictional client).', 'hosting' => ['site' => 'site-fernhill', 'name' => 'fernhill-pottery'], 'workflow' => 'security'],
+            'fernhill/saltmarsh-auctions' => ['id' => 82_000_002, 'provider' => 'github', 'installation' => self::CLIENT_INSTALLATION, 'default_branch' => 'main', 'private' => true, 'stack' => 'drupal',
+                'description' => 'Saltmarsh Auctions\' Drupal Commerce auction site (a fictional client).'],
+            'fernhill/harbour-lane-site' => ['id' => 82_000_003, 'provider' => 'github', 'installation' => self::CLIENT_INSTALLATION, 'default_branch' => 'main', 'private' => true, 'stack' => 'drupal',
+                'description' => 'Harbour Lane Dental\'s brochure site (a fictional client).'],
             'westbrook/brochure-site' => ['id' => 77_000_001, 'provider' => 'gitlab', 'default_branch' => 'main', 'private' => true, 'stack' => 'drupal',
                 'description' => 'Westbrook Studio\'s brochure site on GitLab (a fictional client).'],
             // Nobody's until a new team connects them, for the first run of a new account.
@@ -352,6 +356,17 @@ final class DemoWorld
                     'summary' => 'Guzzle: cookie leak to a third-party host on redirect', 'patched_version' => '7.10.1', 'vulnerable_range' => '< 7.10.1'],
                 ['number' => 16, 'advisory_id' => 'GHSA-demo-twig-0201', 'cve_id' => null, 'package' => 'twig/twig', 'ecosystem' => 'composer', 'manifest_path' => 'composer.lock', 'severity' => 'medium',
                     'summary' => 'Twig: sandbox bypass through the sort filter', 'patched_version' => '3.21.2', 'vulnerable_range' => '< 3.21.2'],
+            ],
+            // Several at once, so the Security page has a repository that needs a plan rather than one update.
+            'fernhill/saltmarsh-auctions' => [
+                ['number' => 2, 'advisory_id' => 'GHSA-demo-core-0004', 'cve_id' => 'CVE-2026-31404', 'package' => 'drupal/core', 'ecosystem' => 'composer', 'manifest_path' => 'composer.lock', 'severity' => 'critical',
+                    'summary' => 'Drupal core: access bypass in the JSON:API module (SA-CORE-2026-004)', 'patched_version' => '11.3.2', 'vulnerable_range' => '>= 11.0.0, < 11.3.2'],
+                ['number' => 3, 'advisory_id' => 'GHSA-demo-comm-0061', 'cve_id' => 'CVE-2026-29950', 'package' => 'drupal/commerce', 'ecosystem' => 'composer', 'manifest_path' => 'composer.lock', 'severity' => 'critical',
+                    'summary' => 'Drupal Commerce: order access bypass (SA-CONTRIB-2026-061)', 'patched_version' => '3.2.1', 'vulnerable_range' => '< 3.2.1'],
+                ['number' => 4, 'advisory_id' => 'GHSA-demo-sapi-0044', 'cve_id' => null, 'package' => 'drupal/search_api', 'ecosystem' => 'composer', 'manifest_path' => 'composer.lock', 'severity' => 'high',
+                    'summary' => 'Search API: unpublished items can appear in results (SA-CONTRIB-2026-044)', 'patched_version' => '1.39.0', 'vulnerable_range' => '< 1.39.0'],
+                ['number' => 5, 'advisory_id' => 'GHSA-demo-imgp-0009', 'cve_id' => 'CVE-2026-27118', 'package' => 'sharp', 'ecosystem' => 'npm', 'manifest_path' => 'package-lock.json', 'severity' => 'medium',
+                    'summary' => 'sharp: crash on a malformed image', 'patched_version' => '', 'vulnerable_range' => '< 0.36.0'],
             ],
             'Lifnaio/lifna-pilot' => [
                 ['number' => 3, 'advisory_id' => 'GHSA-demo-vite-0033', 'cve_id' => 'CVE-2026-30012', 'package' => 'vite', 'ecosystem' => 'npm', 'manifest_path' => 'package-lock.json', 'severity' => 'low',

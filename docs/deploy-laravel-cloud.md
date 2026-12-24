@@ -45,6 +45,7 @@ php artisan migrate --force
 | `CACHE_STORE` | `redis` | Uses the Valkey cache; also backs login rate limiting |
 | `SESSION_DRIVER` | `redis` | Sessions in Valkey rather than MySQL |
 | `SESSION_DOMAIN` | leave unset | A domain would break the `__Host-` cookie and share it with `*.lifna.io` |
+| `PILOT_MONITORING` | leave unset (`false`) | Monitoring and Testing are screens only for now (`docs/monitoring.md`). Demonstrations turn them on themselves |
 | `PILOT_REGISTRATION` | `true` until your own account exists, then `false` | Stops strangers signing up while Pilot is private |
 | `PILOT_EMAIL_VERIFICATION` | leave unset (`true`) | New accounts confirm their email address before they can connect GitHub, Jira, GitLab, an AI key, hosting or logs (A42). Needs working mail |
 | `PILOT_SUPPORT_EMAIL` | `support@lifna.io` | Messages from **Help → Contact Lifna support** are emailed here, with the sender as reply-to. The form is hidden until this is set |

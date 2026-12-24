@@ -85,6 +85,9 @@
                             @endif
                             <x-lifna::dropdown-item :href="route('projects.repositories.notes', [$repository->project_id, $repository])" icon="lucide:notebook-pen">Repository notes</x-lifna::dropdown-item>
                             <x-lifna::dropdown-item :href="route('projects.repositories.index', ['project' => $repository->project_id, 'repository' => $repository->id]).'#repository-'.$repository->id" icon="lucide:activity">Site and health</x-lifna::dropdown-item>
+                            @if (\App\Services\Monitoring\Monitoring::enabled())
+                                <x-lifna::dropdown-item :href="route('monitoring.findings', ['repository' => $repository->id])" icon="lucide:inbox">Findings</x-lifna::dropdown-item>
+                            @endif
                             @if ($canManage)
                                 <x-lifna::dropdown-item :href="route('projects.repositories.settings', [$repository->project_id, $repository])" icon="lucide:settings-2">Repository settings</x-lifna::dropdown-item>
                             @endif

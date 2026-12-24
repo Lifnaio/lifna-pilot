@@ -27,6 +27,17 @@ Configurable workflow definitions and builder, agency/agent policies and limits,
 
 Preview provider interface, manual URL provider, Lifna Core provider, signed integration API and callbacks (`docs/api/core-integration-v1.md`), security-remediation tasks, end-to-end tests against a Core stub.
 
+## Monitoring and testing
+
+Each step waits for the project owner's approval of the one before (`docs/monitoring.md`).
+
+1. Screens and demonstration, behind `PILOT_MONITORING`. In review.
+2. The website record, and findings in one table with history (O20), fed by the checks that already work: vulnerability alerts, site watching.
+3. Checks that need no new access: error log groups, site security settings, SEO.
+4. The reporting API for queues, scheduled jobs, site search and a team's own figures (O24), then the Drupal module and Laravel package.
+5. Browser journeys and regressions, where O21 decides they run.
+6. Business figures (O19, O22, O23).
+
 ## Phase 5: open-source and commercial readiness
 
 Installation guide, signed releases and update process, contributor guide, external security review, backup and restore, monitoring, more providers.

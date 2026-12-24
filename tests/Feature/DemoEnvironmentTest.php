@@ -7,7 +7,6 @@ use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\TaskTestRun;
 use App\Models\User;
-use App\Providers\DemoServiceProvider;
 use App\Services\AI\AnthropicChat;
 use App\Services\AI\AnthropicKeyVerifier;
 use App\Services\Demo\DemoMode;
@@ -37,32 +36,6 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Features;
-
-/** Turns demo mode on for this test, as PILOT_DEMO=true on a preview would at boot. */
-function enableDemo(array $config = []): void
-{
-    config(['pilot.demo.enabled' => true, 'pilot.demo.step_seconds' => 0, 'pilot.demo.password' => 'demo-password-for-tests', 'app.url' => 'https://pilot-pr-1.example.test', ...$config]);
-    app()->register(DemoServiceProvider::class, force: true);
-}
-
-function seedDemo(): void
-{
-    enableDemo();
-    test()->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful();
-}
-
-function demoUser(string $person): User
-{
-    return User::query()->where('email', DemoWorld::email($person))->firstOrFail();
-}
-
-/** A seeded scenario's task, found the way the guide lists them. */
-function demoTask(string $scenario): Task
-{
-    $id = collect(app(DemoStore::class)->get('scenarios'))->firstWhere('key', $scenario)['task_id'];
-
-    return RepositoryAccess::unrestricted(fn () => Task::query()->findOrFail($id));
-}
 
 function pullRequestPath(Task $task, string $action = ''): string
 {
@@ -212,7 +185,7 @@ it('seeds every scenario on the first deployment and keeps the data on the next'
     seedDemo();
 
     $scenarios = collect(app(DemoStore::class)->get('scenarios'));
-    expect($scenarios)->toHaveCount(22)
+    expect($scenarios)->toHaveCount(24)
         ->and(User::query()->count())->toBe(count(DemoWorld::people()))
         ->and(User::query()->get()->every(fn (User $user) => DemoMode::isDemoEmail($user->email)))->toBeTrue();
 

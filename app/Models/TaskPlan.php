@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['task_id', 'task_message_id', 'version', 'body', 'test_steps', 'test_steps_posted_at', 'status', 'decided_by', 'decided_at', 'decision_note', 'target', 'build'])]
+#[Fillable(['task_id', 'task_message_id', 'version', 'body', 'test_steps', 'test_steps_posted_at', 'status', 'decided_by', 'decided_at', 'decision_note', 'target', 'builds_on', 'build'])]
 class TaskPlan extends Model
 {
     public const STATUS_PROPOSED = 'proposed';
@@ -29,7 +29,7 @@ class TaskPlan extends Model
 
     protected function casts(): array
     {
-        return ['decided_at' => 'datetime', 'test_steps_posted_at' => 'datetime', 'version' => 'integer', 'target' => 'array', 'build' => 'array'];
+        return ['decided_at' => 'datetime', 'test_steps_posted_at' => 'datetime', 'version' => 'integer', 'target' => 'array', 'builds_on' => 'array', 'build' => 'array'];
     }
 
     /**
@@ -84,17 +84,29 @@ class TaskPlan extends Model
     /** The pull request somebody else opened that this plan adds to, as people write it, such as #12. */
     public function targetLabel(): ?string
     {
-        if ($this->target === null) {
+        return $this->label($this->target);
+    }
+
+    /** The open pull request whose code this plan needs. */
+    public function buildsOnLabel(): ?string
+    {
+        return $this->label($this->builds_on);
+    }
+
+    /** @param  array<string, mixed>|null  $named */
+    private function label(?array $named): ?string
+    {
+        if ($named === null) {
             return null;
         }
 
-        if ($this->target['number'] === null) {
+        if ($named['number'] === null) {
             return 'that pull request';
         }
 
-        $repository = $this->task->legs()->first(fn (Task $leg) => $leg->project_repository_id === $this->target['repository_id'])?->repository;
+        $repository = $this->task->legs()->first(fn (Task $leg) => $leg->project_repository_id === $named['repository_id'])?->repository;
 
-        return ($repository?->isGitLab() ? '!' : '#').$this->target['number'];
+        return ($repository?->isGitLab() ? '!' : '#').$named['number'];
     }
 
     /** Who approved it, in words, for the task page and pull request comments. */

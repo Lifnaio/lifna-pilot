@@ -46,8 +46,10 @@ class PlanService
 
         // Looked up before the transaction: it asks GitHub or GitLab.
         $target = preg_match('#<add_to>(.*?)</add_to>#s', (string) $reply->body, $named) ? $this->targets->propose($task, trim($named[1])) : null;
+        // Work added to a pull request already starts from its branch.
+        $buildsOn = $target === null && preg_match('#<builds_on>(.*?)</builds_on>#s', (string) $reply->body, $beneath) ? $this->targets->foundation($task, trim($beneath[1])) : null;
 
-        $plan = DB::transaction(function () use ($task, $reply, $match, $target): TaskPlan {
+        $plan = DB::transaction(function () use ($task, $reply, $match, $target, $buildsOn): TaskPlan {
             Task::lockRow($task->id);
             // A new plan replaces any earlier one, so an old approval can never apply to new content.
             $task->plans()->whereIn('status', [TaskPlan::STATUS_PROPOSED, TaskPlan::STATUS_APPROVED])
@@ -63,14 +65,15 @@ class PlanService
             $plan = $task->plans()->create([
                 'task_message_id' => $reply->id,
                 'version' => (int) $task->plans()->max('version') + 1,
-                'body' => trim(preg_replace(['#<test_steps>.*?</test_steps>#s', '#<merge_order>.*?</merge_order>#s', '#<add_to>.*?</add_to>#s'], '', $match[1])),
+                'body' => trim(preg_replace(['#<test_steps>.*?</test_steps>#s', '#<merge_order>.*?</merge_order>#s', '#<add_to>.*?</add_to>#s', '#<builds_on>.*?</builds_on>#s'], '', $match[1])),
                 'target' => $target,
+                'builds_on' => $buildsOn,
                 'test_steps' => $steps === '' ? null : mb_substr($steps, 0, self::MAX_TEST_STEPS),
             ]);
 
             $this->repositories->order($task, preg_match('#<merge_order>(.*?)</merge_order>#s', (string) $reply->body, $order) ? preg_split('/\R/', trim($order[1])) : []);
 
-            $reply->update(['body' => trim(preg_replace(['#<plan>.*?</plan>#s', '#<test_steps>.*?</test_steps>#s', '#<merge_order>.*?</merge_order>#s', '#<add_to>.*?</add_to>#s'], '', (string) $reply->body))]);
+            $reply->update(['body' => trim(preg_replace(['#<plan>.*?</plan>#s', '#<test_steps>.*?</test_steps>#s', '#<merge_order>.*?</merge_order>#s', '#<add_to>.*?</add_to>#s', '#<builds_on>.*?</builds_on>#s'], '', (string) $reply->body))]);
             $task->update(['status' => Task::STATUS_PLAN_READY]);
 
             return $plan;
@@ -78,9 +81,9 @@ class PlanService
 
         // The team chose to let Pilot fix its own failing checks without waiting for approval (A17),
         // up to the workflow's limit (A45). Past it the plan waits for a person like any other.
-        // Nor does a plan ever approve itself on to a pull request somebody else opened: that takes a person's confirmation.
+        // Nor does a plan ever approve itself on to, or on top of, somebody else's pull request: a person sees which one first.
         // Nor while an earlier plan is half built: the new one replaces it, so a person sees what becomes of the rest.
-        if ($undecided === TaskPlan::STATUS_PROPOSED || $target !== null || $halfBuilt) {
+        if ($undecided === TaskPlan::STATUS_PROPOSED || $target !== null || $buildsOn !== null || $halfBuilt) {
             return $plan;
         }
 
@@ -184,6 +187,7 @@ class PlanService
         }
 
         $target = $plan->target === null ? null : $this->confirmedTarget($plan, $actor, $confirmed);
+        $this->checkFoundation($plan);
 
         [$plan, $progress, $approved] = DB::transaction(function () use ($plan, $actor, $note, $target): array {
             $plan = $this->lockedLatest($plan);
@@ -314,11 +318,7 @@ class PlanService
     {
         $label = $plan->targetLabel();
 
-        // Someone who has just been told it was already decided shouldn't cause a lookup or change what the plan says.
-        if ($plan->fresh()?->status !== TaskPlan::STATUS_PROPOSED) {
-            throw new InvalidArgumentException('This plan has already been decided or replaced by a newer one.');
-        }
-
+        $this->assertUndecided($plan);
         $target = $this->targets->again($plan);
 
         if (! $target['temporary']) {
@@ -334,6 +334,38 @@ class PlanService
         }
 
         return $target;
+    }
+
+    /**
+     * What the plan builds on may have merged, closed or moved while the plan waited.
+     *
+     * @throws InvalidArgumentException
+     */
+    private function checkFoundation(TaskPlan $plan): void
+    {
+        if ($plan->builds_on === null) {
+            return;
+        }
+
+        $label = $plan->buildsOnLabel();
+        $this->assertUndecided($plan);
+        $now = $this->targets->foundationNow($plan);
+
+        if (! ($now['temporary'] ?? false)) {
+            $plan->update(['builds_on' => $now]);
+        }
+
+        if (($now['blocked'] ?? null) !== null) {
+            throw new InvalidArgumentException("Pilot can't build on {$label}. {$now['blocked']}");
+        }
+    }
+
+    /** Someone who is about to be told it was already decided shouldn't cause a lookup or change what the plan says. */
+    private function assertUndecided(TaskPlan $plan): void
+    {
+        if ($plan->fresh()?->status !== TaskPlan::STATUS_PROPOSED) {
+            throw new InvalidArgumentException('This plan has already been decided or replaced by a newer one.');
+        }
     }
 
     public function requestChanges(TaskPlan $plan, User $actor, string $note): void

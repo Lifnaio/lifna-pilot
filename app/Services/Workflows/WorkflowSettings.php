@@ -135,11 +135,11 @@ final readonly class WorkflowSettings
             $problems[] = 'An investigation-only workflow has nothing to test, so turn off UAT.';
         }
 
-        if ($this->securityTickets === 'create' && $this->securityTicketProject === '') {
+        if ($this->build && $this->securityTickets === 'create' && $this->securityTicketProject === '') {
             $problems[] = 'Choose the Jira project security tickets are created in, or change the ticket setting to "Suggest creation" or "Do not create".';
         }
 
-        if ($this->securityTicketProject !== '' && ! preg_match('/^[A-Z][A-Z0-9_]{1,19}$/', $this->securityTicketProject)) {
+        if ($this->build && $this->securityTicketProject !== '' && ! preg_match('/^[A-Z][A-Z0-9_]{1,19}$/', $this->securityTicketProject)) {
             $problems[] = 'The Jira project for security tickets must be a project key, such as SEC.';
         }
 

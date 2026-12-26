@@ -79,14 +79,14 @@ test('every template is valid and can be published as it stands', function () {
     }
 });
 
-test('the builder shows the steps in the four states, and merging always stays with people', function () {
+test('the wizard asks its questions in order and shows the steps in the four states, and merging always stays with people', function () {
     [$user, $organisation] = builderTeam();
     $workflow = app(WorkflowService::class)->defaultFor($organisation);
 
     $this->actingAs($user)->get(route('settings.workflows.show', $workflow))
         ->assertOk()
-        ->assertSee('data-workflow-lanes', false)
-        ->assertSee('data-step="merge"', false)
+        ->assertSeeInOrder(['data-step-panel="plan"', 'data-step-panel="build"', 'data-step-panel="followups"', 'data-step-panel="uat"', 'data-step-panel="tickets"', 'data-step-panel="scan"', 'data-step-panel="check"'], false)
+        ->assertSee('A person merges. Pilot never merges or deploys')
         ->assertSee('Publish');
 
     $lanes = collect(WorkflowSteps::lanes(new WorkflowSettings));
@@ -143,15 +143,68 @@ test('a workflow that contradicts itself is kept as a draft and not published', 
     [$user, $organisation] = builderTeam();
     $workflow = app(WorkflowService::class)->defaultFor($organisation);
 
-    $this->actingAs($user)->put(route('settings.workflows.update', $workflow), builderForm(['build' => '0', 'action' => 'publish']))
+    $this->actingAs($user)->put(route('settings.workflows.update', $workflow), builderForm(['security_scan' => 'daily', 'security_tickets' => 'create', 'action' => 'publish']))
+        ->assertRedirect(route('settings.workflows.show', $workflow).'#step-check')
         ->assertSessionHas('error');
 
     $workflow->refresh();
     expect($workflow->versions()->count())->toBe(1)
-        ->and($workflow->draft()->build)->toBeFalse()
-        ->and(session('error'))->toContain('turn off UAT');
+        ->and($workflow->draft()->securityScan)->toBe('daily')
+        ->and(session('error'))->toContain('Choose the Jira project');
+
+    $this->get(route('settings.workflows.show', $workflow))->assertSee('data-workflow-problems', false);
+
+    $contradiction = new WorkflowSettings(build: false);
+    expect(implode(' ', $contradiction->problems()))->toContain('turn off UAT');
 
     expect(fn () => app(WorkflowService::class)->publish($workflow, $user))->toThrow(InvalidArgumentException::class);
+});
+
+test('stopping at the plan turns off what needs a pull request, whatever the form still holds', function () {
+    [$user, $organisation] = builderTeam();
+    $workflow = app(WorkflowService::class)->defaultFor($organisation);
+
+    $this->actingAs($user)->put(route('settings.workflows.update', $workflow), [
+        ...builderForm(['build' => '0', 'security_scan' => 'daily', 'security_tickets' => 'create', 'action' => 'publish']), 'testing' => 'before',
+    ])->assertSessionMissing('error');
+
+    $settings = $workflow->fresh()->latestVersion->settings();
+    expect($settings->build)->toBeFalse()
+        ->and($settings->uat)->toBeFalse()
+        ->and($settings->answerReviews || $settings->fixFailedChecks || $settings->resolveConflicts)->toBeFalse()
+        ->and($settings->securityScan)->toBe('off')
+        ->and($settings->problems())->toBe([]);
+});
+
+test('the wizard\'s one testing question sets whether and when a change is tested', function (string $testing, bool $uat, bool $before) {
+    [$user, $organisation] = builderTeam();
+    $workflow = app(WorkflowService::class)->defaultFor($organisation);
+    $form = collect(builderForm(['check_fix_limit' => '4', 'action' => 'publish']))->except(['uat', 'uat_before_merge'])->all();
+
+    $this->actingAs($user)->put(route('settings.workflows.update', $workflow), [...$form, 'testing' => $testing])->assertSessionHasNoErrors();
+
+    $settings = $workflow->fresh()->latestVersion->settings();
+    expect($settings->uat)->toBe($uat)->and($settings->uatBeforeMerge)->toBe($before);
+})->with([['before', true, true], ['after', true, false], ['none', false, true]]);
+
+test('saving a draft comes back to the step that was open, and only to a real step', function () {
+    [$user, $organisation] = builderTeam();
+    $workflow = app(WorkflowService::class)->defaultFor($organisation);
+    $show = route('settings.workflows.show', $workflow);
+
+    $this->actingAs($user)->put(route('settings.workflows.update', $workflow), builderForm(['check_fix_limit' => '5', 'action' => 'draft', 'step' => 'followups']))
+        ->assertRedirect($show.'#step-followups');
+    $this->put(route('settings.workflows.update', $workflow), builderForm(['check_fix_limit' => '6', 'action' => 'draft', 'step' => 'nowhere']))
+        ->assertSessionHasErrorsIn('workflow'.$workflow->id, 'step');
+});
+
+test('people who can\'t change a workflow see what it does without the questions\' buttons', function () {
+    [$user, $organisation] = builderTeam(OrganisationRole::Developer);
+    $workflow = app(WorkflowService::class)->defaultFor($organisation);
+
+    $this->actingAs($user)->get(route('settings.workflows.show', $workflow))
+        ->assertOk()->assertSee('data-view-only', false)->assertSee('Owners and admins can change workflows.')
+        ->assertDontSee('data-next', false)->assertDontSee('data-workflow-publish', false);
 });
 
 test('only owners and admins save, publish or discard a draft', function (OrganisationRole $role) {

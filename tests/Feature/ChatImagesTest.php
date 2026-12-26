@@ -311,7 +311,7 @@ test('a note to a teammate cannot carry a screenshot', function () {
     $project->organisation->members()->attach($alex->id, ['role' => OrganisationRole::Developer]);
 
     $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => '@Alex look at this', 'images' => [screenshotUpload()]])
-        ->assertSessionHas('composer_error', 'Notes to teammates can\'t carry screenshots or files yet. Send the attachment to the agent without the @mention, or the note without the attachment.');
+        ->assertSessionHas('composer_error', 'Notes to teammates can\'t carry screenshots, files or designs yet. Send the attachment to the agent without the @mention, or the note without the attachment.');
 
     expect(ChatImage::count())->toBe(0)
         ->and(TaskMessage::count())->toBe(0);

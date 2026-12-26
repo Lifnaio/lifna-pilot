@@ -39,6 +39,45 @@ class PullRequestTargets
      */
     public function propose(Task $task, string $named): ?array
     {
+        [$leg, $number, $refused] = $this->find($task, $named);
+
+        if ($refused) {
+            return $refused;
+        }
+
+        return $leg->hasOpenPullRequest() && $leg->pull_request_number === $number ? null : $this->look($task, $leg, $number);
+    }
+
+    /**
+     * The pull request whose code the plan needs, as the agent's <builds_on> names it (A77), or null when the code is
+     * already where Pilot starts from: that pull request has merged, or the task's own is open and holds the work so far.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function foundation(Task $task, string $named): ?array
+    {
+        [$leg, $number, $refused] = $this->find($task, $named);
+
+        return $refused ?? ($leg->hasOpenPullRequest() ? null : $this->lookBeneath($task, $leg->repository, $number));
+    }
+
+    /**
+     * The same for a plan written earlier, as it is now, or null once its code has merged.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function foundationNow(TaskPlan $plan): ?array
+    {
+        $repository = $plan->task->legs()->first(fn (Task $each) => $each->project_repository_id === ($plan->builds_on['repository_id'] ?? null))?->repository;
+
+        return $repository && $plan->builds_on['number'] ? $this->lookBeneath($plan->task, $repository, (int) $plan->builds_on['number']) : $plan->builds_on;
+    }
+
+    /**
+     * @return array{0: ?Task, 1: ?int, 2: array<string, mixed>|null} the task in that repository, the number, and why not if it can't be used
+     */
+    private function find(Task $task, string $named): array
+    {
         // The number on its own, after the repository's name, or as a link: agents write all three.
         $found = preg_match('~^[\s`]*(?:https?://[^/\s]+/)?(?:([\w.-]+(?:/[\w.-]+)+?)\s*)?(?:[#!]|/pull/|/-/merge_requests/)([1-9][0-9]{0,8})[\s`]*$~', $named, $match) === 1;
         $number = $found ? (int) $match[2] : null;
@@ -49,12 +88,9 @@ class PullRequestTargets
             default => $legs->first(fn (Task $each) => strcasecmp((string) $each->repository?->full_name, $match[1]) === 0),
         };
 
-        if (! $leg?->repository) {
-            // Kept as a refusal: dropping it would quietly send the work to a different pull request from the one the plan names.
-            return $this->refused(null, $number, $found ? 'It isn\'t in one of this task\'s repositories.' : 'The plan doesn\'t say clearly which one it means.');
-        }
-
-        return $leg->hasOpenPullRequest() && $leg->pull_request_number === $number ? null : $this->look($task, $leg, $number);
+        // Kept as a refusal: dropping it would quietly start from, or send the work to, somewhere other than the plan says.
+        return [$leg, $number, $leg?->repository ? null
+            : $this->refused(null, $number, $found ? 'It isn\'t in one of this task\'s repositories.' : 'The plan doesn\'t say clearly which one it means.')];
     }
 
     /** The target as it is now, since a pull request can close or move while a plan waits. */
@@ -141,6 +177,36 @@ class PullRequestTargets
                 ! $this->workflows->settingsFor($task)->build => 'This task\'s workflow is investigation only.',
                 $leg->leg?->status === Task::STATUS_MERGED => 'This task\'s work in that repository has already merged.',
                 $this->followedElsewhere($task, $repository, $number) => 'Another Pilot task already works on it.',
+                default => null,
+            },
+        ];
+    }
+
+    /** @return array<string, mixed>|null */
+    private function lookBeneath(Task $task, ProjectRepository $repository, int $number): ?array
+    {
+        if (! $this->linked->start($task)?->names($repository, $number)) {
+            return [...$this->refused($repository, $number, 'Nobody has named it in the chat, so Pilot hasn\'t read it.'), 'unnamed' => true];
+        }
+
+        try {
+            $pr = $this->providers->for($repository)->pullRequest($repository, $number);
+        } catch (RepositoryUnavailable|RequestException|ConnectionException $e) {
+            Log::info('Could not look up the pull request a plan builds on', ['task_id' => $task->id, 'error' => $e->getMessage()]);
+
+            return $this->refused($repository, $number, 'Pilot couldn\'t look it up just now. Try again in a moment.', temporary: true);
+        }
+
+        if ($pr === null) {
+            return $this->refused($repository, $number, "It doesn't exist in {$repository->full_name}.");
+        }
+
+        return $pr['state'] === 'merged' ? null : [
+            'repository_id' => $repository->id, 'number' => $number, 'title' => $pr['title'], 'author' => $pr['author'], 'url' => $pr['url'], 'branch' => $pr['head_ref'],
+            'base' => $repository->pullRequestBase(), 'temporary' => false,
+            'blocked' => match (true) {
+                $pr['state'] !== 'open' => 'It was closed without merging.',
+                $pr['fork'] => 'Its branch is in a fork, so Pilot can start from it only once it has merged.',
                 default => null,
             },
         ];

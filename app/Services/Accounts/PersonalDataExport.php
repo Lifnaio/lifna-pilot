@@ -5,12 +5,14 @@ namespace App\Services\Accounts;
 use App\Models\AuditEvent;
 use App\Models\ChatFile;
 use App\Models\ChatImage;
+use App\Models\FigmaConnection;
 use App\Models\GitLabConnection;
 use App\Models\JiraAccountMatch;
 use App\Models\JiraConnection;
 use App\Models\PushDevice;
 use App\Models\SupportRequest;
 use App\Models\Task;
+use App\Models\TaskDesign;
 use App\Models\TaskMessage;
 use App\Models\TaskNote;
 use App\Models\User;
@@ -65,6 +67,11 @@ class PersonalDataExport
                     'username' => $c->gitlab_username,
                     'connected_at' => $date($c->created_at),
                 ])->all(),
+                'figma' => FigmaConnection::where('user_id', $user->id)->get()->map(fn ($c) => [
+                    'account_id' => $c->figma_user_id,
+                    'name' => $c->name,
+                    'connected_at' => $date($c->created_at),
+                ])->all(),
             ],
             'push_devices' => PushDevice::where('user_id', $user->id)->orderBy('id')->get()->map(fn ($d) => [
                 'name' => $d->name,
@@ -89,6 +96,13 @@ class PersonalDataExport
                 'type' => $i->mime_type,
                 'size' => $i->size,
                 'sent_at' => $date($i->created_at),
+            ])->all(),
+            'figma_designs' => TaskDesign::with('task')->where('user_id', $user->id)->orderBy('id')->get()->map(fn ($d) => [
+                'task' => $d->task?->title,
+                'name' => $d->name,
+                'file' => $d->file_name,
+                'link' => $d->url(),
+                'added_at' => $date($d->created_at),
             ])->all(),
             'chat_files' => ChatFile::with('task')->where('user_id', $user->id)->orderBy('id')->get()->map(fn ($f) => [
                 'task' => $f->task?->title,

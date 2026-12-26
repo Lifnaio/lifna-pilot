@@ -60,6 +60,7 @@ class WaitingMessages
             // Moved before the old row goes, because deleting a message deletes what is attached to it.
             $waiting->images()->update(['task_message_id' => $message->id]);
             $waiting->files()->update(['task_message_id' => $message->id]);
+            app(TaskDesigns::class)->settle($waiting, $message);
             $waiting->delete();
             $joined = true;
         }
@@ -92,14 +93,19 @@ class WaitingMessages
      *
      * @throws InvalidArgumentException when it has gone to Pilot in the meantime
      */
-    public function takeBack(Task $task, int $messageId, User $actor): string
+    public function takeBack(Task $task, int $messageId, User $actor, bool $keepDesigns = true): string
     {
-        return DB::transaction(function () use ($task, $messageId, $actor): string {
+        return DB::transaction(function () use ($task, $messageId, $actor, $keepDesigns): string {
             $waiting = $this->locked($task, $messageId);
             abort_unless($waiting->user_id === $actor->id, 403);
+            // Without scripts the message box can't show a design again, so its link goes back as text.
+            $links = $keepDesigns ? [] : $waiting->attachedDesigns()->get()->map->url()->all();
+            if ($keepDesigns) {
+                app(TaskDesigns::class)->takeBack($waiting);
+            }
             $this->delete($waiting);
 
-            return (string) $waiting->body;
+            return implode("\n", array_filter([(string) $waiting->body, ...$links], filled(...)));
         });
     }
 
@@ -116,6 +122,7 @@ class WaitingMessages
         // One by one, so each attachment's stored file goes with its row.
         $waiting->images()->get()->each->delete();
         $waiting->files()->get()->each->delete();
+        $waiting->attachedDesigns()->get()->each->delete();
         $waiting->delete();
     }
 

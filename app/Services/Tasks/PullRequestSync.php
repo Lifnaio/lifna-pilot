@@ -390,6 +390,7 @@ class PullRequestSync
             // still be picked up again in the chat, so those keep theirs.
             $this->images->removeFor($task);
             app(ChatFiles::class)->removeFor($task);
+            app(TaskDesigns::class)->removeFor($task);
 
             if (RepositoryNotes::enabled()) {
                 LearnFromMergedTask::dispatchAfterResponse($task);

@@ -16,6 +16,9 @@ use InvalidArgumentException;
 
 class WorkflowController extends Controller
 {
+    /** The wizard's steps, so saving a draft comes back to the one that was open. */
+    private const STEPS = ['plan', 'build', 'followups', 'uat', 'tickets', 'scan', 'check'];
+
     public function __construct(
         private readonly CurrentOrganisation $current,
         private readonly WorkflowService $workflows,
@@ -55,7 +58,7 @@ class WorkflowController extends Controller
             : "{$workflow->name} added. It starts as a copy of the team default.");
     }
 
-    /** The builder. Everyone in the team can read a workflow; only owners and admins can change it. */
+    /** The wizard. Everyone in the team can read a workflow; only owners and admins can change it. */
     public function show(Request $request, Workflow $workflow): View
     {
         $organisation = $this->owned($request, $workflow);
@@ -99,24 +102,35 @@ class WorkflowController extends Controller
             'security_ticket_priority' => ['sometimes', 'nullable', 'string', 'max:60'],
             'security_ticket_assignee' => ['sometimes', 'nullable', 'string', 'max:128'],
             'action' => ['sometimes', Rule::in(['draft', 'publish'])],
+            // The wizard asks one question about testing; uat and uat_before_merge say the same as two.
+            'testing' => ['sometimes', Rule::in(['before', 'after', 'none'])],
             'uat' => ['boolean'],
-            'uat_before_merge' => ['required', 'boolean'],
+            'uat_before_merge' => ['required_without:testing', 'boolean'],
+            'step' => ['sometimes', 'nullable', Rule::in(self::STEPS)],
         ]);
 
         $current = $workflow->draft() ?? $workflow->latestVersion->settings();
+        $build = $request->has('build') ? $request->boolean('build') : $current->build;
+        $testing = $data['testing'] ?? ($request->boolean('uat') ? ($request->boolean('uat_before_merge') ? 'before' : 'after') : 'none');
+        // The wizard leaves these questions out when the workflow stops at the plan, so they are off whatever was sent.
         $settings = new WorkflowSettings(
-            answerReviews: $request->boolean('answer_reviews'),
-            fixFailedChecks: $request->boolean('fix_failed_checks'),
-            resolveConflicts: $request->boolean('resolve_conflicts'),
-            uat: $request->boolean('uat'),
-            uatBeforeMerge: $request->boolean('uat_before_merge'),
+            answerReviews: $build && $request->boolean('answer_reviews'),
+            fixFailedChecks: $build && $request->boolean('fix_failed_checks'),
+            resolveConflicts: $build && $request->boolean('resolve_conflicts'),
+            uat: $build && $testing !== 'none',
+            uatBeforeMerge: match ($data['testing'] ?? null) {
+                'before' => true,
+                'after' => false,
+                'none' => $current->uatBeforeMerge,
+                default => $request->boolean('uat_before_merge'),
+            },
             liveSite: $request->boolean('live_site'),
             checkFixLimit: (int) ($data['check_fix_limit'] ?? $current->checkFixLimit),
             ticketUpdates: $data['ticket_updates'] ?? $current->ticketUpdates,
             planApprovals: (int) ($data['plan_approvals'] ?? $current->planApprovals),
-            build: $request->has('build') ? $request->boolean('build') : $current->build,
+            build: $build,
             securityTickets: $data['security_tickets'] ?? $current->securityTickets,
-            securityScan: $data['security_scan'] ?? $current->securityScan,
+            securityScan: $build ? ($data['security_scan'] ?? $current->securityScan) : 'off',
             securityTicketProject: array_key_exists('security_ticket_project', $data) ? strtoupper(trim((string) $data['security_ticket_project'])) : $current->securityTicketProject,
             securityTicketType: array_key_exists('security_ticket_type', $data) ? (trim((string) $data['security_ticket_type']) ?: 'Task') : $current->securityTicketType,
             securityTicketLabels: array_key_exists('security_ticket_labels', $data) ? trim((string) $data['security_ticket_labels']) : $current->securityTicketLabels,
@@ -136,7 +150,7 @@ class WorkflowController extends Controller
             $workflow->update(['name' => $name]);
             $this->workflows->saveDraft($workflow, $request->user(), $settings);
 
-            return $back->with('status', 'Draft saved. Nothing changes for tasks or repositories until you publish it.');
+            return (filled($data['step'] ?? null) ? $back->withFragment('step-'.$data['step']) : $back)->with('status', 'Draft saved. Nothing changes for tasks or repositories until you publish it.');
         }
 
         if ($problems = $settings->problems()) {
@@ -145,13 +159,13 @@ class WorkflowController extends Controller
                 $this->workflows->saveDraft($workflow, $request->user(), $settings);
             }
 
-            return $back->withInput()->with('error', 'This workflow can\'t be published yet. '.implode(' ', $problems));
+            return $back->withFragment('step-check')->withInput()->with('error', 'This workflow can\'t be published yet. '.implode(' ', $problems));
         }
 
         $this->workflows->update($workflow, $request->user(), $name, $settings);
         $this->workflows->discardDraft($workflow, $request->user());
 
-        return (($data['action'] ?? null) === 'publish' ? $back : redirect()->to(route('settings.workflows').'#workflow-'.$workflow->id))
+        return redirect()->to(route('settings.workflows').'#workflow-'.$workflow->id)
             ->with('status', "{$workflow->name} saved. New tasks follow it; tasks already under way keep the rules they started with.");
     }
 

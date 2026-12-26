@@ -16,7 +16,7 @@
     @verbatim
         {"prefetch": [{"source": "document", "eagerness": "moderate", "where": {"and": [
             {"href_matches": "/*"},
-            {"not": {"href_matches": ["/logout", "/login/*", "/github/*", "/invitations/*", "/*/callback", "/*/*/callback", "/*/*/*/callback", "/projects/*/tasks/*/images/*"]}},
+            {"not": {"href_matches": ["/logout", "/login/*", "/github/*", "/invitations/*", "/*/callback", "/*/*/callback", "/*/*/*/callback", "/projects/*/tasks/*/images/*", "/projects/*/tasks/*/designs/*"]}},
             {"not": {"selector_matches": "[data-no-prefetch], [target=_blank], [download]"}}
         ]}}]}
     @endverbatim

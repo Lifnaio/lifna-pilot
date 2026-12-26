@@ -17,3 +17,18 @@
         @endforeach
     </div>
 @endif
+@if ($message->attachedDesigns->isNotEmpty())
+    <ul class="mt-2 flex flex-wrap gap-2" data-message-designs>
+        @foreach ($message->attachedDesigns as $design)
+            <li class="flex w-full max-w-sm items-center gap-3 rounded-control border border-line bg-surface p-2" data-attachment="design" data-design-id="{{ $design->id }}">
+                @if ($design->latestSnapshot)
+                    <x-figma.frame :project="$project" :task="$task" :design="$design" :snapshot="$design->latestSnapshot" class="h-12 w-[5.3rem] flex-shrink-0" />
+                @endif
+                <span class="min-w-0 flex-1">
+                    <span class="block truncate text-sm font-medium text-fg" data-design-name>{{ $design->label() }}</span>
+                    <span class="flex items-center gap-1.5 text-xs text-fg-muted"><x-lifna::brand-logo brand="figma" size="xs" /><span class="truncate" data-design-file>{{ $design->file_name ?? 'Not opened yet' }}</span></span>
+                </span>
+            </li>
+        @endforeach
+    </ul>
+@endif

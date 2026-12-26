@@ -3,6 +3,9 @@
 const TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const EMPTY = 'Write a message or attach a screenshot first.';
 
+// Nothing but a link to a Figma design. A link inside a sentence stays where it was written.
+const FIGMA_LINK = /^https:\/\/(?:www\.)?figma\.com\/(?:design|file|proto)\/\S+$/i;
+
 // On a phone an empty message box rests as one row (app.css). It opens when someone moves into it and rests again when they
 // tap elsewhere, never while it holds text, files or an error. It rests on the click, not the press: resting earlier would
 // move the button being tapped.
@@ -67,6 +70,9 @@ export function initChatComposer(root = document) {
         const maxDocs = Number(form.dataset.maxFiles);
         const maxDocBytes = Number(form.dataset.maxFileBytes);
         let docs = [];
+        // Figma designs, opened by the server as they are pasted. Each has its own chip and hidden field.
+        let designs = [];
+        const opening = () => designs.some((design) => !design.id);
         const isDoc = (file) => docInput && docTypes.includes((file.name.split('.').pop() || '').toLowerCase()) && !file.type.startsWith('image/');
         let syncSend = () => {};
 
@@ -83,6 +89,73 @@ export function initChatComposer(root = document) {
             error.classList.toggle('hidden', !message);
         };
 
+        const fillChip = (design) => {
+            const { chip } = design;
+            const img = document.createElement('img');
+            img.src = design.image;
+            img.alt = '';
+            img.className = 'h-full w-full object-cover object-top';
+            chip.querySelector('[data-chip-picture]').replaceChildren(img);
+            chip.querySelector('[data-chip-name]').textContent = design.name;
+            chip.querySelector('[data-chip-file]').textContent = design.file || 'Figma';
+            chip.querySelector('[data-chip-remove]').setAttribute('aria-label', `Remove ${design.name}`);
+            const field = chip.querySelector('input[name="designs[]"]');
+            field.value = design.id;
+            field.disabled = false;
+        };
+
+        const addDesign = (design) => {
+            design.chip = form.querySelector('template[data-design-chip]').content.firstElementChild.cloneNode(true);
+            design.chip.querySelector('[data-chip-remove]').addEventListener('click', () => {
+                designs = designs.filter((other) => other !== design);
+                say('');
+                render();
+                body.focus();
+            });
+            if (design.id) fillChip(design);
+            designs.push(design);
+            render();
+        };
+
+        const openDesign = async (url) => {
+            say('');
+            const design = {};
+            addDesign(design);
+            let problem = { message: 'The design could not be opened. Check your connection.' };
+            try {
+                const data = new FormData();
+                data.set('_token', form.querySelector('input[name="_token"]').value);
+                data.set('url', url);
+                const response = await fetch(form.dataset.designUrl, { method: 'POST', body: data, headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' } });
+                const answer = await response.json();
+                if (response.ok) {
+                    // Taken out again while it was opening.
+                    if (!designs.includes(design)) return;
+                    Object.assign(design, answer);
+                    fillChip(design);
+                    render();
+                    return;
+                }
+                problem = answer;
+            } catch {
+                // Said below, the same as any other reason.
+            }
+            if (!designs.includes(design)) return;
+            designs = designs.filter((other) => other !== design);
+            // The link they pasted is theirs to keep, and still counts when the message is sent.
+            body.value = [body.value, url].filter((part) => part.trim()).join('\n');
+            body.dispatchEvent(new Event('input', { bubbles: true }));
+            render();
+            say(problem.message);
+            if (problem.connect) {
+                const link = document.createElement('a');
+                link.href = problem.connect;
+                link.className = 'ml-1 font-medium underline underline-offset-2';
+                link.textContent = 'Connect Figma';
+                error.append(link);
+            }
+        };
+
         const render = () => {
             const transfer = new DataTransfer();
             files.forEach((file) => transfer.items.add(file));
@@ -93,7 +166,7 @@ export function initChatComposer(root = document) {
                 docInput.files = docTransfer.files;
             }
 
-            previews.querySelectorAll('img').forEach((img) => URL.revokeObjectURL(img.src));
+            previews.querySelectorAll('img[src^="blob:"]').forEach((img) => URL.revokeObjectURL(img.src));
             previews.replaceChildren(...files.map((file, index) => {
                 const item = document.createElement('li');
                 item.className = 'relative';
@@ -132,9 +205,9 @@ export function initChatComposer(root = document) {
                 });
                 item.append(name, remove);
                 return item;
-            }));
+            }), ...designs.map((design) => design.chip));
             // Kept out of the area while there is nothing to show, so it hides itself.
-            if (files.length || docs.length) slot.append(previews);
+            if (files.length || docs.length || designs.length) slot.append(previews);
             else previews.remove();
             syncSend();
         };
@@ -183,6 +256,13 @@ export function initChatComposer(root = document) {
             if (pasted.length) {
                 event.preventDefault();
                 add(pasted);
+                return;
+            }
+            const text = (event.clipboardData?.getData('text/plain') ?? '').trim();
+            if (form.dataset.designUrl && FIGMA_LINK.test(text)) {
+                event.preventDefault();
+                if (designs.length >= Number(form.dataset.maxDesigns)) say(`Add up to ${form.dataset.maxDesigns} designs to one message.`);
+                else openDesign(text);
             }
         });
 
@@ -205,14 +285,19 @@ export function initChatComposer(root = document) {
         form.addEventListener('submit', (event) => {
             // The shared composer refuses a second send while the first is loading; just don't show it twice.
             if ('sending' in form.dataset) return;
+            if (opening()) {
+                event.preventDefault();
+                say('Wait a moment for the design to open, or take it out.');
+                return;
+            }
             // Fix and push needs no words: pressing it is the go-ahead, and the server fills in the message.
-            if (!event.submitter?.hasAttribute('data-fix-and-push') && !body.value.trim() && !files.length && !docs.length) {
+            if (!event.submitter?.hasAttribute('data-fix-and-push') && !body.value.trim() && !files.length && !docs.length && !designs.length) {
                 event.preventDefault();
                 say(EMPTY);
                 body.focus();
                 return;
             }
-            showSending(form, body.value, files);
+            showSending(form, body.value, files, designs);
         });
 
         // Edit on a waiting message brings its words and attachments back here. They are fetched before the message is taken
@@ -226,7 +311,13 @@ export function initChatComposer(root = document) {
 
             const message = edit.closest('[data-waiting-message]');
             const text = message.querySelector('[data-waiting-body]')?.textContent ?? '';
-            const attached = [...message.querySelectorAll('[data-attachment]')];
+            const attached = [...message.querySelectorAll('[data-attachment]:not([data-attachment="design"])')];
+            const returned = form.dataset.designUrl ? [...message.querySelectorAll('[data-attachment="design"]')].map((item) => ({
+                id: item.dataset.designId,
+                name: item.querySelector('[data-design-name]').textContent,
+                file: item.querySelector('[data-design-file]').textContent,
+                image: item.querySelector('img')?.src ?? '',
+            })) : [];
             const count = (kind) => attached.filter((link) => link.dataset.attachment === kind).length;
             try {
                 if (files.length + count('image') > maxImages || docs.length + count('file') > maxDocs) {
@@ -248,6 +339,7 @@ export function initChatComposer(root = document) {
                 say('');
                 body.value = [text, body.value].filter((part) => part.trim()).join('\n\n');
                 if (fetched.length) add(fetched);
+                returned.forEach(addDesign);
                 body.dispatchEvent(new Event('input', { bubbles: true }));
                 body.focus();
                 body.setSelectionRange(text.length, text.length);
@@ -263,8 +355,8 @@ export function initChatComposer(root = document) {
         const send = form.querySelector('[data-lifna-composer-send]');
         const stop = form.querySelector('[data-composer-stop]');
         syncSend = () => {
-            const empty = !body.value.trim() && !files.length && !docs.length;
-            if (send && !('sending' in form.dataset)) send.disabled = empty;
+            const empty = !body.value.trim() && !files.length && !docs.length && !designs.length;
+            if (send && !('sending' in form.dataset)) send.disabled = empty || opening();
             if (stop && send) {
                 // A class, not the hidden attribute: the buttons' own display class would win over it. Once Pilot has
                 // finished, task-chat.js takes Stop away and Send stays.
@@ -289,7 +381,7 @@ export function initChatComposer(root = document) {
 
 // The message shows in the chat as soon as it is sent, rather than once the server has stored it
 // and the page has reloaded.
-function showSending(form, text, files) {
+function showSending(form, text, files, designs = []) {
     const template = form.querySelector('template[data-sending-template]');
     const chat = document.getElementById('task-chat');
     if (!template || !chat) return;
@@ -302,6 +394,12 @@ function showSending(form, text, files) {
         const img = document.createElement('img');
         img.src = URL.createObjectURL(file);
         img.alt = file.name;
+        img.className = 'h-32 w-auto max-w-[16rem] rounded-card object-cover object-top ring-1 ring-line';
+        return img;
+    }), ...designs.map((design) => {
+        const img = document.createElement('img');
+        img.src = design.image;
+        img.alt = design.name;
         img.className = 'h-32 w-auto max-w-[16rem] rounded-card object-cover object-top ring-1 ring-line';
         return img;
     }));

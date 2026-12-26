@@ -202,19 +202,32 @@ class ChatImages
             throw new InvalidArgumentException("{$name} is a recording. Pilot takes screenshots only: attach a still of the moment that matters, or describe what happens.");
         }
 
+        if (isset(self::TYPES[$sniffed]) && $file->getSize() > (int) config('pilot.chat_images.max_bytes')) {
+            throw new InvalidArgumentException("{$name} is larger than the ".Number::fileSize((int) config('pilot.chat_images.max_bytes')).' Pilot accepts.');
+        }
+
+        return ['filename' => $name, ...$this->clean($name, $path ? (string) file_get_contents($path) : '')];
+    }
+
+    /**
+     * Decodes an image and writes it out again, so only its pixels are kept.
+     *
+     * @return array{mime_type: string, bytes: string, width: int, height: int}
+     *
+     * @throws InvalidArgumentException
+     */
+    public function clean(string $name, string $bytes): array
+    {
+        $sniffed = (string) (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
+
         if (! isset(self::TYPES[$sniffed])) {
             throw new InvalidArgumentException("{$name} is not a PNG, JPEG, GIF or WebP image.");
         }
 
-        $maxBytes = (int) config('pilot.chat_images.max_bytes');
-
-        if ($file->getSize() > $maxBytes) {
-            throw new InvalidArgumentException("{$name} is larger than the ".Number::fileSize($maxBytes).' Pilot accepts.');
-        }
-
         // Checked from the header before decoding, so a small file that claims to be enormous is never expanded.
-        $size = @getimagesize($path);
+        $size = @getimagesizefromstring($bytes);
         $maxSide = (int) config('pilot.chat_images.max_side');
+        $maxBytes = (int) config('pilot.chat_images.max_bytes');
 
         if (! $size) {
             throw new InvalidArgumentException("{$name} could not be read as an image.");
@@ -224,7 +237,7 @@ class ChatImages
             throw new InvalidArgumentException("{$name} is more than {$maxSide} pixels across. Crop it or take a smaller screenshot.");
         }
 
-        $image = @imagecreatefromstring((string) file_get_contents($path));
+        $image = @imagecreatefromstring($bytes);
 
         if (! $image instanceof GdImage) {
             throw new InvalidArgumentException("{$name} could not be read as an image.");
@@ -241,7 +254,12 @@ class ChatImages
             throw new InvalidArgumentException("{$name} is larger than the ".Number::fileSize($maxBytes).' Pilot accepts.');
         }
 
-        return ['filename' => $name, 'mime_type' => $mime, 'bytes' => $bytes, 'width' => imagesx($image), 'height' => imagesy($image)];
+        return ['mime_type' => $mime, 'bytes' => $bytes, 'width' => imagesx($image), 'height' => imagesy($image)];
+    }
+
+    public static function extension(string $mime): string
+    {
+        return self::TYPES[$mime];
     }
 
     /** @return array{0: string, 1: string} */

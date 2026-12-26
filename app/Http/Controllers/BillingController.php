@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Organisation;
 use App\Services\AuditLogger;
 use App\Services\Billing\Billing;
+use App\Services\Billing\LaunchOffer;
 use App\Services\CurrentOrganisation;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,6 +20,7 @@ class BillingController extends Controller
         private readonly CurrentOrganisation $current,
         private readonly Billing $billing,
         private readonly AuditLogger $audit,
+        private readonly LaunchOffer $launchOffer,
     ) {}
 
     public function show(Request $request): View
@@ -36,6 +38,9 @@ class BillingController extends Controller
             'usage' => $this->billing->starterUsage($organisation),
             'overLimits' => $this->billing->overLimits($organisation),
             'seatPrice' => config('pilot.billing.seat_price'),
+            'launchOffer' => $this->launchOffer->availableTo($organisation) ? $this->launchOffer : null,
+            'launchPriceEnds' => $this->launchOffer->endsFor($organisation),
+            'hasLaunchPrice' => $this->launchOffer->isLaunchCoupon($organisation->stripe_coupon_id),
             'justSubscribed' => $request->query('checkout') === 'done',
         ]);
     }

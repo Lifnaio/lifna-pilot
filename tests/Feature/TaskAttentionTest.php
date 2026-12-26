@@ -384,7 +384,7 @@ test('tickets planned ahead but not yet picked up never need anyone or send emai
     attentionTask($project, $user, 'Planned overnight', Task::STATUS_PLAN_READY, ['planned_ahead_at' => now()]);
 
     $this->actingAs($user)->get(route('dashboard'))->assertDontSee('data-needs-you-count', false);
-    $this->actingAs($user)->get(route('dashboard'))->assertSee('Nothing needs you right now.');
+    $this->actingAs($user)->get(route('dashboard'))->assertSee('Nothing needs you and no tasks are open.');
 
     app(AttentionEmails::class)->run();
     $this->travel(AttentionEmails::DELAY_MINUTES + 1)->minutes();

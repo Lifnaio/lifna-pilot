@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\DB;
@@ -134,5 +135,11 @@ class User extends Authenticatable implements MustVerifyEmail
     public function teamRequiringTwoFactor(): ?Organisation
     {
         return $this->organisations()->where('personal', false)->whereNotNull('two_factor_required_at')->orderBy('name')->first();
+    }
+
+    /** @return HasOne<FigmaConnection, $this> */
+    public function figmaConnection(): HasOne
+    {
+        return $this->hasOne(FigmaConnection::class);
     }
 }

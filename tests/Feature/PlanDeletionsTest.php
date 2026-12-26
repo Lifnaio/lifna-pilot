@@ -274,7 +274,7 @@ test('the agent is told what a build can do, and a plan Pilot can\'t build is se
 
 test('a plan Pilot still can\'t build is shown as a reply, without Approve plan', function () {
     [$user, $project, $task] = deletionTask(null);
-    $bad = fn () => deletionText("<plan>\nRemove CI.\n\n## Files to delete\n- `.github/workflows/ci.yml`\n- the old scripts\n</plan>");
+    $bad = fn () => deletionText("<plan>\nRemove CI.\n\n## Files to delete\n- `.github/workflows/ci.yml`\n- the old scripts\n</plan>\n<builds_on>#12</builds_on>");
     deletionClaude($bad(), $bad());
 
     $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Remove CI'])->assertRedirect();
@@ -282,6 +282,7 @@ test('a plan Pilot still can\'t build is shown as a reply, without Approve plan'
     $reply = $task->messages()->reorder('id', 'desc')->first();
     expect($task->plans()->count())->toBe(0)
         ->and($reply->body)->toContain('Remove CI.')->toContain("isn't offered for approval")->toContain('Pilot never deletes `.github/workflows/ci.yml`')->toContain('"the old scripts"')
+        ->and($reply->body)->not->toContain('builds_on')
         ->not->toContain('<plan>');
 });
 

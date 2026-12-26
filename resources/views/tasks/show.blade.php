@@ -89,6 +89,8 @@
         <p class="flex-shrink-0 border-t border-line bg-canvas px-4 py-3 text-center text-sm text-fg-muted sm:px-6">You can follow this task. Owners, admins, developers and reviewers added to it can chat with the agent.</p>
     @endif
 
+    @include('tasks.partials.design-dialogs')
+
     <x-slot:aside>
         <x-lifna::side-panel id="task-details" title="Task details" drawer width="22rem" class="pilot-details !bg-canvas [&>div:first-child]:bg-surface">
             <x-slot:actions>

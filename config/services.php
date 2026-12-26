@@ -30,6 +30,14 @@ return [
         'forge_jwks_url' => env('ATLASSIAN_FORGE_JWKS_URL', 'https://forge.cdn.prod.atlassian-dev.net/.well-known/jwks.json'),
     ],
 
+    // Each Pilot installation registers its own Figma OAuth app; see docs/figma.md.
+    'figma' => [
+        'client_id' => env('FIGMA_CLIENT_ID'),
+        'client_secret' => env('FIGMA_CLIENT_SECRET'),
+        'web_url' => env('FIGMA_WEB_URL', 'https://www.figma.com'),
+        'api_url' => env('FIGMA_API_URL', 'https://api.figma.com'),
+    ],
+
     // Each Pilot installation registers its own GitHub App; see docs/github-app.md.
     'github' => [
         'app_id' => env('GITHUB_APP_ID'),

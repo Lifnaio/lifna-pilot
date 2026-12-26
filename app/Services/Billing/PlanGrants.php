@@ -22,6 +22,7 @@ class PlanGrants
         private readonly Billing $billing,
         private readonly StripeCoupons $coupons,
         private readonly AuditLogger $audit,
+        private readonly LaunchOffer $launchOffer,
     ) {}
 
     public function grantFreePlan(User $admin, Organisation $organisation, ?CarbonInterface $endsAt, ?string $note): void
@@ -77,7 +78,7 @@ class PlanGrants
         }
 
         if ($previous) {
-            rescue(fn () => $this->coupons->delete($previous['coupon']), report: false);
+            $this->discardCoupon($previous['coupon']);
         }
 
         $organisation->forceFill([
@@ -110,7 +111,7 @@ class PlanGrants
         }
 
         // The discount is already off the subscription, so a coupon Stripe won't delete is harmless: nobody can type it.
-        rescue(fn () => $this->coupons->delete($couponId), report: false);
+        $this->discardCoupon($couponId);
 
         $organisation->forceFill([
             'discount_percent' => null,
@@ -127,6 +128,13 @@ class PlanGrants
         $subscription = $organisation->subscription(Billing::SUBSCRIPTION);
 
         return $subscription && ! $subscription->ended() ? $subscription : null;
+    }
+
+    private function discardCoupon(string $couponId): void
+    {
+        if (! $this->launchOffer->isLaunchCoupon($couponId)) {
+            rescue(fn () => $this->coupons->delete($couponId), report: false);
+        }
     }
 
     private function assertBillingOn(): void

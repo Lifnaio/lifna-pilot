@@ -41,7 +41,7 @@ Each module is a folder of services, models and policies in the one app. Modules
 | Hosting | Hosting provider interface, preview environments (Upsun first, Vallic Cloud), generic URL, Lifna | Phase 4 (Upsun previews built early) |
 | Monitoring | Findings from every check in one list, and their path to a task. A read model over `site_findings` and `repository_vulnerabilities` for now (`docs/monitoring.md`) | Screens only, behind `PILOT_MONITORING` |
 | Testing | Suites, browser journeys, runs and regressions. Tests run in CI or a worker, never here | Screens only, simulated in a demonstration |
-| Integrations | GitHub, Jira, Lifna Core API | Phases 1–4 |
+| Integrations | GitHub, Jira, Figma (`docs/figma.md`), Lifna Core API | Phases 1–4 |
 
 ## Tenancy model
 

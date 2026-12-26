@@ -4,6 +4,7 @@ namespace App\Services\Accounts;
 
 use App\Enums\OrganisationRole;
 use App\Jobs\SyncBillingSeats;
+use App\Models\FigmaConnection;
 use App\Models\GitLabConnection;
 use App\Models\JiraAccountMatch;
 use App\Models\JiraConnection;
@@ -77,6 +78,7 @@ class AccountEraser
             // Credentials Pilot used to act as them must stop working with the account.
             JiraConnection::where('user_id', $user->id)->delete();
             GitLabConnection::where('user_id', $user->id)->delete();
+            FigmaConnection::where('user_id', $user->id)->delete();
             PushDevice::where('user_id', $user->id)->delete();
             DB::table('notification_badges')->where('user_id', $user->id)->delete();
             JiraAccountMatch::where('user_id', $user->id)->delete();

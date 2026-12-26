@@ -29,3 +29,6 @@ updates:
       # Tailwind 4 drops the JS config preset lifna-ui relies on; moving needs lifna-ui migrated first.
       - dependency-name: tailwindcss
         update-types: ['version-update:semver-major']
+      # Installed from a git tag, which Dependabot misreads: it proposed going from v0.4.1 back to v0.3.0.
+      # Move it by hand, to the version composer.json has for lifnaio/lifna-ui.
+      - dependency-name: '@lifnaio/ui'

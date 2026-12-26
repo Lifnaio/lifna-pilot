@@ -96,6 +96,19 @@ Set `ATLASSIAN_CLIENT_ID` and `ATLASSIAN_CLIENT_SECRET` on the test site. Leave 
 - Label pickup: turn on pickup for `PIL`, add the `lifna-pilot` label to a ticket, and run `php artisan pilot:pickup-jira` (or wait five minutes with the scheduler running).
 - Security tickets: in a security update workflow's ticket setting, try **Suggest creation** first, then **Create automatically**, and check that a second scan of the same vulnerability doesn't create a duplicate.
 
+## Figma
+
+1. Create a Figma account used only for testing, and a file with two frames, one for desktop and one for a phone.
+2. Register a private OAuth app under it (`docs/figma.md`) with the test site's callback URL, and set `FIGMA_CLIENT_ID` and `FIGMA_CLIENT_SECRET` on the test site.
+
+Then check:
+
+- Connect from **Settings, Integrations, Figma**. Cancel once first: nothing should be connected.
+- Paste a link to a frame into a task's message box, and one to the whole file: the second should say how to copy a link to a frame.
+- Put a link in a test Jira ticket and pick it up. The design should be in Task details, and the plan should have a **Design** section.
+- Change some text in the frame, wait an hour, and open the task: the plan should show both versions.
+- Sign in as someone whose Figma account can't open the file. They should see the saved copy, and adding the same link themselves should say their account can't open it.
+
 ## Cleaning up
 
 | Where | What to remove |
@@ -103,6 +116,7 @@ Set `ATLASSIAN_CLIENT_ID` and `ATLASSIAN_CLIENT_SECRET` on the test site. Leave 
 | GitHub | Uninstall the test GitHub App from the test organisation, then delete the App (its private key and client secret stop working). Delete the test organisation or its repositories when you're done. |
 | GitLab | Revoke the personal access tokens on the test accounts (**Preferences → Access tokens**), or let them expire. In Pilot, remove them from **Your account** too. |
 | Jira | Delete the test OAuth app in the developer console and remove Pilot under the test account's **Connected apps**. Delete the test site if you no longer need it. |
+| Figma | Delete the test OAuth app, and remove it under the test account's **Settings, Security, Connected apps**. |
 | Claude | Revoke the test API key in the Anthropic console. |
 | Pilot | Drop the test site's database. Tokens in it are encrypted with that site's `APP_KEY` and can't be used elsewhere. |
 

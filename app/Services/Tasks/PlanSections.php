@@ -14,6 +14,9 @@ class PlanSections
     /** The section where the agent lists what is still open, as AgentReplier asks for it. */
     public const CONCERNS = 'check before approving';
 
+    /** The section about the task's Figma designs, as DesignContext asks for it. */
+    public const DESIGN = 'design';
+
     /** The most files one build writes. A plan that names more is built in parts. */
     public const BUILD_FILES = 20;
 
@@ -166,6 +169,13 @@ class PlanSections
         }
 
         return null;
+    }
+
+    /** Shows each hex colour in a plan's HTML beside its code, for people who don't read hex. */
+    public static function withSwatches(string $html): string
+    {
+        // Between tags only, so nothing inside an address or an attribute is touched.
+        return (string) preg_replace_callback('/(?<=[\s>(])#([0-9A-Fa-f]{6})\b(?=[^<>]*(?:<|$))/', fn (array $match) => '<svg class="mr-1 inline-block h-2.5 w-2.5 align-[-1px]" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="3" fill="#'.$match[1].'"/></svg>'.$match[0], $html);
     }
 
     /** How many files the plan names under this repository's heading. */

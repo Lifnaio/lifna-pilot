@@ -10,6 +10,8 @@ use App\Services\Demo\DemoClock;
 use App\Services\Demo\DemoScripts;
 use App\Services\Tasks\AgentQuestions;
 use App\Services\Tasks\AgentReplier;
+use App\Services\Tasks\DesignContext;
+use App\Services\Tasks\TaskDesigns;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -33,6 +35,8 @@ class DemoAgentReplier extends AgentReplier
             DemoClock::step(1.5);
 
             $task = $reply->task()->with('repository')->firstOrFail();
+            app(TaskDesigns::class)->openPending($task);
+            app(DesignContext::class)->record($task, $reply);
             [$text, $questions] = $this->compose($task, $reply);
 
             $content = [['type' => 'text', 'text' => $text]];

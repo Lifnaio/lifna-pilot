@@ -23,6 +23,6 @@
                 </ul>
             </section>
         @endforeach
-        <p class="text-xs text-fg-muted">Only owners and admins can set up GitHub, hosting and logs. Everyone links their own Jira and GitLab accounts.</p>
+        <p class="text-xs text-fg-muted">Only owners and admins can set up GitHub, hosting and logs. Everyone links their own {{ $groups->has('Design') ? 'Jira, GitLab and Figma' : 'Jira and GitLab' }} accounts.</p>
     </div>
 </x-settings-page>

@@ -15,9 +15,9 @@ Components Pilot needs that are generic enough to add to `lifna-ui` rather than 
 
 Icons: Iconify (`lucide:*`), as in Lifna. No hosting navigation (sites, backups, domains) appears anywhere in Pilot.
 
-### lifna-ui audit (21 Dec 2026, now on v0.4.1)
+### lifna-ui audit (21 Dec 2026, now on v0.4.2)
 
-Every screen is built from `lifna-ui` v0.4.1, the log viewer included: layout and navigation, page headers, cards, tables, tabs, form controls
+Every screen is built from `lifna-ui` v0.4.2, the log viewer included: layout and navigation, page headers, cards, tables, tabs, form controls
 (input, select, textarea, checkbox, toggle, combobox, search), buttons, links, badges, status dots, alerts, empty
 states, steps, composer, activity summary, message and settings rows. Raw `<select>` and `<textarea>` elements and the
 local logo wrapper were replaced with the shared components. What stays in Pilot, and why:
@@ -53,8 +53,8 @@ Right (fixed, ~380 px): conversation with the agent, execution progress (stage s
 - **Tests**: automated results separate from manual testing instructions.
 - **Preview**: URL, status, source commit, health, last deploy, testing instructions, record feedback, approve acceptance.
 
-### Workflow builder
-Vertical list of stages (not a free-form canvas): drag to reorder, toggle enable, assign reviewers. Stage type shown by icon and colour: automated (grey), AI (purple), human review (amber), preview (blue), condition (outline). Stages locked by agency policy show a lock and cannot be disabled. A run view reuses the same list with the current stage, the responsible person and failures highlighted.
+### Workflow wizard
+One question per step (Plan, Build, Pull request, Testing, Jira ticket, Security scan), then Check and publish: what happens to every task in the four states, what changed since the published version, and the fixed parts people always do. Wide screens list every step with its answer and open any of them; phones show progress and Skip to the end. A workflow that stops at the plan leaves out the questions about pull requests, testing and scans.
 
 ### Monitoring and Testing
 Two sidebar items, each with its sections as tabs (a menu on phones). Every section is a plain list or table: finding, severity, status, last seen, task. Colour marks only a state or a severity, always beside a word. A finding reads top to bottom: why it matters, what to do next, likely causes, evidence, history; status, place and dates sit in the side column. Charts are for one check on one website, never on the overview. `docs/monitoring.md` has the rules.

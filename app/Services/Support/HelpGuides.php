@@ -22,6 +22,7 @@ class HelpGuides
         'Connecting services' => [
             'github' => ['title' => 'Link GitHub', 'summary' => 'Install the app, choose repositories, and link your own account'],
             'jira' => ['title' => 'Link Jira', 'summary' => 'Connect a site, pick up tickets, and handle suggested ticket updates'],
+            'figma' => ['title' => 'Use Figma designs', 'summary' => 'Connect your account, add a frame to a task, and what happens when it changes'],
         ],
         'Costs' => [
             'ai-spend' => ['title' => 'AI spend and budgets', 'summary' => 'What a task costs, the spend report, budgets and planning overnight'],

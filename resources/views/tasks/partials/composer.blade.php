@@ -7,6 +7,7 @@
     enctype="multipart/form-data" data-chat-composer data-max-images="{{ config('pilot.chat_images.per_message') }}" data-max-bytes="{{ config('pilot.chat_images.max_bytes') }}"
     :data-mention-people="json_encode($mentionPeople)"
     data-max-files="{{ config('pilot.chat_files.per_message') }}" data-max-file-bytes="{{ config('pilot.chat_files.max_bytes') }}" data-file-extensions="{{ implode(',', config('pilot.chat_files.extensions')) }}"
+    :data-design-url="$figmaAvailable ? route('projects.tasks.designs.preview', [$project, $task]) : null" :data-max-designs="\App\Services\Tasks\TaskDesigns::LIMIT"
     class="data-[dragging]:border-accent data-[dragging]:ring-2 data-[dragging]:ring-accent/25">
     {{-- Filled with screenshot previews as they are chosen, so it stays hidden while empty. --}}
     <x-slot:attachments></x-slot:attachments>
@@ -18,6 +19,20 @@
                 <div class="mt-2 flex flex-wrap gap-2 empty:hidden" data-sending-images></div>
             </x-task.message>
         </template>
+        @if ($figmaAvailable)
+            {{-- A pasted Figma link becomes one of these (chat-composer.js). --}}
+            <template data-design-chip>
+                <li class="flex w-full max-w-sm items-center gap-3 rounded-control border border-line bg-surface p-2">
+                    <span class="flex h-12 w-[5.3rem] flex-shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-line bg-subtle text-fg-muted" data-chip-picture><iconify-icon icon="lucide:loader-circle" class="motion-safe:animate-spin" aria-hidden="true"></iconify-icon></span>
+                    <span class="min-w-0 flex-1">
+                        <span class="block truncate text-sm font-medium text-fg" data-chip-name>Opening the design…</span>
+                        <span class="flex items-center gap-1.5 text-xs text-fg-muted"><x-lifna::brand-logo brand="figma" size="xs" /><span class="truncate" data-chip-file>Figma</span></span>
+                    </span>
+                    <input type="hidden" name="designs[]" disabled>
+                    <button type="button" class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-control text-fg-muted hover:bg-subtle hover:text-fg" data-chip-remove aria-label="Remove design"><iconify-icon icon="lucide:x" class="text-base" aria-hidden="true"></iconify-icon></button>
+                </li>
+            </template>
+        @endif
         <input type="file" name="files[]" id="chat-files" accept="{{ collect(config('pilot.chat_files.extensions'))->map(fn ($e) => '.'.$e)->implode(',') }}" multiple class="sr-only" data-chat-files>
         <label for="chat-files" class="inline-flex h-9 w-9 flex-shrink-0 cursor-pointer items-center justify-center rounded-control text-fg-muted transition-colors hover:bg-subtle hover:text-fg sm:h-8 sm:w-8" title="Attach a text file, such as a log">
             <iconify-icon icon="lucide:paperclip" class="text-base" aria-hidden="true"></iconify-icon>

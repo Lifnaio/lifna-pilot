@@ -162,3 +162,49 @@ test('the first run offers GitHub and GitLab by name, and a step waiting on anot
         ->and($page)->toMatch('/data-setup-key="repository"[\s\S]*?data-setup-waiting>After “Connect GitHub or GitLab”/')
         ->and($page)->toMatch('/data-setup-key="task"[\s\S]*?data-setup-waiting>After “Add a repository”/');
 });
+
+test('with no tasks open the Overview offers the next one instead of empty lists, and brings the lists back with the work', function () {
+    [$owner, $organisation, $project] = dashboardTeam();
+    dashboardTask($project, $owner, 'Fix VAT rounding', Task::STATUS_MERGED, ['pull_request_number' => 2, 'merged_at' => now()->subDay()]);
+
+    $page = $this->actingAs($owner)->get(route('dashboard'))->assertOk()
+        ->assertSee('What should Pilot work on next?')
+        ->assertSee(route('tasks.create'), false)
+        ->assertSee('Fix VAT rounding')
+        ->assertDontSee('Needs your attention')->assertDontSee('Pilot is working')->assertDontSee('Waiting on someone else')
+        ->assertDontSee('data-stat="active"', false)->assertDontSee('data-stat="pull-requests"', false)
+        ->assertSee('data-stat="merged">1<', false)
+        // Setup carries on, each step with its own action.
+        ->assertSee('Finish setting up Pilot')->assertSee('3 steps left')->assertSee('Keep '.Workflow::DEFAULT_NAME);
+    expect($page->getContent())->toContain('data-setup-key="ai"')->not->toContain('data-setup-key="task"');
+
+    // A teammate's open task counts as work, so the lists return for everyone.
+    $teammate = User::factory()->create();
+    $organisation->members()->attach($teammate->id, ['role' => OrganisationRole::Developer]);
+    dashboardTask($project, $teammate, 'Show stock levels', Task::STATUS_PLANNING);
+
+    $this->actingAs($owner)->get(route('dashboard'))->assertOk()
+        ->assertSeeInOrder(['Needs your attention', 'Pilot is working', 'Show stock levels', 'Waiting on someone else'])
+        ->assertDontSee('What should Pilot work on next?');
+});
+
+test('someone who cannot start tasks is not offered one when nothing is open', function () {
+    [$owner, $organisation, $project] = dashboardTeam();
+    dashboardTask($project, $owner, 'Fix VAT rounding', Task::STATUS_MERGED, ['merged_at' => now()->subDay()]);
+    $viewer = User::factory()->create();
+    $organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+
+    $this->actingAs($viewer)->get(route('dashboard'))->assertOk()
+        ->assertSee('Nothing is in progress')
+        ->assertDontSee('What should Pilot work on next?')->assertDontSee('Describe a new task')->assertDontSee('Finish setting up Pilot');
+});
+
+test('a setup step that waits on another says so instead of offering a button', function () {
+    [$owner, , $project, $repository] = dashboardTeam();
+    dashboardTask($project, $owner, 'Fix VAT rounding', Task::STATUS_MERGED, ['merged_at' => now()->subDay()]);
+    $repository->delete();
+
+    $this->actingAs($owner)->get(route('dashboard'))->assertOk()
+        ->assertSee('After “Connect GitHub or GitLab”')
+        ->assertDontSee('>Add a repository</a>', false);
+});

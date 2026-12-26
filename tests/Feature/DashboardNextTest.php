@@ -168,3 +168,15 @@ test('Overview counts every task in a section, not just the eight shown, and lin
         ->toMatch('/data-working-total[^>]*>\s*10\s*</')
         ->and(substr_count($html, 'Alex building'))->toBe(8);
 });
+
+test('a missing GitHub username is asked for on its own, without also saying nothing is assigned', function () {
+    [$sam, $organisation] = nextTeam();
+    $project = Project::factory()->for($organisation)->create();
+    ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/docs']);
+    $sam->forceFill(['github_username' => null])->save();
+
+    $this->actingAs($sam)->get(route('dashboard.tickets'))->assertOk()
+        ->assertSee('Add your GitHub username to see issues assigned to you.')
+        ->assertSee(route('projects.tickets', $project), false)
+        ->assertDontSee('Nothing assigned to you is waiting to be picked up.');
+});

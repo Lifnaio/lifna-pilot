@@ -1,21 +1,66 @@
 @php
     use App\Services\Workflows\WorkflowSettings;
-    $lanes = \App\Services\Workflows\WorkflowSteps::lanes($settings);
     $problems = $settings->problems();
     $bag = $errors->getBag('workflow'.$workflow->id);
+    $version = $workflow->latestVersion->version;
+    $steps = [
+        'plan' => ['Plan', 'How should Pilot plan the work?', 'Pilot reads the code, asks what it needs to know and writes a plan with test steps.'],
+        'build' => ['Build', 'What happens once a plan is approved?', 'Pilot works on its own branch, never on your main one.'],
+        'followups' => ['Pull request', 'What may Pilot do while its pull request is open?', 'Anything you turn off still shows in the task, and you can ask for it in the chat.'],
+        'uat' => ['Testing', 'When does someone test the change?', 'One person tests it and signs it off. This is often called UAT.'],
+        'tickets' => ['Jira ticket', 'How should comments reach the Jira ticket?', 'Pilot always asks before it moves a ticket to another status.'],
+        'scan' => ['Security scan', 'Should Pilot look for vulnerable packages every day?', 'When it finds one, it starts a task to update the package. That task follows this workflow.'],
+        'check' => ['Check and publish', $canManage ? 'Check your workflow' : 'What this workflow does', 'This is what happens to every new task, from start to finish.'],
+    ];
+    // What the version in use says, so the last step can show what a draft or an unsaved change does to it.
+    $values = fn (WorkflowSettings $of) => [
+        'live_site' => $of->liveSite ? '1' : '0', 'plan_approvals' => (string) $of->planApprovals, 'build' => $of->build ? '1' : '0',
+        'answer_reviews' => $of->answerReviews, 'fix_failed_checks' => $of->fixFailedChecks, 'check_fix_limit' => (string) $of->checkFixLimit, 'resolve_conflicts' => $of->resolveConflicts,
+        'testing' => ! $of->uat ? 'none' : ($of->uatBeforeMerge ? 'before' : 'after'), 'ticket_updates' => $of->ticketUpdates,
+        'security_scan' => $of->securityScan, 'security_tickets' => $of->securityTickets,
+        ...collect(['project' => $of->securityTicketProject, 'type' => $of->securityTicketType, 'labels' => $of->securityTicketLabels, 'priority' => $of->securityTicketPriority, 'assignee' => $of->securityTicketAssignee])
+            ->mapWithKeys(fn ($value, $field) => ['security_ticket_'.$field => $value])->all(),
+    ];
+    // Everything a task goes through, in order. Rows without a step can't be changed.
+    $summary = [
+        'Plan' => [
+            ['scan', 'lucide:shield-check', 'Security scan', ''],
+            ['plan', 'lucide:clipboard-list', 'Plan', 'reads'],
+            ['plan', 'lucide:clipboard-check', 'Plan approval', 'approvals'],
+        ],
+        'Implement' => [
+            ['build', 'lucide:hammer', 'Build', ''],
+            ['followups', 'lucide:message-square-code', 'Pull request', ''],
+        ],
+        'Awaiting feedback' => [
+            [null, 'lucide:eye', 'Code review', 'People review the pull request'],
+            ['uat', 'lucide:flask-conical', 'Testing', ''],
+            [null, 'lucide:git-merge', 'Merge', 'A person merges. Pilot never merges or deploys'],
+        ],
+        'Done' => [
+            ['tickets', 'lucide:ticket', 'Jira ticket', ''],
+        ],
+    ];
 @endphp
-<x-layouts.app :title="$workflow->name.' workflow'" width="max-w-6xl" settings="workflows">
+<x-layouts.app :title="$workflow->name.' workflow'" width="max-w-5xl" settings="workflows">
     <x-lifna::page-header :title="$workflow->name" icon="lucide:workflow"
         :breadcrumbs="[['label' => 'Workflows', 'url' => route('settings.workflows')], ['label' => $workflow->name]]">
         <x-slot:subtitle>
             <span class="flex flex-wrap items-center gap-2">
                 @if ($workflow->is_default)
-                    <x-lifna::badge tone="accent">Team default</x-lifna::badge>
+                    <x-lifna::badge>Team default</x-lifna::badge>
                 @endif
-                <x-lifna::badge :tone="$isDraft ? 'warning' : 'success'" data-workflow-state="{{ $isDraft ? 'draft' : 'published' }}">{{ $isDraft ? 'Draft not published' : 'Published' }}</x-lifna::badge>
-                <span>Version {{ $workflow->latestVersion->version }} is in use{{ $isDraft && $workflow->draft_at ? '. Draft saved '.$workflow->draft_at->diffForHumans().($workflow->draftAuthor ? ' by '.$workflow->draftAuthor->name : '') : '' }}.</span>
+                @if ($isDraft)
+                    <x-lifna::badge tone="warning" data-workflow-state="draft">Draft not published</x-lifna::badge>
+                @endif
+                <span>Version {{ $version }} is in use</span>
             </span>
         </x-slot:subtitle>
+        @if ($canManage && $isDraft)
+            <x-slot:actions>
+                <x-lifna::button type="submit" form="discard-draft" variant="secondary">Discard draft</x-lifna::button>
+            </x-slot:actions>
+        @endif
     </x-lifna::page-header>
 
     @if ($problems)
@@ -28,212 +73,229 @@
         </x-lifna::alert>
     @endif
 
-    <form method="POST" action="{{ route('settings.workflows.update', $workflow) }}" id="workflow-form" data-workflow-builder data-busy-on-submit data-draft="{{ $isDraft ? 'true' : 'false' }}">
+    <form method="POST" action="{{ route('settings.workflows.update', $workflow) }}" id="workflow-form" data-workflow-builder data-busy-on-submit data-draft="{{ $isDraft ? 'true' : 'false' }}" data-published="{{ json_encode($values($published)) }}" @unless ($canManage) data-view-only @endunless>
         @csrf
         @method('PUT')
-
-        <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
-            <div class="min-w-0 space-y-6">
-                @if ($canManage)
-                    <div class="max-w-sm">
-                        <x-lifna::label for="workflow-name">Name</x-lifna::label>
-                        <x-lifna::input id="workflow-name" name="name" :value="old('name', $workflow->name)" maxlength="80" required :invalid="$bag->has('name')" />
-                        <x-lifna::field-error :messages="$bag->get('name')" />
-                    </div>
-                @endif
-
-                {{-- The four states never change. Steps sit inside them, joined in the order a task meets them. --}}
-                <ol class="grid gap-3 md:grid-cols-2 2xl:grid-cols-4" aria-label="Workflow steps by Pilot state" data-workflow-lanes>
-                    @foreach ($lanes as $lane)
-                        <li class="rounded-card border border-line bg-surface" data-lane="{{ $lane['key'] }}">
-                            <h2 class="flex items-center gap-2 border-b border-line px-3 py-2.5 text-sm font-semibold text-fg">
-                                <span class="flex h-5 w-5 items-center justify-center rounded-full bg-subtle font-mono text-2xs text-fg-muted" aria-hidden="true">{{ $loop->iteration }}</span>
-                                {{ $lane['title'] }}
-                            </h2>
-                            <ol class="space-y-0 p-2">
-                                @foreach ($lane['steps'] as $step)
-                                    <li class="relative">
-                                        @unless ($loop->first)
-                                            <span class="ml-[1.375rem] block h-3 w-px bg-line-strong" aria-hidden="true"></span>
-                                        @endunless
-                                        <a href="#step-{{ $step['key'] }}" data-step="{{ $step['key'] }}" data-step-state="{{ $step['state'] }}"
-                                            @class([
-                                                'group flex min-h-11 items-start gap-2.5 rounded-control border px-2.5 py-2 text-left transition-colors hover:border-line-strong hover:bg-subtle aria-[current=true]:border-fg aria-[current=true]:bg-subtle',
-                                                'border-line bg-surface' => $step['state'] !== 'off',
-                                                'border-dashed border-line-strong bg-transparent' => $step['state'] === 'off',
-                                            ])>
-                                            <iconify-icon icon="{{ $step['state'] === 'off' ? 'lucide:plus' : $step['icon'] }}" @class(['mt-0.5 text-base', 'text-fg-muted' => true]) aria-hidden="true"></iconify-icon>
-                                            <span class="min-w-0 flex-1">
-                                                <span class="flex flex-wrap items-center gap-x-1.5 text-sm font-medium {{ $step['state'] === 'off' ? 'text-fg-muted' : 'text-fg' }}">
-                                                    {{ $step['title'] }}
-                                                    @if ($step['state'] === 'off')
-                                                        <span class="text-xs font-normal">Off</span>
-                                                    @elseif ($step['gate'] ?? false)
-                                                        <span class="inline-flex items-center gap-1 text-xs font-normal text-fg-muted"><iconify-icon icon="lucide:user-check" aria-hidden="true"></iconify-icon>Approval</span>
-                                                    @endif
-                                                </span>
-                                                <span class="mt-0.5 block text-xs leading-5 text-fg-muted">{{ $step['detail'] }}</span>
-                                                <span class="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-warning-fg" data-step-changed hidden><x-lifna::status-dot tone="warning" aria-hidden="true" /> Not saved</span>
-                                            </span>
-                                            <iconify-icon icon="lucide:chevron-right" class="mt-0.5 hidden text-base text-fg group-aria-[current=true]:xl:block" aria-hidden="true"></iconify-icon>
-                                        </a>
-                                    </li>
-                                @endforeach
-                            </ol>
+        <input type="hidden" name="step" value="">
+        <div @class(['grid gap-4', 'lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8' => $canManage])>
+            {{-- Wide screens list every step with its answer, and any of them can be opened. --}}
+            <nav aria-label="Workflow steps" class="max-lg:hidden" data-steps hidden>
+                <ol class="space-y-0.5">
+                    @foreach ($steps as $key => [$title])
+                        <li>
+                            <button type="button" data-go="{{ $key }}" data-rail="{{ $key }}" class="flex w-full items-start gap-3 rounded-control px-2.5 py-2 text-left transition-colors hover:bg-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent aria-[current=step]:bg-subtle disabled:cursor-default disabled:hover:bg-transparent">
+                                <span class="mt-px flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-subtle font-mono text-2xs text-fg-muted [[aria-current=step]>&]:bg-fg [[aria-current=step]>&]:text-fg-inverse" data-number aria-hidden="true">{{ $loop->iteration }}</span>
+                                <span class="min-w-0">
+                                    <span class="block text-sm font-medium text-fg [:disabled>span>&]:text-fg-muted">{{ $title }}</span>
+                                    <span class="mt-0.5 block text-xs text-fg-muted" data-answer="{{ $key }}"></span>
+                                    <span class="mt-0.5 flex items-center gap-1.5 text-xs text-fg" data-changed="{{ $key }}" hidden><x-lifna::status-dot tone="warning" aria-hidden="true" /> Changed</span>
+                                </span>
+                            </button>
                         </li>
                     @endforeach
                 </ol>
+            </nav>
 
-                <div class="grid gap-6 md:grid-cols-2">
-                    <x-lifna::card :level="2" title="Used by" padding="p-0">
-                        @forelse ($repositories as $repository)
-                            <p class="border-t border-line px-5 py-2.5 font-mono text-sm text-fg">{{ $repository->full_name }}</p>
-                        @empty
-                            <p class="px-5 pb-5 text-sm text-fg-muted">No repositories follow it yet. Choose it in a repository's settings.</p>
-                        @endforelse
-                    </x-lifna::card>
-                    <x-lifna::card :level="2" title="Published versions" padding="p-0" data-workflow-versions>
-                        @foreach ($versions as $version)
-                            <p class="flex items-center justify-between gap-3 border-t border-line px-5 py-2.5 text-sm">
-                                <span class="font-medium text-fg">Version {{ $version->version }}@if ($loop->first) <span class="font-normal text-fg-muted">in use</span>@endif</span>
-                                <span class="text-xs text-fg-muted">{{ $version->creator?->name ?? 'Pilot' }} · {{ $version->created_at?->diffForHumans() }}</span>
-                            </p>
+            <div class="min-w-0">
+                {{-- Phones and tablets get the position and a way straight to the end. --}}
+                <div class="mb-3 lg:hidden" data-progress hidden>
+                    <div class="flex min-h-11 items-center justify-between gap-3 text-sm">
+                        <p class="text-fg-muted" data-position></p>
+                        <button type="button" data-go="check" data-skip class="min-h-11 font-medium text-fg underline-offset-4 hover:underline">Skip to the end</button>
+                    </div>
+                    <div class="flex gap-1.5" aria-hidden="true">
+                        @foreach ($steps as $key => $step)
+                            <span class="h-1 flex-1 rounded-full bg-line-strong data-[on]:bg-fg" data-segment="{{ $key }}"></span>
                         @endforeach
-                    </x-lifna::card>
+                    </div>
                 </div>
-            </div>
 
-            {{-- Settings for the step chosen on the left. Without JavaScript every step's settings show, one after another. --}}
-            <aside class="min-w-0 xl:sticky xl:top-20 xl:self-start" aria-label="Step settings" data-step-panels>
-                {{-- Ties the settings to the step they belong to: its state and its place there. Filled in as steps are chosen. --}}
-                <p class="mb-2 flex items-center gap-1.5 text-xs font-medium text-fg-muted" data-step-context hidden><iconify-icon icon="lucide:sliders-horizontal" aria-hidden="true"></iconify-icon> <span></span></p>
-                <fieldset @disabled(! $canManage) class="space-y-4">
-                    <x-lifna::card :level="2" id="step-scan" title="Security scan" subtitle="Looks for dependencies with known vulnerabilities and starts a task to update them." data-step-panel="scan">
-                        <x-lifna::label for="security-scan">Scan the repositories that follow this workflow</x-lifna::label>
-                        <x-lifna::select id="security-scan" name="security_scan" data-step-input>
-                            @foreach (WorkflowSettings::SECURITY_SCANS as $value => $label)
-                                <option value="{{ $value }}" @selected($settings->securityScan === $value)>{{ $label }}</option>
-                            @endforeach
-                        </x-lifna::select>
-                        <div class="mt-4">
-                            <x-lifna::label for="security-tickets">Ticket for each vulnerability</x-lifna::label>
-                            <x-lifna::select id="security-tickets" name="security_tickets" data-step-input>
-                                @foreach (WorkflowSettings::SECURITY_TICKETS as $value => $label)
-                                    <option value="{{ $value }}" @selected($settings->securityTickets === $value)>{{ $label }}</option>
-                                @endforeach
-                            </x-lifna::select>
-                            <p class="mt-1.5 text-xs text-fg-muted">Pilot never makes a second ticket for the same vulnerability in the same repository, and the workflow runs without a ticket provider.</p>
-                        </div>
-                        <div class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-1" data-security-ticket-destination>
-                            <div>
-                                <x-lifna::label for="security-ticket-project">Jira project key</x-lifna::label>
-                                <x-lifna::input id="security-ticket-project" name="security_ticket_project" :value="$settings->securityTicketProject" placeholder="SEC" maxlength="20" autocapitalize="characters" data-step-input />
+                <fieldset @disabled(! $canManage) class="rounded-card border border-line bg-surface shadow-surface">
+                    @foreach ($steps as $key => [$title, $question, $help])
+                        <section data-step-panel="{{ $key }}" id="step-{{ $key }}" aria-labelledby="question-{{ $key }}" class="p-5 sm:p-7">
+                            <h2 id="question-{{ $key }}" tabindex="-1" class="text-lg font-semibold text-fg outline-none">{{ $question }}</h2>
+                            <p class="mt-1 text-sm text-fg-muted">{{ $help }}</p>
+                            <div class="mt-5">
+                            @switch($key)
+                                @case('plan')
+                                    <fieldset>
+                                        <legend class="mb-2 text-sm font-medium text-fg">What it reads</legend>
+                                        <div class="grid gap-2">
+                                            <x-lifna::choice-card name="live_site" value="0" label="The code" :checked="! $settings->liveSite" />
+                                            <x-lifna::choice-card name="live_site" value="1" label="The code, and the live site's errors and logs" description="Good for bugs. Works where a repository is linked to its hosting." :checked="$settings->liveSite" />
+                                        </div>
+                                    </fieldset>
+                                    <fieldset class="mt-6">
+                                        <legend class="mb-2 text-sm font-medium text-fg">How many people approve each plan</legend>
+                                        <div class="grid grid-cols-3 gap-2">
+                                            @foreach ([1 => 'One', 2 => 'Two', 3 => 'Three'] as $count => $label)
+                                                <x-lifna::choice-card name="plan_approvals" :value="$count" :label="$label" :checked="$settings->planApprovals === $count" />
+                                            @endforeach
+                                        </div>
+                                        <p class="mt-2 text-xs text-fg-muted">Pilot writes no code until a plan is approved. That can't be turned off.</p>
+                                    </fieldset>
+                                    @break
+                                @case('build')
+                                    <div class="grid gap-2" role="radiogroup" aria-labelledby="question-build">
+                                        <x-lifna::choice-card name="build" value="1" label="Pilot writes the change" description="It opens a pull request for your team to review." :checked="$settings->build" />
+                                        <x-lifna::choice-card name="build" value="0" label="Stop at the plan" description="For investigations. The approved plan is the result and no code is written." :checked="! $settings->build" />
+                                    </div>
+                                    @break
+                                @case('followups')
+                                    <div class="divide-y divide-line border-y border-line">
+                                        @foreach ([
+                                            ['answer_reviews', $settings->answerReviews, 'Answer reviews and comments', 'If a reply needs a code change, Pilot writes a new plan for approval first.'],
+                                            ['fix_failed_checks', $settings->fixFailedChecks, 'Fix failed checks', 'Without waiting for approval.'],
+                                            ['resolve_conflicts', $settings->resolveConflicts, 'Resolve merge conflicts', 'Once for each commit.'],
+                                        ] as [$name, $on, $label, $description])
+                                            <div class="py-3.5">
+                                                <div class="flex items-start justify-between gap-4">
+                                                    <label for="{{ $name }}" class="min-w-0 cursor-pointer">
+                                                        <span class="block text-sm font-medium text-fg">{{ $label }}</span>
+                                                        <span class="mt-0.5 block text-xs text-fg-muted">{{ $description }}</span>
+                                                    </label>
+                                                    <input type="hidden" name="{{ $name }}" value="0">
+                                                    <x-lifna::toggle :id="$name" :name="$name" value="1" :checked="$on" />
+                                                </div>
+                                                @if ($name === 'fix_failed_checks')
+                                                    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-fg" data-fix-limit>
+                                                        <label for="check-fix-limit">Stop and ask me after</label>
+                                                        <x-lifna::select id="check-fix-limit" name="check_fix_limit" class="!w-auto">
+                                                            @foreach (range(1, WorkflowSettings::MAX_CHECK_FIX_LIMIT) as $count)
+                                                                <option value="{{ $count }}" @selected($settings->checkFixLimit === $count)>{{ $count }} {{ $count === 1 ? 'try' : 'tries' }}</option>
+                                                            @endforeach
+                                                        </x-lifna::select>
+                                                    </div>
+                                                @endif
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                    @break
+                                @case('uat')
+                                    <div class="grid gap-2" role="radiogroup" aria-labelledby="question-uat">
+                                        <x-lifna::choice-card name="testing" value="before" label="Before it's merged" description="They test a preview of the pull request. Most teams choose this." :checked="$values($settings)['testing'] === 'before'" />
+                                        <x-lifna::choice-card name="testing" value="after" label="After it's merged" description="For teams that test on a shared test site." :checked="$values($settings)['testing'] === 'after'" />
+                                        <x-lifna::choice-card name="testing" value="none" label="No testing step" description="Code review is the last check before merging." :checked="$values($settings)['testing'] === 'none'" />
+                                    </div>
+                                    @break
+                                @case('tickets')
+                                    <div class="grid gap-2" role="radiogroup" aria-labelledby="question-tickets">
+                                        <x-lifna::choice-card name="ticket_updates" value="suggest" label="Ask me first" description="Accept, change or decline each comment. Approved plans are posted straight away if plan comments are on for the Jira project." :checked="$settings->ticketUpdates === 'suggest'" />
+                                        <x-lifna::choice-card name="ticket_updates" value="automatic" label="Post them automatically" description="Pilot posts the comments chosen for each Jira project in the repository defaults." :checked="$settings->ticketUpdates === 'automatic'" />
+                                    </div>
+                                    @break
+                                @case('scan')
+                                    <div class="grid gap-2" role="radiogroup" aria-labelledby="question-scan">
+                                        <x-lifna::choice-card name="security_scan" value="off" label="No" description="Someone can still start a scan by hand." :checked="$settings->securityScan === 'off'" />
+                                        <x-lifna::choice-card name="security_scan" value="daily" label="Yes, every day" description="Scans the repositories that follow this workflow." :checked="$settings->securityScan === 'daily'" />
+                                    </div>
+                                    {{-- Scans started by hand follow these too, so they stay in reach when the daily scan is off. --}}
+                                    <details class="group/tickets mt-5" data-scan-tickets @if ($settings->securityScan !== 'off') open @endif>
+                                        <summary class="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-fg [&::-webkit-details-marker]:hidden">
+                                            <iconify-icon icon="lucide:chevron-right" class="text-base text-fg-muted transition-transform group-open/tickets:rotate-90 motion-reduce:transition-none" aria-hidden="true"></iconify-icon>
+                                            Jira tickets for what a scan finds
+                                        </summary>
+                                        <div class="mt-2 space-y-4">
+                                        <div>
+                                            <x-lifna::label for="security-tickets">Make a Jira ticket for each vulnerability</x-lifna::label>
+                                            <x-lifna::select id="security-tickets" name="security_tickets" class="sm:!w-72">
+                                                @foreach (['suggest' => 'Ask me first', 'create' => 'Yes, automatically', 'none' => 'No'] as $value => $label)
+                                                    <option value="{{ $value }}" @selected($settings->securityTickets === $value)>{{ $label }}</option>
+                                                @endforeach
+                                            </x-lifna::select>
+                                        </div>
+                                        <div class="grid gap-4 sm:grid-cols-2" data-when-tickets>
+                                            @foreach ([['project', 'Jira project key', $settings->securityTicketProject, 'SEC', 20], ['type', 'Issue type', $settings->securityTicketType, 'Task', 60], ['labels', 'Labels', $settings->securityTicketLabels, 'security', 190], ['priority', 'Priority (optional)', $settings->securityTicketPriority, 'High', 60], ['assignee', 'Assignee (optional)', $settings->securityTicketAssignee, 'Jira account ID', 128]] as [$field, $label, $value, $placeholder, $max])
+                                                <div>
+                                                    <x-lifna::label :for="'security-ticket-'.$field">{{ $label }}</x-lifna::label>
+                                                    <x-lifna::input :id="'security-ticket-'.$field" :name="'security_ticket_'.$field" :value="$value" :placeholder="$placeholder" :maxlength="$max" />
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                        <p class="text-xs text-fg-muted">Pilot never makes a second ticket for the same vulnerability in the same repository. Leave the project empty if your team has no Jira.</p>
+                                        </div>
+                                    </details>
+                                    @break
+                                @case('check')
+                                    @if ($canManage)
+                                    <div class="mb-6 max-w-sm">
+                                        <x-lifna::label for="workflow-name">Name</x-lifna::label>
+                                        <x-lifna::input id="workflow-name" name="name" :value="old('name', $workflow->name)" maxlength="80" required :invalid="$bag->has('name')" />
+                                        <x-lifna::field-error :messages="$bag->get('name')" />
+                                    </div>
+                                    @endif
+                                    <div class="space-y-5" data-summary hidden>
+                                        @foreach ($summary as $state => $rows)
+                                            <div data-state-group>
+                                                <h3 class="text-xs font-medium text-fg-muted">{{ $state }}</h3>
+                                                <ul class="mt-1.5 divide-y divide-line border-y border-line">
+                                                    @foreach ($rows as [$step, $icon, $label, $text])
+                                                        @php $id = $step ? $step.($text ? '-'.$text : '') : null; @endphp
+                                                        <li class="flex items-start gap-3 py-2.5" data-row="{{ $id ?? 'always' }}">
+                                                            <iconify-icon icon="{{ $icon }}" class="mt-0.5 text-base text-fg-muted" aria-hidden="true"></iconify-icon>
+                                                            <div class="min-w-0 flex-1 text-sm sm:flex sm:gap-4">
+                                                                <p class="font-medium text-fg sm:w-28 sm:flex-shrink-0">{{ $label }}</p>
+                                                                <div class="min-w-0 text-fg-muted">
+                                                                    <p @if ($id) data-value="{{ $id }}" @endif>{{ $step ? '' : $text }}</p>
+                                                                    @if ($id)<p class="mt-0.5 flex items-center gap-1.5 text-xs text-fg" data-was="{{ $id }}" hidden><x-lifna::status-dot tone="warning" aria-hidden="true" /><span data-was-text></span></p>@endif
+                                                                </div>
+                                                            </div>
+                                                            @if ($step && $canManage)
+                                                                <button type="button" data-go="{{ $step }}" class="-my-1 min-h-8 flex-shrink-0 text-sm font-medium text-fg underline underline-offset-4 hover:no-underline">Change<span class="sr-only"> {{ $label }}</span></button>
+                                                            @elseif (! $step)
+                                                                <span class="flex-shrink-0 text-xs leading-5 text-fg-muted">Always</span>
+                                                            @endif
+                                                        </li>
+                                                    @endforeach
+                                                </ul>
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                    <p class="mt-5 text-sm text-fg-muted">
+                                        @if ($repositories->isEmpty())
+                                            No repositories follow it yet. Choose it in a repository's settings.
+                                        @else
+                                            Used by {{ $repositories->pluck('full_name')->join(', ', ' and ') }}.
+                                        @endif
+                                        Tasks already under way keep the version they started with.
+                                    </p>
+                                    <details class="group/versions mt-3" data-workflow-versions>
+                                        <summary class="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-fg [&::-webkit-details-marker]:hidden">
+                                            <iconify-icon icon="lucide:chevron-right" class="text-base text-fg-muted transition-transform group-open/versions:rotate-90 motion-reduce:transition-none" aria-hidden="true"></iconify-icon>
+                                            Published versions
+                                        </summary>
+                                        <ul class="divide-y divide-line border-y border-line">
+                                            @foreach ($versions as $item)
+                                                <li class="flex items-center justify-between gap-3 py-2.5 text-sm">
+                                                    <span class="font-medium text-fg">Version {{ $item->version }}@if ($loop->first) <span class="font-normal text-fg-muted">in use</span>@endif</span>
+                                                    <span class="text-xs text-fg-muted">{{ $item->creator?->name ?? 'Pilot' }} · {{ $item->created_at?->diffForHumans() }}</span>
+                                                </li>
+                                            @endforeach
+                                        </ul>
+                                    </details>
+                                    @break
+                            @endswitch
                             </div>
-                            <div>
-                                <x-lifna::label for="security-ticket-type">Issue type</x-lifna::label>
-                                <x-lifna::input id="security-ticket-type" name="security_ticket_type" :value="$settings->securityTicketType" placeholder="Task" maxlength="60" data-step-input />
-                            </div>
-                            <div>
-                                <x-lifna::label for="security-ticket-labels">Labels</x-lifna::label>
-                                <x-lifna::input id="security-ticket-labels" name="security_ticket_labels" :value="$settings->securityTicketLabels" placeholder="security, dependencies" maxlength="190" data-step-input />
-                            </div>
-                            <div>
-                                <x-lifna::label for="security-ticket-priority">Priority</x-lifna::label>
-                                <x-lifna::input id="security-ticket-priority" name="security_ticket_priority" :value="$settings->securityTicketPriority" placeholder="High" maxlength="60" data-step-input />
-                            </div>
-                            <div class="sm:col-span-2 xl:col-span-1">
-                                <x-lifna::label for="security-ticket-assignee">Default assignee</x-lifna::label>
-                                <x-lifna::input id="security-ticket-assignee" name="security_ticket_assignee" :value="$settings->securityTicketAssignee" placeholder="Jira account ID" maxlength="128" data-step-input />
-                                <p class="mt-1.5 text-xs text-fg-muted">Leave the project empty when your team has no ticket provider. Priority and assignee are optional.</p>
-                            </div>
-                        </div>
-                    </x-lifna::card>
+                        </section>
+                    @endforeach
 
-                    <x-lifna::card :level="2" id="step-plan" title="Plan" subtitle="Pilot reads the code, asks what it needs to and writes a plan with test steps." data-step-panel="plan">
-                        <input type="hidden" name="live_site" value="0">
-                        <x-lifna::checkbox name="live_site" value="1" :checked="$settings->liveSite"  data-step-input label="Read the live site's errors and logs while planning, where a repository is linked to its hosting" />
-                    </x-lifna::card>
-
-                    <x-lifna::card :level="2" id="step-review" title="Plan review" subtitle="A person always approves the plan before any code is written. This step can't be removed." data-step-panel="review">
-                        <x-lifna::label for="plan-approvals">Approvers needed</x-lifna::label>
-                        <x-lifna::select id="plan-approvals" name="plan_approvals" class="max-w-[8rem]" data-step-input>
-                            @foreach (range(1, WorkflowSettings::MAX_PLAN_APPROVALS) as $count)
-                                <option value="{{ $count }}" @selected($settings->planApprovals === $count)>{{ $count }}</option>
-                            @endforeach
-                        </x-lifna::select>
-                        <p class="mt-1.5 text-xs text-fg-muted">Each approval must come from a different person your team chose as an approver. A plan that changes materially after approval needs approving again.</p>
-                    </x-lifna::card>
-
-                    <x-lifna::card :level="2" id="step-build" title="Build" subtitle="Pilot writes the approved change on a branch and opens a pull request." data-step-panel="build">
-                        <input type="hidden" name="build" value="0">
-                        <x-lifna::checkbox name="build" value="1" :checked="$settings->build"  data-step-input label="Write the change and open a pull request" />
-                        <p class="mt-1.5 pl-[1.625rem] text-xs text-fg-muted">Turned off, this is an investigation-only workflow: the approved plan is the outcome and no code is written.</p>
-                    </x-lifna::card>
-
-                    <x-lifna::card :level="2" id="step-followups" title="Pull request follow-ups" subtitle="What Pilot may do while its pull request is open." data-step-panel="followups">
-                        <div class="space-y-1 text-sm text-fg">
-                            <input type="hidden" name="answer_reviews" value="0">
-                            <x-lifna::checkbox name="answer_reviews" value="1" :checked="$settings->answerReviews"  data-step-input label="Answer reviews and comments from people with write access. Any change it suggests is a new plan that needs approval." />
-                            <input type="hidden" name="fix_failed_checks" value="0">
-                            <x-lifna::checkbox name="fix_failed_checks" value="1" :checked="$settings->fixFailedChecks"  data-step-input label="Fix failed checks on its own, without waiting for approval." />
-                            <div class="flex flex-wrap items-center gap-2 pl-[1.625rem] text-fg-muted">
-                                <label for="check-fix-limit">Stop and ask after</label>
-                                <input type="number" id="check-fix-limit" name="check_fix_limit" min="1" max="{{ WorkflowSettings::MAX_CHECK_FIX_LIMIT }}" value="{{ old('check_fix_limit', $settings->checkFixLimit) }}" data-step-input
-                                    class="w-16 rounded-control border-line-control bg-surface py-1 text-sm text-fg shadow-surface focus:border-accent focus:ring-accent">
-                                <span>automatic attempts. Pilot then explains what it tried and waits for you.</span>
-                            </div>
-                            <input type="hidden" name="resolve_conflicts" value="0">
-                            <x-lifna::checkbox name="resolve_conflicts" value="1" :checked="$settings->resolveConflicts"  data-step-input label="Resolve merge conflicts on its own, once per commit. Turned off, people can still ask it to from the task." />
-                        </div>
-                        <p class="mt-3 text-xs text-fg-muted">Turned off, Pilot still shows the activity in the task, and you can ask for a follow-up in the chat.</p>
-                    </x-lifna::card>
-
-                    <x-lifna::card :level="2" id="step-code-review" title="Code review" subtitle="People review the pull request on GitHub or GitLab. Pilot records approvals and requests for changes, and never approves its own work." data-step-panel="code-review">
-                        <p class="text-sm text-fg-muted">There is nothing to set here. Branch protection in your Git host decides who must review.</p>
-                    </x-lifna::card>
-
-                    <x-lifna::card :level="2" id="step-uat" title="UAT" subtitle="Someone tests the change and signs it off." data-step-panel="uat">
-                        <input type="hidden" name="uat" value="0">
-                        <x-lifna::checkbox name="uat" value="1" :checked="$settings->uat"  data-step-input label="Someone tests the change before it's done" />
-                        <fieldset class="mt-3 pl-[1.625rem]">
-                            <legend class="text-xs font-medium text-fg-muted">Where it sits</legend>
-                            <div class="mt-1 space-y-0.5">
-                                <x-lifna::radio name="uat_before_merge" value="1" :checked="$settings->uatBeforeMerge" data-step-input label="Before the pull request is merged" />
-                                <x-lifna::radio name="uat_before_merge" value="0" :checked="! $settings->uatBeforeMerge" data-step-input label="After it's merged" />
-                            </div>
-                        </fieldset>
-                        <p class="mt-2 pl-[1.625rem] text-xs text-fg-muted">Most teams test a preview of the pull request first. Choose after if UAT happens on a shared test site once changes are merged.</p>
-                    </x-lifna::card>
-
-                    <x-lifna::card :level="2" id="step-merge" title="Merge" subtitle="People merge in GitHub or GitLab. Pilot never merges or deploys, and no setting changes that." data-step-panel="merge">
-                        <p class="text-sm text-fg-muted">This step can't be removed or automated.</p>
-                    </x-lifna::card>
-
-                    <x-lifna::card :level="2" id="step-tickets" title="Ticket updates" subtitle="What happens to the task's Jira ticket as the task moves on. Pilot's own states never depend on the ticket." data-step-panel="tickets">
-                        <div class="space-y-0.5">
-                            <x-lifna::radio id="ticket-updates-suggest" name="ticket_updates" value="suggest" :checked="$settings->ticketUpdates === 'suggest'" data-step-input label="Suggest each update" description="A person accepts, changes or declines each one. An approved plan is posted without asking again, if plan comments are on for its Jira project." />
-                            <x-lifna::radio id="ticket-updates-automatic" name="ticket_updates" value="automatic" :checked="$settings->ticketUpdates === 'automatic'" data-step-input label="Send comments automatically" description="Posts the comments chosen for each Jira project in the repository defaults. A person still accepts each status move." />
-                        </div>
-                    </x-lifna::card>
+                    @if ($canManage)
+                    <div class="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-b-card border-t border-line bg-surface px-5 py-3 sm:px-7" data-workflow-actions>
+                        <x-lifna::button type="button" variant="secondary" icon="lucide:arrow-left" class="max-sm:h-11" data-back hidden>Back</x-lifna::button>
+                        <x-lifna::button name="action" value="draft" variant="ghost" class="max-sm:h-11" data-workflow-save>Save draft</x-lifna::button>
+                        <span class="flex-1"></span>
+                        <p class="text-sm text-fg-muted max-sm:order-first max-sm:basis-full" data-clean-note hidden>Nothing has changed.</p>
+                        <x-lifna::button type="button" iconRight="lucide:arrow-right" class="max-sm:h-11" data-next hidden><span>Next<span class="max-sm:sr-only" data-next-label></span></span></x-lifna::button>
+                        <x-lifna::button name="action" value="publish" icon="lucide:check" class="max-sm:h-11" data-workflow-publish>Publish</x-lifna::button>
+                        <x-lifna::button :href="route('settings.workflows')" class="max-sm:h-11" data-finish hidden>Done</x-lifna::button>
+                    </div>
+                    @endif
                 </fieldset>
-            </aside>
-        </div>
-
-        @if ($canManage)
-            {{-- Pinned so saving is in reach however long the page is; it never covers a control because the form ends above it. --}}
-            <div class="sticky bottom-0 z-10 -mx-4 mt-6 flex flex-wrap items-center gap-2 border-t border-line bg-canvas/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8" data-workflow-actions>
-                <x-lifna::button name="action" value="publish" icon="lucide:check" data-workflow-publish>Publish version {{ $workflow->latestVersion->version + 1 }}</x-lifna::button>
-                <x-lifna::button name="action" value="draft" variant="secondary" icon="lucide:save" data-workflow-save>Save draft</x-lifna::button>
-                @if ($isDraft)
-                    <x-lifna::button type="submit" form="discard-draft" variant="ghost">Discard draft</x-lifna::button>
-                @endif
-                <p class="min-w-0 basis-full text-xs text-fg-muted sm:flex-1 sm:basis-0" role="status" data-workflow-changes
-                    data-clean="{{ $isDraft ? 'The draft is saved. Version '.$workflow->latestVersion->version.' stays in use until you publish it.' : 'No changes to save. Version '.$workflow->latestVersion->version.' is in use.' }}"
-                    data-dirty="Not saved yet: :steps. Tasks under way keep the version they started with.">Publishing makes a new version for new tasks. Tasks under way keep the version they started with.</p>
+                @unless ($canManage)
+                    <p class="mt-4 text-sm text-fg-muted">Owners and admins can change workflows.</p>
+                @endunless
             </div>
-        @else
-            <p class="mt-6 text-sm text-fg-muted">Owners and admins can change workflows.</p>
-        @endif
+        </div>
     </form>
     @if ($canManage && $isDraft)
         <form id="discard-draft" method="POST" action="{{ route('settings.workflows.draft.destroy', $workflow) }}">

@@ -123,8 +123,15 @@ return [
             'monthly' => env('PILOT_STRIPE_PRICE_MONTHLY'),
             'yearly' => env('PILOT_STRIPE_PRICE_YEARLY'),
         ],
-        // Shown on the billing page; Stripe's prices are what is charged.
-        'seat_price' => ['monthly' => 15, 'yearly' => 12],
+        // Pounds a seat a month. Shown on every page with prices; Stripe's prices are what is charged, so change both.
+        'seat_price' => ['monthly' => 20, 'yearly' => 16],
+        // Go-live offer for a team's first Team plan (decision A83). Pilot makes the Stripe coupon itself.
+        // Set the percent to 0 to stop offering it; teams already on it keep it.
+        'launch_offer' => [
+            'percent' => (int) env('PILOT_LAUNCH_DISCOUNT', 25),
+            'months' => 12,
+            'ends_on' => env('PILOT_LAUNCH_DISCOUNT_ENDS', '2027-03-31'),
+        ],
         // What a team gets on Starter, the free plan. Reviewers and viewers never count as people here.
         // An active repository is one connected to the team in Pilot (listed under Repositories). Removing it from
         // Pilot frees its place; its finished tasks stay. Workflow building and security updates are on every plan.

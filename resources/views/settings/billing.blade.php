@@ -3,6 +3,7 @@
     @php
         $money = fn (int|float $pounds) => '£'.number_format($pounds, floor($pounds) == $pounds ? 0 : 2);
         $seats = max(1, $paidSeats);
+        $payNow = $launchOffer?->seatPrice() ?? $seatPrice;
     @endphp
 
     <div class="space-y-6">
@@ -37,7 +38,9 @@
                         at {{ $money($yearly ? $seatPrice['yearly'] : $seatPrice['monthly']) }} a seat a month, paid {{ $yearly ? 'yearly' : 'monthly' }}.
                     </p>
                 </div>
-                @if ($organisation->hasDiscount())
+                @if ($launchPriceEnds)
+                    <p class="mt-3 text-sm text-fg-muted" data-discount>Your go-live offer takes {{ $organisation->discount_percent }}% off that until {{ $launchPriceEnds->format('j F Y') }}. Your invoices show the discount.</p>
+                @elseif ($organisation->hasDiscount() && ! $hasLaunchPrice)
                     <p class="mt-3 text-sm text-fg-muted" data-discount>Includes {{ $organisation->discount_percent }}% off{{ $organisation->discount_months ? ' for your first '.trans_choice(':count month|:count months', $organisation->discount_months) : '' }}. Your invoices show the discount.</p>
                 @endif
                 @if ($subscription->onGracePeriod())
@@ -72,6 +75,12 @@
                 </x-lifna::alert>
             @endif
 
+            @if ($launchOffer)
+                <x-lifna::alert tone="info" title="Go-live offer" data-launch-offer>
+                    Choose the Team plan by {{ $launchOffer->endsOn()->format('j F Y') }} and pay {{ $launchOffer->percent() }}% less for your first {{ $launchOffer->months() }} months. Checkout adds it for you.
+                </x-lifna::alert>
+            @endif
+
             <div class="grid gap-4 sm:grid-cols-2">
                 @foreach (['monthly' => 'Monthly', 'yearly' => 'Yearly'] as $interval => $label)
                     <x-lifna::card padding="p-0">
@@ -82,10 +91,13 @@
                                     <x-lifna::badge tone="purple">Save 20%</x-lifna::badge>
                                 @endif
                             </div>
-                            <p class="mt-2 text-3xl font-semibold tabular-nums text-fg">{{ $money($seatPrice[$interval]) }}<span class="text-sm font-normal text-fg-muted"> a seat a month</span></p>
+                            <p class="mt-2 text-3xl font-semibold tabular-nums text-fg">{{ $money($payNow[$interval]) }}<span class="text-sm font-normal text-fg-muted"> a seat a month</span></p>
+                            @if ($launchOffer)
+                                <p class="mt-1 text-sm text-fg-muted">For your first {{ $launchOffer->months() }} months, then {{ $money($seatPrice[$interval]) }} a seat a month.</p>
+                            @endif
                             <p class="mt-1 text-sm text-fg-muted" data-estimate="{{ $interval }}">
                                 For your {{ $seats }} {{ \Illuminate\Support\Str::plural('seat', $seats) }}:
-                                {{ $interval === 'yearly' ? $money($seatPrice['yearly'] * 12 * $seats).' a year' : $money($seatPrice['monthly'] * $seats).' a month' }}, plus VAT where it applies.
+                                {{ $interval === 'yearly' ? $money($payNow['yearly'] * 12 * $seats).($launchOffer ? ' for the first year' : ' a year') : $money($payNow['monthly'] * $seats).' a month' }}, plus VAT where it applies.
                             </p>
                             <form method="POST" action="{{ route('settings.billing.checkout') }}" class="mt-auto pt-5">
                                 @csrf

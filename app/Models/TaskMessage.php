@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['task_id', 'user_id', 'role', 'source', 'external_id', 'body', 'fix_and_push', 'questions', 'suggested_replies', 'status', 'batch_id', 'error', 'error_detail', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cache_write_1h_tokens', 'stage'])]
+#[Fillable(['task_id', 'user_id', 'role', 'source', 'external_id', 'body', 'fix_and_push', 'questions', 'suggested_replies', 'status', 'batch_id', 'error', 'error_detail', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cache_write_1h_tokens', 'stage', 'designs'])]
 class TaskMessage extends Model
 {
     public const ROLE_USER = 'user';
@@ -61,6 +61,17 @@ class TaskMessage extends Model
         return $this->hasMany(ChatFile::class)->orderBy('id');
     }
 
+    /**
+     * Figma designs sent with this message. The `designs` column is something else: which saved copies the agent was given
+     * for a reply (DesignContext).
+     *
+     * @return HasMany<TaskDesign, $this>
+     */
+    public function attachedDesigns(): HasMany
+    {
+        return $this->hasMany(TaskDesign::class)->whereNull('removed_at')->orderBy('id');
+    }
+
     /** @return HasMany<ChatImage, $this> */
     public function images(): HasMany
     {
@@ -88,7 +99,7 @@ class TaskMessage extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['questions' => 'array', 'suggested_replies' => 'array', 'fix_and_push' => 'boolean'];
+        return ['questions' => 'array', 'suggested_replies' => 'array', 'designs' => 'array', 'fix_and_push' => 'boolean'];
     }
 
     /**

@@ -16,6 +16,11 @@
         ['Can I install it in production today?', 'You can run it from source now to evaluate it. The production install guide, signed releases and an update process are still in development, so we do not yet recommend self-hosting for production.'],
         ['Are prices in pounds?', 'Yes, plus VAT where it applies. Teams start on Starter and can upgrade at any time.'],
     ];
+
+    if ($launchOffer) {
+        $intro = $launchOffer->seatPrice();
+        array_unshift($faq, ['How does the go-live offer work?', 'Choose the Team plan by '.$launchOffer->endsOn()->format('j F Y').' and each seat is '.$money($intro['monthly']).' a month, or '.$money($intro['yearly']).' a month paid yearly, for your first '.$launchOffer->months().' months. After that it is '.$money($seatPrice['monthly']).', or '.$money($seatPrice['yearly']).' paid yearly. It applies to a team\'s first Team plan, checkout adds it for you, and you can cancel before the price changes.']);
+    }
 @endphp
 <x-marketing.layout
     :assets="['resources/css/app.css', 'resources/js/app.js']"

@@ -317,5 +317,5 @@ form[data-chat-composer] #chat-model-button { min-width: 4.75rem; }
     max-width: 36rem;
 }
 
-/* Workflow builder below 80em: the chosen step's settings open under it, inside its lane. */
-[data-step-panels][data-inline] { margin-top: 0.5rem; }
+/* Workflow wizard: every step is on the page until its script picks one, so keep them from flashing past. */
+[data-js] [data-workflow-builder]:not([data-ready]) { visibility: hidden; }

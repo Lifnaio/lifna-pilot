@@ -1,0 +1,60 @@
+name: Bug report
+description: Something in Pilot doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Found a security problem?** Don't report it here. Use the private [Report a vulnerability](https://github.com/Lifnaio/lifna-pilot/security/advisories/new) form, as described in [SECURITY.md](https://github.com/Lifnaio/lifna-pilot/blob/main/SECURITY.md).
+
+        Never paste tokens, API keys, passwords or private repository content into this issue.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What went wrong, including any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Pilot version or commit
+      description: For a local install, the output of `git rev-parse --short HEAD`.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: How you run Pilot (DDEV, PHP and Composer, or a hosted install), the database, and the browser if it's a page problem.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant lines from `storage/logs/`, with any secrets removed.
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the existing issues.
+          required: true
+        - label: This is not a security vulnerability.
+          required: true

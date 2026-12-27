@@ -12,6 +12,8 @@
                     <x-lifna::badge tone="success" icon="lucide:gift">Team, free{{ $organisation->free_plan_ends_at ? ' until '.$organisation->free_plan_ends_at->format('j M Y') : '' }}</x-lifna::badge>
                 @elseif ($subscription)
                     <x-lifna::badge tone="purple">Team, {{ $subscription->quantity }} paid {{ str('seat')->plural($subscription->quantity) }}{{ $subscription->onGracePeriod() ? ', ends '.$subscription->ends_at->format('j M Y') : '' }}</x-lifna::badge>
+                @elseif ($organisation->onGenericTrial())
+                    <x-lifna::badge tone="info" icon="lucide:gift">Team trial until {{ $organisation->trial_ends_at->format('j M Y') }}</x-lifna::badge>
                 @else
                     <x-lifna::badge tone="neutral">Starter{{ $freePlanEnded ? ', free plan ended '.$organisation->free_plan_ends_at->format('j M Y') : '' }}</x-lifna::badge>
                 @endif

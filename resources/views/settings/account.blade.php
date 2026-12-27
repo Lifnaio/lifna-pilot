@@ -27,6 +27,10 @@
             </form>
         </x-lifna::card>
 
+        <x-lifna::card :level="2" title="Password" subtitle="Your password and two-factor authentication are under Sign-in and security." data-account-password>
+            <x-lifna::button variant="secondary" icon="lucide:key-round" :href="route('settings.security').'#change-password'">Change password</x-lifna::button>
+        </x-lifna::card>
+
         <x-lifna::card :level="2" title="GitHub account" id="github" class="scroll-mt-20" subtitle="Link your own GitHub account so Pilot knows which issues and pull requests are yours." data-github-account>
             <x-slot:actions><x-lifna::brand-logo :brand="'github'" size="lg" /></x-slot:actions>
             @if ($user->hasLinkedGitHub())

@@ -8,16 +8,16 @@
     "packages": [
         {
             "name": "anthropic-ai/sdk",
-            "version": "v1.24.0",
+            "version": "v1.25.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/anthropics/anthropic-sdk-php.git",
-                "reference": "9d9312f22bc53e90d75c6dec47fceba32164216b"
+                "reference": "938b5da7d0f82ced22a4e2653563a363a0e53a39"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/anthropics/anthropic-sdk-php/zipball/9d9312f22bc53e90d75c6dec47fceba32164216b",
-                "reference": "9d9312f22bc53e90d75c6dec47fceba32164216b",
+                "url": "https://api.github.com/repos/anthropics/anthropic-sdk-php/zipball/938b5da7d0f82ced22a4e2653563a363a0e53a39",
+                "reference": "938b5da7d0f82ced22a4e2653563a363a0e53a39",
                 "shasum": ""
             },
             "require": {
@@ -67,9 +67,9 @@
             "description": "Anthropic PHP SDK",
             "support": {
                 "issues": "https://github.com/anthropics/anthropic-sdk-php/issues",
-                "source": "https://github.com/anthropics/anthropic-sdk-php/tree/v1.24.0"
+                "source": "https://github.com/anthropics/anthropic-sdk-php/tree/v1.25.0"
             },
-            "time": "2026-12-21T19:29:23+00:00"
+            "time": "2026-12-22T18:32:35+00:00"
         },
         {
             "name": "aws/aws-crt-php",
@@ -1828,16 +1828,16 @@
         },
         {
             "name": "guzzlehttp/promises",
-            "version": "3.2.0",
+            "version": "3.2.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/guzzle/promises.git",
-                "reference": "a201cc78db93065f891278f86eaeaa1c97c5a158"
+                "reference": "fbbdca5f4c31a35fa8e065b39fcffb08cbb583af"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/guzzle/promises/zipball/a201cc78db93065f891278f86eaeaa1c97c5a158",
-                "reference": "a201cc78db93065f891278f86eaeaa1c97c5a158",
+                "url": "https://api.github.com/repos/guzzle/promises/zipball/fbbdca5f4c31a35fa8e065b39fcffb08cbb583af",
+                "reference": "fbbdca5f4c31a35fa8e065b39fcffb08cbb583af",
                 "shasum": ""
             },
             "require": {
@@ -1892,7 +1892,7 @@
             ],
             "support": {
                 "issues": "https://github.com/guzzle/promises/issues",
-                "source": "https://github.com/guzzle/promises/tree/3.2.0"
+                "source": "https://github.com/guzzle/promises/tree/3.2.1"
             },
             "funding": [
                 {
@@ -1908,20 +1908,20 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-21T03:48:02+00:00"
+            "time": "2026-12-25T19:48:26+00:00"
         },
         {
             "name": "guzzlehttp/psr7",
-            "version": "3.7.0",
+            "version": "3.8.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/guzzle/psr7.git",
-                "reference": "97cc897a292daba6e5d89d864d9012edb8d2d2f4"
+                "reference": "82a3b59c8ce7768139eb23cc8cf12749466f7252"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/guzzle/psr7/zipball/97cc897a292daba6e5d89d864d9012edb8d2d2f4",
-                "reference": "97cc897a292daba6e5d89d864d9012edb8d2d2f4",
+                "url": "https://api.github.com/repos/guzzle/psr7/zipball/82a3b59c8ce7768139eb23cc8cf12749466f7252",
+                "reference": "82a3b59c8ce7768139eb23cc8cf12749466f7252",
                 "shasum": ""
             },
             "require": {
@@ -2013,7 +2013,7 @@
             ],
             "support": {
                 "issues": "https://github.com/guzzle/psr7/issues",
-                "source": "https://github.com/guzzle/psr7/tree/3.7.0"
+                "source": "https://github.com/guzzle/psr7/tree/3.8.0"
             },
             "funding": [
                 {
@@ -2029,7 +2029,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-12-17T02:59:12+00:00"
+            "time": "2026-12-25T19:44:44+00:00"
         },
         {
             "name": "guzzlehttp/uri-template",
@@ -5789,16 +5789,16 @@
         },
         {
             "name": "resend/resend-php",
-            "version": "v1.22.0",
+            "version": "v1.23.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/resend/resend-php.git",
-                "reference": "20442edc277ad640875cdc95abc070d34b4ec805"
+                "reference": "e0443a783a013e653c9c7916b488e60b49271a0e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/resend/resend-php/zipball/20442edc277ad640875cdc95abc070d34b4ec805",
-                "reference": "20442edc277ad640875cdc95abc070d34b4ec805",
+                "url": "https://api.github.com/repos/resend/resend-php/zipball/e0443a783a013e653c9c7916b488e60b49271a0e",
+                "reference": "e0443a783a013e653c9c7916b488e60b49271a0e",
                 "shasum": ""
             },
             "require": {
@@ -5842,9 +5842,9 @@
             ],
             "support": {
                 "issues": "https://github.com/resend/resend-php/issues",
-                "source": "https://github.com/resend/resend-php/tree/v1.22.0"
+                "source": "https://github.com/resend/resend-php/tree/v1.23.0"
             },
-            "time": "2026-12-21T19:47:20+00:00"
+            "time": "2026-12-22T20:46:41+00:00"
         },
         {
             "name": "seld/jsonlint",

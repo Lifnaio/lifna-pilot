@@ -13,6 +13,7 @@ use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\TaskRepository;
 use App\Services\AI\AnthropicChat;
+use App\Services\AI\AssistantTurn;
 use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
 use App\Services\GitLab\GitLabProvider;
@@ -90,7 +91,7 @@ class PlanImplementer
 
     private const CHOOSE_TOOL = 'choose_files';
 
-    // Opus 5.5 and Sonnet 5.5 think before each lookup, and that counts towards this, so 4,000 could
+    // The models think before each lookup, and that counts towards this, so 4,000 could
     // run out before the agent named its files.
     private const CHOOSE_MAX_TOKENS = 16_000;
 
@@ -1091,7 +1092,7 @@ class PlanImplementer
                 throw new PlanImplementationFailed('Claude declined to make this change.');
             }
 
-            $calls = collect($response->content)->filter(fn ($b) => ($b->type ?? null) === 'tool_use');
+            $calls = AssistantTurn::calls($response);
 
             if ($chosen = $calls->first(fn ($b) => $b->name === self::CHOOSE_TOOL)) {
                 $input = (array) $chosen->input;
@@ -1127,7 +1128,7 @@ class PlanImplementer
             }
 
             $last = $round === self::MAX_LOOKUP_ROUNDS;
-            $messages[] = ['role' => 'assistant', 'content' => $this->assistantBlocks($response)];
+            $messages[] = ['role' => 'assistant', 'content' => AssistantTurn::blocks($response)];
             $messages[] = ['role' => 'user', 'content' => [
                 ...$calls->map(fn ($block) => $this->toolResult($tools, $block, $last))->values()->all(),
             ]];
@@ -1270,25 +1271,6 @@ class PlanImplementer
             'content' => $content,
             'isError' => $result['error'] ?: null,
         ], fn ($value) => $value !== null);
-    }
-
-    /** @return list<array<string, mixed>> */
-    private function assistantBlocks(BetaMessage $response): array
-    {
-        return collect($response->content)
-            ->map(fn ($block) => match ($block->type ?? null) {
-                // Thinking must go back unchanged with the lookups it led to, as in AgentReplier;
-                // without it the agent lost track of what it had already found.
-                'thinking' => ['type' => 'thinking', 'thinking' => $block->thinking, 'signature' => $block->signature],
-                'redacted_thinking' => ['type' => 'redacted_thinking', 'data' => $block->data],
-                'text' => ['type' => 'text', 'text' => $block->text],
-                // An empty input must still serialise as a JSON object.
-                'tool_use' => ['type' => 'tool_use', 'id' => $block->id, 'name' => $block->name, 'input' => $block->input ?: new \stdClass],
-                default => null,
-            })
-            ->filter()
-            ->values()
-            ->all();
     }
 
     /**
@@ -1695,6 +1677,7 @@ class PlanImplementer
         $messages = [['role' => 'user', 'content' => $content]];
         $outputConfig = ['effort' => config('pilot.ai.agent_effort'), 'format' => ['type' => 'json_schema', 'schema' => $schema]];
         $definitions = $tools?->definitions();
+        $resent = false;
 
         for ($round = 1; ; $round++) {
             // After the last lookup round the agent must answer, so tools stay listed but can't be called.
@@ -1714,14 +1697,25 @@ class PlanImplementer
                 throw new PlanImplementationFailed('Claude declined to make this change.');
             }
 
-            $calls = collect($response->content)->filter(fn ($b) => ($b->type ?? null) === 'tool_use');
+            // Claude couldn't make its answer fit the schema, so what came back can be cut short. Asking again can work.
+            if ($response->stopReason === 'schema_enforcement_failed') {
+                if ($resent) {
+                    throw new PlanImplementationFailed('Claude\'s answer came back incomplete twice, so nothing was pushed. Try again, or choose another model for this task.');
+                }
+
+                $resent = true;
+
+                continue;
+            }
+
+            $calls = AssistantTurn::calls($response);
 
             if (! $tools || $response->stopReason !== 'tool_use' || $calls->isEmpty()) {
                 break;
             }
 
             $last = $round === self::MAX_WRITE_LOOKUP_ROUNDS;
-            $messages[] = ['role' => 'assistant', 'content' => $this->assistantBlocks($response)];
+            $messages[] = ['role' => 'assistant', 'content' => AssistantTurn::blocks($response)];
             $messages[] = ['role' => 'user', 'content' => $calls->map(fn ($block) => $this->toolResult($tools, $block, $last, 'Write your answer now with what you have found.'))->values()->all()];
         }
 

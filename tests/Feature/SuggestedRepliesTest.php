@@ -22,7 +22,7 @@ function suggestionTeam(): array
     $organisation = Organisation::factory()->create();
     $organisation->members()->attach($user->id, ['role' => OrganisationRole::Developer]);
     $organisation->aiCredentials()->create(['provider' => AiCredential::ANTHROPIC, 'api_key' => 'sk-ant-test-key', 'key_hint' => '-key']);
-    $project = Project::factory()->for($organisation)->create(['name' => 'Auctioneer']);
+    $project = Project::factory()->for($organisation)->create(['name' => 'Atelier']);
 
     return [$user, $project, $organisation];
 }

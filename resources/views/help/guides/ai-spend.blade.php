@@ -21,6 +21,7 @@
                 <li>{{ $label }}</li>
             @endforeach
         </ul>
+        Anyone who can start tasks can also choose a model for one task, from the menu under its chat box.
     </li>
     <li><strong>Write briefer plans.</strong> A brief plan detail setting uses fewer tokens. See <a href="{{ route('help.show', 'questions-and-plans') }}">Answer questions and approve plans</a>.</li>
 </ul>

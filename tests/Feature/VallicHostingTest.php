@@ -238,7 +238,8 @@ test('a team never uses another team\'s Vallic Cloud token', function () {
     expect(app(PreviewFinder::class)->for($task)['state'])->toBe(PreviewFinder::NOT_CONNECTED);
     $this->actingAs($userB)->put(route('projects.repositories.hosting', [$projectB, $repositoryB]), ['provider' => 'vallic', 'site_id' => 'shop'])
         ->assertSessionHasErrors('site_id');
-    $this->get(route('settings.hosting'))->assertOk()->assertDontSee('1111');
+    // The label shown beside a connected token's last characters. Those four digits alone can turn up in the page's random ids and CSRF tokens.
+    $this->get(route('settings.hosting'))->assertOk()->assertDontSee('token ending');
     $this->delete(route('settings.hosting.destroy', 'vallic'))->assertNotFound();
     Http::assertNothingSent();
 });

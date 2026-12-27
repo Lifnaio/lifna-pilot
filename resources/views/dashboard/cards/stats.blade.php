@@ -1,7 +1,8 @@
 {{-- One panel split by hairlines, as <x-lifna::stats> does; kept local for the overnight note and the spend link.
      Every figure is team-wide (tasks this person can open), and says so, unlike the personal lists above.
-     With no tasks open, the two counts of open work are left out: they could only be zero. --}}
-<div class="grid {{ $quiet && ! $spend ? 'grid-cols-1' : 'grid-cols-2' }} overflow-hidden rounded-card border border-line bg-surface shadow-surface [&>*:nth-child(even)]:border-l [&>*:nth-child(n+3)]:border-t [&>*]:border-line" data-stats>
+     With no tasks open, the two counts of open work are left out: they could only be zero.
+     Cells share the width whatever their number; each one's top and left hairline is pulled under the panel's own edge. --}}
+<div class="flex flex-wrap overflow-hidden rounded-card border border-line bg-surface shadow-surface [&>*]:-ml-px [&>*]:-mt-px [&>*]:grow [&>*]:basis-[40%] [&>*]:border-l [&>*]:border-t [&>*]:border-line lg:[&>*]:basis-0" data-stats>
     @unless ($quiet)
     <div class="px-4 py-3.5">
         <p class="text-xs text-fg-muted">Team tasks in progress</p>

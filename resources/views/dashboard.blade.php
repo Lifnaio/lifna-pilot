@@ -183,7 +183,7 @@
                     <p class="mt-1 max-w-2xl text-sm text-fg-muted">Nothing needs you and no tasks are open. {{ $canStart ? 'Pilot writes a plan first and waits for approval before it changes any code.' : 'Tasks show up here when someone starts one.' }}</p>
                     @if ($canStart)
                         <div class="mt-4 flex flex-wrap gap-2">
-                            <x-lifna::button :href="route('tasks.new')" icon="lucide:ticket">Pick up a ticket</x-lifna::button>
+                            <x-lifna::button :href="route('tasks.new', ['connect' => 1])" icon="lucide:ticket">Pick up a ticket</x-lifna::button>
                             <x-lifna::button :href="route('tasks.create')" icon="lucide:pencil" variant="secondary">Describe a new task</x-lifna::button>
                         </div>
                     @endif
@@ -285,26 +285,28 @@
             @endif
 
             <section aria-labelledby="ov-recent" data-recent>
+                <h2 id="ov-recent" class="mb-2 text-sm font-semibold text-fg">Recent activity</h2>
+                <ul class="{{ $list }}" data-recently-merged>
+                    @forelse ($dashboard['recent'] as $event)
+                        <li class="flex items-start gap-3 px-4 py-2.5">
+                            <iconify-icon icon="{{ $event['icon'] }}" class="mt-0.5 text-base text-fg-muted" aria-hidden="true"></iconify-icon>
+                            <p class="min-w-0 flex-1 text-sm text-fg">{{ $event['text'] }} <a href="{{ $event['url'] }}" class="font-medium hover:underline">{{ $event['title'] }}</a> <span class="text-xs text-fg-muted">· {{ $event['repository'] }}</span></p>
+                            <span class="font-mono text-xs tabular-nums text-fg-muted">{{ $event['at']->diffForHumans(short: true, syntax: \Carbon\CarbonInterface::DIFF_ABSOLUTE) }}</span>
+                        </li>
+                    @empty
+                        <li class="px-4 py-3 text-sm text-fg-muted">Merges and new pull requests from the last two weeks appear here.</li>
+                    @endforelse
+                </ul>
+            </section>
+
+            <section aria-labelledby="ov-usage" data-usage>
                 <div class="mb-2 flex items-baseline justify-between gap-3">
-                    <h2 id="ov-recent" class="text-sm font-semibold text-fg">Recent activity and usage</h2>
+                    <h2 id="ov-usage" class="text-sm font-semibold text-fg">Usage</h2>
                     @if ($dashboard['spend'])
                         <a href="{{ route('reports.spend') }}" class="text-sm font-medium text-accent-fg hover:text-fg">Usage and spend</a>
                     @endif
                 </div>
-                <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-                    <ul class="{{ $list }} self-start" data-recently-merged>
-                        @forelse ($dashboard['recent'] as $event)
-                            <li class="flex items-start gap-3 px-4 py-2.5">
-                                <iconify-icon icon="{{ $event['icon'] }}" class="mt-0.5 text-base text-fg-muted" aria-hidden="true"></iconify-icon>
-                                <p class="min-w-0 flex-1 text-sm text-fg">{{ $event['text'] }} <a href="{{ $event['url'] }}" class="font-medium hover:underline">{{ $event['title'] }}</a> <span class="text-xs text-fg-muted">· {{ $event['repository'] }}</span></p>
-                                <span class="font-mono text-xs tabular-nums text-fg-muted">{{ $event['at']->diffForHumans(short: true, syntax: \Carbon\CarbonInterface::DIFF_ABSOLUTE) }}</span>
-                            </li>
-                        @empty
-                            <li class="px-4 py-3 text-sm text-fg-muted">Merges and new pull requests from the last two weeks appear here.</li>
-                        @endforelse
-                    </ul>
-                    @include('dashboard.cards.stats', ['stats' => $dashboard['stats'], 'quiet' => $quiet, 'spend' => $dashboard['spend']])
-                </div>
+                @include('dashboard.cards.stats', ['stats' => $dashboard['stats'], 'quiet' => $quiet, 'spend' => $dashboard['spend']])
             </section>
         </div>
 

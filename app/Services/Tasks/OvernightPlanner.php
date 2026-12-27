@@ -40,7 +40,8 @@ class OvernightPlanner
         }
 
         try {
-            $batchId = $this->chat->createBatch($request['api_key'], 'reply-'.$reply->id, $request['model'], $request['system'], $request['messages'], $request['max_tokens']);
+            $batchId = $this->chat->createBatch($request['api_key'], 'reply-'.$reply->id, $request['model'], $request['system'], $request['messages'], $request['max_tokens'],
+                ['effort' => config('pilot.ai.agent_effort')]);
         } catch (AuthenticationException) {
             $this->replier->fail($reply, 'Anthropic rejected the Claude API key. An owner or admin can replace it under AI providers.');
 

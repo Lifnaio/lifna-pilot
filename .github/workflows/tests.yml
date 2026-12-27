@@ -10,16 +10,9 @@ permissions:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
-    services:
-      mysql:
-        # AWS's mirror of the official image: Docker Hub rate-limits shared runners' anonymous pulls.
-        image: public.ecr.aws/docker/library/mysql:8.0
-        env:
-          MYSQL_DATABASE: pilot
-          MYSQL_ROOT_PASSWORD: password
-        ports: ['3306:3306']
-        options: --health-cmd="mysqladmin ping" --health-interval=5s --health-timeout=5s --health-retries=10
+    # Has MySQL 8.0 installed, so no image is pulled: registries limit downloads by address, and GitHub's runners
+    # share theirs. ubuntu-latest has 8.4.
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         database: [sqlite, mysql]
@@ -41,6 +34,11 @@ jobs:
       - run: composer audit
       # Every front-end package is a dev dependency, so npm audit must include them; moderate findings are left to Dependabot.
       - run: npm audit --audit-level=high
+      - name: Start MySQL
+        if: matrix.database == 'mysql'
+        run: |
+          sudo systemctl start mysql.service
+          mysql -h127.0.0.1 -uroot -proot -e 'SELECT VERSION(); CREATE DATABASE pilot'
       - name: Pest (${{ matrix.database }})
         run: ./vendor/bin/pest
         env:
@@ -48,4 +46,4 @@ jobs:
           DB_DATABASE: ${{ matrix.database == 'mysql' && 'pilot' || ':memory:' }}
           DB_HOST: 127.0.0.1
           DB_USERNAME: root
-          DB_PASSWORD: password
+          DB_PASSWORD: root

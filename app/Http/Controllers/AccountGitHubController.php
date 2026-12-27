@@ -30,6 +30,7 @@ class AccountGitHubController extends Controller
             'user_id' => $request->user()->id,
             'state' => $state = Str::random(40),
             'code_verifier' => $verifier,
+            'new_task' => $request->boolean('new_task'),
         ]);
 
         $challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
@@ -40,15 +41,17 @@ class AccountGitHubController extends Controller
     public function callback(Request $request, GitHubAccountLinks $links): RedirectResponse
     {
         $pending = $request->session()->pull(self::SESSION_KEY);
+        // Someone who came from New task goes back there, whether or not it worked.
+        $back = ($pending['new_task'] ?? false) ? route('tasks.new', ['connect' => 1]) : route('settings.account');
 
         if (! $pending
             || $pending['user_id'] !== $request->user()->id
             || ! hash_equals($pending['state'], (string) $request->query('state'))) {
-            return $this->fail('That GitHub link has expired. Please try again.');
+            return $this->fail($back, 'That GitHub link has expired. Please try again.');
         }
 
         if (! $request->filled('code')) {
-            return $this->fail('GitHub authorisation was cancelled.');
+            return $this->fail($back, 'GitHub authorisation was cancelled.');
         }
 
         try {
@@ -56,12 +59,12 @@ class AccountGitHubController extends Controller
             $account = $this->github->authenticatedUser($token);
             $links->link($request->user(), $account['id'], $account['login']);
         } catch (GitHubAccountTaken) {
-            return $this->fail('That GitHub account is already linked to another Pilot user.');
+            return $this->fail($back, 'That GitHub account is already linked to another Pilot user.');
         } catch (RequestException|RuntimeException) {
-            return $this->fail('GitHub could not be reached. Please try again.');
+            return $this->fail($back, 'GitHub could not be reached. Please try again.');
         }
 
-        return redirect()->route('settings.account')->with('status', "Linked GitHub account {$account['login']}.");
+        return redirect()->to($back)->with('status', "Linked GitHub account {$account['login']}.");
     }
 
     public function destroy(Request $request, GitHubAccountLinks $links): RedirectResponse
@@ -71,8 +74,8 @@ class AccountGitHubController extends Controller
         return redirect()->route('settings.account')->with('status', 'Unlinked your GitHub account.');
     }
 
-    private function fail(string $message): RedirectResponse
+    private function fail(string $url, string $message): RedirectResponse
     {
-        return redirect()->route('settings.account')->with('error', $message);
+        return redirect()->to($url)->with('error', $message);
     }
 }

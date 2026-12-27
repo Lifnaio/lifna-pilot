@@ -45,7 +45,7 @@ test('the dashboard shows what is waiting on me, work in progress, merges and sp
 
     $this->actingAs($owner)->get(route('dashboard'))
         ->assertOk()
-        ->assertSeeInOrder(['Needs your attention', 'Add gift wrapping', 'Plan to review', 'Waiting on someone else', 'Show stock levels', 'Recent activity and usage', 'Merged #55', 'Fix VAT rounding'])
+        ->assertSeeInOrder(['Needs your attention', 'Add gift wrapping', 'Plan to review', 'Waiting on someone else', 'Show stock levels', 'Recent activity', 'Merged #55', 'Fix VAT rounding', 'data-usage', 'Usage and spend', 'data-stat="active"'], false)
         ->assertSee('data-stat="active">2<', false)
         ->assertSee('data-stat="pull-requests">1<', false)
         ->assertSee('data-stat="merged">1<', false)

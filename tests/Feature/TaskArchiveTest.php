@@ -137,7 +137,7 @@ test('archived tasks leave the sidebar and the Overview', function () {
         ->assertDontSee('Archived plan')
         ->assertSee('data-stat="active">1<', false)
         // Merged tasks archive themselves, so recent activity still lists them.
-        ->assertSeeInOrder(['Recent activity and usage', 'Archived merge']);
+        ->assertSeeInOrder(['Recent activity', 'Archived merge']);
 });
 
 test('nobody is emailed about an archived task', function () {

@@ -4,6 +4,8 @@ namespace App\Services\Accounts;
 
 use App\Enums\OrganisationRole;
 use App\Jobs\SyncBillingSeats;
+use App\Models\FeatureRequest;
+use App\Models\FeatureVote;
 use App\Models\FigmaConnection;
 use App\Models\GitLabConnection;
 use App\Models\JiraAccountMatch;
@@ -82,6 +84,8 @@ class AccountEraser
             PushDevice::where('user_id', $user->id)->delete();
             DB::table('notification_badges')->where('user_id', $user->id)->delete();
             JiraAccountMatch::where('user_id', $user->id)->delete();
+            FeatureVote::where('user_id', $user->id)->delete();
+            FeatureRequest::where('user_id', $user->id)->delete();
             DB::table('task_collaborators')->where('user_id', $user->id)->delete();
             OrganisationInvitation::where('email', $user->email)->whereNull('accepted_at')->delete();
             DB::table('password_reset_tokens')->where('email', $user->email)->delete();

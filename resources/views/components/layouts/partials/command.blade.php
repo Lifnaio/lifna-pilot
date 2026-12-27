@@ -39,6 +39,7 @@
         ['Notifications', route('settings.notifications'), 'lucide:bell'],
         ['Your account', route('settings.account'), 'lucide:user-round'],
         ['Help', route('help.index'), 'lucide:life-buoy'],
+        ['What\'s new', route('whats-new'), 'lucide:megaphone'],
         ...($me->isSuperAdmin() ? [['Super admin', route('admin.overview'), 'lucide:shield-check']] : []),
     ] as [$label, $href, $icon]) {
         $commandItems[] = ['label' => $label, 'href' => $href, 'group' => 'Go to', 'icon' => $icon];

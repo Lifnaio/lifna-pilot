@@ -19,9 +19,11 @@ use App\Services\Demo\Simulated\DemoLifnaProvider;
 use App\Services\Demo\Simulated\DemoMonitoring;
 use App\Services\Demo\Simulated\DemoOutboxTransport;
 use App\Services\Demo\Simulated\DemoOvernightPlanner;
+use App\Services\Demo\Simulated\DemoPilotRepository;
 use App\Services\Demo\Simulated\DemoPlanImplementer;
 use App\Services\Demo\Simulated\DemoTesting;
 use App\Services\Demo\Simulated\SimulatedIntegrationRefused;
+use App\Services\Feedback\PilotRepository;
 use App\Services\Figma\FigmaClient;
 use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
@@ -67,6 +69,7 @@ class DemoServiceProvider extends ServiceProvider
         $this->app->singleton(JiraClient::class, fn ($app) => $app->make(DemoJiraClient::class));
         $this->app->singleton(GitLabClient::class, fn ($app) => $app->make(DemoGitLabClient::class));
         $this->app->singleton(FigmaClient::class, DemoFigmaClient::class);
+        $this->app->bind(PilotRepository::class, DemoPilotRepository::class);
         $this->app->bind(AnthropicChat::class, DemoAnthropicChat::class);
         $this->app->bind(AnthropicKeyVerifier::class, DemoAnthropicKeyVerifier::class);
         $this->app->bind(AgentReplier::class, DemoAgentReplier::class);
@@ -95,6 +98,8 @@ class DemoServiceProvider extends ServiceProvider
             'pilot.hosting.providers' => [DemoLifnaProvider::class],
             'pilot.gitlab.hosts' => ['gitlab.com'],
             'pilot.monitoring.enabled' => true,
+            'pilot.feedback.repository' => 'Lifnaio/lifna-pilot',
+            'app.version' => 'v0.2.0',
             'services.github.app_slug' => 'lifna-pilot-demo',
         ]);
     }

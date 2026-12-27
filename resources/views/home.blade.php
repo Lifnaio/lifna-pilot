@@ -3,8 +3,9 @@
     $startLabel = $canRegister ? ($billing ? 'Start free' : 'Create an account') : 'Sign in';
     $nav = array_values(array_filter([
         ['How it works', '#how-it-works', false],
+        ['Connections', '#connections', false],
+        ['Workflows', '#workflows', false],
         ['Teams', '#teams', false],
-        ['Security', 'https://lifna.io/security-updates/', false],
         ['Self-host', '#self-host', false],
         $billing ? ['Pricing', '#plans', false] : null,
     ]));
@@ -42,17 +43,35 @@
         ['CI until green, then review', 'Pilot fixes failing checks and answers reviews. Your team merges.', 'Pilot, then you', false],
     ];
 
+    $connections = [
+        ['title' => 'GitHub', 'brands' => ['github'], 'text' => 'Reads the repositories you choose, picks up issues, opens draft pull requests, then follows their reviews and checks.', 'status' => 'available'],
+        ['title' => 'GitLab', 'brands' => ['gitlab'], 'text' => 'Picks up issues and opens draft merge requests on gitlab.com and git.drupalcode.org.', 'status' => 'available'],
+        ['title' => 'Jira', 'brands' => ['jira'], 'text' => 'Pick up a ticket with its attachments. Pilot can comment with the plan and test steps, and always asks before it moves a ticket.', 'status' => 'available'],
+        // Change to available once Figma has approved Lifna's app: until then only Lifna's own Figma team can connect.
+        ['title' => 'Figma', 'brands' => ['figma'], 'text' => 'Add a frame to a task, and Pilot plans and builds from the design. Read-only.', 'status' => 'development'],
+        ['title' => 'Hosting', 'brands' => ['lifna-cloud'], 'text' => 'See the preview for each pull request from Lifna Cloud, Upsun or Vallic Cloud. Read-only.', 'status' => 'available'],
+        ['title' => 'Logz.io', 'brands' => ['logzio'], 'text' => 'When a ticket reports a bug, Pilot can search the live site’s error logs while it plans. Read-only.', 'status' => 'available'],
+    ];
+
+    // The questions the workflow wizard asks (settings/workflow.blade.php), in its order.
+    $workflowSteps = [
+        ['Plan', 'Read the code, or the live site’s errors too. One, two or three people approve.'],
+        ['Build', 'Pilot writes the change, or stops at the plan when you only want an investigation.'],
+        ['Pull request', 'Whether Pilot answers reviews, resolves conflicts and fixes failed checks, and how many tries it gets.'],
+        ['Testing', 'Someone tests before the merge, after it, or not at all.'],
+        ['Jira ticket', 'Comments go to the ticket on their own, or wait for you to accept them.'],
+        ['Security scan', 'A daily look for vulnerable packages on GitHub, with a task to update each one it takes on.'],
+    ];
+
     $features = [
         ['title' => 'Plans approved by a person', 'text' => 'Nothing is written until someone approves the plan.', 'status' => 'available'],
-        ['title' => 'GitHub and GitLab', 'brands' => ['github', 'gitlab'], 'text' => 'Draft pull requests on GitHub, draft merge requests on GitLab.', 'status' => 'available'],
         ['title' => 'Issues and tickets as tasks', 'brands' => ['github', 'gitlab', 'jira'], 'text' => 'Import GitHub or GitLab issues and Jira tickets, with attachments, or turn a task written in Pilot into one. Pilot can plan tickets overnight.', 'status' => 'available'],
         ['title' => 'Follows through on the pull request', 'text' => 'Fixes failing checks from their output, answers review comments and, when you ask, resolves merge conflicts on GitHub.', 'status' => 'available'],
         ['title' => 'Team roles and audit trail', 'text' => 'Organisations, roles and an append-only log of every decision.', 'status' => 'available'],
         ['title' => 'AI spend you can see', 'text' => 'Every task shows what it cost. Your team uses its own Anthropic key, with no mark-up from Pilot.', 'status' => 'available'],
         ['title' => 'Active repositories', 'text' => 'Connect your Git organisations and choose which repositories are active. No projects to set up.', 'status' => 'available'],
         ['title' => 'Tasks across several repositories', 'text' => 'One task covers up to five repositories: one plan and one approval, then a pull request in each repository that needs a change, in merge order.', 'status' => 'available'],
-        ['title' => 'Workflow library and builder', 'text' => 'Start from a template, set approvals, UAT timing and CI retry limits, and publish versions.', 'status' => 'available'],
-        ['title' => 'Ticket updates as suggestions', 'text' => 'Pilot suggests Jira status changes; you accept, change or decline them. A workflow can make them automatic.', 'status' => 'available'],
+        ['title' => 'Ticket updates as suggestions', 'text' => 'Pilot suggests Jira status changes; you accept, change or decline them. It never moves a ticket without asking.', 'status' => 'available'],
         ['title' => 'Security update workflow', 'text' => 'An optional daily scan of GitHub Dependabot alerts starts one task per advisory and package. Merging stays with people.', 'status' => 'available'],
         ['title' => 'Testing in Pilot', 'text' => 'Hand a task to a teammate to test, before or after merge. They record a pass or a fail against the latest commits; a fail goes back to Pilot.', 'status' => 'available'],
         ['title' => 'Self-hosting', 'text' => 'Run Pilot on your own servers with no usage limits. Ready for evaluation from source; the production install guide is in development.', 'status' => 'development'],
@@ -133,21 +152,46 @@
         </ol>
     </x-marketing.section>
 
-    <x-marketing.section :n="2" id="features" title="What works today, and what is next" intro="Every feature carries its status. Nothing marked planned is sold as ready." alt>
+    <x-marketing.section :n="2" id="connections" title="Connects to the tools you already use" intro="Connect a code host to start and add the rest when you need them. Plans and code are written by Claude, on your team’s own Anthropic key." alt>
+        <x-marketing.features :items="$connections" />
+    </x-marketing.section>
+
+    <x-marketing.section :n="3" id="workflows" title="Workflows that match how your team works" intro="A workflow decides what Pilot does on its own and where it stops for a person. Set one up by answering six questions, and give a repository its own when it needs different rules.">
+        <ol class="mt-8 grid gap-x-8 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+            @foreach ($workflowSteps as [$title, $text])
+                <li class="border-t border-line py-5">
+                    <span class="font-mono text-xs text-fg-subtle" aria-hidden="true">{{ $loop->iteration }}</span>
+                    <h3 class="mt-1 text-[15px] font-semibold">{{ $title }}</h3>
+                    <p class="mt-1.5 text-sm leading-relaxed text-fg-muted">{{ $text }}</p>
+                </li>
+            @endforeach
+        </ol>
+        <div class="mt-6 border-t border-line pt-6">
+            <h3 class="text-[15px] font-semibold">Start from a template</h3>
+            <ul class="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm text-fg-muted" data-workflow-templates>
+                @foreach (\Illuminate\Support\Arr::except(\App\Services\Workflows\WorkflowTemplates::all(), \App\Services\Workflows\WorkflowTemplates::CUSTOM) as $template)
+                    <li>{{ $template['name'] }}</li>
+                @endforeach
+            </ul>
+            <p class="mt-5 max-w-2xl text-sm leading-relaxed text-fg-muted">Two steps are in every workflow: a person approves the plan before Pilot writes any code, and a person merges.</p>
+        </div>
+    </x-marketing.section>
+
+    <x-marketing.section :n="4" id="features" title="What works today, and what is next" intro="Every feature carries its status. Nothing marked planned is sold as ready." alt>
         <x-marketing.features :items="$features" />
     </x-marketing.section>
 
-    <x-marketing.section :n="3" id="teams" title="Built for the way your team already works">
+    <x-marketing.section :n="5" id="teams" title="Built for the way your team already works">
         <x-marketing.features :items="$teams" :columns="4" />
     </x-marketing.section>
 
-    <x-marketing.section :n="4" id="self-host" title="Managed by Lifna, or self-hosted by you" intro="Managed means Lifna runs Pilot for you. Self-hosted means you install the same open-source software on your own servers, with no Lifna account and no usage limits." alt>
+    <x-marketing.section :n="6" id="self-host" title="Managed by Lifna, or self-hosted by you" intro="Managed means Lifna runs Pilot for you. Self-hosted means you install the same open-source software on your own servers, with no Lifna account and no usage limits." alt>
         <x-marketing.table :cols="['Option', 'What you get', 'Price', 'Status']" :rows="$hosting" :mono="[2]" />
         <p class="mt-6 text-sm"><a href="https://lifna.io/managed-or-self-hosted/" class="underline decoration-line-strong underline-offset-4 hover:decoration-fg">Compare managed and self-hosted Lifna</a></p>
     </x-marketing.section>
 
     @if ($billing)
-        <x-marketing.section :n="5" id="plans" title="Plans and prices" intro="Managed by Lifna, with your own AI provider key and no mark-up on AI. Prices are in pounds, plus VAT where it applies.">
+        <x-marketing.section :n="7" id="plans" title="Plans and prices" intro="Managed by Lifna, with your own AI provider key and no mark-up on AI. Prices are in pounds, plus VAT where it applies.">
             @include('partials.plans')
             <p class="mt-8 text-sm"><a href="{{ route('pricing') }}" class="underline decoration-line-strong underline-offset-4 hover:decoration-fg">Pricing questions answered</a></p>
         </x-marketing.section>

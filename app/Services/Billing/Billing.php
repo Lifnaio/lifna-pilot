@@ -6,7 +6,9 @@ use App\Enums\OrganisationRole;
 use App\Models\Organisation;
 use App\Models\ProjectRepository;
 use App\Models\User;
+use App\Services\AuditLogger;
 use Illuminate\Support\Facades\DB;
+use Stripe\Subscription as StripeSubscription;
 
 class Billing
 {
@@ -17,6 +19,7 @@ class Billing
     public function __construct(
         private readonly LaunchOffer $launchOffer,
         private readonly StripeCoupons $coupons,
+        private readonly AuditLogger $audit,
     ) {}
 
     public function enabled(): bool
@@ -24,10 +27,49 @@ class Billing
         return (bool) config('pilot.billing.enabled');
     }
 
-    /** A free plan from a super admin counts as the Team plan, with no Stripe subscription behind it. */
+    /** A free plan from a super admin and a trial count as the Team plan, with no Stripe subscription behind them. */
     public function onTeamPlan(Organisation $organisation): bool
     {
-        return $this->paying($organisation) || $organisation->hasFreePlan();
+        return $this->paying($organisation) || $organisation->hasFreePlan() || $this->onTrial($organisation);
+    }
+
+    /** Trying the Team plan with nothing else giving it to the team, so its owner can still choose to pay. */
+    public function onTrial(Organisation $organisation): bool
+    {
+        return $this->enabled() && $organisation->onGenericTrial() && ! $this->paying($organisation) && ! $organisation->hasFreePlan();
+    }
+
+    public function trialDays(): int
+    {
+        return $this->enabled() ? max(0, (int) config('pilot.billing.trial_days')) : 0;
+    }
+
+    /** One trial, only for a team that has never had the Team plan in any form. */
+    public function canStartTrial(Organisation $organisation): bool
+    {
+        return $this->trialDays() > 0
+            && $organisation->trial_ends_at === null
+            && $organisation->free_plan_granted_at === null
+            && ! $organisation->subscriptions()->where('type', self::SUBSCRIPTION)->exists();
+    }
+
+    /** The team row is locked, so pressing the button twice can't start or record two trials. */
+    public function startTrial(Organisation $organisation, User $actor): bool
+    {
+        return DB::transaction(function () use ($organisation, $actor) {
+            $team = Organisation::query()->whereKey($organisation->id)->lockForUpdate()->firstOrFail();
+
+            if (! $this->canStartTrial($team)) {
+                return false;
+            }
+
+            // Starter chosen before the trial isn't an answer to what happens after it, so the owner is asked again.
+            $team->forceFill(['trial_ends_at' => now()->addDays($this->trialDays())->endOfDay(), 'starter_chosen_at' => null])->save();
+            $this->audit->record($team, $actor, 'billing.trial_started', $team, ['ends_at' => $team->trial_ends_at->toDateString()]);
+            $organisation->refresh();
+
+            return true;
+        });
     }
 
     public function paying(Organisation $organisation): bool
@@ -41,6 +83,30 @@ class Billing
         return $this->enabled() && ! $this->onTeamPlan($organisation);
     }
 
+    /** Nobody has picked a plan for this team yet, so its owners are reminded to (decision A88). */
+    public function needsPlanChoice(Organisation $organisation): bool
+    {
+        // A trial isn't a choice: its owners are still asked what happens when it ends.
+        if ((! $this->limited($organisation) && ! $this->onTrial($organisation)) || $organisation->starter_chosen_at !== null) {
+            return false;
+        }
+
+        // A plan that ended was still chosen. A first payment that never went through was not.
+        $subscription = $organisation->subscription(self::SUBSCRIPTION);
+
+        return $subscription === null || in_array($subscription->stripe_status, [StripeSubscription::STATUS_INCOMPLETE, StripeSubscription::STATUS_INCOMPLETE_EXPIRED], true);
+    }
+
+    public function chooseStarter(Organisation $organisation, User $actor): void
+    {
+        if (! $this->needsPlanChoice($organisation)) {
+            return;
+        }
+
+        $organisation->forceFill(['starter_chosen_at' => now()])->save();
+        $this->audit->record($organisation, $actor, 'billing.starter_chosen', $organisation);
+    }
+
     public function paidSeats(Organisation $organisation): int
     {
         return $organisation->members()
@@ -50,14 +116,17 @@ class Billing
 
     public function tasksThisMonth(Organisation $organisation): int
     {
+        // Tasks from a trial that ended this month were made without a limit, so they don't use up Starter's.
+        $since = $organisation->trial_ends_at ? now()->startOfMonth()->max($organisation->trial_ends_at) : now()->startOfMonth();
+
         // Deleted tasks still count, so deleting one doesn't hand back an allowance the AI already used.
         return DB::table('tasks')
             ->join('projects', 'projects.id', '=', 'tasks.project_id')
             ->where('projects.organisation_id', $organisation->id)
             // A plan-ahead task counts from the month someone picks it up, and not at all until then.
             ->where(fn ($query) => $query
-                ->where(fn ($query) => $query->whereNull('tasks.planned_ahead_at')->where('tasks.created_at', '>=', now()->startOfMonth()))
-                ->orWhere('tasks.picked_up_at', '>=', now()->startOfMonth()))
+                ->where(fn ($query) => $query->whereNull('tasks.planned_ahead_at')->where('tasks.created_at', '>=', $since))
+                ->orWhere('tasks.picked_up_at', '>=', $since))
             ->count();
     }
 
@@ -131,7 +200,7 @@ class Billing
     }
 
     /**
-     * Limits that a team already exceeds, typically because it was set up before paid plans started.
+     * Limits that a team already exceeds, because it was set up before paid plans started or during a trial.
      * What it has keeps working; only adding more is refused.
      *
      * @return list<string>

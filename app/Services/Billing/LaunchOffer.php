@@ -45,11 +45,16 @@ class LaunchOffer
         return CarbonImmutable::parse(config('pilot.billing.launch_offer.ends_on'), 'Europe/London');
     }
 
-    /** @return array{monthly: float, yearly: float} What a seat costs each month while the offer applies. */
-    public function seatPrice(): array
+    /**
+     * What a seat costs each month while the offer applies. Pass a team's own percentage once it has joined,
+     * as the offer may have changed since.
+     *
+     * @return array{monthly: float, yearly: float}
+     */
+    public function seatPrice(?int $percent = null): array
     {
         return array_map(
-            fn (int|float $price) => round($price * (100 - $this->percent()) / 100, 2),
+            fn (int|float $price) => round($price * (100 - ($percent ?? $this->percent())) / 100, 2),
             config('pilot.billing.seat_price'),
         );
     }

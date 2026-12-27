@@ -445,7 +445,7 @@ class ConflictResolver
 
         try {
             $response = $this->chat->send($credential->api_key, $credential->chatModel(), [['text' => self::INSTRUCTIONS]], [['role' => 'user', 'content' => $prompt]],
-                (int) config('pilot.ai.max_edit_tokens'), outputConfig: ['format' => ['type' => 'json_schema', 'schema' => $schema]]);
+                (int) config('pilot.ai.max_edit_tokens'), outputConfig: ['effort' => config('pilot.ai.agent_effort'), 'format' => ['type' => 'json_schema', 'schema' => $schema]]);
         } catch (AuthenticationException) {
             throw new PlanImplementationFailed('Anthropic rejected the Claude API key. An owner or admin can replace it under AI providers.');
         }
@@ -463,6 +463,10 @@ class ConflictResolver
 
         if ($response->stopReason === 'max_tokens') {
             throw new PlanImplementationFailed('The conflicting files were too large to write in one go. Resolve the conflicts on GitHub.');
+        }
+
+        if ($response->stopReason === 'schema_enforcement_failed') {
+            throw new PlanImplementationFailed('Claude\'s answer came back incomplete, so nothing was pushed. Try again, or choose another model for this task.');
         }
 
         $data = json_decode(collect($response->content)->filter(fn ($b) => ($b->type ?? null) === 'text')->map(fn ($b) => $b->text)->implode(''), true);

@@ -23,7 +23,7 @@ function logsTeam(OrganisationRole $role = OrganisationRole::Admin): array
     $organisation = Organisation::factory()->create();
     $organisation->members()->attach($user->id, ['role' => $role]);
     $project = Project::factory()->for($organisation)->create();
-    $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/auctioneer']);
+    $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/atelier']);
 
     return [$user, $organisation, $project, $repository];
 }
@@ -88,7 +88,7 @@ test('the Logs page shows which of the team\'s repositories have log search on',
     $theirs->update(['full_name' => 'rival/secret-site']);
 
     $this->actingAs($user)->get(route('settings.logs'))->assertOk()
-        ->assertSeeInOrder(['acme/auctioneer', 'Log search on', 'acme/brochure', 'Off', 'Turn on'])
+        ->assertSeeInOrder(['acme/atelier', 'Log search on', 'acme/brochure', 'Off', 'Turn on'])
         ->assertSee(route('projects.repositories.settings', [$project, $off]))
         ->assertDontSee('rival/secret-site');
 });
@@ -157,12 +157,12 @@ test('an admin turns log search on for a repository after Logz.io accepts the fi
 test('the repository only holds the filters: saving them leaves log search off on tasks, and removing them clears them', function () {
     [$user, $organisation, $project, $repository] = logsTeam();
     connectLogzio($organisation);
-    turnOnLogs($repository, 'type:whisky AND env:live');
+    turnOnLogs($repository, 'type:shop AND env:live');
     $repository->update(['log_errors' => 'severity:fatal']);
 
     $this->actingAs($user)->get(route('projects.settings', $project))
         ->assertOk()
-        ->assertSee('value="type:whisky AND env:live"', false)
+        ->assertSee('value="type:shop AND env:live"', false)
         ->assertSee('Set up')
         ->assertSee('Save filters')
         ->assertSee('Remove filters')
@@ -221,7 +221,7 @@ function fakeLogzioSearch(bool $errorsMatch = true, ?string $refuseErrors = null
             return Http::response(['message' => $refuseErrors], 400);
         }
 
-        $site = $strings->first()['query'] === 'type:drupal-RMW';
+        $site = $strings->first()['query'] === 'type:drupal-web';
         $hit = ['_source' => ['@timestamp' => '2026-12-16T10:00:00Z', 'message' => 'Klaviyo request failed']];
 
         return Http::response(['hits' => ['hits' => $site && ($strings->count() === 1 || $errorsMatch) ? [$hit] : []]]);
@@ -233,11 +233,11 @@ test('a site picked by its Logz.io type turns on with the default error filter, 
     connectLogzio($organisation);
     fakeLogzioSearch();
 
-    $this->actingAs($user)->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '1', 'log_scope' => 'type:drupal-RMW', 'log_errors' => ''])
+    $this->actingAs($user)->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '1', 'log_scope' => 'type:drupal-web', 'log_errors' => ''])
         ->assertSessionHasNoErrors()
         ->assertSessionHas('status', 'Filters saved. Turn on live server logs in a task when the agent should search them.');
 
-    expect($repository->fresh()->log_scope)->toBe('type:drupal-RMW');
+    expect($repository->fresh()->log_scope)->toBe('type:drupal-web');
     // The site filter is tried alone, then with the error filter, over Logz.io's two-day window.
     Http::assertSentCount(2);
     Http::assertSent(fn (Request $r) => count($r['query']['bool']['filter']) === 2 && $r['query']['bool']['filter'][1]['range']['@timestamp']['gte'] === 'now-48h');
@@ -249,7 +249,7 @@ test('a refused filter names the field and says what Logz.io said', function () 
     fakeLogzioSearch(refuseErrors: "Failed to parse query [level:(error]\n");
 
     $this->actingAs($user)->from(route('projects.settings', $project))
-        ->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '1', 'log_scope' => 'type:drupal-RMW', 'log_errors' => 'level:(error'])
+        ->put(route('projects.repositories.logs', [$project, $repository]), ['provider' => 'logzio', 'enabled' => '1', 'log_scope' => 'type:drupal-web', 'log_errors' => 'level:(error'])
         ->assertSessionHasErrors(['log_errors' => 'Logz.io could not run "What counts as an error". It said: Failed to parse query [level:(error] Check the brackets and quotes, and that each field name is one your logs use.'])
         ->assertSessionDoesntHaveErrors('log_scope');
 
@@ -268,7 +268,7 @@ test('filters that work but match nothing recently are saved with a warning', fu
         ->and($repository->fresh()->log_provider)->toBe('logzio');
 })->with([
     'no logs for the site' => ['type:drupal-nope', true, 'No logs in the last 48 hours match "Which logs belong to this site"'],
-    'no errors among them' => ['type:drupal-RMW', false, 'none in the last 48 hours match "What counts as an error"'],
+    'no errors among them' => ['type:drupal-web', false, 'none in the last 48 hours match "What counts as an error"'],
 ]);
 
 test('developers can\'t turn log search on, and nobody can without the team\'s token', function () {
@@ -407,12 +407,12 @@ test('a token Logz.io stops accepting comes back to the agent as a message, not 
 test('filters kept while Logz.io is unlinked from a repository are flagged as not in use until saved again', function () {
     [$user, $organisation, $project, $repository] = logsTeam();
     connectLogzio($organisation);
-    $repository->update(['log_scope' => 'type:whisky AND env:live', 'log_errors' => 'severity:fatal']);
+    $repository->update(['log_scope' => 'type:shop AND env:live', 'log_errors' => 'severity:fatal']);
 
     $this->actingAs($user)->get(route('projects.settings', $project))
         ->assertOk()
         ->assertSee('Not set up')
-        ->assertSee('value="type:whisky AND env:live"', false)
+        ->assertSee('value="type:shop AND env:live"', false)
         ->assertSee('data-log-filters-unused', false)
         ->assertSee('These filters were kept from before');
 

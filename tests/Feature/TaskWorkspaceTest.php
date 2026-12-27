@@ -419,12 +419,12 @@ test('people who can start tasks choose a task\'s model from the composer; the a
     $sent = workspaceClaude('On it.', 'Again.');
 
     $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-chat-model', false)
-        ->assertSeeInOrder(['Model for this task', 'Auto', 'Team default, currently Claude Opus 5.5', 'Claude Opus 5.5', 'Best results', 'Claude Sonnet 5.5', 'About half the cost', 'Your team\'s AI policy decides which models appear here.']);
-    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Use the cheaper one', 'chat_model' => 'claude-sonnet-5-5'])->assertRedirect();
+        ->assertSeeInOrder(['Model for this task', 'Auto', 'Team default, currently Claude Opus 5.6', 'Claude Opus 5.6', 'Better results', 'Claude Sonnet 5.6', 'About half the cost of Opus', 'Claude Fable 5.2', 'Most capable, about twice the cost of Opus', 'Claude Opus 5.5', 'Your team\'s AI policy decides which models appear here.']);
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Use the cheaper one', 'chat_model' => 'claude-sonnet-5-6'])->assertRedirect();
 
-    expect($task->refresh()->chat_model)->toBe('claude-sonnet-5-5')
-        ->and(json_decode((string) $sent[0]['request']->getBody(), true)['model'])->toBe('claude-sonnet-5-5')
-        ->and(AuditEvent::query()->where('action', 'task.model_changed')->sole()->metadata)->toMatchArray(['from' => null, 'to' => 'claude-sonnet-5-5']);
+    expect($task->refresh()->chat_model)->toBe('claude-sonnet-5-6')
+        ->and(json_decode((string) $sent[0]['request']->getBody(), true)['model'])->toBe('claude-sonnet-5-6')
+        ->and(AuditEvent::query()->where('action', 'task.model_changed')->sole()->metadata)->toMatchArray(['from' => null, 'to' => 'claude-sonnet-5-6']);
 
     // Back to the team's model, and nothing is recorded when the choice doesn't change.
     $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'And back', 'chat_model' => ''])->assertRedirect();
@@ -444,7 +444,7 @@ test('a reviewer added to a task can message it but cannot change its model', fu
     workspaceClaude('Noted.');
 
     $this->actingAs($reviewer)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('data-chat-model', false);
-    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Looks right', 'chat_model' => 'claude-sonnet-5-5'])->assertRedirect();
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Looks right', 'chat_model' => 'claude-sonnet-5-6'])->assertRedirect();
 
     expect($task->refresh()->chat_model)->toBeNull()
         ->and(AuditEvent::query()->where('action', 'task.model_changed')->exists())->toBeFalse();

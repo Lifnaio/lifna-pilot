@@ -3,8 +3,9 @@
     $start = $canRegister ? route('register') : route('login');
     $nav = [
         ['How it works', route('home').'#how-it-works', false],
+        ['Connections', route('home').'#connections', false],
+        ['Workflows', route('home').'#workflows', false],
         ['Teams', route('home').'#teams', false],
-        ['Security', 'https://lifna.io/security-updates/', false],
         ['Self-host', route('home').'#self-host', false],
         ['Pricing', route('pricing'), true],
     ];
@@ -16,6 +17,10 @@
         ['Can I install it in production today?', 'You can run it from source now to evaluate it. The production install guide, signed releases and an update process are still in development, so we do not yet recommend self-hosting for production.'],
         ['Are prices in pounds?', 'Yes, plus VAT where it applies. Teams start on Starter and can upgrade at any time.'],
     ];
+
+    if ($trialDays) {
+        array_unshift($faq, ['How does the free trial work?', 'Sign up, then start the trial from the reminder in Pilot or the billing page. Your team has the Team plan for '.$trialDays.' days, with no card. When it ends, choose the Team plan or carry on with Starter: nothing is deleted, and nothing is charged unless you choose to pay. Each team can have one trial, before its first Team plan.'.($launchOffer ? ' The go-live offer still applies afterwards if you choose Team before it closes.' : '')]);
+    }
 
     if ($launchOffer) {
         $intro = $launchOffer->seatPrice();

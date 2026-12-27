@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Billing\Billing;
 use App\Services\Billing\LaunchOffer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -10,7 +11,7 @@ use Illuminate\View\View;
 
 class HomeController extends Controller
 {
-    public function __invoke(Request $request, LaunchOffer $launchOffer): View|RedirectResponse
+    public function __invoke(Request $request, LaunchOffer $launchOffer, Billing $billing): View|RedirectResponse
     {
         if ($request->user()) {
             return redirect()->route('dashboard');
@@ -22,6 +23,7 @@ class HomeController extends Controller
             'billing' => config('pilot.billing.enabled'),
             'seatPrice' => config('pilot.billing.seat_price'),
             'launchOffer' => $launchOffer->running() ? $launchOffer : null,
+            'trialDays' => $billing->trialDays(),
             'starter' => config('pilot.billing.starter'),
         ]);
     }

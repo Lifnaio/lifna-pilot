@@ -364,7 +364,7 @@ class DemoGitHubApp extends GitHubApp
         }, null);
     }
 
-    public function createIssue(int $installationId, string $fullName, string $title, string $body): array
+    public function createIssue(int $installationId, string $fullName, string $title, string $body, array $labels = []): array
     {
         $number = $this->store->next("gh:issue:{$fullName}", 200);
         $this->store->push("gh:issues:{$fullName}", ['number' => $number, 'title' => $title, 'body' => $body, 'author' => 'lifna-pilot[bot]', 'labels' => [], 'assignees' => [], 'comments' => 0]);

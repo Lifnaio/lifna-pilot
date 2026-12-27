@@ -356,7 +356,7 @@ class TicketBacklog
     }
 
     /**
-     * The search text as a ticket key, such as VS-5388, when it belongs to one of the project's linked Jira projects.
+     * The search text as a ticket key, such as WEB-5388, when it belongs to one of the project's linked Jira projects.
      *
      * @param  list<string>  $linked
      */

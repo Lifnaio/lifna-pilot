@@ -10,6 +10,7 @@ use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Services\AI\AnthropicChat;
 use App\Services\AI\AnthropicFailure;
+use App\Services\AI\AssistantTurn;
 use App\Services\Hosting\SiteWatch\SiteHealth;
 use App\Services\Jira\JiraCommentService;
 use App\Services\Logs\LogRedactor;
@@ -278,7 +279,7 @@ class AgentReplier
                 if ($response->stopReason !== 'tool_use') {
                     if (! $corrected && $problems = $this->unbuildable($task, $this->textOf($response))) {
                         $corrected = true;
-                        $messages[] = ['role' => 'assistant', 'content' => $this->assistantBlocks($response)];
+                        $messages[] = ['role' => 'assistant', 'content' => AssistantTurn::blocks($response)];
                         $messages[] = ['role' => 'user', 'content' => [['type' => 'text', 'text' => sprintf(self::UNBUILDABLE_NOTE, implode("\n- ", $problems))]]];
 
                         continue;
@@ -296,7 +297,7 @@ class AgentReplier
                     continue;
                 }
 
-                $messages[] = ['role' => 'assistant', 'content' => $this->assistantBlocks($response)];
+                $messages[] = ['role' => 'assistant', 'content' => AssistantTurn::blocks($response)];
 
                 if ($wrappingUp) {
                     // Told to answer but still looking: refuse the lookups. Turning tools off at once would also take away
@@ -536,33 +537,13 @@ class AgentReplier
     }
 
     /** @return list<array<string, mixed>> */
-    private function assistantBlocks(BetaMessage $response): array
-    {
-        return collect($response->content)
-            ->map(fn ($block) => match ($block->type ?? null) {
-                // Opus 5.5 and Sonnet 5.5 keep their reasoning, and notes between lookups, in thinking
-                // blocks that must go back unchanged; dropping them left the agent without its own working.
-                'thinking' => ['type' => 'thinking', 'thinking' => $block->thinking, 'signature' => $block->signature],
-                'redacted_thinking' => ['type' => 'redacted_thinking', 'data' => $block->data],
-                'text' => ['type' => 'text', 'text' => $block->text],
-                // An empty input must still serialise as a JSON object.
-                'tool_use' => ['type' => 'tool_use', 'id' => $block->id, 'name' => $block->name, 'input' => $block->input ?: new \stdClass],
-                default => null,
-            })
-            ->filter()
-            ->values()
-            ->all();
-    }
-
-    /** @return list<array<string, mixed>> */
     private function refuseTools(BetaMessage $response, bool $final = false): array
     {
         $content = $final
             ? 'No lookups are left in this reply. Write your reply to the team now.'
             : 'No lookups are left in this reply. Write your reply to the team now: the plan if you have enough, or your findings followed by your questions with ask_questions. Any other tool call is refused.';
 
-        return collect($response->content)
-            ->filter(fn ($block) => ($block->type ?? null) === 'tool_use')
+        return AssistantTurn::calls($response)
             ->map(fn ($block) => ['type' => 'tool_result', 'toolUseID' => $block->id, 'content' => $content, 'isError' => true])
             ->values()
             ->all();
@@ -575,8 +556,7 @@ class AgentReplier
      */
     private function runTools(?RepositoryTools $tools, ?TicketAttachments $files, ?ChatImages $screenshots, ?JiraTicketReader $tickets, ?LogSearch $logs, ?SiteHealth $health, BetaMessage $response, Task $task, TaskMessage $reply, array &$helpers, int $unsaved = 0): array
     {
-        return collect($response->content)
-            ->filter(fn ($block) => ($block->type ?? null) === 'tool_use')
+        return AssistantTurn::calls($response)
             ->map(function ($block) use ($tools, $files, $screenshots, $tickets, $logs, $health, $task, $reply, &$helpers, $unsaved) {
                 try {
                     $result = match (true) {

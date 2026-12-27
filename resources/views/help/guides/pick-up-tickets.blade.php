@@ -8,6 +8,7 @@
 </ol>
 <p>The task keeps the ticket's key and a link back to it, and Pilot brings in the ticket's description, files and links. If the ticket is already a task, Pilot offers to open that task instead of starting another.</p>
 <p>Only the sources your team has connected are shown. If none is, <strong>New task</strong> goes straight to describing the work.</p>
+<p>If you haven't linked an account yet, <strong>Pick up a ticket</strong> shows buttons to link one, and brings you back once it's linked. You can still search or paste a link to a GitHub or GitLab issue without linking.</p>
 
 <h2>Tickets you can pick up</h2>
 <p>You see tickets your own accounts can see. Owners and admins can also search and pick up Jira tickets assigned to other people, once they are reassigned or unassigned. A ticket that is done, in review or in testing has to be moved back in Jira first.</p>

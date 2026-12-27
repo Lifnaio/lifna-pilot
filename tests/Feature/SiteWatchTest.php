@@ -34,7 +34,7 @@ function watchTeam(OrganisationRole $role = OrganisationRole::Admin, bool $watch
     ]);
     $project = Project::factory()->for($organisation)->create();
     $repository = ProjectRepository::factory()->for($project)->create([
-        'hosting_provider' => 'upsun', 'hosting_site_id' => WATCH_PROJECT, 'hosting_site_name' => 'Auctioneer', 'watch_site' => $watching,
+        'hosting_provider' => 'upsun', 'hosting_site_id' => WATCH_PROJECT, 'hosting_site_name' => 'Atelier', 'watch_site' => $watching,
     ]);
 
     return [$user, $organisation, $project, $repository];
@@ -302,7 +302,7 @@ test('open findings show on the project page with a check now button', function 
     fakeWatchedSite();
 
     $this->actingAs($user)->get(route('projects.repositories.index', $project))
-        ->assertOk()->assertSee('Live site · Auctioneer')->assertSee('Memory is nearly full on app')->assertDontSee('An old problem');
+        ->assertOk()->assertSee('Live site · Atelier')->assertSee('Memory is nearly full on app')->assertDontSee('An old problem');
 
     $this->post(route('projects.repositories.watch.check', [$project, $repository]))->assertSessionHas('status', 'Checked the live site: nothing new.');
 });

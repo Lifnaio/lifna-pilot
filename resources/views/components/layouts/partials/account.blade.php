@@ -18,6 +18,7 @@
             <x-lifna::dropdown-item :href="route('admin.overview')" icon="lucide:shield-check" data-super-admin-entry>Super admin</x-lifna::dropdown-item>
         @endif
         <x-lifna::dropdown-item :href="route('help.index')" icon="lucide:life-buoy">Help</x-lifna::dropdown-item>
+        <x-lifna::dropdown-item :href="route('whats-new')" icon="lucide:megaphone">What's new</x-lifna::dropdown-item>
         <x-lifna::dropdown-item :href="route('privacy')" icon="lucide:shield">Privacy</x-lifna::dropdown-item>
         @if ($currentOrganisation)
             <x-lifna::dropdown-separator />
@@ -31,9 +32,9 @@
                 <iconify-icon icon="lucide:log-out" class="text-base" aria-hidden="true"></iconify-icon> Sign out
             </button>
         </form>
-        @if (filled(config('app.version')))
+        @if ($release = app(\App\Services\Feedback\CurrentRelease::class)->keptTag())
             <x-slot:footer>
-                <p class="px-2.5 py-1 text-xs text-fg-muted">Pilot {{ config('app.version') }}</p>
+                <p class="px-2.5 py-1 text-xs text-fg-muted">Pilot {{ $release }}</p>
             </x-slot:footer>
         @endif
     </x-lifna::dropdown>

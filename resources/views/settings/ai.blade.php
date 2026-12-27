@@ -50,6 +50,7 @@
                     </fieldset>
                     <x-lifna::field-error :messages="$errors->get('chat_model')" />
                     <p class="text-xs text-fg-muted">Pilot caches the repository context between replies, so follow-up messages cost much less than the first. Each reply is capped at {{ number_format(config('pilot.ai.max_reply_tokens')) }} output tokens and each task by the task token limit below.</p>
+                    <p class="text-xs text-fg-muted">Claude Opus 5.6 and Claude Fable 5.2 only work if your Anthropic account keeps data for 30 days. If yours has a zero data retention agreement, choose Claude Opus 5.5 or Claude Sonnet 5.6.</p>
                     <x-lifna::button variant="secondary" icon="lucide:check">Save model</x-lifna::button>
                 </form>
             </x-lifna::card>

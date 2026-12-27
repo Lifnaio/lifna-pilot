@@ -29,18 +29,34 @@
                     <p class="mt-3 text-sm text-fg-muted">After that, choose a Team plan here to keep the limits lifted. If you don't, Starter applies to new work and nothing is deleted.</p>
                 @endif
             </x-lifna::card>
-        @elseif ($onTeamPlan)
+        @elseif ($onTeamPlan && ! $onTrial)
             <x-lifna::card :level="2" title="Team plan" subtitle="Unlimited active repositories and tasks. Reviewers and viewers stay free.">
-                <div class="flex flex-wrap items-center gap-3">
+                @php
+                    $interval = $yearly ? 'yearly' : 'monthly';
+                    $seatNow = ($launchSeatPrice ?? $seatPrice)[$interval];
+                    $total = $seatNow * $subscription->quantity * ($yearly ? 12 : 1);
+                @endphp
+                <div class="flex flex-wrap items-center gap-2">
                     <x-lifna::badge tone="success" icon="lucide:check">Active</x-lifna::badge>
-                    <p class="text-sm text-fg-muted" data-plan-summary>
-                        {{ $subscription->quantity }} {{ \Illuminate\Support\Str::plural('seat', $subscription->quantity) }}
-                        at {{ $money($yearly ? $seatPrice['yearly'] : $seatPrice['monthly']) }} a seat a month, paid {{ $yearly ? 'yearly' : 'monthly' }}.
-                    </p>
+                    @if ($launchSeatPrice)
+                        <x-lifna::badge tone="purple">Go-live offer: {{ $organisation->discount_percent }}% off</x-lifna::badge>
+                    @endif
                 </div>
+                <p class="mt-3 text-3xl font-semibold tabular-nums text-fg" data-seat-price>{{ $money($seatNow) }}<span class="text-sm font-normal text-fg-muted"> a seat a month</span></p>
                 @if ($launchPriceEnds)
-                    <p class="mt-3 text-sm text-fg-muted" data-discount>Your go-live offer takes {{ $organisation->discount_percent }}% off that until {{ $launchPriceEnds->format('j F Y') }}. Your invoices show the discount.</p>
-                @elseif ($organisation->hasDiscount() && ! $hasLaunchPrice)
+                    <p class="mt-1 text-sm font-medium text-fg" data-discount>
+                        {{-- A cancelled plan never reaches the full price. --}}
+                        @if ($subscription->onGracePeriod())
+                            The full price is {{ $money($seatPrice[$interval]) }}.
+                        @else
+                            Until {{ $launchPriceEnds->format('j F Y') }}, then {{ $money($seatPrice[$interval]) }} a seat a month.
+                        @endif
+                    </p>
+                @endif
+                <p class="mt-1 text-sm text-fg-muted" data-plan-summary>
+                    {{ $subscription->quantity }} {{ \Illuminate\Support\Str::plural('seat', $subscription->quantity) }}, paid {{ $interval }}: {{ $money($total) }} a {{ $yearly ? 'year' : 'month' }}{{ $organisation->hasDiscount() && ! $hasLaunchPrice ? ' before your discount' : '' }}, plus VAT where it applies.
+                </p>
+                @if ($organisation->hasDiscount() && ! $hasLaunchPrice)
                     <p class="mt-3 text-sm text-fg-muted" data-discount>Includes {{ $organisation->discount_percent }}% off{{ $organisation->discount_months ? ' for your first '.trans_choice(':count month|:count months', $organisation->discount_months) : '' }}. Your invoices show the discount.</p>
                 @endif
                 @if ($subscription->onGracePeriod())
@@ -56,10 +72,34 @@
                 <p class="mt-2 text-xs text-fg-muted">Opens Stripe, where you can change your card, download invoices, add a VAT number, switch between monthly and yearly, or cancel.</p>
             </x-lifna::card>
         @else
+            @if ($onTrial)
+                <x-lifna::card :level="2" title="Team plan trial" subtitle="Unlimited active repositories, seats and tasks." data-trial>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <x-lifna::badge tone="success" icon="lucide:gift">Free</x-lifna::badge>
+                        <p class="text-sm text-fg-muted">Your trial runs until {{ $organisation->trial_ends_at->format('j F Y') }}. There is no card on it, so you can't be charged.</p>
+                    </div>
+                    <p class="mt-3 text-sm text-fg-muted">
+                        {{ $needsPlanChoice ? 'To keep the limits lifted, choose a Team plan below by then. If you don\'t,' : 'After that' }} Starter applies to new work and nothing is deleted. Paying starts on the day you choose a plan, even if the trial has days left.
+                    </p>
+                    @if ($needsPlanChoice)
+                        <form method="POST" action="{{ route('settings.billing.starter') }}" class="mt-5" data-choose-starter>
+                            @csrf
+                            <x-lifna::button variant="secondary" icon="lucide:check">Move to Starter when it ends</x-lifna::button>
+                        </form>
+                    @endif
+                </x-lifna::card>
+            @else
+            @if ($trialDays)
+                <x-lifna::card :level="2" title="Try the Team plan free for {{ $trialDays }} days" subtitle="Unlimited active repositories, seats and tasks. No card needed." data-trial-offer>
+                    <p class="text-sm text-fg-muted">When it ends, you choose the Team plan or carry on with Starter. Nothing is deleted either way. Each team can do this once.</p>
+                    <x-start-trial class="mt-5" />
+                </x-lifna::card>
+            @endif
+
             <x-lifna::card :level="2" title="Starter" subtitle="The free plan. Choose a Team plan below to remove these limits. Nothing is lost either way.">
                 @if ($overLimits)
                     <x-lifna::alert tone="info" class="mb-5" title="Everything you already have keeps working">
-                        This team has {{ implode(' and ', $overLimits) }}, from before paid plans started. Nothing is switched off or removed, but you can't add more of these until you're within Starter or on the Team plan.
+                        This team has {{ implode(' and ', $overLimits) }}, from before Starter's limits applied. Nothing is switched off or removed, but you can't add more of these until you're within Starter or on the Team plan.
                     </x-lifna::alert>
                 @endif
                 <div class="space-y-4">
@@ -67,7 +107,14 @@
                     <x-lifna::usage-meter label="Owners, admins and developers (including invitations)" :used="$usage['paid_seats']['used']" :quota="$usage['paid_seats']['limit']" unit="" :decimals="0" />
                     <x-lifna::usage-meter label="Tasks this month" :used="$usage['tasks']['used']" :quota="$usage['tasks']['limit']" unit="" :decimals="0" />
                 </div>
+                @if ($needsPlanChoice)
+                    <form method="POST" action="{{ route('settings.billing.starter') }}" class="mt-5" data-choose-starter>
+                        @csrf
+                        <x-lifna::button variant="secondary" icon="lucide:check">Stay on Starter</x-lifna::button>
+                    </form>
+                @endif
             </x-lifna::card>
+            @endif
 
             @if ($organisation->hasDiscount())
                 <x-lifna::alert tone="info" :title="$organisation->discount_percent.'% off'" data-discount>

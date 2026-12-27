@@ -65,11 +65,12 @@ CI runs Pint, `composer audit`, `npm test` (the conversation's scripts, in `test
 | `app/Actions/Fortify/`, `app/Providers/FortifyServiceProvider.php` | Sign-up (creates a personal organisation), password reset, auth views |
 | `resources/views/components/layouts/` | `guest` and `app` layouts, built from `<x-lifna::…>` components |
 | `app/Services/Admin/`, `app/Console/Commands/SuperAdminCommand.php` | Super admin area across all teams (decision A18) |
+| `app/Services/Feedback/` | What's new: the running release, votes on GitHub feature issues, feature requests (`docs/feature-votes.md`) |
 | `app/Services/Notifications/` | Push notifications and the number on the app icon (`docs/notifications.md`) |
 | `app/Services/Monitoring/`, `app/Services/Testing/` | Monitoring and Testing screens, off unless `PILOT_MONITORING` or a demonstration (`docs/monitoring.md`) |
 | `app/Services/` | All business logic |
 | `app/Policies/` | Authorisation; reuse, never bypass |
-| `docs/` | Architecture, threat model, roadmap, API contracts, decisions |
+| `docs/` | Architecture, threat model, API contracts, decisions. Planned work is in GitHub Issues (`docs/roadmap.md`) |
 
 ## Before you build
 

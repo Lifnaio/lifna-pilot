@@ -63,6 +63,16 @@ class TicketPicker
         return $project ? $this->backlog->connectedSources($project) : [];
     }
 
+    /** @return array<string, bool> for each source of the team's, whether this person's own account there is linked */
+    public function accounts(Organisation $organisation, User $user): array
+    {
+        return collect($this->sources($organisation))->map(fn (string $name, string $source) => match ($source) {
+            'jira' => $this->connections->connectionFor($organisation, $user) !== null,
+            'github' => filled($user->github_username),
+            'gitlab' => $organisation->gitlabConnections()->where('user_id', $user->id)->exists(),
+        })->all();
+    }
+
     /**
      * Tickets to choose from. With nothing typed these are the person's own; owners and admins search everyone's.
      *

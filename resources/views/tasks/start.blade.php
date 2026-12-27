@@ -11,7 +11,7 @@
         </x-lifna::alert>
     @endunless
 
-    @if ($sources !== [])
+    @if ($repositories->isNotEmpty())
         @include('tasks.partials.start-tabs', ['on' => 'describe', 'repositoryId' => request()->integer('repository')])
     @endif
 

@@ -1,6 +1,6 @@
 <x-settings-page current="security" title="Sign-in and security" subtitle="Yours, in every team you belong to.">
     <div class="space-y-6">
-        <x-lifna::card :level="2" title="Password" subtitle="Changing your password signs you out of Pilot in every other browser.">
+        <x-lifna::card :level="2" title="Password" subtitle="Changing your password signs you out of Pilot in every other browser." id="change-password" class="scroll-mt-20">
             @php($passwordErrors = $errors->getBag('updatePassword'))
             <form method="POST" action="{{ route('user-password.update') }}" class="space-y-4" data-password-form>
                 @csrf

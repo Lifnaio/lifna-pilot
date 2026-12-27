@@ -1,5 +1,7 @@
 <?php
 
+use App\Services\Feedback\BuildCommit;
+
 return [
 
     /*
@@ -15,8 +17,10 @@ return [
 
     'name' => env('APP_NAME', 'Laravel'),
 
-    // Shown in the sidebar; set it in the deploy so people can tell which release they're on.
+    // Which release this is. Leave the version empty where Pilot can match the commit it was built from to a release
+    // (PILOT_FEEDBACK_REPOSITORY); a value set here always wins.
     'version' => env('PILOT_VERSION'),
+    'commit' => BuildCommit::read(dirname(__DIR__)),
 
     /*
     |--------------------------------------------------------------------------
@@ -42,7 +46,8 @@ return [
     |
     */
 
-    'debug' => (bool) env('APP_DEBUG', false),
+    // Never in production, whatever APP_DEBUG says: a debug page shows environment values and queries to anyone who hits an error.
+    'debug' => env('APP_ENV', 'production') !== 'production' && env('APP_DEBUG', false),
 
     /*
     |--------------------------------------------------------------------------

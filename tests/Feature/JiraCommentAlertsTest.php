@@ -40,7 +40,7 @@ function commentTeam(array $task = []): array
     $project = Project::factory()->for($organisation)->create();
 
     return [$user, $project, Task::factory()->for($project)->create([
-        'created_by' => $user->id, 'source' => Task::SOURCE_JIRA, 'external_id' => 'VS-5188', 'external_url' => 'https://acme.atlassian.net/browse/VS-5188',
+        'created_by' => $user->id, 'source' => Task::SOURCE_JIRA, 'external_id' => 'WEB-5188', 'external_url' => 'https://acme.atlassian.net/browse/WEB-5188',
         'title' => 'Fix the bid button', 'description' => 'Hidden on mobile.', 'status' => Task::STATUS_PR_OPEN,
         'branch' => 'pilot/task-1', 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7',
         'jira_comments_since' => '2026-12-14 10:00:00', ...$task,
@@ -52,7 +52,7 @@ function commentsOnTicket(array ...$comments): void
 {
     Http::swap(new Factory);
     Http::fake([
-        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/VS-5188/comment*' => Http::response(['comments' => array_reverse(array_map(fn (array $c) => [
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/WEB-5188/comment*' => Http::response(['comments' => array_reverse(array_map(fn (array $c) => [
             'id' => $c[0], 'author' => array_filter(['displayName' => $c[1], 'accountId' => $c[2], 'emailAddress' => $c[4] ?? null]),
             'created' => '2026-12-14T12:'.substr($c[0], -2).':00.000+0000',
             'body' => ['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $c[3]]]]]], 'properties' => [],
@@ -109,7 +109,7 @@ test('a comment Pilot simply answers still needs the team, once, until someone m
     Notification::assertSentToTimes($user, TaskNeedsYouNotification::class, 1);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
-        ->assertSee('Priya Shah commented on VS-5188')->assertSee('The price still says sign in.')
+        ->assertSee('Priya Shah commented on WEB-5188')->assertSee('The price still says sign in.')
         ->assertSee('Plan a fix')->assertSee('Mark as read')->assertDontSee('Mark as read and archive');
 
     $this->post(route('projects.tasks.jira-comments.read', [$project, $task, $message->id]))->assertRedirect()->assertSessionHas('status');
@@ -151,7 +151,7 @@ test('plan a fix asks Pilot, without putting the commenter\'s name into the team
     $this->actingAs($user)->post(route('projects.tasks.jira-comments.plan', [$project, $task, $message->id]))->assertRedirect()->assertSessionMissing('error');
 
     expect($task->fresh()->jira_comment_message_id)->toBeNull()
-        ->and($task->messages()->where('user_id', $user->id)->sole()->body)->toBe('Plan a fix for the latest comment on VS-5188.');
+        ->and($task->messages()->where('user_id', $user->id)->sole()->body)->toBe('Plan a fix for the latest comment on WEB-5188.');
 });
 
 test('deciding a plan deals with the comments it could have taken in, not with later ones', function (bool $approve, bool $later) {
@@ -266,11 +266,11 @@ test('a follow-up task carries the comment as Jira\'s words, and is started once
     $response->assertRedirect(route('projects.tasks.show', [$project, $next]));
     expect($next->title)->toBe('Follow up: Fix the bid button')
         ->and($next->created_by)->toBe($user->id)
-        ->and($next->description)->toContain('VS-5188')->not->toContain('tablets')
+        ->and($next->description)->toContain('WEB-5188')->not->toContain('tablets')
         ->and($next->messages()->first()->isFromJira())->toBeTrue()
         ->and($next->messages()->first()->body)->toContain('Missing on tablets')
         // The task's own ticket can be read; one a stranger's comment names can't.
-        ->and(array_keys(JiraTicketReader::readableKeys($next)))->toBe(['VS-5188'])
+        ->and(array_keys(JiraTicketReader::readableKeys($next)))->toBe(['WEB-5188'])
         ->and($task->fresh()->isArchived())->toBeTrue()
         ->and($task->messages()->reorder('id', 'desc')->first()->body)->toContain('Sam started a follow-up task');
 });
@@ -300,7 +300,7 @@ test('Pilot says when it can\'t read the ticket, to the person who can fix it, a
     commentEmails();
     Notification::assertNothingSent();
 
-    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee("Pilot can't read comments on VS-5188")->assertSee('Link Atlassian account');
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee("Pilot can't read comments on WEB-5188")->assertSee('Link Atlassian account');
     $this->actingAs($other)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Sam&#039;s Atlassian account', false)->assertDontSee('Link Atlassian account');
 
     // Linking clears it at once, and the comment that was missed comes in with the next check.

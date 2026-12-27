@@ -30,7 +30,7 @@ class DemoAnthropicChat extends AnthropicChat
         return $this->send($apiKey, $model, $system, $messages, $maxTokens);
     }
 
-    public function createBatch(#[\SensitiveParameter] string $apiKey, string $customId, string $model, array $system, array $messages, int $maxTokens): string
+    public function createBatch(#[\SensitiveParameter] string $apiKey, string $customId, string $model, array $system, array $messages, int $maxTokens, ?array $outputConfig = null): string
     {
         throw new SimulatedIntegrationRefused('Overnight planning uses the Message Batches API, which a demonstration environment never calls.');
     }

@@ -4,6 +4,7 @@ use App\Http\Controllers\AcceptInvitationController;
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AccountGitHubController;
 use App\Http\Controllers\AccountGitLabController;
+use App\Http\Controllers\Admin\FeatureRequestController;
 use App\Http\Controllers\Admin\PersonController;
 use App\Http\Controllers\Admin\PlanController;
 use App\Http\Controllers\Admin\PlatformController;
@@ -83,6 +84,7 @@ use App\Http\Controllers\TicketSuggestionController;
 use App\Http\Controllers\TwoFactorController;
 use App\Http\Controllers\TwoFactorRequirementController;
 use App\Http\Controllers\WaitingMessageController;
+use App\Http\Controllers\WhatsNewController;
 use App\Http\Controllers\WorkflowController;
 use App\Http\Middleware\EnsureMonitoringEnabled;
 use App\Http\Middleware\EnsureSuperAdmin;
@@ -145,6 +147,15 @@ Route::middleware('auth')->group(function () {
     Route::post('/organisations/{organisation}/switch', OrganisationSwitchController::class)->name('organisations.switch');
     Route::get('/teams/create', [TeamController::class, 'create'])->name('teams.create');
     Route::post('/teams', [TeamController::class, 'store'])->name('teams.store');
+
+    // Votes and requests belong to the person, not a team. A confirmed email keeps one person from voting many times.
+    Route::get('/whats-new', [WhatsNewController::class, 'index'])->name('whats-new');
+    Route::middleware('verified')->group(function () {
+        Route::post('/whats-new/features/{issue}/vote', [WhatsNewController::class, 'vote'])->whereNumber('issue')->middleware('throttle:60,1')->name('whats-new.vote');
+        Route::delete('/whats-new/features/{issue}/vote', [WhatsNewController::class, 'withdrawVote'])->whereNumber('issue')->middleware('throttle:60,1')->name('whats-new.vote.destroy');
+        Route::get('/whats-new/request', [WhatsNewController::class, 'create'])->name('whats-new.request');
+        Route::post('/whats-new/request', [WhatsNewController::class, 'store'])->middleware('throttle:10,60')->name('whats-new.request.store');
+    });
 
     // Name, email and password are saved by Fortify's own routes; see FortifyServiceProvider.
     Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
@@ -298,6 +309,8 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/settings/billing', [BillingController::class, 'show'])->name('settings.billing');
     Route::post('/settings/billing/checkout', [BillingController::class, 'checkout'])->name('settings.billing.checkout');
+    Route::post('/settings/billing/trial', [BillingController::class, 'trial'])->name('settings.billing.trial');
+    Route::post('/settings/billing/starter', [BillingController::class, 'starter'])->name('settings.billing.starter');
     Route::post('/settings/billing/portal', [BillingController::class, 'portal'])->name('settings.billing.portal');
 
     Route::get('/reports/spend', [SpendReportController::class, 'show'])->name('reports.spend');
@@ -391,6 +404,10 @@ Route::middleware('auth')->group(function () {
         Route::delete('/teams/{organisation}/free-plan', [PlanController::class, 'endFreePlan'])->name('teams.free-plan.destroy');
         Route::post('/teams/{organisation}/discount', [PlanController::class, 'grantDiscount'])->name('teams.discount');
         Route::delete('/teams/{organisation}/discount', [PlanController::class, 'removeDiscount'])->name('teams.discount.destroy');
+        Route::get('/feature-requests', [FeatureRequestController::class, 'index'])->name('feature-requests');
+        Route::post('/feature-requests/{featureRequest}/publish', [FeatureRequestController::class, 'publish'])->name('feature-requests.publish');
+        Route::post('/feature-requests/{featureRequest}/link', [FeatureRequestController::class, 'link'])->name('feature-requests.link');
+        Route::post('/feature-requests/{featureRequest}/decline', [FeatureRequestController::class, 'decline'])->name('feature-requests.decline');
         Route::get('/users', [PlatformController::class, 'users'])->name('users');
         Route::get('/users/{user}', [PersonController::class, 'show'])->name('users.show');
         Route::post('/users/{user}/password-reset', [PersonController::class, 'sendPasswordReset'])->name('users.password-reset');

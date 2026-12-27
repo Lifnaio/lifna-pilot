@@ -144,6 +144,34 @@ test('each walkthrough can be stepped through by hand', function () {
     }
 });
 
+// Chris, 26 Dec 2026: Security in the header led to lifna.io, which confused people. Connections and Workflows replace it.
+test('every link in the marketing header stays on Pilot and lands on a section that exists', function () {
+    config(['pilot.billing.enabled' => true]);
+    $page = fn (string $path) => new DOMXPath(tap(new DOMDocument, fn (DOMDocument $document) => @$document->loadHTML('<?xml encoding="UTF-8">'.$this->get($path)->assertOk()->getContent())));
+    $home = $page('/');
+
+    foreach (['/' => $home, '/pricing' => $page('/pricing')] as $xpath) {
+        $links = collect(iterator_to_array($xpath->query('//nav[@aria-label="Main"]//ul//a')))->mapWithKeys(fn (DOMElement $a) => [trim($a->textContent) => $a->getAttribute('href')]);
+
+        expect($links->keys()->all())->toBe(['How it works', 'Connections', 'Workflows', 'Teams', 'Self-host', 'Pricing']);
+
+        foreach ($links as $href) {
+            [$url, $section] = [...explode('#', $href, 2), null];
+            expect(in_array($url, ['', route('home'), route('pricing')], true))->toBeTrue($href);
+            if ($section) {
+                expect($home->query("//section[@id='{$section}']"))->toHaveCount(1, $href);
+            }
+        }
+    }
+});
+
+test('the landing page lists the connections, and doesn\'t offer Figma as ready before Figma approves the app', function () {
+    $html = $this->get('/')->assertOk()->assertSeeInOrder(['Connects to the tools you already use', 'GitHub', 'GitLab', 'Jira', 'Figma', 'Hosting', 'Logz.io', 'Workflows that match how your team works', 'Start from a template', 'Investigation only'])->getContent();
+
+    expect(preg_match('/<span>Figma<\/span>.*?data-status="(\w+)"/s', $html, $status))->toBe(1)
+        ->and($status[1])->toBe('development');
+});
+
 test('signed-in people go straight to their dashboard', function () {
     $this->actingAs(User::factory()->create())->get('/')->assertRedirect(route('dashboard'));
 });

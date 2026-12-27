@@ -33,7 +33,7 @@ class JiraTicketReader
 
     private const MAX_DESCRIPTION_CHARS = 8000;
 
-    // Jira keys as they appear in text and in links such as ?selectedIssue=VS-5188 or /browse/VS-5188.
+    // Jira keys as they appear in text and in links such as ?selectedIssue=WEB-5188 or /browse/WEB-5188.
     private const KEY_PATTERN = '/(?<![A-Za-z0-9_-])([A-Z][A-Z0-9_]{0,9}-[1-9][0-9]{0,8})(?![0-9])/';
 
     private Task $task;

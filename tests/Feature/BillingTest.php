@@ -412,3 +412,78 @@ test('a team already over a limit keeps what it has and is told so on the billin
     billingSubscribe($team);
     expect(app(Billing::class)->overLimits($team->fresh()))->toBe([]);
 });
+
+test('owners are reminded to choose a plan on every page until they stay on Starter', function () {
+    billingOn();
+    [$team, $owner] = billingTeam();
+    $project = Project::factory()->for($team)->create();
+    $task = Task::factory()->for($project)->create();
+    $pages = [route('dashboard'), route('tasks.index'), route('repositories.index'), route('settings.billing'), route('projects.tasks.show', [$project, $task])];
+
+    foreach ($pages as $page) {
+        $this->actingAs($owner)->get($page)->assertOk()->assertSee('data-choose-plan', false);
+    }
+
+    $this->post('/settings/billing/starter')->assertRedirect(route('settings.billing'))->assertSessionHas('status');
+    $this->post('/settings/billing/starter');
+
+    foreach ($pages as $page) {
+        $this->get($page)->assertOk()->assertDontSee('data-choose-plan', false);
+    }
+    $this->get('/settings/billing')->assertDontSee('Stay on Starter');
+    expect($team->auditEvents()->where('action', 'billing.starter_chosen')->count())->toBe(1);
+});
+
+test('members who cannot choose a plan are not reminded and cannot choose one', function (OrganisationRole $role) {
+    billingOn();
+    [$team, $member] = billingTeam($role);
+
+    $this->actingAs($member)->get('/dashboard')->assertOk()->assertDontSee('data-choose-plan', false);
+    $this->post('/settings/billing/starter')->assertForbidden();
+
+    expect($team->fresh()->starter_chosen_at)->toBeNull();
+})->with([OrganisationRole::Admin, OrganisationRole::Developer, OrganisationRole::Reviewer, OrganisationRole::Viewer]);
+
+test('an install without billing never asks for a plan', function () {
+    [, $owner] = billingTeam();
+
+    $this->actingAs($owner)->get('/dashboard')->assertOk()->assertDontSee('data-choose-plan', false);
+    $this->post('/settings/billing/starter')->assertNotFound();
+});
+
+test('a subscription counts as a choice, even once it has ended, unless its first payment never went through', function (string $status, bool $asked) {
+    billingOn();
+    [$team, $owner] = billingTeam();
+    billingSubscribe($team, $status, $status === 'canceled' ? now()->subDay()->toDateTimeString() : null);
+
+    $response = $this->actingAs($owner)->get('/dashboard')->assertOk();
+    $asked ? $response->assertSee('data-choose-plan', false) : $response->assertDontSee('data-choose-plan', false);
+})->with([['active', false], ['past_due', false], ['canceled', false], ['incomplete', true], ['incomplete_expired', true]]);
+
+test('a free plan pauses the reminder, which returns if it ends with nothing chosen', function () {
+    billingOn();
+    [$team] = billingTeam();
+    $team->forceFill(['free_plan_granted_at' => now(), 'free_plan_ends_at' => now()->addWeek()])->save();
+    expect(app(Billing::class)->needsPlanChoice($team))->toBeFalse();
+
+    $this->travel(8)->days();
+    expect(app(Billing::class)->needsPlanChoice($team))->toBeTrue();
+});
+
+test('one team choosing Starter leaves the others to choose for themselves', function () {
+    billingOn();
+    [$team, $owner] = billingTeam();
+    [$other] = billingTeam();
+
+    $this->actingAs($owner)->post('/settings/billing/starter');
+
+    expect($team->fresh()->starter_chosen_at)->not->toBeNull()
+        ->and($other->fresh()->starter_chosen_at)->toBeNull();
+});
+
+test('the reminder makes way for the payment message on return from checkout', function () {
+    billingOn();
+    [, $owner] = billingTeam();
+
+    $this->actingAs($owner)->get('/settings/billing?checkout=done')->assertSee('Payment received')->assertDontSee('data-choose-plan', false);
+});

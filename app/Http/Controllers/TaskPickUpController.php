@@ -10,6 +10,8 @@ use App\Models\Task;
 use App\Services\Billing\Billing;
 use App\Services\Billing\PlanLimitReached;
 use App\Services\CurrentOrganisation;
+use App\Services\GitHub\GitHubApp;
+use App\Services\Jira\JiraClient;
 use App\Services\Tasks\TaskRepositories;
 use App\Services\Tasks\TicketPicker;
 use App\Services\Tasks\TicketReference;
@@ -24,7 +26,8 @@ use InvalidArgumentException;
 
 /**
  * New task's front door: pick up a ticket from any source the team has set up, or switch to describing the work
- * (TaskStartController). A team with no ticket source goes straight to describing it.
+ * (TaskStartController). Someone with no linked account is shown how to link one first. A team with no ticket source goes
+ * straight to describing the work, unless the person asked for a ticket (connect=1).
  */
 class TaskPickUpController extends Controller
 {
@@ -34,6 +37,8 @@ class TaskPickUpController extends Controller
         private readonly TaskRepositories $repositories,
         private readonly WorkflowService $workflows,
         private readonly Billing $billing,
+        private readonly JiraClient $jira,
+        private readonly GitHubApp $github,
     ) {}
 
     public function show(Request $request): View|RedirectResponse
@@ -42,11 +47,26 @@ class TaskPickUpController extends Controller
         $project = $this->picker->project($organisation);
         $sources = $this->picker->sources($organisation);
 
-        if (! $project || $sources === []) {
+        if (! $project || ($sources === [] && ! $request->boolean('connect'))) {
             return redirect()->route('tasks.create', array_filter(['repository' => $request->integer('repository')]));
         }
 
         [$text, $source, $repository] = $this->search($request, $project, $sources);
+        $accounts = $this->picker->accounts($organisation, $request->user());
+
+        // With no account linked nothing can be assigned to them. Anyone already searching, or following a link, carries on.
+        if ($sources === [] || (! in_array(true, $accounts, true) && $text === '' && $source === 'all' && ! $request->boolean('search'))) {
+            return view('tasks.connect-tickets', [
+                'organisation' => $organisation,
+                'sources' => $sources,
+                'repository' => $repository,
+                'jiraAvailable' => $this->jira->isConfigured(),
+                'githubAvailable' => $this->github->isConfigured(),
+                'canManage' => $request->user()->can('manageIntegrations', $organisation),
+                'planLimit' => $this->billing->taskBlockReason($organisation),
+            ]);
+        }
+
         $reference = TicketReference::parse($text);
         $found = match (true) {
             $reference !== null => $this->picker->find($project, $request->user(), $reference, $source),

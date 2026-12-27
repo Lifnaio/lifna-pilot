@@ -83,7 +83,7 @@ class JiraConnectionController extends Controller
         abort_unless($this->jira->isConfigured(), 404);
         $organisation = $this->organisation($request);
 
-        $request->session()->put(self::SESSION_KEY, ['organisation_id' => $organisation->id, 'state' => $state = Str::random(40)]);
+        $request->session()->put(self::SESSION_KEY, ['organisation_id' => $organisation->id, 'state' => $state = Str::random(40), 'new_task' => $request->boolean('new_task')]);
 
         return redirect()->away($this->jira->authorizeUrl($state));
     }
@@ -91,31 +91,34 @@ class JiraConnectionController extends Controller
     public function callback(Request $request): RedirectResponse
     {
         $pending = $request->session()->pull(self::SESSION_KEY);
+        // Someone who came from New task goes back there, whether or not it worked.
+        $back = ($pending['new_task'] ?? false) ? route('tasks.new', ['connect' => 1]) : route('settings.jira');
 
         if (! $pending || ! hash_equals($pending['state'], (string) $request->query('state'))) {
-            return $this->fail('That Atlassian link has expired. Start again from Pilot.');
+            return $this->fail($back, 'That Atlassian link has expired. Start again from Pilot.');
         }
 
         if ($request->filled('error')) {
-            return $this->fail('Atlassian sign-in was cancelled, so nothing was connected.');
+            return $this->fail($back, 'Atlassian sign-in was cancelled, so nothing was connected.');
         }
 
         // Re-check membership: the person may have been removed or switched team while on Atlassian.
         $organisation = $request->user()->organisations()->whereKey($pending['organisation_id'])->first();
 
         if (! $organisation || ! $request->filled('code')) {
-            return $this->fail('Atlassian did not finish the sign-in. Please try again.');
+            return $this->fail($back, 'Atlassian did not finish the sign-in. Please try again.');
         }
 
         try {
             $sites = $this->connections->complete($organisation, $request->user(), (string) $request->query('code'));
         } catch (InvalidArgumentException|JiraNeedsReconnect $e) {
-            return $this->fail($e->getMessage());
+            return $this->fail($back, $e->getMessage());
         } catch (RequestException|ConnectionException) {
-            return $this->fail(self::UNREACHABLE);
+            return $this->fail($back, self::UNREACHABLE);
         }
 
-        return redirect()->route('settings.jira')->with('status', $sites === []
+        // A team without a site still has to choose one, which only Jira settings offers.
+        return redirect()->to($sites === [] ? $back : route('settings.jira'))->with('status', $sites === []
             ? 'Your Atlassian account is linked.'
             : 'Your Atlassian account is linked. Now choose which Jira site this team uses.');
     }
@@ -165,8 +168,8 @@ class JiraConnectionController extends Controller
         return $organisation;
     }
 
-    private function fail(string $message): RedirectResponse
+    private function fail(string $url, string $message): RedirectResponse
     {
-        return redirect()->route('settings.jira')->with('error', $message);
+        return redirect()->to($url)->with('error', $message);
     }
 }

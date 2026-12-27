@@ -14,6 +14,7 @@ use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AI\AnthropicChat;
 use App\Services\AI\AnthropicFailure;
+use App\Services\AI\AssistantTurn;
 use App\Services\GitHub\GitHubApp;
 use App\Services\Logs\LogRedactor;
 use App\Services\Tasks\AgentReplier;
@@ -130,7 +131,7 @@ test('a developer starts a task and the agent replies with the repository as con
     expect((string) $request->getUri())->toStartWith('https://api.anthropic.com/v1/messages')
         ->and($request->getHeaderLine('Authorization'))->toBe('Bearer sk-ant-test-key')
         ->and($request->getHeaderLine('anthropic-beta'))->toContain('server-side-fallback-2026-07-01')
-        ->and($body['model'])->toBe('claude-opus-5-5')
+        ->and($body['model'])->toBe('claude-opus-5-6')
         ->and($body['fallbacks'])->toBe('default')
         ->and($body['max_tokens'])->toBe(config('pilot.ai.max_reply_tokens'))
         ->and($body['cache_control'])->toBe(['type' => 'ephemeral'])
@@ -451,13 +452,13 @@ test('the chat partial keeps polling only while a reply is pending', function ()
 
 test('managers choose the chat model, and replies use it', function () {
     [$admin, $project, $repository] = taskTeam(OrganisationRole::Admin);
-    $sent = fakeClaude(claudeReply('Hi', ['model' => 'claude-sonnet-5-5']));
+    $sent = fakeClaude(claudeReply('Hi', ['model' => 'claude-sonnet-5-6']));
 
     $this->actingAs($admin)->put(route('settings.ai.model'), ['chat_model' => 'gpt-4'])->assertSessionHasErrors('chat_model');
-    $this->put(route('settings.ai.model'), ['chat_model' => 'claude-sonnet-5-5'])->assertRedirect(route('settings.ai'));
+    $this->put(route('settings.ai.model'), ['chat_model' => 'claude-sonnet-5-6'])->assertRedirect(route('settings.ai'));
     $this->post(route('projects.tasks.store', $project), ['title' => 'T', 'description' => 'x', 'repository_id' => $repository->id]);
 
-    expect(sentBody($sent)['model'])->toBe('claude-sonnet-5-5')
+    expect(sentBody($sent)['model'])->toBe('claude-sonnet-5-6')
         ->and(AuditEvent::where('action', 'ai.chat_model.changed')->exists())->toBeTrue();
 });
 
@@ -2009,7 +2010,7 @@ function fakeLargeCheckout(): string
     $large = "<?php\n\n".str_repeat("// existing checkout code\n", 1600);
     Http::fake([
         'api.github.com/repos/acme/shop/contents/app/Checkout.php*' => Http::response($large),
-        'api.github.com/repos/acme/shop/contents/app/Eurotax.php*' => Http::response('', 404),
+        'api.github.com/repos/acme/shop/contents/app/Customs.php*' => Http::response('', 404),
     ]);
 
     return $large;
@@ -2020,9 +2021,9 @@ test('a large change is written one file per streamed reply, sharing the cached 
     fakeGitHubWrites();
     fakeLargeCheckout();
     $sent = fakeClaude(
-        claudeChooseFiles(['app/Checkout.php', 'app/Eurotax.php']),
+        claudeChooseFiles(['app/Checkout.php', 'app/Customs.php']),
         claudeStream(json_encode(['content' => "<?php\n// new checkout\n", 'unchanged' => false])),
-        claudeStream(json_encode(['content' => "<?php\n// eurotax\n", 'unchanged' => false])),
+        claudeStream(json_encode(['content' => "<?php\n// customs\n", 'unchanged' => false])),
         claudeSummary(),
     );
 
@@ -2043,17 +2044,17 @@ test('a large change is written one file per streamed reply, sharing the cached 
         ->and($first['messages'][0]['content'][1]['text'])->toContain('Now write app/Checkout.php')
         // Later files see what was already written, so the change stays consistent.
         ->and($second['messages'][0]['content'][1]['text'])->toContain("<file path=\"app/Checkout.php\">\n<?php\n// new checkout")
-        ->toContain('Now write app/Eurotax.php')
+        ->toContain('Now write app/Customs.php')
         ->and(sentBody($sent, 3))->not->toHaveKey('stream')
         ->and(sentBody($sent, 3)['output_config']['format']['schema']['required'])->toBe(['commit_message', 'pull_request_title', 'pull_request_body', 'note']);
 
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees')
-        && collect($r['tree'])->pluck('content', 'path')->all() === ['app/Checkout.php' => "<?php\n// new checkout\n", 'app/Eurotax.php' => "<?php\n// eurotax\n"]);
+        && collect($r['tree'])->pluck('content', 'path')->all() === ['app/Checkout.php' => "<?php\n// new checkout\n", 'app/Customs.php' => "<?php\n// customs\n"]);
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/pulls') && $r['title'] === 'Update checkout');
 
     $last = $task->messages()->reorder('id', 'desc')->first();
     expect($last->status)->toBe('complete')
-        ->and($last->body)->toContain('pull request #7')->toContain('`app/Eurotax.php`')
+        ->and($last->body)->toContain('pull request #7')->toContain('`app/Customs.php`')
         ->and($last->output_tokens)->toBe(80 + 900 + 900 + 80);
 });
 
@@ -2100,16 +2101,16 @@ test('a file the agent finds needs no change is left out of the commit', functio
     fakeGitHubWrites();
     fakeLargeCheckout();
     $sent = fakeClaude(
-        claudeChooseFiles(['app/Checkout.php', 'app/Eurotax.php']),
+        claudeChooseFiles(['app/Checkout.php', 'app/Customs.php']),
         claudeStream(json_encode(['content' => '', 'unchanged' => true])),
-        claudeStream(json_encode(['content' => "<?php\n// eurotax\n", 'unchanged' => false])),
+        claudeStream(json_encode(['content' => "<?php\n// customs\n", 'unchanged' => false])),
         claudeSummary(),
     );
 
     $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
 
     expect(sentBody($sent, 2)['messages'][0]['content'][1]['text'])->not->toContain('already written');
-    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && collect($r['tree'])->pluck('path')->all() === ['app/Eurotax.php']);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && collect($r['tree'])->pluck('path')->all() === ['app/Customs.php']);
 });
 
 test('a long build shows which file it is writing and is not mistaken for a stalled one', function () {
@@ -2951,9 +2952,9 @@ test('a change written file by file can use edits for an existing file', functio
     fakeGitHubWrites();
     $large = fakeLargeCheckout();
     $sent = fakeClaude(
-        claudeChooseFiles(['app/Checkout.php', 'app/Eurotax.php']),
+        claudeChooseFiles(['app/Checkout.php', 'app/Customs.php']),
         claudeStream(json_encode(['content' => '', 'edits' => [['old_text' => "<?php\n", 'new_text' => "<?php\n// edited\n"]], 'unchanged' => false])),
-        claudeStream(json_encode(['content' => "<?php\n// eurotax\n", 'edits' => [], 'unchanged' => false])),
+        claudeStream(json_encode(['content' => "<?php\n// customs\n", 'edits' => [], 'unchanged' => false])),
         claudeSummary(),
     );
 
@@ -2962,7 +2963,7 @@ test('a change written file by file can use edits for an existing file', functio
     expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
         ->and(sentBody($sent, 2)['messages'][0]['content'][1]['text'])->toContain('<file path="app/Checkout.php">(changed with these edits)');
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees')
-        && collect($r['tree'])->pluck('content', 'path')->all() === ['app/Checkout.php' => str_replace("<?php\n", "<?php\n// edited\n", $large), 'app/Eurotax.php' => "<?php\n// eurotax\n"]);
+        && collect($r['tree'])->pluck('content', 'path')->all() === ['app/Checkout.php' => str_replace("<?php\n", "<?php\n// edited\n", $large), 'app/Customs.php' => "<?php\n// customs\n"]);
 });
 
 test('search_files reads files code search skips, but never secret files', function () {
@@ -3173,4 +3174,94 @@ test('the new task form asks for the description, repositories and workflow firs
     // A value or an error the form came back with opens the folded options, so nothing is hidden from the person.
     $html = $this->withSession(['_old_input' => ['title' => 'Fix VAT']])->get(route('tasks.create'))->getContent();
     expect($html)->toMatch('/<details[^>]*data-lifna-disclosure\s+open[^>]*data-start-advanced/');
+});
+
+test('settings offer the newer models, with Opus 5.6 as the default and never Fable', function () {
+    [$admin, $project] = taskTeam(OrganisationRole::Admin);
+
+    $this->actingAs($admin)->get(route('settings.ai'))->assertOk()
+        ->assertSeeInOrder(['Claude Opus 5.6', 'Claude Sonnet 5.6', 'Claude Fable 5.2 (most capable, about twice the cost of Opus)', 'Claude Opus 5.5', 'zero data retention'])
+        ->assertDontSee('Claude Sonnet 5.5');
+
+    expect($project->organisation->aiCredentials()->sole()->chatModel())->toBe('claude-opus-5-6');
+    $this->put(route('settings.ai.model'), ['chat_model' => 'claude-sonnet-5-5'])->assertSessionHasErrors('chat_model');
+});
+
+test('every model offered or answering in its place has a price, so budgets count it', function () {
+    $used = [...array_keys(config('pilot.ai.chat_models')), config('pilot.ai.small_model'), 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-opus-5', 'claude-opus-4-8', 'claude-sonnet-5'];
+
+    foreach ($used as $model) {
+        expect(TaskMessage::costOf($model, ['input_tokens' => 1_000_000]))->toBeGreaterThan(0.0, $model);
+    }
+
+    expect(TaskMessage::costOf('claude-fable-5-2', ['input_tokens' => 1_000_000, 'output_tokens' => 1_000_000]))->toBe(48.0);
+});
+
+test('Sonnet 5.5 teams and tasks move to Sonnet 5.6, and Opus 5.5 teams stay until they choose', function () {
+    [, $project] = taskTeam();
+    $unset = $project->organisation->aiCredentials()->sole();
+    $unset->update(['chat_model' => null]);
+    [, $other] = taskTeam();
+    $sonnet = $other->organisation->aiCredentials()->sole();
+    $sonnet->update(['chat_model' => 'claude-sonnet-5-5']);
+    $auto = Task::factory()->for($other)->create();
+    $chosen = Task::factory()->for($other)->create(['chat_model' => 'claude-sonnet-5-5']);
+
+    (require database_path('migrations/2026_12_26_000100_move_teams_to_newer_claude_models.php'))->up();
+
+    expect($unset->refresh()->chatModel())->toBe('claude-opus-5-5')
+        ->and($sonnet->refresh()->chatModel())->toBe('claude-sonnet-5-6')
+        ->and($chosen->refresh()->chat_model)->toBe('claude-sonnet-5-6')
+        ->and($auto->refresh()->chat_model)->toBeNull();
+});
+
+test('a build asks again when the answer doesn\'t match its schema, and pushes nothing if that fails too', function (bool $recovers) {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    [$choose, $write] = implementationReplies();
+    $cut = fn () => claudeReply('{"files": [', ['stop_reason' => 'schema_enforcement_failed']);
+    $sent = fakeClaude($choose, $cut(), $recovers ? $write : $cut());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]))->assertRedirect();
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($sent)->toHaveCount(3)
+        ->and(sentBody($sent, 2)['messages'])->toBe(sentBody($sent, 1)['messages'])
+        ->and($task->fresh()->status)->toBe($recovers ? Task::STATUS_PR_OPEN : Task::STATUS_APPROVED);
+
+    if (! $recovers) {
+        expect($last->status)->toBe('failed')->and($last->error)->toContain('came back incomplete');
+        Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/git/refs'));
+    }
+})->with(['recovers' => true, 'fails twice' => false]);
+
+test('files named in a call that broke its schema are not used', function () {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    $broken = claudeReply('', ['content' => [['type' => 'tool_use', 'id' => 'toolu_x', 'name' => 'choose_files', 'input' => ['write' => ['WRONG.md']]]], 'stop_reason' => 'schema_enforcement_failed']);
+    $sent = fakeClaude($broken, ...implementationReplies());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]))->assertRedirect();
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and((string) $sent[2]['request']->getBody())->not->toContain('WRONG.md');
+});
+
+test('a turn another model finished goes back with the switch marked and the first model\'s lookups left out', function () {
+    $client = new AnthropicChat(new Client(['handler' => HandlerStack::create(new MockHandler([claudeReply('', ['stop_reason' => 'tool_use', 'content' => [
+        ['type' => 'thinking', 'thinking' => '', 'signature' => 'first'],
+        ['type' => 'text', 'text' => 'Looking.'],
+        ['type' => 'tool_use', 'id' => 'toolu_old', 'name' => 'read_file', 'input' => ['path' => 'a']],
+        ['type' => 'fallback', 'from' => ['model' => 'claude-opus-5-6'], 'to' => ['model' => 'claude-opus-5-5'], 'trigger' => ['type' => 'refusal', 'category' => 'cyber']],
+        ['type' => 'thinking', 'thinking' => '', 'signature' => 'second'],
+        ['type' => 'tool_use', 'id' => 'toolu_new', 'name' => 'read_file', 'input' => []],
+    ]])]))]));
+    $response = $client->send('sk-ant-test-key', 'claude-opus-5-6', [['text' => 'System.']], [['role' => 'user', 'content' => 'Hi']], 100);
+
+    expect(json_decode(json_encode(AssistantTurn::blocks($response)), true))->toBe([
+        ['type' => 'text', 'text' => 'Looking.'],
+        ['type' => 'fallback', 'from' => ['model' => 'claude-opus-5-6'], 'to' => ['model' => 'claude-opus-5-5']],
+        ['type' => 'thinking', 'thinking' => '', 'signature' => 'second'],
+        ['type' => 'tool_use', 'id' => 'toolu_new', 'name' => 'read_file', 'input' => []],
+    ])->and(AssistantTurn::calls($response)->pluck('id')->all())->toBe(['toolu_new']);
 });

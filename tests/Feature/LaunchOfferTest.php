@@ -149,11 +149,27 @@ test('Stripe\'s webhook records the go-live offer for that team only, until it r
         ->and($other->fresh()->hasDiscount())->toBeFalse()
         ->and($team->auditEvents()->where('action', 'billing.subscription_started')->sole()->metadata['go_live_offer_percent'])->toBe('25')
         ->and(app(IncomeReport::class)->summary()['mrr'])->toBe(30.0);
-    $this->actingAs($owner)->get('/settings/billing')->assertSee('takes 25% off that until 10 January 2028');
+    $this->actingAs($owner)->get('/settings/billing')->assertOk()
+        ->assertSeeInOrder(['Go-live offer: 25% off', '£15', 'a seat a month', 'Until 10 January 2028, then £20 a seat a month.', '2 seats, paid monthly: £30 a month']);
 
     $this->travelTo('2028-01-11 12:00:00');
     expect(app(IncomeReport::class)->summary()['mrr'])->toBe(40.0);
-    $this->actingAs($owner)->get('/settings/billing')->assertOk()->assertDontSee('data-discount', false);
+    $this->actingAs($owner)->get('/settings/billing')->assertOk()->assertDontSee('data-discount', false)->assertSee('2 seats, paid monthly: £40 a month');
+});
+
+test('a yearly team sees its own terms, even after the offer changes', function () {
+    [$team, $owner] = launchTeam();
+    launchSubscribe($team);
+    $team->subscriptions()->update(['stripe_price' => 'price_yearly']);
+    $team->forceFill(['discount_percent' => 25, 'discount_months' => 12, 'stripe_coupon_id' => 'pilot-launch-25-12m', 'discount_granted_at' => now()])->save();
+    config(['pilot.billing.launch_offer.percent' => 10]);
+
+    $this->actingAs($owner)->get('/settings/billing')->assertOk()
+        ->assertSeeInOrder(['Go-live offer: 25% off', '£12', 'then £16 a seat a month.', '2 seats, paid yearly: £288 a year']);
+
+    // Once cancelled, the team never pays the full price, so nothing says it will.
+    $team->subscriptions()->update(['ends_at' => now()->addMonth()]);
+    $this->get('/settings/billing')->assertOk()->assertSee('Cancelled.')->assertDontSee('then £16');
 });
 
 test('a team that cancels does not get the go-live offer again', function () {

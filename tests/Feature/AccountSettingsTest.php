@@ -118,6 +118,13 @@ test('an email address another person uses is refused', function () {
     expect($user->fresh()->email)->toBe('sam@example.com');
 });
 
+test('the account page leads to the password form', function () {
+    $this->actingAs(accountUser())->get(route('settings.account'))->assertOk()
+        ->assertSee('href="'.route('settings.security').'#change-password"', false);
+
+    $this->get(route('settings.security'))->assertOk()->assertSee('id="change-password"', false);
+});
+
 test('changing the password needs the current one and a confirmed new one', function () {
     $user = accountUser();
 

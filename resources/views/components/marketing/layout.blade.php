@@ -130,6 +130,10 @@
             button.addEventListener('click', function() {
                 set(button.getAttribute('aria-expanded') !== 'true');
             });
+            // A link to a section of the same page leaves the menu covering what it scrolled to.
+            menu.addEventListener('click', function(e) {
+                if (e.target.closest('a')) set(false);
+            });
             document.addEventListener('keydown', function(e) {
                 if (e.key === 'Escape' && button.getAttribute('aria-expanded') === 'true') {
                     set(false);

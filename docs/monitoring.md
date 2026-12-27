@@ -101,6 +101,10 @@ Not built, and there are no migrations. For approval with O20:
 
 Every table gets an `organisation_id`, a policy and a cross-team test.
 
+## What comes next
+
+The work behind these screens is tracked in the [Monitoring and Testing milestone](https://github.com/Lifnaio/lifna-pilot/milestone/4), and starts once the project owner has approved the screens. Business figures (O19, O22, O23) come last.
+
 ## Going back
 
 Set `PILOT_MONITORING=false`, or revert the pull request. There is nothing in the database to undo outside a demonstration environment.

@@ -1,6 +1,6 @@
 # Billing
 
-Paid plans are for Lifna-managed Pilot. A self-hosted install leaves `PILOT_BILLING` off: there is no billing page, no Stripe webhook and no plan limits. See decisions A21, A22 and A83.
+Paid plans are for Lifna-managed Pilot. A self-hosted install leaves `PILOT_BILLING` off: there is no billing page, no Stripe webhook and no plan limits. See decisions A21, A22, A83, A87 and A88.
 
 ## Plans
 
@@ -17,6 +17,23 @@ Owners, admins and developers are seats. Reviewers and viewers are free on every
 The limits apply to starting new things: repositories, paid members and tasks. Work on existing tasks carries on. A team that already has more than Starter allows, for example repositories connected before billing was turned on, keeps all of it; the billing page explains that only adding more is refused. Tasks a team deleted still count for that month. If a plan ends, the team's data is kept and the Starter limits apply again.
 
 A failed payment keeps the Team plan while Stripe retries (`Cashier::keepPastDueSubscriptionsActive()`), and the billing page asks the owner to update their card.
+
+## Choosing a plan
+
+Every team starts with Starter's limits, but that isn't the same as choosing it. Until someone chooses, the team's owners see a "Choose a plan" reminder on every page, with a link to the billing page (decision A88). It goes when an owner presses **Stay on Starter**, subscribes, or a super admin gives the team a free plan. If that free plan ends and nobody has chosen, it comes back. A team whose subscription ended has already chosen, so it isn't asked again. Other members never see it, because only owners can choose.
+
+The choice is `organisations.starter_chosen_at`, recorded in the audit trail as `billing.starter_chosen`.
+
+## Free trial
+
+A team that has never had the Team plan can try it for 14 days, once, with no card and nothing in Stripe (decision A87). An owner starts it from the "Choose a plan" reminder, a plan limit message or the billing page. Teams set up before trials existed can start one too.
+
+- **During the trial** the team is on the Team plan. Owners see the end date on every page until they choose: pay for the Team plan, or press **Move to Starter when it ends**. Paying starts on the day they choose it.
+- **When it ends**, Starter applies to new work. Everything the team has keeps working, even above Starter's limits, and tasks made during the trial don't count towards Starter's monthly allowance. If the owner didn't choose, the reminder asks again.
+- The go-live offer isn't used up by a trial. It still has to be taken by its last day.
+- A team that has had a subscription or a free plan from a super admin can't start one.
+
+The end date is `organisations.trial_ends_at`, Cashier's own column, which Cashier clears when a subscription starts. The start is in the audit trail as `billing.trial_started`. `PILOT_TRIAL_DAYS` sets the length, and `0` stops new trials.
 
 ## Go-live offer
 

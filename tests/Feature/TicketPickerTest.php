@@ -303,7 +303,51 @@ test('only connected sources are offered, and a team with none goes straight to 
 
     ProjectRepository::query()->update(['show_issues' => false]);
     $this->get(route('tasks.new', ['repository' => $shop->id]))->assertRedirect(route('tasks.create', ['repository' => $shop->id]));
-    $this->get(route('tasks.create'))->assertOk()->assertDontSee('data-start-tabs', false);
+    // Asking for a ticket there says what is missing. Sam can't connect anything for the team, so gets no buttons.
+    $this->get(route('tasks.create'))->assertOk()->assertSee(route('tasks.new', ['connect' => 1]), false);
+    $this->get(route('tasks.new', ['connect' => 1]))->assertOk()->assertSee('An owner or admin can connect Jira')->assertDontSee('data-connect=', false);
+});
+
+test('an owner whose team has no ticket source can connect Jira from the ticket tab', function () {
+    [$sam, $project] = pickerTeam(OrganisationRole::Owner);
+    config()->set('services.atlassian.client_id', 'id');
+    config()->set('services.atlassian.client_secret', 'secret');
+    $project->organisation->update(['jira_cloud_id' => null, 'jira_site_url' => null]);
+    ProjectRepository::query()->update(['show_issues' => false]);
+
+    $this->actingAs($sam)->get(route('tasks.new', ['connect' => 1]))->assertOk()
+        ->assertSee('Connect Jira')->assertSee('data-connect="issues"', false)->assertDontSee('Title, number or link');
+});
+
+test('someone with no linked account is shown how to link one, not an empty list', function () {
+    [$sam, $project, $shop] = pickerTeam();
+    $sam->update(['github_username' => null, 'github_user_id' => null]);
+    $project->organisation->jiraConnections()->delete();
+    // A teammate's GitLab token is not Sam's.
+    $project->organisation->gitlabConnections()->update(['user_id' => User::factory()->create()->id]);
+
+    $this->actingAs($sam)->get(route('tasks.new'))->assertOk()
+        ->assertSeeInOrder(['data-connect="jira"', 'data-connect="github"', 'data-connect="gitlab"'], false)
+        ->assertSee('Describe a new task')->assertDontSee('Title, number or link');
+
+    // Pasting a link needs no account, and a search or link that is already under way isn't interrupted.
+    $this->get(route('tasks.new', ['search' => 1]))->assertOk()->assertSee('Title, number or link');
+    pickerServices();
+    $this->get(route('tasks.new', ['q' => 'acme/shop#7']))->assertOk()->assertSee('Gift wrap option');
+
+    // One linked account is enough for the list.
+    $sam->update(['github_username' => 'sam-dev']);
+    $this->get(route('tasks.new'))->assertOk()->assertSee('Title, number or link')->assertDontSee('data-connect-tickets', false);
+});
+
+test('linking an account from New task comes back to New task', function () {
+    [$sam] = pickerTeam();
+    $back = route('tasks.new', ['connect' => 1]);
+
+    $this->actingAs($sam)->post(route('settings.account.github'), ['new_task' => 1])->assertRedirectContains('github.com');
+    $this->get(route('settings.account.github.callback', ['state' => session('github_account_link.state')]))->assertRedirect($back)->assertSessionHas('error');
+    $this->withSession(['jira_connect' => ['organisation_id' => 1, 'state' => 's', 'new_task' => true]])
+        ->get(route('jira.callback', ['state' => 's', 'error' => 'access_denied']))->assertRedirect($back)->assertSessionHas('error');
 });
 
 test('the list shows each ticket\'s status and assignee, and opens a task that already exists', function () {

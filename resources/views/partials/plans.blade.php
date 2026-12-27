@@ -1,4 +1,4 @@
-{{-- The three plans, shared by the landing and pricing pages. Needs $starter, $seatPrice, $launchOffer (null when none is running) and $canRegister. --}}
+{{-- The three plans, shared by the landing and pricing pages. Needs $starter, $seatPrice, $launchOffer (null when none is running), $trialDays (0 when there is no trial) and $canRegister. --}}
 @php
     $money = fn (int|float $pounds) => '£'.number_format($pounds, floor($pounds) == $pounds ? 0 : 2);
     $start = $canRegister ? route('register') : route('login');
@@ -19,11 +19,12 @@
             'offer' => $intro ? 'Go-live offer, then '.$money($seatPrice['monthly']).' a seat a month' : null,
             'terms' => $intro ? 'Paid yearly: '.$money($intro['yearly']).' a seat a month, then '.$money($seatPrice['yearly']).'. Choose Team by '.$launchOffer->endsOn()->format('j F Y').'.' : null,
             'featured' => true, 'list' => [
+                ...($trialDays ? ['Free for '.$trialDays.' days, no card needed'] : []),
             'Unlimited active repositories and tasks',
             'Owners, admins and developers are seats',
             'Reviewers and viewers are free, so clients can approve plans at no cost',
             'Everything in Starter',
-        ], 'cta' => [$canRegister ? 'Start a team' : 'Sign in', $team]],
+        ], 'cta' => [$canRegister ? ($trialDays ? 'Try Team free' : 'Start a team') : 'Sign in', $team]],
         ['name' => 'Self-hosted', 'price' => 'Free', 'per' => 'Apache-2.0, run by you', 'list' => [
             'Free and open source, with no artificial limits',
             'Your servers and your AI keys',

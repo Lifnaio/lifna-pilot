@@ -8,6 +8,7 @@ use App\Models\Task;
 use App\Models\TaskHelperRun;
 use App\Models\TaskMessage;
 use App\Services\AI\AnthropicChat;
+use App\Services\AI\AssistantTurn;
 use App\Services\Repositories\PackageSources;
 use Illuminate\Support\Facades\Concurrency;
 use Illuminate\Support\Facades\Log;
@@ -200,7 +201,7 @@ class CodeExplorer
                     break;
                 }
 
-                $messages[] = ['role' => 'assistant', 'content' => $this->assistantBlocks($response)];
+                $messages[] = ['role' => 'assistant', 'content' => AssistantTurn::blocks($response)];
                 $results = $this->runTools($tools, $response);
 
                 if ($round === self::MAX_ROUNDS || microtime(true) - $started > self::WRAP_UP_AFTER) {
@@ -242,23 +243,6 @@ class CodeExplorer
         $usage['cache_read_tokens'] += $response->usage->cacheReadInputTokens ?? 0;
         $usage['cache_write_tokens'] += $response->usage->cacheCreationInputTokens ?? 0;
         $usage['cache_write_1h_tokens'] += $response->usage->cacheCreation?->ephemeral1hInputTokens ?? 0;
-    }
-
-    /** @return list<array<string, mixed>> */
-    private function assistantBlocks(BetaMessage $response): array
-    {
-        return collect($response->content)
-            ->map(fn ($block) => match ($block->type ?? null) {
-                // Thinking must go back unchanged, or the helper loses its own working between lookups.
-                'thinking' => ['type' => 'thinking', 'thinking' => $block->thinking, 'signature' => $block->signature],
-                'redacted_thinking' => ['type' => 'redacted_thinking', 'data' => $block->data],
-                'text' => ['type' => 'text', 'text' => $block->text],
-                'tool_use' => ['type' => 'tool_use', 'id' => $block->id, 'name' => $block->name, 'input' => $block->input ?: new \stdClass],
-                default => null,
-            })
-            ->filter()
-            ->values()
-            ->all();
     }
 
     /** @return list<array<string, mixed>> */

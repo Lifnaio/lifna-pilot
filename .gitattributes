@@ -9,3 +9,6 @@
 /.github export-ignore
 CHANGELOG.md export-ignore
 .styleci.yml export-ignore
+
+# Filled in with the commit when GitHub makes an archive, so a copy without .git still knows which release it is.
+/release-commit.txt export-subst

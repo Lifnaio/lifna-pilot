@@ -4,7 +4,6 @@ namespace App\Services\Navigation;
 
 use App\Models\Organisation;
 use App\Models\User;
-use App\Services\Monitoring\Monitoring;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -42,9 +41,6 @@ class SettingsNavigation
             $items[] = $this->item('ai', 'AI providers', 'lucide:sparkles', route('settings.ai'));
         }
         $items[] = $this->item('integrations', 'Integrations', 'lucide:plug', route('settings.integrations'));
-        if (Monitoring::enabled() && $user->can('manageIntegrations', $team)) {
-            $items[] = $this->item('monitoring', 'Monitoring', 'lucide:activity', route('settings.monitoring'));
-        }
         if ($user->can('viewReports', $team)) {
             $items[] = $this->item('spend', 'Usage and spend', 'lucide:chart-column', route('reports.spend'));
         }

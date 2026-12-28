@@ -122,6 +122,9 @@ class TaskService
         }
     }
 
+    /** How long a reply or build may say nothing before it is taken as stopped. */
+    public const STALLED_AFTER_MINUTES = 10;
+
     public const HIDDEN_TICKET_TASK = 'This ticket is already a task in Pilot, on a repository you can\'t open. Ask the task\'s owner, or a repository administrator, for access.';
 
     /** Whether the ticket is already a task that repository access hides from the signed-in person. */
@@ -257,8 +260,8 @@ class TaskService
         if ($fixAndPush && ! $typed) {
             $leg = $repositoryId !== null ? $task->legIn($repositoryId) : null;
             $body = match (true) {
-                $leg?->hasFailingChecks() => "Fix the failing checks on the pull request in {$leg->repository->full_name} and push the fix.",
-                $task->hasFailingChecks() => 'Fix the failing checks on the pull request and push the fix.',
+                $leg?->hasFailingChecks() => CheckFix::request($leg->repository->full_name),
+                $task->hasFailingChecks() => CheckFix::request(),
                 default => 'Make the change we have discussed and push it to the pull request.',
             };
         }
@@ -367,6 +370,20 @@ class TaskService
         return $this->mayFixAndPush($task, $actor) && ! $this->hasPlanToDecide($task) && $task->partBuiltPlan() === null;
     }
 
+    /** Whether Pilot is on the failed checks now: in this repository, or in any of the task's when none is named. */
+    public function isFixingChecks(Task $task, ?int $repositoryId = null): bool
+    {
+        $fixes = app(CheckFix::class);
+
+        if (($asked = $fixes->underWay($task)) === null) {
+            return false;
+        }
+
+        $leg = $repositoryId !== null ? $task->legIn($repositoryId) : null;
+
+        return $leg === null || $fixes->covers($asked, (string) $leg->repository?->full_name, $leg->checks_sha);
+    }
+
     /** Whether this person's click can stand as an approval on this task, checked again when the plan it asked for arrives. */
     public function mayFixAndPush(Task $task, User $actor): bool
     {
@@ -460,11 +477,13 @@ class TaskService
      */
     public function recoverStalled(Task $task): void
     {
-        // updated_at, not created_at: a long build updates its message as it writes each file.
-        $task->messages()->where('status', TaskMessage::STATUS_PENDING)->where('updated_at', '<', now()->subMinutes(10))
+        // updated_at, not created_at: a long reply or build updates its message as it goes.
+        $task->messages()->where('status', TaskMessage::STATUS_PENDING)->where('updated_at', '<', now()->subMinutes(self::STALLED_AFTER_MINUTES))
             ->update(['status' => TaskMessage::STATUS_FAILED, 'error' => $task->status === Task::STATUS_IMPLEMENTING
                 ? 'Pilot stopped before the change was finished. Try again.'
-                : 'The agent stopped before replying. Try again.']);
+                : 'The agent stopped before replying. Try again.',
+                // While it ran this said what Pilot was doing. On a failed message it would read as the agent's explanation.
+                'body' => null]);
 
         if ($task->status === Task::STATUS_IMPLEMENTING && ! $task->messages()->where('status', TaskMessage::STATUS_PENDING)->exists()) {
             // Resolving conflicts isn't a plan, so there is nothing to retry: the pull request is just open again.

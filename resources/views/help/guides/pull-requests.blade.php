@@ -38,6 +38,7 @@
 
 <h2>Failed checks</h2>
 <p>If a check fails on the pull request's latest commit, the agent looks at why and fixes it without waiting for approval. If the checks fail again on the new commit, it tries again, up to the limit in the task's workflow. After that it stops, and the task needs you: approve what it would try next, or say what to do instead. Your team's AI budget and the task's token limit still apply.</p>
+<p>While Pilot works on a failed check, the conversation shows <strong>Fixing the failed checks</strong> with the step it is on, and the repository in Task details says <strong>Pilot is fixing this</strong>.</p>
 <p>An owner or admin can turn automatic fixes off in the workflow. The task then needs you as soon as a check fails, and <strong>Fix with Pilot</strong> in Task details asks for one fix. <strong>View logs</strong> shows the end of each failed check's log, with passwords and keys masked.</p>
 
 <h2>Merge conflicts</h2>

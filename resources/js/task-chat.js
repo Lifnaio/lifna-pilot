@@ -11,7 +11,7 @@ export function initTaskChat() {
 
     const keepPlace = initNewMessages();
     // The chat, and the parts of the header and the details that keep up with it.
-    const parts = new Map(['task-chat', 'task-progress', 'task-status']
+    const parts = new Map(['task-chat', 'task-progress', 'task-status', 'task-repositories']
         .map((id) => [id, document.getElementById(id)])
         .filter(([, element]) => element)
         .map(([id, element]) => [id, livePatch(element)]));
@@ -22,7 +22,7 @@ export function initTaskChat() {
         // Not the chat, such as the sign-in page once a session has ended: keep what is on screen.
         if (!fresh) return;
 
-        const extras = [...fresh.querySelectorAll('template[data-progress], template[data-task-status]')].map((template) => {
+        const extras = [...fresh.querySelectorAll('template[data-progress], template[data-task-status], template[data-repositories]')].map((template) => {
             template.remove();
             return template.content.firstElementChild;
         });

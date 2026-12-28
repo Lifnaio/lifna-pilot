@@ -121,7 +121,15 @@
             @if ($row['checks'] === \App\Models\Task::CHECKS_FAILING)
                 {{-- The status above says what failed; these are the two things a person can do about it. --}}
                 <div class="flex flex-wrap items-center gap-2 px-3.5 pb-3 pl-9">
-                    @if ($canFixAndPush)
+                    @if ($row['fixing'])
+                        <p class="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg" data-fix-under-way>
+                            <span class="flex items-center gap-1.5 font-medium"><iconify-icon icon="lucide:loader-circle" class="text-sm text-accent motion-safe:animate-spin" aria-hidden="true"></iconify-icon>Pilot is fixing this</span>
+                            <a href="#latest" class="font-medium underline decoration-fg/30 underline-offset-[3px] hover:decoration-current" data-lifna-drawer-close>See progress</a>
+                        </p>
+                    @elseif ($canFixAndPush && $pending)
+                        {{-- The button would be refused: a fix approves itself, so it never waits behind other work. --}}
+                        <p class="w-full text-xs text-fg-muted" data-fix-after>You can ask Pilot to fix this once it has finished what it's doing.</p>
+                    @elseif ($canFixAndPush)
                         <form method="POST" action="{{ route('projects.tasks.messages.store', [$project, $task]) }}" data-fix-with-pilot>
                             @csrf
                             <input type="hidden" name="fix_and_push" value="1">

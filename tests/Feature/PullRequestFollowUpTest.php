@@ -955,8 +955,8 @@ test('without any webhook, opening the task shows failing checks and Pilot fixes
     followUpFakeClaude(followUpClaude("<plan>\nAdd `composer test` to CLAUDE.md.\n</plan>"), ...followUpEdits());
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSee('Checks failing')
-        ->assertSee('checks failing: tests');
+        ->assertSee('Fixing the failed checks')
+        ->assertSee('Pilot is fixing the failed checks: tests');
 
     expect($task->messages()->where('external_id', 'checks:head456')->exists())->toBeTrue()
         ->and($task->plans()->sole()->wasApprovedAutomatically())->toBeTrue();
@@ -1174,6 +1174,141 @@ test('Fix and push with nothing typed on failing checks asks for the checks to b
     $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['fix_and_push' => '1'])->assertRedirect();
 
     expect($task->messages()->where('role', TaskMessage::ROLE_USER)->sole()->body)->toBe('Fix the failing checks on the pull request and push the fix.');
+});
+
+/** A failed check Pilot has just started on, by itself. */
+function followUpFixing(Task $task, ?string $doing = null): TaskMessage
+{
+    config()->set('services.github.app_id', null);
+    $task->update(['checks_state' => Task::CHECKS_FAILING, 'checks_sha' => 'head456', 'checks_failing' => 'tests']);
+    $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'source' => TaskMessage::SOURCE_GITHUB, 'external_id' => 'checks:head456', 'body' => '**Checks failed**']);
+
+    return $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING, 'body' => $doing]);
+}
+
+test('while Pilot fixes a failed check the task says so everywhere, with the step it is on', function () {
+    [$user, $project, $task] = followUpTeam();
+    $run = followUpFixing($task, 'Reading tests/DocsTest.php');
+    $page = fn () => $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+
+    $page()->assertSee('Fixing the failed checks')
+        ->assertSeeInOrder(['In progress: ', 'Find out why they failed', 'Reading tests/DocsTest.php', 'Not started: ', 'Write the fix', 'Not started: ', 'Add it to the pull request'])
+        ->assertSee('data-task-status-line="fixing"', false)
+        ->assertSee('Pilot is fixing this')
+        ->assertDontSee('data-fix-with-pilot', false)
+        ->assertDontSee('Thinking…');
+
+    // The refresh while Pilot works brings the repository card up to date too.
+    $this->get(route('projects.tasks.messages', [$project, $task]), ['X-Requested-With' => 'XMLHttpRequest'])
+        ->assertSee('<template data-repositories>', false)->assertSee('Pilot is fixing this');
+
+    // Once the reply has ended without a fix, the button is there again.
+    $run->update(['status' => TaskMessage::STATUS_COMPLETE, 'body' => 'The test is flaky.']);
+    $page()->assertSee('data-fix-with-pilot', false)->assertDontSee('Pilot is fixing this')->assertDontSee('data-task-status-line="fixing"', false);
+});
+
+test('a fix that will need approval says so before the plan arrives', function () {
+    [$user, $project, $task] = followUpTeam();
+    foreach (range(1, 3) as $version) {
+        $task->plans()->create(['version' => $version, 'body' => "Fix {$version}", 'status' => TaskPlan::STATUS_APPROVED, 'decided_at' => now(), 'decision_note' => TaskPlan::AUTOMATIC_CHECKS_NOTE]);
+    }
+    followUpFixing($task);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSee('Write a plan for someone to approve')->assertDontSee('Add it to the pull request');
+});
+
+test('a reply about something else isn\'t shown as a fix, and the button waits for it', function () {
+    [$user, $project, $task] = followUpTeam();
+    $run = followUpFixing($task);
+    $run->update(['status' => TaskMessage::STATUS_COMPLETE, 'body' => 'The test is flaky.']);
+    $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'user_id' => $user->id, 'body' => 'What does this test cover?']);
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING, 'body' => 'Searching the code']);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertSeeInOrder(['Thinking…', 'Searching the code'])
+        ->assertSee('data-fix-after', false)
+        ->assertDontSee('data-fixing-checks', false)->assertDontSee('Pilot is fixing this')->assertDontSee('data-fix-with-pilot', false);
+});
+
+test('pressing Fix with Pilot when it has already started shows the fix, and approves nothing', function () {
+    [$user, $project, $task] = followUpTeam();
+    followUpFixing($task);
+    $press = fn (array $data) => $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['fix_and_push' => '1', ...$data]);
+
+    $press(['repository_id' => $task->project_repository_id])
+        ->assertRedirect(route('projects.tasks.show', [$project, $task]).'#latest')
+        ->assertSessionHas('status', fn (string $status) => str_starts_with($status, 'Pilot is already fixing the failed checks.'))
+        ->assertSessionMissing('composer_error');
+
+    expect($task->messages()->count())->toBe(2)
+        ->and(AuditEvent::where('action', 'task.fix_and_push_requested')->exists())->toBeFalse();
+
+    // Something typed is a request of its own, so it is never dropped in favour of the fix under way.
+    $press(['body' => 'Rename the button too.'])->assertSessionHas('composer_error');
+});
+
+test('people in another team can\'t follow a fix or press the button', function () {
+    [, $project, $task] = followUpTeam();
+    followUpFixing($task, 'Reading tests/DocsTest.php');
+    [$outsider] = followUpTeam(fullName: 'rival/shop', repositoryId: 556);
+
+    $this->actingAs($outsider)->get(route('projects.tasks.messages', [$project, $task]))->assertNotFound()->assertDontSee('Reading tests/DocsTest.php');
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['fix_and_push' => '1'])->assertNotFound()->assertSessionMissing('status');
+});
+
+test('a reply says what it is looking at while it works, which also keeps it from being taken as stalled', function () {
+    [, , $task] = followUpTeam();
+    $run = followUpFixing($task);
+    TaskMessage::whereKey($run->id)->update(['updated_at' => now()->subMinutes(9)]);
+    $seen = [];
+    $watch = function (Response $response) use ($run, &$seen) {
+        return function () use ($response, $run, &$seen) {
+            $now = $run->fresh();
+            $seen[] = [$now->body, $now->updated_at->gt(now()->subMinute())];
+
+            return $response;
+        };
+    };
+    app()->instance(AnthropicChat::class, new AnthropicChat(new Client(['handler' => HandlerStack::create(new MockHandler([
+        $watch(followUpToolUse('read_file')), $watch(followUpToolUse('search_code')), $watch(followUpClaude('It is flaky.')),
+    ]))])));
+
+    GenerateAgentReply::dispatchSync($run);
+
+    expect($seen)->toBe([[null, true], ['Reading the code', true], ['Searching the code', true]])
+        ->and($run->fresh()->status)->toBe(TaskMessage::STATUS_COMPLETE)
+        ->and($run->fresh()->body)->toStartWith('It is flaky.');
+});
+
+test('a run that has gone quiet says so while it is still given time', function () {
+    [$user, $project, $task] = followUpTeam();
+    $run = followUpFixing($task, 'Reading tests/DocsTest.php');
+    $page = fn () => $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]));
+
+    $page()->assertDontSee('data-gone-quiet', false);
+    TaskMessage::whereKey($run->id)->update(['updated_at' => now()->subMinutes(5)]);
+    $page()->assertSee('Reading tests/DocsTest.php')->assertSee('Nothing new for 5 minutes.');
+
+    // Then it is given up on, and can be started again from the same place.
+    TaskMessage::whereKey($run->id)->update(['updated_at' => now()->subMinutes(11)]);
+    $page()->assertSee('The agent stopped before replying')->assertSee('Try again')->assertDontSee('data-gone-quiet', false);
+    followUpFakeClaude(followUpClaude('It is flaky.'));
+    $this->post(route('projects.tasks.retry', [$project, $task]))->assertRedirect();
+    expect($task->messages()->reorder('id', 'desc')->first()->body)->toBe('It is flaky.');
+});
+
+test('a reply that fails or stops doesn\'t leave what it was doing behind as its explanation', function () {
+    [$user, $project, $task] = followUpTeam();
+    $run = followUpFixing($task);
+    followUpFakeClaude(followUpToolUse('search_code'), new Response(400, ['Content-Type' => 'application/json'], '{"type":"error","error":{"type":"invalid_request_error","message":"No"}}'));
+    GenerateAgentReply::dispatchSync($run);
+    expect($run->fresh()->status)->toBe(TaskMessage::STATUS_FAILED)->and($run->fresh()->body)->toBeNull();
+
+    $stalled = $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING, 'body' => 'Searching the code']);
+    TaskMessage::whereKey($stalled->id)->update(['updated_at' => now()->subMinutes(11)]);
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('The agent stopped before replying')->assertDontSee('data-failure-explanation', false);
+    expect($stalled->fresh()->body)->toBeNull();
 });
 
 test('Send with nothing typed is still turned away', function () {

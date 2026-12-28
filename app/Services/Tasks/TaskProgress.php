@@ -130,7 +130,7 @@ class TaskProgress
                 Task::STATUS_IMPLEMENTING => 'Pilot is adding a commit',
                 Task::STATUS_APPROVED => 'the follow-up commit needs a retry',
                 default => $readiness === MergeReadiness::UNBUILT ? 'part of the plan still to build' : match ($checks) {
-                    Task::CHECKS_FAILING => 'checks failing: '.$failing,
+                    Task::CHECKS_FAILING => (app(CheckFix::class)->underWay($task) !== null ? 'Pilot is fixing the failed checks: ' : 'checks failing: ').$failing,
                     Task::CHECKS_PENDING => 'checks running',
                     Task::CHECKS_UNREADABLE => "Pilot can't read its checks. The GitHub App needs read-only Checks access",
                     default => $gitlab ? 'waiting for review in GitLab' : 'waiting for review in GitHub',

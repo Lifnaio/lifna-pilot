@@ -74,6 +74,9 @@ class TaskAttention
             $task->status === Task::STATUS_PLANNING && $last?->role === TaskMessage::ROLE_ASSISTANT && $last->status === TaskMessage::STATUS_COMPLETE => $this->state(self::NEEDS_YOU, 'questions', 'Questions to answer', 'lucide:message-circle-question', $last),
             $task->status === Task::STATUS_PLANNING => $this->state(self::WORKING, 'planning', $task->isTriage() ? 'Triaging' : 'Planning', 'lucide:loader-circle'),
 
+            // Ahead of the failure itself: the task isn't waiting on anyone while Pilot is on it.
+            $task->status === Task::STATUS_PR_OPEN && $last?->isPending() && app(CheckFix::class)->underWay($task) !== null => $this->state(self::WORKING, 'fixing', 'Fixing the failed checks', 'lucide:loader-circle'),
+
             // Pilot asked something or couldn't answer, about a tester's comment on the ticket say: people have to act before the
             // pull request moves on. Conflicts keep their own reason, because a failed attempt at them is a failed reply too.
             $task->status === Task::STATUS_PR_OPEN && app(MergeReadiness::class)->of($task) !== MergeReadiness::CONFLICTS && ($reply = $this->replyToActOn($task)) !== null => $reply,

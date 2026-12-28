@@ -286,6 +286,17 @@ test('the status line in the header keeps up', async () => {
     assert.equal($('#task-chat template'), null);
 });
 
+test('the repository card keeps up with a fix, and stays folded if someone folded it', async () => {
+    const card = (body) => `<section id="task-repositories"><details open><summary>Repository</summary>${body}</details></section>`;
+    open(`${chat([thinking(1)])}${card('<p>Pilot is fixing this</p>')}`);
+    $('#task-repositories details').open = false;
+    await refresh(chat([message(1)], { pending: false, after: `<template data-repositories>${card('<button>Fix with Pilot</button>')}</template>` }));
+    assert.equal($('#task-repositories button').textContent, 'Fix with Pilot');
+    assert.equal($('#task-repositories p'), null);
+    assert.equal($('#task-repositories details').open, false);
+    assert.equal($('#task-chat template'), null);
+});
+
 test('Stop goes and Send comes back once Pilot has finished, without losing what is being typed', async () => {
     open(chat([message(1), thinking(2)]));
     document.body.insertAdjacentHTML('beforeend', `<form id="chat" data-chat-composer><textarea name="body" data-lifna-composer-input></textarea>

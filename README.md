@@ -38,6 +38,7 @@ To run it on your own server, follow [Installing and updating a self-hosted Pilo
 
 - [AGENTS.md](AGENTS.md): objectives, boundaries and engineering rules (for people and coding agents)
 - [Architecture](docs/architecture.md)
+- [Extending Pilot](docs/extending/README.md): adding a hosting or log provider
 - [Threat model](docs/threat-model.md)
 - [Roadmap](docs/roadmap.md)
 - [Lifna Core integration API (draft)](docs/api/core-integration-v1.md)

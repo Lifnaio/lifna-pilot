@@ -101,6 +101,7 @@ class TaskProgress
             $checks = match (true) {
                 $broken->isNotEmpty() => Task::CHECKS_FAILING,
                 $open->contains(fn (Task $leg) => $leg->checks_state === Task::CHECKS_PENDING) => Task::CHECKS_PENDING,
+                $open->contains(fn (Task $leg) => $leg->checks_state === Task::CHECKS_IGNORED) => Task::CHECKS_IGNORED,
                 default => null,
             };
             $mergeNext = $open->isNotEmpty() ? " Merge {$open->first()->repository->full_name} first." : '';
@@ -132,6 +133,7 @@ class TaskProgress
                 default => $readiness === MergeReadiness::UNBUILT ? 'part of the plan still to build' : match ($checks) {
                     Task::CHECKS_FAILING => (app(CheckFix::class)->underWay($task) !== null ? 'Pilot is fixing the failed checks: ' : 'checks failing: ').$failing,
                     Task::CHECKS_PENDING => 'checks running',
+                    Task::CHECKS_IGNORED => 'waiting for review in GitHub, with failing checks ignored',
                     Task::CHECKS_UNREADABLE => "Pilot can't read its checks. The GitHub App needs read-only Checks access",
                     default => $gitlab ? 'waiting for review in GitLab' : 'waiting for review in GitHub',
                 },

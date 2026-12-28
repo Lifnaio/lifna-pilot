@@ -126,7 +126,7 @@ class PullRequestTargets
         $leg->update([
             'status' => Task::STATUS_PR_OPEN, 'branch' => $target['branch'], 'pull_request_number' => $target['number'], 'pull_request_url' => $target['url'],
             'pull_request_draft' => $target['draft'], 'pull_request_author' => $target['author'], 'pull_request_followed_at' => now(),
-            'pull_request_reviews' => null, 'checks_state' => null, 'checks_sha' => null, 'checks_failing' => null,
+            'pull_request_reviews' => null, 'checks_state' => null, 'checks_sha' => null, 'checks_failing' => null, 'checks_ignored' => null,
             // As when Pilot opens one: ticket comments from now on are feedback on this pull request.
             ...($before === null && ! $task->hasOpenPullRequest() && $task->source === Task::SOURCE_JIRA ? ['jira_comments_since' => now()] : []),
         ]);

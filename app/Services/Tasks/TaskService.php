@@ -43,7 +43,7 @@ class TaskService
     /**
      * @param  iterable<ProjectRepository>  $also  other repositories of the same team the task works on (see TaskRepositories)
      */
-    public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false, iterable $also = [], ?Workflow $workflow = null, ?TaskMessage $fromJira = null): Task
+    public function create(Project $project, User $actor, ?string $title, string $description, ?ProjectRepository $repository, bool $overnight = false, iterable $also = [], ?Workflow $workflow = null, ?TaskMessage $about = null): Task
     {
         if ($repository && $repository->project_id !== $project->id) {
             throw new InvalidArgumentException('That repository is not part of this project.');
@@ -66,7 +66,7 @@ class TaskService
             'title' => $needsName ? Str::limit(Str::squish($description), 80) : trim($title),
             'description' => $description,
             'source' => Task::SOURCE_MANUAL,
-        ], $needsName, $overnight, also: $also->all(), workflow: $workflow, fromJira: $fromJira);
+        ], $needsName, $overnight, also: $also->all(), workflow: $workflow, about: $about);
     }
 
     /**
@@ -137,7 +137,7 @@ class TaskService
      * @param  array<string, mixed>  $attributes
      * @param  list<ProjectRepository>  $also
      */
-    private function start(Project $project, User $actor, array $attributes, bool $needsName = false, bool $overnight = false, bool $plannedAhead = false, array $also = [], ?Workflow $workflow = null, ?TaskMessage $fromJira = null): Task
+    private function start(Project $project, User $actor, array $attributes, bool $needsName = false, bool $overnight = false, bool $plannedAhead = false, array $also = [], ?Workflow $workflow = null, ?TaskMessage $about = null): Task
     {
         // A plan-ahead task counts towards the plan's limit when someone picks it up, not when it's planned.
         if (! $plannedAhead) {
@@ -147,7 +147,7 @@ class TaskService
         // Worked out before anything is saved, so a workflow the task may not follow stops it starting at all.
         $versionId = $this->workflowVersionId($project, $attributes['project_repository_id'] ?? null, $also, $workflow);
 
-        $task = DB::transaction(function () use ($project, $actor, $attributes, $plannedAhead, $also, $versionId, $fromJira): Task {
+        $task = DB::transaction(function () use ($project, $actor, $attributes, $plannedAhead, $also, $versionId, $about): Task {
             $task = $project->tasks()->create([
                 ...$attributes,
                 'workflow_version_id' => $versionId,
@@ -167,9 +167,9 @@ class TaskService
 
             app(TaskDesigns::class)->note($task, (string) $task->description, $actor, $task->source === Task::SOURCE_MANUAL ? TaskDesign::SOURCE_LINK : TaskDesign::SOURCE_TICKET);
 
-            // Ticket comments the task is about come in as they do on any task: Jira's words, not the team's.
-            if ($fromJira) {
-                $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'source' => TaskMessage::SOURCE_JIRA, 'external_id' => $fromJira->external_id, 'body' => $fromJira->body]);
+            // Ticket comments or failed checks the task is about come in as they do on any task: Jira's or GitHub's words, not the team's.
+            if ($about) {
+                $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'source' => $about->source, 'external_id' => $about->external_id, 'body' => $about->body]);
             }
 
             return $task;

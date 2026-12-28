@@ -22,6 +22,7 @@ use App\Http\Controllers\GitLabIssueController;
 use App\Http\Controllers\HelpController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\HostingSettingsController;
+use App\Http\Controllers\IgnoredCheckController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\JiraAppController;
 use App\Http\Controllers\JiraCommentController;
@@ -259,6 +260,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/projects/{project}/tasks/{task}/deploys', [TaskDeployController::class, 'show'])->scopeBindings()->name('projects.tasks.deploys');
     Route::get('/projects/{project}/tasks/{task}/checks/{repository}/logs', [TaskCheckLogController::class, 'show'])->scopeBindings()->whereNumber('repository')->name('projects.tasks.check-logs');
     Route::post('/projects/{project}/tasks/{task}/checks', [TaskCheckController::class, 'store'])->scopeBindings()->middleware('throttle:12,1')->name('projects.tasks.checks');
+    Route::post('/projects/{project}/tasks/{task}/checks/{repository}/ignore', [IgnoredCheckController::class, 'store'])->scopeBindings()->whereNumber('repository')->name('projects.tasks.checks.ignore');
+    Route::delete('/projects/{project}/tasks/{task}/checks/{repository}/ignore', [IgnoredCheckController::class, 'destroy'])->scopeBindings()->whereNumber('repository')->name('projects.tasks.checks.stop-ignoring');
+    Route::post('/projects/{project}/tasks/{task}/checks/{repository}/follow-up', [IgnoredCheckController::class, 'followUp'])->scopeBindings()->whereNumber('repository')->name('projects.tasks.checks.follow-up');
     Route::post('/projects/{project}/tasks/{task}/reply-now', [TaskMessageController::class, 'replyNow'])->scopeBindings()->name('projects.tasks.reply-now');
     Route::post('/projects/{project}/tasks/{task}/ticket-files', [JiraIssueController::class, 'refreshFiles'])->scopeBindings()->name('projects.tasks.ticket-files');
     Route::get('/projects/{project}/tasks/{task}/ticket-files/{attachment}', [JiraIssueController::class, 'attachment'])->scopeBindings()->middleware('throttle:60,1')->name('projects.tasks.ticket-files.show');

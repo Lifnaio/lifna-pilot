@@ -19,6 +19,7 @@ use App\Services\Jira\JiraTicketStatus;
 use App\Services\Tasks\CheckFix;
 use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\DesignChanges;
+use App\Services\Tasks\IgnoredChecks;
 use App\Services\Tasks\JiraCommentAlerts;
 use App\Services\Tasks\MergeReadiness;
 use App\Services\Tasks\OvernightPlanner;
@@ -163,6 +164,7 @@ class TaskController extends Controller
                 'url' => $task->pull_request_url,
                 'checks' => $task->hasOpenPullRequest() ? $task->checks_state : null,
                 'failing' => $task->checks_failing,
+                ...$this->checkChoices($task),
                 'fixing' => $checkFix !== null && $fixes->covers($checkFix, (string) $repository->full_name, $task->checks_sha),
                 'conflicts' => $readiness->isConflicted($task, $conflicted),
                 'merged' => $task->status === Task::STATUS_MERGED,
@@ -186,6 +188,7 @@ class TaskController extends Controller
                 'url' => $leg->pull_request_url,
                 'checks' => $leg->hasOpenPullRequest() ? $leg->checks_state : null,
                 'failing' => $leg->checks_failing,
+                ...$this->checkChoices($leg),
                 'fixing' => $checkFix !== null && $fixes->covers($checkFix, (string) $leg->repository?->full_name, $leg->checks_sha),
                 'conflicts' => $leg->hasOpenPullRequest() && $readiness->isConflicted($leg, $conflicted),
                 'merged' => $leg->leg->status === Task::STATUS_MERGED,
@@ -198,6 +201,25 @@ class TaskController extends Controller
                 },
             ];
         })->values();
+    }
+
+    /**
+     * What people can do, or did, about one repository's failing checks besides fixing them (A96).
+     *
+     * @return array{sha: ?string, ignored: ?array{by_name: string, reason: string}, before: ?array{by_name: string, reason: string}, followUp: ?Task}
+     */
+    private function checkChoices(Task $leg): array
+    {
+        $failing = $leg->hasOpenPullRequest() && in_array($leg->checks_state, [Task::CHECKS_FAILING, Task::CHECKS_IGNORED], true);
+
+        $choice = $failing && $leg->checks_ignored !== null ? ['by_name' => $leg->checksIgnoredBy(), 'reason' => $leg->checks_ignored['reason']] : null;
+
+        return [
+            'sha' => $leg->checks_sha,
+            'ignored' => $leg->checks_state === Task::CHECKS_IGNORED ? $choice : null,
+            'before' => $choice !== null && $leg->hasChecksLeftToPeople() ? $choice : null,
+            'followUp' => $failing ? app(IgnoredChecks::class)->openFollowUp($leg) : null,
+        ];
     }
 
     /** @return array<string, mixed> */

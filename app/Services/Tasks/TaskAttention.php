@@ -88,7 +88,7 @@ class TaskAttention
             $task->status === Task::STATUS_PR_OPEN => match (app(MergeReadiness::class)->of($task)) {
                 MergeReadiness::UNBUILT => [...$this->state(self::NEEDS_YOU, 'rest', 'Part of the plan to build', 'lucide:hammer'), 'key' => 'rest:'.$task->pull_request_number.':'.$task->checks_sha],
                 // Whose move a failure or a review is depends on the workflow: Pilot's while it answers these itself, else a person's.
-                MergeReadiness::CHECKS => $this->workflow($task)->fixFailedChecks
+                MergeReadiness::CHECKS => $this->workflow($task)->fixFailedChecks && ! $task->hasChecksLeftToPeople()
                     ? $this->state(self::IN_REVIEW, 'checks', 'Checks failing', 'lucide:circle-x')
                     : [...$this->state(self::NEEDS_YOU, 'checks', 'Checks failing, fix needed', 'lucide:circle-x'), 'key' => 'checks:'.$task->pull_request_number.':'.$task->checks_sha],
                 MergeReadiness::READY => [...$this->state(self::NEEDS_YOU, 'merge', 'Approved, ready to merge', 'lucide:git-merge'),

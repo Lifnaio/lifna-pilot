@@ -16,8 +16,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
-#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'plan_reviewer_id', 'tester_id', 'title', 'description', 'source', 'mode', 'chat_model', 'live_site', 'external_id', 'external_url', 'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'pull_request_author', 'pull_request_followed_at', 'open_pull_requests', 'checks_state', 'checks_sha', 'checks_failing', 'merged_at', 'testing_passed_at', 'merged_before_testing_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since', 'jira_comment_message_id', 'jira_comment_author', 'jira_comment_user_id', 'jira_comments_read_at', 'jira_unreadable'])]
+#[Fillable(['project_id', 'project_repository_id', 'workflow_version_id', 'created_by', 'plan_reviewer_id', 'tester_id', 'title', 'description', 'source', 'mode', 'chat_model', 'live_site', 'external_id', 'external_url', 'ticket_status', 'ticket_in_uat', 'ticket_assignee', 'ticket_assignee_user_id', 'ticket_checked_at', 'planned_ahead_at', 'picked_up_at', 'needs_design', 'ticket_files', 'ticket_files_checked_at', 'status', 'branch', 'pull_request_number', 'pull_request_url', 'pull_request_draft', 'pull_request_reviews', 'pull_request_author', 'pull_request_followed_at', 'open_pull_requests', 'checks_state', 'checks_sha', 'checks_failing', 'checks_ignored', 'merged_at', 'testing_passed_at', 'merged_before_testing_at', 'archived_at', 'attention_key', 'attention_since', 'attention_emailed_key', 'jira_comments_since', 'jira_comment_message_id', 'jira_comment_author', 'jira_comment_user_id', 'jira_comments_read_at', 'jira_unreadable'])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -102,6 +103,9 @@ class Task extends Model
     public const CHECKS_PENDING = 'pending';
 
     public const CHECKS_PASSING = 'passing';
+
+    /** Checks failed on the latest commit, and a plan approver chose to go on without them (A96). */
+    public const CHECKS_IGNORED = 'ignored';
 
     /** The GitHub App can't read checks, so Pilot can't tell whether they pass. */
     public const CHECKS_UNREADABLE = 'unreadable';
@@ -260,6 +264,48 @@ class Task extends Model
         return $this->hasOpenPullRequest() && $this->checks_state === self::CHECKS_FAILING;
     }
 
+    /**
+     * The failing checks as `checks_failing` keeps them.
+     *
+     * @param  list<string>  $names
+     */
+    public static function failingLabel(array $names): ?string
+    {
+        return $names === [] ? null : Str::limit(implode(', ', $names), 490);
+    }
+
+    /**
+     * Whether a person chose to ignore all of these checks: on this commit, or with none given on any earlier one.
+     *
+     * @param  list<string>  $names
+     */
+    public function hasIgnored(array $names, ?string $sha = null): bool
+    {
+        $ignored = $this->checks_ignored;
+
+        return $ignored !== null && $names !== [] && ($sha === null || $ignored['sha'] === $sha) && array_diff($names, $ignored['names']) === [];
+    }
+
+    /** Looked up rather than stored with the reason, so erasing an account takes the name with it. */
+    public function checksIgnoredBy(): string
+    {
+        return User::find($this->checks_ignored['by'] ?? 0)?->name ?? 'A former member';
+    }
+
+    /**
+     * Whether a repository's failing checks were all ignored on an earlier commit. Pilot doesn't fix those on its own, so
+     * what happens next is up to people, whatever the workflow says.
+     */
+    public function hasChecksLeftToPeople(): bool
+    {
+        return $this->openLegs()->contains(function (Task $leg): bool {
+            $failing = (string) $leg->checks_failing;
+            $ignored = array_values(array_filter($leg->checks_ignored['names'] ?? [], fn (string $name) => str_contains($failing, $name)));
+
+            return $leg->checks_state === self::CHECKS_FAILING && $ignored !== [] && $failing === self::failingLabel($ignored);
+        });
+    }
+
     public function statusLabel(): string
     {
         if ($this->isWaitingForPickup()) {
@@ -331,7 +377,7 @@ class Task extends Model
     {
         return [
             'merged_at' => 'datetime', 'testing_passed_at' => 'datetime', 'merged_before_testing_at' => 'datetime', 'archived_at' => 'datetime', 'planned_ahead_at' => 'datetime', 'picked_up_at' => 'datetime', 'ticket_files' => 'array', 'ticket_files_checked_at' => 'datetime',
-            'pull_request_reviews' => 'array', 'pull_request_followed_at' => 'datetime', 'attention_since' => 'datetime', 'jira_comments_since' => 'datetime', 'jira_comments_read_at' => 'datetime', 'jira_comment_message_id' => 'integer', 'jira_comment_user_id' => 'integer',
+            'pull_request_reviews' => 'array', 'checks_ignored' => 'array', 'pull_request_followed_at' => 'datetime', 'attention_since' => 'datetime', 'jira_comments_since' => 'datetime', 'jira_comments_read_at' => 'datetime', 'jira_comment_message_id' => 'integer', 'jira_comment_user_id' => 'integer',
             'ticket_in_uat' => 'boolean', 'ticket_checked_at' => 'datetime',
             'live_site' => 'boolean', 'pull_request_draft' => 'boolean',
         ];

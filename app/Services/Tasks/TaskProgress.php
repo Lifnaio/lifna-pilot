@@ -135,7 +135,7 @@ class TaskProgress
                     Task::CHECKS_PENDING => 'checks running',
                     Task::CHECKS_IGNORED => 'waiting for review in GitHub, with failing checks ignored',
                     Task::CHECKS_UNREADABLE => "Pilot can't read its checks. The GitHub App needs read-only Checks access",
-                    default => $gitlab ? 'waiting for review in GitLab' : 'waiting for review in GitHub',
+                    default => (app(MergeReadiness::class)->passedOnLatest($task) ? 'testing passed, ' : '').($gitlab ? 'waiting for review in GitLab' : 'waiting for review in GitHub'),
                 },
             }, null),
             $task->status === Task::STATUS_MERGED => $this->step('pull_request', "{$kind} reviewed", self::DONE, $number, null),
@@ -279,9 +279,9 @@ class TaskProgress
         return match (true) {
             $task->tester_id !== null && $run?->status === TaskTestRun::STATUS_REQUESTED => $this->step('uat', $label, self::CURRENT, 'With '.($run->tester?->name ?? 'a tester').' on '.$run->commitLabel(), $run->created_at),
             // A pass before merging stops counting once Pilot pushes again, so the step asks for a retest rather than staying ticked.
-            $task->testing_passed_at !== null && $run?->status === TaskTestRun::STATUS_PASSED && $beforeMerge && $task->status === Task::STATUS_PR_OPEN && ! $task->isTestedOnLatest($run) => $this->step('uat', $label, self::CURRENT, 'Passed by '.($run->tester?->name ?? 'a tester').' on '.$run->commitLabel().'. Pilot has pushed since, so test again on the latest commit', $run->recorded_at),
-            $task->testing_passed_at !== null && $run?->status === TaskTestRun::STATUS_PASSED => $this->step('uat', $label, self::DONE, 'Passed by '.($run->tester?->name ?? 'a tester').' on '.$run->commitLabel(), $run->recorded_at),
-            $run?->status === TaskTestRun::STATUS_FAILED && $task->status !== Task::STATUS_MERGED || $run?->status === TaskTestRun::STATUS_FAILED && $task->awaitsTestingAfterMerge() => $this->step('uat', $label, self::CURRENT, 'Failed for '.($run->tester?->name ?? 'a tester').'. Back with Pilot to fix', $run->recorded_at),
+            $task->testing_passed_at !== null && $run?->status === TaskTestRun::STATUS_PASSED && $beforeMerge && $task->status === Task::STATUS_PR_OPEN && ! $task->isTestedOnLatest($run) => $this->step('uat', 'Test again', self::CURRENT, 'Passed by '.($run->tester?->name ?? 'a tester').' on '.$run->commitLabel().'. Pilot has pushed since, so test again on the latest commit', $run->recorded_at),
+            $task->testing_passed_at !== null && $run?->status === TaskTestRun::STATUS_PASSED => $this->step('uat', 'Testing passed', self::DONE, 'Passed by '.($run->tester?->name ?? 'a tester').' on '.$run->commitLabel(), $run->recorded_at),
+            $run?->status === TaskTestRun::STATUS_FAILED && $task->status !== Task::STATUS_MERGED || $run?->status === TaskTestRun::STATUS_FAILED && $task->awaitsTestingAfterMerge() => $this->step('uat', 'Testing failed', self::CURRENT, 'Failed for '.($run->tester?->name ?? 'a tester').'. Back with Pilot to fix', $run->recorded_at),
             $task->ticket_in_uat && $task->status !== Task::STATUS_PR_CLOSED => $this->step('uat', 'In UAT', self::CURRENT, $this->uatDetail($task), null),
             $task->awaitsTestingAfterMerge() => $this->step('uat', $label, self::WAITING, $task->merged_before_testing_at ? 'Merged before testing passed, so it still needs a test' : 'Merged. Ready for testing', null),
             $beforeMerge && app(TaskTesting::class)->readiness($task) !== null => $this->step('uat', $label, self::CURRENT, 'Ready for testing', null),

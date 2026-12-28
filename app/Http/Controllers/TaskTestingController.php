@@ -8,6 +8,7 @@ use App\Models\TaskTestRun;
 use App\Models\User;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Tasks\TaskTesting;
+use App\Services\Tasks\TestSteps;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
@@ -59,16 +60,34 @@ class TaskTestingController extends Controller
         $this->authorize('view', $project);
         $this->authorize('chat', $task);
         abort_unless($run->task_id === $task->id && $task->project_id === $project->id, 404);
-        $data = $request->validate(['result' => ['required', 'in:passed,failed'], 'note' => ['nullable', 'string', 'max:5000']]);
+        $data = $request->validate(['result' => ['required', 'in:passed,failed'], 'note' => ['nullable', 'string', 'max:5000'], 'post_result' => ['sometimes', 'boolean'],
+            'steps_plan' => ['nullable', 'integer'], 'steps' => ['sometimes', 'array', 'max:100'], 'steps.*' => ['integer', 'min:0']]);
+
+        // From the plan the page showed, so ticks never land on steps a newer plan changed.
+        $steps = TestSteps::ticked($task->plans()->whereKey($data['steps_plan'] ?? 0)->value('test_steps'), $data['steps'] ?? []);
 
         try {
-            $this->testing->record($run, $request->user(), $data['result'] === 'passed', $data['note'] ?? null);
+            $this->testing->record($run, $request->user(), $data['result'] === 'passed', $data['note'] ?? null, $steps);
         } catch (InvalidArgumentException $e) {
             return back()->withInput()->with('error', $e->getMessage());
         }
 
-        return redirect()->route('projects.tasks.show', [$project, $task])->with('status', $data['result'] === 'passed'
+        // A page from before the box existed says nothing either way, so nothing is sent and nothing is held back.
+        $offered = $request->has('post_result') && $this->jira->canPostTestResult($task);
+        $posts = $offered && $request->boolean('post_result');
+        $posted = $posts ? $this->jira->postTestResult($run->fresh(), $request->user()) : null;
+        if ($offered && ! $posts) {
+            $this->jira->keepTestResult($run, $request->user());
+        }
+
+        return redirect()->route('projects.tasks.show', [$project, $task])->with($posts && $posted !== true ? 'warning' : 'status', ($data['result'] === 'passed'
             ? 'Testing passed. It\'s recorded against the commit you tested.'
-            : 'Testing failed. Your note has gone to Pilot, which will plan a fix.');
+            : 'Testing failed. Your note has gone to Pilot, which will plan a fix.')
+            .match (true) {
+                ! $posts => '',
+                $posted === true => " The result is on {$task->external_id} too.",
+                $posted === false => " It didn't reach {$task->external_id}. The conversation says why.",
+                default => " Jira hasn't confirmed the comment on {$task->external_id} yet. Check back in two minutes.",
+            });
     }
 }

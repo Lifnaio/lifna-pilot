@@ -39,9 +39,12 @@
 @endphp
 <div id="task-progress">
     <x-task.details-card title="Pilot state" data-task-state="{{ $lifecycleState }}">
-        {{-- The steps below already name the state, so a badge appears only for a failure, which they can't show. --}}
+        {{-- The steps below already name the state, so a badge appears only for a failure or a test result, which they can't show. --}}
         @if ($tone === 'danger')
             <x-slot:verdict><x-lifna::badge tone="danger">{{ $task->hasFailingChecks() ? 'Checks failing' : 'Step failed' }}</x-lifna::badge></x-slot:verdict>
+        @elseif ($testResult ?? null)
+            @php($testPassed = $testResult->status === \App\Models\TaskTestRun::STATUS_PASSED)
+            <x-slot:verdict><x-lifna::badge :tone="$testPassed ? 'success' : 'danger'" :icon="$testPassed ? 'lucide:check' : 'lucide:x'" data-test-verdict>{{ $testPassed ? 'Testing passed' : 'Testing failed' }}</x-lifna::badge></x-slot:verdict>
         @endif
 
         <div class="px-3.5 py-3">

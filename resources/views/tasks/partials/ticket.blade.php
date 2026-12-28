@@ -82,6 +82,9 @@
                     @if ($planNotPosted)
                         <p class="mt-1" data-plan-not-posted>{{ $planNotPosted['text'] }}</p>
                     @endif
+                    @if ($testResultNotPosted)
+                        <p class="mt-1" data-test-result-not-posted>{{ $testResultNotPosted }}</p>
+                    @endif
                     @if ((in_array($jiraUpdate['state'], ['unlinked', 'off'], true) || ($planNotPosted['off'] ?? false)) && auth()->user()->can('update', $project))
                         <a href="{{ route('projects.settings', $project) }}#jira" class="text-xs font-medium text-accent-fg hover:underline">Choose Jira updates in Settings</a>
                     @endif

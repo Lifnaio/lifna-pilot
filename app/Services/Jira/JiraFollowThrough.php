@@ -11,6 +11,7 @@ use App\Models\JiraProjectLink;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
+use App\Models\TaskTestRun;
 use App\Models\TicketSuggestion;
 use App\Models\User;
 use App\Services\AuditLogger;
@@ -21,10 +22,12 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 use function Illuminate\Support\defer;
@@ -44,7 +47,7 @@ class JiraFollowThrough
 
     private const ASSIGN_WAIT_SECONDS = 10;
 
-    private const UPDATE_ACTIONS = ['jira.status_moved', 'jira.plan_commented', 'jira.pull_request_commented', 'jira.test_steps_commented', 'jira.assigned', 'jira.status_move_failed', 'jira.assign_failed'];
+    private const UPDATE_ACTIONS = ['jira.status_moved', 'jira.plan_commented', 'jira.pull_request_commented', 'jira.test_steps_commented', 'jira.test_result_commented', 'jira.assigned', 'jira.status_move_failed', 'jira.assign_failed'];
 
     private bool $finishing = false;
 
@@ -434,6 +437,93 @@ class JiraFollowThrough
         return $assigned;
     }
 
+    /** Whether the tester can also put their result on the ticket. */
+    public function canPostTestResult(Task $task): bool
+    {
+        return $this->canAssignTester($task);
+    }
+
+    /**
+     * A tester recorded a result and left the box ticked, which is the go-ahead for this one comment (A98).
+     *
+     * @return bool|null true when it is on the ticket, false when it isn't and the chat says why, null when an attempt may still put it there
+     */
+    public function postTestResult(TaskTestRun $run, User $actor): ?bool
+    {
+        $task = $run->task->fresh(['project.organisation', 'creator', 'repository']);
+
+        if (! $task || ! $run->hasResult() || ! $this->canPostTestResult($task)) {
+            return false;
+        }
+
+        $this->audit->record($task->project->organisation, $actor, 'jira.test_result_requested', $task, ['key' => $task->external_id, 'test_run_id' => $run->id]);
+        $clear = $this->send($task, $this->linkFor($task), JiraProjectLink::STAGE_TESTED, null, [$this->testResultComment($run)]);
+
+        return $this->testResultPosted($run) ? true : ($clear ? false : null);
+    }
+
+    /** The tester unticked the box, so Send to Jira leaves the result and its note in Pilot as well. */
+    public function keepTestResult(TaskTestRun $run, User $actor): void
+    {
+        $this->audit->record($run->task->project->organisation, $actor, 'jira.test_result_kept', $run->task, ['key' => $run->task->external_id, 'test_run_id' => $run->id]);
+    }
+
+    /** Why the result that counts now isn't on the ticket, for the task page. Null when it is, or when there is none. */
+    public function testResultNotPosted(Task $task): ?string
+    {
+        $link = $this->canPostTestResult($task) ? $this->linkFor($task) : null;
+        $run = $link ? $task->testResult() : null;
+
+        return match (true) {
+            $run === null || $this->testResultPosted($run) => null,
+            $this->testResultKept($run) => 'The testing result wasn\'t posted: the tester chose to keep it in Pilot.',
+            ! $this->testResultWanted($run, $link) => "The testing result wasn't posted: testing comments are off for {$link->jira_project_key}.",
+            default => 'The testing result hasn\'t been posted to the ticket yet.',
+        };
+    }
+
+    /**
+     * Whether Send to Jira may post a result nobody ticked the box for: the Jira project takes testing comments, or the
+     * ticket already has the test steps, so its readers are waiting for the outcome. A tester's own tick always counts.
+     */
+    private function testResultWanted(TaskTestRun $run, JiraProjectLink $link): bool
+    {
+        return $link->commentsTestSteps()
+            || $run->task->plans()->whereNotNull('test_steps_posted_at')->exists()
+            || $this->deliveries->state($run->task, self::deliveryName('jira.test_result_commented', $run)) !== null
+            || $this->testResultChoice($run, 'jira.test_result_requested');
+    }
+
+    private function testResultPosted(TaskTestRun $run): bool
+    {
+        return $this->deliveries->state($run->task, self::deliveryName('jira.test_result_commented', $run)) === JiraDelivery::STATUS_SENT;
+    }
+
+    private function testResultKept(TaskTestRun $run): bool
+    {
+        return $this->testResultChoice($run, 'jira.test_result_kept');
+    }
+
+    private function testResultChoice(TaskTestRun $run, string $action): bool
+    {
+        return AuditEvent::where('subject_type', $run->task->getMorphClass())->where('subject_id', $run->task_id)->where('action', $action)
+            ->get(['metadata'])->contains(fn (AuditEvent $event) => (int) ($event->metadata['test_run_id'] ?? 0) === $run->id);
+    }
+
+    /** @return array{0: string, 1: string, 2: TaskTestRun} */
+    private function testResultComment(TaskTestRun $run): array
+    {
+        $passed = $run->status === TaskTestRun::STATUS_PASSED;
+        $done = $run->stepsDone();
+        // Numbered as on the ticket's own test steps, which a list of only the ticked ones wouldn't be.
+        $steps = collect($done)->map(fn (string $step, int $number) => "- Step {$number}: ".Str::squish($step))->implode("\n");
+        $text = ($passed ? 'Testing passed.' : 'Testing failed.').' '.($run->tester?->name ?? 'A former member').' tested '.$run->commitLabel().' and recorded the result in Pilot.'
+            .($done !== [] ? "\n\nSteps done (".count($done).' of '.count($run->steps)."):\n\n{$steps}" : '')
+            .(filled($run->note) ? "\n\nTester's note:\n\n{$run->note}" : '');
+
+        return ['jira.test_result_commented', $this->clip($text), $run];
+    }
+
     /** @return Closure(JiraConnection|JiraAppInstallation, ?User, string): void */
     private function assignment(Task $task, User $tester, bool &$assigned = false): Closure
     {
@@ -485,6 +575,11 @@ class JiraFollowThrough
             array_push($comments, ...$this->comments($task, $link, JiraProjectLink::STAGE_UAT));
         }
 
+        $result = $this->canPostTestResult($task) ? $task->testResult() : null;
+        if ($result && ! $this->testResultPosted($result) && ! $this->testResultKept($result) && $this->testResultWanted($result, $link)) {
+            $comments[] = $this->testResultComment($result);
+        }
+
         $failures = fn (): int => AuditEvent::where('subject_type', $task->getMorphClass())->where('subject_id', $task->id)->where('action', 'jira.status_move_failed')->count();
         $before = $failures();
 
@@ -530,16 +625,29 @@ class JiraFollowThrough
                     $missing[] = 'the test steps';
                 }
             }
+
+            if ($result = $task->testResult()) {
+                if ($this->testResultPosted($result)) {
+                    $on[] = 'the testing result';
+                } elseif ($this->testResultKept($result)) {
+                    $kept = 'The tester chose to keep the testing result in Pilot.';
+                } elseif (! $this->testResultWanted($result, $link)) {
+                    $off[] = 'the testing result';
+                } else {
+                    $missing[] = 'the testing result';
+                }
+            }
         }
 
         $key = $link->jira_project_key;
         $text = array_filter([
-            $on !== [] ? "On {$task->external_id}: ".implode(' and ', $on).'.' : null,
-            $off !== [] ? 'Not posted: '.implode(' and ', $off).', because '.(count($off) > 1 ? 'those comments are' : 'that comment is')." turned off for {$key}." : null,
-            $missing !== [] ? 'Not posted: '.implode(' and ', $missing).'.' : null,
+            $on !== [] ? "On {$task->external_id}: ".Arr::join($on, ', ', ' and ').'.' : null,
+            $off !== [] ? 'Not posted: '.Arr::join($off, ', ', ' and ').', because '.(count($off) > 1 ? 'those comments are' : 'that comment is')." turned off for {$key}." : null,
+            $missing !== [] ? 'Not posted: '.Arr::join($missing, ', ', ' and ').'.' : null,
             $failed ? 'Jira didn\'t take everything. The conversation says why.' : null,
             $clear ? null : 'Jira hasn\'t confirmed an earlier comment yet. Try again in two minutes.',
             $later ?? null,
+            $kept ?? null,
         ]);
 
         return [
@@ -560,12 +668,13 @@ class JiraFollowThrough
         return $task->plans()->whereIn('status', [TaskPlan::STATUS_APPROVED, TaskPlan::STATUS_SUPERSEDED])->whereNotNull('decided_at');
     }
 
-    /** The name a comment is delivered under, once per task: each plan version's plan and test steps are comments of their own. */
-    public static function deliveryName(string $action, ?TaskPlan $plan = null): string
+    /** The name a comment is delivered under, once per task: each plan version's plan and test steps, and each test result, are comments of their own. */
+    public static function deliveryName(string $action, TaskPlan|TaskTestRun|null $about = null): string
     {
         return match ($action) {
-            'jira.plan_commented' => 'plan:'.$plan->version,
-            'jira.test_steps_commented' => 'test_steps:'.$plan->version,
+            'jira.plan_commented' => 'plan:'.$about->version,
+            'jira.test_steps_commented' => 'test_steps:'.$about->version,
+            'jira.test_result_commented' => 'test_result:'.$about->id,
             'jira.pull_request_commented' => 'pull_request',
         };
     }
@@ -573,7 +682,7 @@ class JiraFollowThrough
     /**
      * The move and each comment are tried on their own, so a refused move never keeps the plan off the ticket.
      *
-     * @param  list<array{0: string, 1: string, 2: ?TaskPlan}>  $comments
+     * @param  list<array{0: string, 1: string, 2: TaskPlan|TaskTestRun|null}>  $comments
      * @param  ?Closure(JiraConnection|JiraAppInstallation, ?User, string): void  $last  done after the rest, unless a comment failed
      * @param  bool  $chosen  a person named this status, so it isn't second-guessed
      * @return bool false when a comment is held by an earlier attempt that may still succeed
@@ -608,13 +717,17 @@ class JiraFollowThrough
             return true;
         }];
 
-        foreach ($comments as [$action, $text, $plan]) {
-            $steps[] = fn (): bool => $this->deliveries->post($task, self::deliveryName($action, $plan), $connection, $organisation->jira_cloud_id, $user, $text,
-                function (JiraDelivery $delivery) use ($organisation, $action, $task, $plan): void {
-                    $this->audit->record($organisation, $delivery->submitter, $action, $task, [...array_filter(['key' => $task->external_id, 'version' => $plan?->version]), ...$delivery->auditMetadata()]);
+        foreach ($comments as [$action, $text, $about]) {
+            $steps[] = fn (): bool => $this->deliveries->post($task, self::deliveryName($action, $about), $connection, $organisation->jira_cloud_id, $user, $text,
+                function (JiraDelivery $delivery) use ($organisation, $action, $task, $about): void {
+                    $this->audit->record($organisation, $delivery->submitter, $action, $task, [...array_filter([
+                        'key' => $task->external_id,
+                        'version' => $about instanceof TaskPlan ? $about->version : null,
+                        'test_run_id' => $about instanceof TaskTestRun ? $about->id : null,
+                    ]), ...$delivery->auditMetadata()]);
 
                     if ($action === 'jira.test_steps_commented') {
-                        $plan->update(['test_steps_posted_at' => now()]);
+                        $about->update(['test_steps_posted_at' => now()]);
                     }
                 });
         }
@@ -825,6 +938,7 @@ class JiraFollowThrough
                 'jira.plan_commented' => 'Commented with plan v'.($event->metadata['version'] ?? '').'.',
                 'jira.pull_request_commented' => 'Commented with the pull request.',
                 'jira.test_steps_commented' => 'Commented with the test steps.',
+                'jira.test_result_commented' => 'Commented with the testing result.',
                 'jira.assigned' => ($event->metadata['already'] ?? false) ? 'The ticket was already assigned to '.($event->metadata['name'] ?? 'the tester').'.' : 'Assigned the ticket to '.($event->metadata['name'] ?? 'the tester').'.',
                 'jira.assign_failed' => "Couldn't assign the ticket to ".($event->metadata['name'] ?? 'the tester').'. '.($event->metadata['reason'] ?? ''),
                 default => "Couldn't update the ticket for \"{$stage}\". ".($event->metadata['reason'] ?? ''),

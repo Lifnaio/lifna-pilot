@@ -19,6 +19,7 @@ use App\Services\GitHub\GitHubApp;
 use App\Services\Logs\LogRedactor;
 use App\Services\Tasks\AgentReplier;
 use App\Services\Tasks\MergeReadiness;
+use App\Services\Tasks\PatchFile;
 use App\Services\Tasks\PlanSections;
 use App\Services\Tasks\PullRequestReview;
 use App\Services\Tasks\RepositoryContext;
@@ -2036,7 +2037,7 @@ test('a large change is written one file per streamed reply, sharing the cached 
     expect($sent)->toHaveCount(4)
         ->and($first['stream'])->toBeTrue()
         ->and($first['max_tokens'])->toBe(config('pilot.ai.max_file_tokens'))
-        ->and($first['output_config']['format']['schema']['required'])->toBe(['content', 'edits', 'unchanged'])
+        ->and($first['output_config']['format']['schema']['required'])->toBe(['content', 'edits', 'unchanged', 'unfinished'])
         // The plan and current files are one cached block, identical in every request.
         ->and($first['messages'][0]['content'][0]['cache_control'])->toBe(['type' => 'ephemeral'])
         ->and($first['messages'][0]['content'][0]['text'])->toContain('<file path="app/Checkout.php">')
@@ -2431,6 +2432,98 @@ test('a build that still leaves part of the plan out says so in the conversation
         ->and($task->messages()->reorder('id', 'desc')->first()->body)->toContain(...$said);
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/pulls') && collect($said)->every(fn ($text) => str_contains($r['body'], $text)));
 });
+
+/** A plan that adds a Composer patch and the code that depends on it. */
+function planWithPatch(Task $task): void
+{
+    $task->plans()->sole()->update(['body' => "- `patches/cart-totals.patch`: add the totals service.\n- `src/Totals.php`: use it."]);
+    fakeGitHubWrites();
+    Http::fake(['api.github.com/repos/acme/shop/contents/*' => Http::response('', 404)]);
+}
+
+const GOOD_PATCH = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,3 @@\n one\n+two\n three\n";
+
+test('a file that is only a note about work still to do is written again before anything is pushed', function (array $first) {
+    [$user, $project, $task] = taskWithPlan();
+    planWithPatch($task);
+    $sent = fakeClaude(
+        claudeChooseFiles(['patches/cart-totals.patch', 'src/Totals.php']),
+        claudeReply(json_encode([...$first, 'edits' => [], 'commit_message' => 'Totals', 'pull_request_title' => 'Totals', 'pull_request_body' => 'The patch is still to do.', 'note' => ''])),
+        claudeStream(json_encode(['content' => GOOD_PATCH, 'edits' => [], 'unchanged' => false, 'unfinished' => ''])),
+        claudeSummary('Cart totals'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect(sentBody($sent, 1)['messages'][0]['content'])->toContain('Never leave a placeholder')
+        ->and(collect(sentBody($sent, 2)['messages'][0]['content'])->last()['text'])->toContain("patches/cart-totals.patch you wrote above isn't finished: ")
+        ->and($task->fresh()->partBuiltPlan())->toBeNull()
+        ->and($task->messages()->reorder('id', 'desc')->first()->body)->not->toContain("isn't finished");
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && collect($r['tree'])->pluck('content', 'path')->all() === ['patches/cart-totals.patch' => GOOD_PATCH, 'src/Totals.php' => "<?php\n"]);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/pulls') && $r['title'] === 'Cart totals' && ! str_contains($r['body'], 'still to do'));
+})->with([
+    'a patch with no diff, whatever the agent says' => [['files' => [['path' => 'patches/cart-totals.patch', 'content' => "PATCH NOT WRITTEN YET\n"], ['path' => 'src/Totals.php', 'content' => "<?php\n"]], 'unfinished' => []]],
+    'the agent says so' => [['files' => [['path' => 'patches/cart-totals.patch', 'content' => GOOD_PATCH], ['path' => 'src/Totals.php', 'content' => "<?php\n"]], 'unfinished' => [['path' => 'patches/cart-totals.patch', 'missing' => 'The service definition']]]],
+]);
+
+test('a file still unfinished after a second go is reported first and left to build', function () {
+    [$user, $project, $task] = taskWithPlan();
+    planWithPatch($task);
+    fakeClaude(
+        claudeChooseFiles(['patches/cart-totals.patch', 'src/Totals.php']),
+        claudeReply(json_encode(['files' => [['path' => 'patches/cart-totals.patch', 'content' => GOOD_PATCH], ['path' => 'src/Totals.php', 'content' => "<?php\n// @todo\n"]], 'edits' => [],
+            'unfinished' => [['path' => 'src/Totals.php', 'missing' => 'The rounding rule']], 'commit_message' => 'x', 'pull_request_title' => 'x', 'pull_request_body' => 'x', 'note' => ''])),
+        claudeStream(json_encode(['content' => "<?php\n// half\n", 'edits' => [], 'unchanged' => false, 'unfinished' => 'The rounding rule for discounts'])),
+        claudeSummary('Cart totals'),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    $why = '- `src/Totals.php`: only partly written. The rounding rule for discounts.';
+    expect($task->messages()->reorder('id', 'desc')->first()->body)->toStartWith("**This isn't finished.**")->toContain('- `src/Totals.php` (unfinished)', $why)
+        ->and($task->fresh()->unbuiltFiles($task->plans()->sole()))->toBe(['acme/shop' => ['src/Totals.php']])
+        ->and($task->plans()->sole()->builtFiles(1))->toBe([1, 2])
+        ->and(app(MergeReadiness::class)->of($task->fresh()))->toBe(MergeReadiness::UNBUILT);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/pulls') && str_contains($r['body'], $why));
+});
+
+test('a file written on its own that isn\'t finished is written again, and kept as unfinished if that fails', function (Response $second, bool $finished) {
+    [$user, $project, $task] = taskWithPlan();
+    fakeGitHubWrites();
+    fakeLargeCheckout();
+    fakeClaude(
+        claudeChooseFiles(['app/Checkout.php']),
+        claudeStream(json_encode(['content' => "<?php\n// first\n", 'edits' => [], 'unchanged' => false, 'unfinished' => 'The totals.'])),
+        $second,
+        claudeSummary(),
+    );
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
+        ->and($task->fresh()->unbuiltFiles($task->plans()->sole()))->toBe($finished ? [] : ['acme/shop' => ['app/Checkout.php']]);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && $r['tree'][0]['content'] === ($finished ? "<?php\n// whole\n" : "<?php\n// first\n"));
+})->with([
+    'finished' => [fn () => claudeStream(json_encode(['content' => "<?php\n// whole\n", 'edits' => [], 'unchanged' => false, 'unfinished' => ''])), true],
+    'too long' => [fn () => claudeStream('{"content": "<?p', 'max_tokens'), false],
+]);
+
+test('a patch that could not apply is spotted, and other files are left alone', function (string $path, string $content, bool $wrong) {
+    expect(PatchFile::problem($path, $content) !== null)->toBe($wrong);
+})->with([
+    'whole' => ['a.patch', GOOD_PATCH, false],
+    'with git\'s signature' => ['a.patch', GOOD_PATCH."-- \n2.43.0\n", false],
+    'Windows line endings' => ['a.patch', str_replace("\n", "\r\n", GOOD_PATCH), false],
+    'blank context without its space' => ['a.diff', "@@ -1,3 +1,3 @@\n one\n\n-two\n+three\n", false],
+    'one line, with no newline at the end' => ['a.diff', "@@ -1 +1 @@\n-one\n\\ No newline at end of file\n+two\n\\ No newline at end of file\n", false],
+    'two files' => ['a.diff', GOOD_PATCH.GOOD_PATCH, false],
+    'rename only' => ['a.patch', "diff --git a/a b/b\nsimilarity index 100%\nrename from a\nrename to b\n", false],
+    'not a patch' => ['notes.md', 'To do', false],
+    'no diff' => ['a.patch', 'To do', true],
+    'empty' => ['a.patch', '', true],
+    'header counts too many' => ['a.patch', str_replace('+1,3', '+1,4', GOOD_PATCH), true],
+    'header counts too few' => ['a.patch', str_replace('-1,2 +1,3', '-1,1 +1,2', GOOD_PATCH), true],
+]);
 
 test('files past the limit for one build are reported, not dropped', function () {
     [$user, $project, $task] = taskWithPlan();

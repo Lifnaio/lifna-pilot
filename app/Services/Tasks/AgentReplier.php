@@ -865,7 +865,7 @@ class AgentReplier
     /** @return string|list<array<string, mixed>> */
     private function fromTeam(TaskMessage $message, bool $unanswered, bool $canView, string $note = ''): string|array
     {
-        $text = ($message->user?->name ?? 'A team member').': '.$message->body.$note;
+        $text = ($message->user?->name ?? 'A team member').': '.$message->body.$note.ChatImages::removedNote($message->removed_images);
 
         foreach ($message->files as $file) {
             $text .= "\n\n".ChatFiles::forAgent($file, $unanswered);

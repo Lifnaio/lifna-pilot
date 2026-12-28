@@ -56,7 +56,7 @@ class WaitingMessages
                 continue;
             }
 
-            $message = $task->messages()->create(['user_id' => $waiting->user_id, 'role' => TaskMessage::ROLE_USER, 'body' => $waiting->body]);
+            $message = $task->messages()->create(['user_id' => $waiting->user_id, 'role' => TaskMessage::ROLE_USER, 'body' => $waiting->body, 'removed_images' => $waiting->removed_images]);
             // Moved before the old row goes, because deleting a message deletes what is attached to it.
             $waiting->images()->update(['task_message_id' => $message->id]);
             $waiting->files()->update(['task_message_id' => $message->id]);

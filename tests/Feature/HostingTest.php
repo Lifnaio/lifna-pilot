@@ -243,11 +243,12 @@ test('the preview card names its provider, links the branch and sends deploy log
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
-        ->assertSee('On Upsun · Atelier')
+        ->assertSee('Upsun · Atelier')
         ->assertSee('href="https://github.com/acme/atelier/tree/pilot/task-5-on-hold"', false)
         ->assertSee('href="https://console.upsun.com/acme-agency/'.UPSUN_PROJECT.'/pilot%2Ftask-5-on-hold"', false)
-        ->assertSee('Deploy logs in Upsun')
-        ->assertSee('Recent deploys in Pilot');
+        ->assertSee('Deploy logs')
+        ->assertSee('Open in Upsun')
+        ->assertSee(route('projects.tasks.deploys', [$project, $task]), false);
 });
 
 test('a pull request environment links to the pull request', function () {
@@ -259,8 +260,36 @@ test('a pull request environment links to the pull request', function () {
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
-        ->assertSee('href="https://github.com/acme/atelier/pull/42" target="_blank" rel="noopener noreferrer" class="flex items-start', false);
+        ->assertSeeInOrder(['Built from', 'href="https://github.com/acme/atelier/pull/42"', 'data-preview-code-link>Pull request #42</a>'], false);
 });
+
+test('the preview card gives one verdict and never says a deploying preview is ready', function (array $environment, string $verdict, ?string $explanation, bool $opens) {
+    [$user, $organisation, $project, $repository] = upsunTeam();
+    connectUpsun($organisation);
+    linkUpsun($repository);
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'pilot/42-fix', 'pull_request_number' => 42, 'pull_request_url' => 'https://github.com/acme/atelier/pull/42']);
+    fakeUpsun([upsunEnvironment($environment)]);
+
+    $page = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+    $card = str($page->getContent())->after('data-preview-state')->before('</section>')->toString();
+
+    expect($card)->toContain($verdict)
+        ->and(str_contains($card, 'Ready to open'))->toBe($verdict === 'Ready to open')
+        ->and(str_contains($card, 'Open preview'))->toBe($opens)
+        ->and(str_contains($card, 'data-preview-explanation'))->toBe($explanation !== null);
+
+    if ($explanation !== null) {
+        expect($card)->toContain($explanation);
+    }
+})->with([
+    'live' => [[], 'Ready to open', null, true],
+    'first deploy, no address yet' => [['status' => 'dirty', '_links' => ['public-url' => ['href' => null]], 'deployment_state' => ['last_deployment_successful' => null]], 'Deploying', 'Reload this page in a few minutes', false],
+    'first deploy, address known' => [['status' => 'dirty', 'deployment_state' => ['last_deployment_successful' => null]], 'Deploying', 'may not work until it finishes', true],
+    'redeploying' => [['status' => 'dirty'], 'Deploying', 'may show the previous version', true],
+    'paused' => [['status' => 'paused'], 'Paused', 'Start it in Upsun', true],
+    'failed' => [['deployment_state' => ['last_deployment_successful' => false]], 'Last deploy failed', 'may not have the latest change', true],
+    'live without an address' => [['_links' => ['public-url' => ['href' => null]]], 'No web address', 'given it a web address', false],
+]);
 
 test('a GitLab branch links to its tree on the GitLab host', function () {
     $repository = ProjectRepository::factory()->make(['provider' => ProjectRepository::PROVIDER_GITLAB, 'gitlab_host' => 'gitlab.example.com', 'full_name' => 'acme/shop']);
@@ -277,7 +306,7 @@ test('a switched-off pull request environment says why there is nothing to open 
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
-        ->assertSee('Not active')
+        ->assertSee('Switched off')
         ->assertSee('it\'s switched off, so there\'s no site to open', false)
         ->assertSee('Activate it in Upsun')
         // The token couldn't read the organisation, so its ID stands in for the name, as the Upsun CLI does.
@@ -297,7 +326,7 @@ test('a draft pull request says Upsun builds the preview once it is ready for re
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
         ->assertSee('Not built yet')
-        ->assertDontSee('Not active')
+        ->assertDontSee('Switched off')
         ->assertSee('data-preview-waiting="draft"', false)
         ->assertSee('<a href="https://github.com/acme/atelier/pull/5" target="_blank" rel="noopener noreferrer" class="font-medium text-accent-fg hover:underline">Pull request #5</a> is still a draft.', false)
         ->assertSee('Upsun builds the preview once it\'s marked ready for review.', false)
@@ -409,7 +438,7 @@ test('a developer requests a preview environment\'s deploy activity and logs, an
         upsunActivity(['id' => 'act3', 'type' => 'environment.backup', 'text' => 'Backup taken']),
     ]);
 
-    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Recent deploys in Pilot');
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-preview-deploys-link', false);
 
     $this->get(route('projects.tasks.deploys', [$project, $task]))
         ->assertOk()
@@ -420,6 +449,28 @@ test('a developer requests a preview environment\'s deploy activity and logs, an
     expect(AuditEvent::where('action', 'hosting.deploy_logs_viewed')->value('metadata'))->toEqual(['provider' => 'upsun', 'environment' => 'pr-42']);
     Http::assertNotSent(fn (Request $request) => str_starts_with($request->url(), UpsunProvider::API_URL) && $request->method() !== 'GET');
     Http::assertSent(fn (Request $request) => $request->url() === UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT.'/environments/pr-42/activities');
+});
+
+test('the task page opens deploy logs in a dialog, which asks for the logs without the rest of the page', function () {
+    [$user, $organisation, $project, $repository] = upsunTeam(OrganisationRole::Developer);
+    connectUpsun($organisation);
+    linkUpsun($repository);
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'pull_request_number' => 42]);
+    fakeUpsun([upsunEnvironment()], activities: [upsunActivity(['log' => '<script>alert(1)</script>'])]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()
+        ->assertSee('data-deploy-logs-dialog', false)
+        // Hovering a link prefetches it, which would be audited as reading the logs.
+        ->assertSee('data-no-prefetch data-preview-deploys-link', false);
+    expect(AuditEvent::where('action', 'hosting.deploy_logs_viewed')->count())->toBe(0);
+
+    $this->get(route('projects.tasks.deploys', [$project, $task]), ['X-Requested-With' => 'XMLHttpRequest', 'Accept' => 'text/html'])
+        ->assertOk()
+        ->assertSee('Pilot pushed to pr-42')
+        ->assertDontSee('<html', false)
+        ->assertDontSee('<script>alert(1)</script>', false);
+    expect(AuditEvent::where('action', 'hosting.deploy_logs_viewed')->count())->toBe(1);
 });
 
 test('branch environment ids with slashes are sent as one encoded path segment', function () {
@@ -451,7 +502,9 @@ test('viewers and other teams cannot read deploy logs', function () {
     fakeUpsun([upsunEnvironment()], activities: [upsunActivity()]);
 
     $this->actingAs($viewer)->get(route('projects.tasks.deploys', [$project, $task]))->assertForbidden();
+    $this->get(route('projects.tasks.deploys', [$project, $task]), ['X-Requested-With' => 'XMLHttpRequest'])->assertForbidden();
     $this->actingAs($outsider)->get(route('projects.tasks.deploys', [$project, $task]))->assertNotFound();
+    $this->get(route('projects.tasks.deploys', [$project, $task]), ['X-Requested-With' => 'XMLHttpRequest'])->assertNotFound();
 
     Http::assertNothingSent();
     expect(AuditEvent::where('action', 'hosting.deploy_logs_viewed')->count())->toBe(0);

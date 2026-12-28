@@ -1,13 +1,15 @@
 # Architecture
 
-Status: agreed. Decision references (D2–D9) point to `docs/decisions.md`.
+Status: current implementation and agreed target architecture. Decision references (D2–D9, A12 and later amendments) point to `docs/decisions.md`. The module table below describes what exists today; the target execution architecture is not yet shipped.
 
 ## Shape
 
-One modular Laravel application (the **control plane**) plus separate **execution workers**. No microservices, no Kubernetes.
+Today, Pilot is one Laravel application with a Blade interface and JavaScript. It reads repository files and, after plan approval, submits file edits through the GitHub or GitLab API. Two follow-ups on its own GitHub pull requests need no new approval, unless the workflow turns them off: a plan that only fixes failed checks is approved automatically, and merge conflicts are resolved (decision A17). It can observe repository CI checks and record human testing, but does not run repository code or tests. Composer lock regeneration is an optional, restricted exception for dependency resolution (decision A40), not repository execution.
+
+The target architecture below adds separate isolated **execution workers** to the control plane. No microservices, no Kubernetes.
 
 ```
- Browser (Blade + Livewire)         Lifna Core / Cloud (optional)
+ Browser (Blade + JavaScript)       Lifna Core / Cloud (optional)
           │                                  │  signed REST, /api/integrations/v1
           ▼                                  ▼
  ┌────────────────────────── Control plane (Laravel) ─────────────────────────┐
@@ -28,20 +30,21 @@ The control plane owns state, permissions, workflows, approvals, scheduling, int
 
 Each module is a folder of services, models and policies in the one app. Modules talk through services, not each other's tables.
 
-| Module | Responsibility | First increment |
+| Module | Responsibility | Current implementation |
 | --- | --- | --- |
-| Tenancy | Organisations, memberships, roles, projects | Done |
-| Audit | Append-only audit events | Done |
-| Repositories | Git provider connections, repositories per project | Next |
-| Tasks | Task records, revisions, lifecycle state, event log | Phase 2 |
-| Workflows | Workflow definitions, stages, runs, approvals | Started: team workflows with fixed stages and versions (A24) |
-| AI | Providers, models, capabilities, routing policy, usage | Phase 2 |
-| Execution | Workers, job leases, sandboxes, logs | Phase 2 |
-| Context | Retrieval, redaction, prompt assembly | Phase 2 |
-| Hosting | Hosting provider interface, preview environments (Upsun first, Vallic Cloud), generic URL, Lifna | Phase 4 (Upsun previews built early) |
+| Tenancy | Organisations, memberships, roles, projects | Implemented (`app/Models/Organisation.php`, `Membership.php`, `Project.php`) |
+| Audit | Append-only audit events | Implemented (`app/Services/AuditLogger.php`) |
+| Repositories | Git connections and repository access | GitHub and GitLab connections, settings and access checks (`app/Services/Repositories/`) |
+| Tasks | Task records, plans, lifecycle and review | Task creation, ticket pickup, conversation, plan approval, PR/MR follow-up and human testing (`app/Services/Tasks/`) |
+| Workflows | Workflow definitions, stages, versions and approvals | Versioned team workflows, repository and task selection, configurable steps and approval requirements (`app/Services/Workflows/`) |
+| AI | Credentials, models, usage and routing | Anthropic credentials and model selection, chat and usage reporting (`app/Services/AI/`, `Reports/`); other providers and local-model routing are planned |
+| Execution | Implement approved plans, then run code and tests in isolated workers | Repository API edits and PR/MR creation (`PlanImplementer`); isolated workers, leases and local test execution are planned |
+| Context | Repository retrieval, redaction and prompt assembly | Repository tools, notes and prompt secret masking (`RepositoryTools`, `RepositoryNotes`, `PromptSecrets`) |
+| Hosting | Hosting connections and previews | Registered hosting providers, preview lookup and deployment information (`app/Services/Hosting/`) |
 | Monitoring | Findings from every check in one list, and their path to a task. A read model over `site_findings` and `repository_vulnerabilities` for now (`docs/monitoring.md`) | Screens only, behind `PILOT_MONITORING` |
 | Testing | Suites, browser journeys, runs and regressions. Tests run in CI or a worker, never here | Screens only, simulated in a demonstration |
-| Integrations | GitHub, Jira, Figma (`docs/figma.md`), Lifna Core API | Phases 1–4 |
+| Integrations | Git and ticket providers, design imports | GitHub, GitLab, Jira and Figma services; Lifna Cloud is connected as a hosting provider (`docs/api/lifna-hosting-v1.md`); the Lifna Core integration API is a draft |
+| Web interface | Task-first workspace, settings and reports | Blade views and JavaScript (`resources/views/`, `resources/js/`) |
 
 ## Tenancy model
 
@@ -52,7 +55,7 @@ Each module is a folder of services, models and policies in the one app. Modules
 
 ## Task lifecycle vs workflow stage
 
-Two separate things, so workflows can be configured without changing the state machine:
+Two separate things, so workflows can be configured without changing the state machine. The model below is the target design. The current implementation uses the status constants in `app/Models/Task.php` (planning, plan ready, approved, implementing, PR open, merged or closed, among others) and workflow settings in `app/Services/Workflows/`.
 
 - **Task status** (fixed, small): `draft → queued → running → awaiting_human → completed`, plus `blocked`, `paused`, `cancelled`, `failed`. Enforced by an enum with `canTransitionTo()`; every change writes a `task_events` row.
 - **Workflow stage** (configurable): the current step of the task's workflow run, e.g. "Plan review". A stage is `automated`, `ai`, `human`, `preview` or `condition`.
@@ -67,12 +70,16 @@ The first increment (A24) stores each version's options as JSON in `workflow_ver
 
 ## AI providers and runtimes
 
+The following is the target provider and worker design. Today `AnthropicChat` sends requests using the team’s Anthropic credential; other providers and worker runtimes are planned.
+
 - `ModelProvider` interface: `chat()`, `capabilities()` (context window, tool calling, streaming, JSON mode), `estimateCost()`. Adapters: OpenAI-compatible (covers OpenAI, Ollama, vLLM, LM Studio and the future Lifna-managed service), Anthropic.
 - `AgentRuntime` interface: runs inside the worker sandbox and does the edit loop (D4).
 - Routing policy is evaluated in the control plane before any job is leased: `local_only`, `approved_cloud_only`, `local_preferred_cloud_with_approval`, `local_preferred_cloud_auto`. A job leased under `local_only` carries no cloud credentials at all, so a fallback cannot happen by accident.
 - Capability checks fail closed: a model without tool calling is never offered for implementation stages.
 
 ## Execution workers
+
+The worker architecture is planned. See the current repository-API implementation above.
 
 - **Pull-based**: workers poll `POST /api/worker/v1/leases` with a worker token. No inbound connections to workers, so they can sit on private networks.
 - Registration produces a hashed, revocable worker token, scoped to one organisation or to a shared pool.
@@ -82,15 +89,15 @@ The first increment (A24) stores each version's options as JSON in `workflow_ver
 
 ## Real-time
 
-The database is authoritative. Livewire components poll a cheap `updated_since` endpoint backed by `task_events`; Laravel Reverb broadcasts can be added to reduce latency, with polling kept as the fallback. A reload always rebuilds state from the database.
+The database is authoritative. The current task chat polls for updates using JavaScript (`resources/js/task-chat.js`). A reload rebuilds state from the database. Event-cursor polling and Laravel Reverb broadcasts are possible later optimisations.
 
 ## API-first
 
-Every UI action calls the same service as the JSON API (`/api/v1`, Sanctum tokens). Livewire is a client of the services, not a home for logic.
+The target is for every UI action to use the same service as a JSON API (`/api/v1`, Sanctum tokens). Today the Blade interface calls HTTP controllers which delegate business logic to services; the general API is planned.
 
 ## Extension points
 
-Interfaces with one working reference implementation each, documented in `docs/extending/` as they land: `ModelProvider`, `AgentRuntime`, `GitProvider` (read side: GitHub and GitLab; GitLab merge requests in `PlanImplementer`, see `docs/gitlab.md`), `TaskSource` (GitHub Issues, Jira; Linear and GitLab later), `HostingProvider` with capability interfaces such as `ProvidesPreviews` (Upsun, Vallic Cloud, Lifna Core; a manual URL later), `LogProvider` for searching a live site's logs (Logz.io; hosting platforms' own logs later), workflow stage handlers, test reporters, notification channels. Registered in config; no plugin marketplace.
+Existing or planned interfaces, documented in `docs/extending/` as they land: `ModelProvider`, `AgentRuntime`, `GitProvider` (read side: GitHub and GitLab; GitLab merge requests in `PlanImplementer`, see `docs/gitlab.md`), `TaskSource` (GitHub Issues, Jira; Linear and GitLab later), `HostingProvider` with capability interfaces such as `ProvidesPreviews` (Upsun, Vallic Cloud, Lifna Core; a manual URL later), `LogProvider` for searching a live site's logs (Logz.io; hosting platforms' own logs later), workflow stage handlers, test reporters, notification channels. Registered in config; no plugin marketplace.
 
 ## Operating models
 

@@ -15,10 +15,10 @@
 <p>In <strong>Settings</strong>, <strong>Repository defaults</strong>, under <strong>Hosting</strong>, <strong>Preview sites</strong>, enter each repository's <strong>Upsun project ID</strong>. The ID is in the project's address in the Upsun Console, or run <code>upsun project:info id</code>.</p>
 
 <h2>Seeing a preview</h2>
-<p>Once Pilot opens a pull request and Upsun builds it, Task details shows a <strong>Preview</strong> card with <strong>Open preview</strong>. Upsun names a pull request's environment <code>pr-</code> followed by its number. For these to exist, turn on <strong>Build pull requests</strong> in the Upsun project's GitHub integration. If a preview has a password, Pilot says so but never shows it.</p>
+<p>Once Pilot opens a pull request and Upsun builds it, Task details shows a <strong>Preview</strong> card with <strong>Open preview</strong>. The card's title says whether it's ready to open, still deploying, paused or failed. Upsun names a pull request's environment <code>pr-</code> followed by its number. For these to exist, turn on <strong>Build pull requests</strong> in the Upsun project's GitHub integration. If a preview has a password, Pilot says so but never shows it.</p>
 
 <h2>Deploy activity and logs</h2>
-<p>Owners, admins and developers can choose <strong>Deploy activity and logs</strong> on the preview card to see the last five deploys, whether each worked, and the end of each build and deploy log. Each time someone opens it, it's recorded on the team's audit trail.</p>
+<p>Owners, admins and developers can choose <strong>View in Pilot</strong>, next to <strong>Deploy logs</strong> on the preview card to see the last five deploys, whether each worked, and the end of each build and deploy log. Each time someone opens it, it's recorded on the team's audit trail.</p>
 
 <h2>Vallic Cloud</h2>
 <p>Vallic Cloud works the same way, with a few differences.</p>

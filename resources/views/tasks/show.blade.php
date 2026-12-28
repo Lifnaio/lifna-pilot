@@ -90,6 +90,7 @@
     @endif
 
     @include('tasks.partials.design-dialogs')
+    @include('tasks.partials.deploy-logs-dialog')
 
     <x-slot:aside>
         <x-lifna::side-panel id="task-details" title="Task details" drawer width="22rem" class="pilot-details !bg-canvas [&>div:first-child]:bg-surface">

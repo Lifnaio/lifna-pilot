@@ -13,6 +13,8 @@ use RuntimeException;
  */
 class GitHubApp
 {
+    private const ALERT_PAGES = 20;
+
     public function isConfigured(): bool
     {
         return filled(config('services.github.app_id'))
@@ -630,15 +632,29 @@ class GitHubApp
     }
 
     /**
-     * A repository's open Dependabot alerts, newest first, at most a hundred. Needs the App's
-     * "Dependabot alerts" read permission: throws a 403 RequestException without it, and a 404
-     * when alerts are turned off for the repository.
+     * All of a repository's open Dependabot alerts, newest first. Needs the App's "Dependabot alerts" read
+     * permission: throws a 403 RequestException without it, and a 404 when alerts are turned off for the repository.
+     * Throws TooManyAlerts rather than return part of the list, because a missing alert is taken to be fixed.
      *
      * @return list<array{number: int, advisory_id: string, cve_id: ?string, package: string, ecosystem: ?string, manifest_path: ?string, severity: string, summary: string, patched_version: ?string, vulnerable_range: ?string, url: string}>
      */
     public function dependabotAlerts(int $installationId, string $fullName): array
     {
-        $alerts = $this->repo($installationId)->get("/repos/{$fullName}/dependabot/alerts", ['state' => 'open', 'per_page' => 100])->throw()->json() ?? [];
+        $alerts = [];
+        $after = null;
+
+        for ($page = 1; $page === 1 || $after !== null; $page++) {
+            // Capped so one repository can't hold a web request open.
+            if ($page > self::ALERT_PAGES) {
+                throw new TooManyAlerts;
+            }
+
+            $response = $this->repo($installationId)
+                ->get("/repos/{$fullName}/dependabot/alerts", ['state' => 'open', 'per_page' => 100, ...($after !== null ? ['after' => $after] : [])])
+                ->throw();
+            array_push($alerts, ...($response->json() ?? []));
+            $after = $this->nextCursor($response);
+        }
 
         return array_values(array_filter(array_map(fn (array $alert) => [
             'number' => (int) ($alert['number'] ?? 0),
@@ -886,6 +902,18 @@ class GitHubApp
         }
 
         return $items;
+    }
+
+    /** Dependabot alerts have no page numbers: the Link header names the cursor to read on from. */
+    private function nextCursor(Response $response): ?string
+    {
+        if (! preg_match('/<([^>]+)>;\s*rel="next"/', $response->header('Link'), $next)) {
+            return null;
+        }
+
+        parse_str((string) parse_url($next[1], PHP_URL_QUERY), $query);
+
+        return is_string($query['after'] ?? null) && $query['after'] !== '' ? $query['after'] : null;
     }
 
     /** @var array<int, array{token: string, expires: int}> */

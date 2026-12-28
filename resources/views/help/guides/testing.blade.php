@@ -10,10 +10,11 @@
 
 <h2>Record a pass or a fail</h2>
 <ul>
-    <li><strong>Record a pass</strong> when the change does what it should. A note is optional.</li>
+    <li><strong>Record a pass</strong> when the change does what it should. A note is optional, and is shown with the result.</li>
     <li><strong>Record a fail</strong> with a note saying what went wrong. The note goes to Pilot, which works out a fix.</li>
 </ul>
 <p>The result belongs to the commit that was tested. If another commit is added, the change needs testing again.</p>
+<p>The result stands out in the conversation and in Task details for as long as it covers the latest commit. If the task came from Jira, <strong>Post the result to the ticket</strong> starts ticked: it adds a comment saying whether testing passed, with your note. Untick it to keep the result in Pilot. The ticket's status isn't changed.</p>
 
 <h2>Merging</h2>
 <p>Pilot never merges. Once testing has passed and a reviewer has approved the pull request, the task says it's ready, and a person merges it on GitHub or GitLab. If someone merges before the required testing has passed, the task stays open until a pass is recorded.</p>

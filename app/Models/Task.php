@@ -233,11 +233,19 @@ class Task extends Model
     /**
      * Who the ticket is assigned to in Jira, when that is someone other than this person, so they can tell a task
      * that is open but not theirs to act on. Null when it is theirs, unassigned, or not a Jira ticket. Also null once
-     * Pilot has a tester for the task: who is testing is recorded here, and Jira's assignee may lag or differ.
+     * Pilot has a tester for the task: who is testing is recorded here, and Jira's assignee may lag or differ. A tester
+     * who has recorded a pass is finished with it too, though the ticket often stays in their name.
      */
     public function ticketHolder(User $user): ?string
     {
-        return $this->tester_id === null && $this->ticket_assignee !== null && $this->ticket_assignee_user_id !== $user->id ? $this->ticket_assignee : null;
+        if ($this->tester_id !== null || $this->ticket_assignee === null || $this->ticket_assignee_user_id === $user->id) {
+            return null;
+        }
+
+        $tested = $this->testing_passed_at !== null && $this->ticket_assignee_user_id !== null
+            && $this->testResult()?->tester_id === $this->ticket_assignee_user_id;
+
+        return $tested ? null : $this->ticket_assignee;
     }
 
     /**
@@ -566,6 +574,14 @@ class Task extends Model
 
         // GitLab runs from before Pilot kept its commits name none, so they stand as they did when they were recorded.
         return $tested === $latest || ($tested === [] && ($this->repository?->isGitLab() ?? false));
+    }
+
+    /** The latest test, when it has a result for the commits now on the task. Null once testing is asked for again or a newer commit arrives. */
+    public function testResult(): ?TaskTestRun
+    {
+        $run = $this->testRuns()->first();
+
+        return $run !== null && $run->hasResult() && $this->isTestedOnLatest($run) ? $run : null;
     }
 
     /** Merged, but its workflow still wants testing to pass before the task is done, including a merge made before required testing passed. */

@@ -551,20 +551,20 @@ test('send to Jira reports the plan and test steps, and posts both once the sett
     $url = route('projects.tasks.jira', [$project, $task]);
 
     $this->actingAs($owner)->followingRedirects()->post($url)
-        ->assertSee('Not posted: the plan and the test steps, because those comments are turned off for SHOP.')
+        ->assertSee('Not posted: the plan, the test steps and the testing result, because those comments are turned off for SHOP.')
         ->assertSee(route('projects.settings', $project).'#jira', false)->assertDontSee('Sent to Jira.');
     expect(jiraCommentsSent())->toBe([]);
 
     $link->update(['comment_on_plan_approved' => true, 'comment_test_steps' => true]);
-    $this->followingRedirects()->post($url)->assertSee('On SHOP-12: plan v1 and the test steps.');
+    $this->followingRedirects()->post($url)->assertSee('On SHOP-12: plan v1, the test steps and the testing result.');
 
-    expect(jiraCommentsSent())->toHaveCount(2)
+    expect(jiraCommentsSent())->toHaveCount(3)
         ->and($plan->fresh()->test_steps_posted_at)->not->toBeNull()
         // Its status is the team's to move: testing it yourself never asked for UAT.
         ->and(uatMovesSent())->toBe(0);
 
     $this->post($url);
-    expect(jiraCommentsSent())->toHaveCount(2);
+    expect(jiraCommentsSent())->toHaveCount(3);
 });
 
 test('send to Jira says a refused plan isn\'t on the ticket, and keeps test steps back until testing starts', function () {
@@ -629,9 +629,9 @@ test('send to Jira doesn\'t count an earlier plan\'s test steps as the ones for 
         ->assertSessionHas('status', fn ($text) => str_contains($text, 'plan v2') && ! str_contains($text, 'and the test steps') && str_contains($text, 'once testing starts'));
 
     $task->testRuns()->create(['tester_id' => $owner->id, 'requested_by' => $owner->id, 'commits' => [], 'status' => TaskTestRun::STATUS_PASSED, 'recorded_at' => now()]);
-    $this->post($url)->assertSessionHas('status', 'On SHOP-12: plan v2 and the test steps.');
+    $this->post($url)->assertSessionHas('status', 'On SHOP-12: plan v2, the test steps and the testing result.');
 
-    expect(jiraCommentsSent())->toHaveCount(2)->and(jiraCommentsSent()[1])->toContain('Open the refund page.')
+    expect(jiraCommentsSent())->toHaveCount(3)->and(jiraCommentsSent()[1])->toContain('Open the refund page.')
         ->and($latest->fresh()->test_steps_posted_at)->not->toBeNull();
 });
 

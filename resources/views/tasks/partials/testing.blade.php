@@ -19,6 +19,11 @@
             @csrf
             <x-lifna::label for="test-note">Note <span class="font-normal text-fg-muted">(needed for a fail)</span></x-lifna::label>
             <x-lifna::textarea id="test-note" name="note" rows="2" maxlength="5000">{{ old('note') }}</x-lifna::textarea>
+            @if ($canPostTestResult ?? false)
+                {{-- Sent when the box is unticked; a ticked box comes after it and wins. --}}
+                <input type="hidden" name="post_result" value="0">
+                <div class="pt-1.5"><x-lifna::checkbox id="test-post-result" name="post_result" value="1" :checked="old('post_result', '1') === '1'" :label="'Post the result to '.$task->external_id.' in Jira'" description="Your note goes with it, so everyone who can see the ticket can read it." data-test-post-result /></div>
+            @endif
         </form>
         <x-slot:actions>
             <x-lifna::button type="submit" form="record-test" name="result" value="passed" icon="lucide:check" class="max-sm:h-10" data-test-pass>Record a pass</x-lifna::button>

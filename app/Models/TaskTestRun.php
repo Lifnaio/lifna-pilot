@@ -39,6 +39,11 @@ class TaskTestRun extends Model
         return $this->belongsTo(User::class, 'requested_by');
     }
 
+    public function hasResult(): bool
+    {
+        return in_array($this->status, [self::STATUS_PASSED, self::STATUS_FAILED], true);
+    }
+
     /** The commits tested, shortened, such as "abc1234" or "shop abc1234, payments def5678". */
     public function commitLabel(): string
     {

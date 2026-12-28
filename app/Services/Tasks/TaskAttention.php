@@ -100,7 +100,7 @@ class TaskAttention
                 MergeReadiness::NEEDS_TESTING => $task->reviewState() === Task::REVIEW_APPROVED
                     ? [...$this->state(self::NEEDS_YOU, 'test_needed', 'Approved, test before merging', 'lucide:flask-conical'), 'key' => 'test_needed:'.$task->pull_request_number.':'.$task->checks_sha]
                     : $this->state(self::IN_REVIEW, 'review', app(TaskTesting::class)->readiness($task) ? 'In review, ready for testing' : "In review, #{$task->pull_request_number}", 'lucide:git-pull-request'),
-                default => $this->state(self::IN_REVIEW, 'review', "In review, #{$task->pull_request_number}", 'lucide:git-pull-request'),
+                default => $this->state(self::IN_REVIEW, 'review', app(MergeReadiness::class)->passedOnLatest($task) ? 'Testing passed, in review' : "In review, #{$task->pull_request_number}", 'lucide:git-pull-request'),
             },
 
             default => $this->state(self::WORKING, 'planning', 'Planning', 'lucide:loader-circle'),

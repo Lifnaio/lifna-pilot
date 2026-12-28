@@ -59,7 +59,7 @@ class TaskTestingController extends Controller
         $this->authorize('view', $project);
         $this->authorize('chat', $task);
         abort_unless($run->task_id === $task->id && $task->project_id === $project->id, 404);
-        $data = $request->validate(['result' => ['required', 'in:passed,failed'], 'note' => ['nullable', 'string', 'max:5000']]);
+        $data = $request->validate(['result' => ['required', 'in:passed,failed'], 'note' => ['nullable', 'string', 'max:5000'], 'post_result' => ['sometimes', 'boolean']]);
 
         try {
             $this->testing->record($run, $request->user(), $data['result'] === 'passed', $data['note'] ?? null);
@@ -67,8 +67,22 @@ class TaskTestingController extends Controller
             return back()->withInput()->with('error', $e->getMessage());
         }
 
-        return redirect()->route('projects.tasks.show', [$project, $task])->with('status', $data['result'] === 'passed'
+        // A page from before the box existed says nothing either way, so nothing is sent and nothing is held back.
+        $offered = $request->has('post_result') && $this->jira->canPostTestResult($task);
+        $posts = $offered && $request->boolean('post_result');
+        $posted = $posts ? $this->jira->postTestResult($run->fresh(), $request->user()) : null;
+        if ($offered && ! $posts) {
+            $this->jira->keepTestResult($run, $request->user());
+        }
+
+        return redirect()->route('projects.tasks.show', [$project, $task])->with($posts && $posted !== true ? 'warning' : 'status', ($data['result'] === 'passed'
             ? 'Testing passed. It\'s recorded against the commit you tested.'
-            : 'Testing failed. Your note has gone to Pilot, which will plan a fix.');
+            : 'Testing failed. Your note has gone to Pilot, which will plan a fix.')
+            .match (true) {
+                ! $posts => '',
+                $posted === true => " The result is on {$task->external_id} too.",
+                $posted === false => " It didn't reach {$task->external_id}. The conversation says why.",
+                default => " Jira hasn't confirmed the comment on {$task->external_id} yet. Check back in two minutes.",
+            });
     }
 }

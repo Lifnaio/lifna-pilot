@@ -2,6 +2,7 @@
 
 use App\Enums\OrganisationRole;
 use App\Models\AiCredential;
+use App\Models\AuditEvent;
 use App\Models\ChatFile;
 use App\Models\ChatImage;
 use App\Models\Organisation;
@@ -12,6 +13,7 @@ use App\Models\TaskMessage;
 use App\Models\User;
 use App\Services\AI\AnthropicChat;
 use App\Services\Tasks\PullRequestSync;
+use App\Services\Tasks\WaitingMessages;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -262,6 +264,71 @@ test('deleting a screenshot removes its file', function () {
     $image->delete();
 
     expect(Storage::disk('local')->exists($image->path))->toBeFalse();
+});
+
+test('the person who added a screenshot can delete it, and the team and the agent are told', function () {
+    [$user, $project, $task] = screenshotTeam();
+    screenshotClaude(screenshotReply('I see it.'));
+    // Only a screenshot, so without the note the agent would get an empty message.
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['images' => [screenshotUpload('payslip.png')]]);
+    $image = ChatImage::sole();
+    $url = route('projects.tasks.images.destroy', [$project, $task, $image]);
+
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee('data-delete-screenshot', false);
+    $this->delete($url)->assertRedirect(route('projects.tasks.show', [$project, $task]).'#latest')->assertSessionHas('status', 'Screenshot deleted.');
+
+    expect(ChatImage::count())->toBe(0)
+        ->and(Storage::disk('local')->allFiles())->toBe([]);
+    $event = AuditEvent::where('action', 'task.screenshot_removed')->sole();
+    expect($event->actor_id)->toBe($user->id)
+        ->and($event->organisation_id)->toBe($project->organisation_id)
+        ->and($event->subject_id)->toBe($task->id)
+        ->and($event->metadata)->toEqual(['image_id' => $image->id, 'task_message_id' => $image->task_message_id]);
+
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertSee('Screenshot deleted by Sam')->assertDontSee('payslip.png')->assertDontSee('data-delete-screenshot', false);
+    $this->get($url)->assertNotFound();
+    $this->delete($url)->assertNotFound();
+
+    $sent = screenshotClaude(screenshotReply('Fine.'));
+    $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Carry on']);
+    $messages = json_encode(screenshotBody($sent, 0)['messages']);
+    expect($messages)->toContain('A screenshot was attached here, but the person who added it has deleted it.')
+        ->not->toContain('payslip.png')->not->toContain('view_screenshot');
+});
+
+test('nobody else can delete someone\'s screenshot, in their team or another', function () {
+    [$user, $project, $task] = screenshotTeam();
+    screenshotClaude(screenshotReply());
+    $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Basket', 'images' => [screenshotUpload()]]);
+    $url = route('projects.tasks.images.destroy', [$project, $task, ChatImage::sole()]);
+
+    $owner = User::factory()->create();
+    $project->organisation->members()->attach($owner->id, ['role' => OrganisationRole::Owner]);
+    $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('data-delete-screenshot', false);
+    $this->delete($url)->assertForbidden();
+
+    [$outsider] = screenshotTeam();
+    $this->actingAs($outsider)->delete($url)->assertNotFound();
+
+    // Leaving the team ends their access to its tasks, their own screenshots included.
+    $project->organisation->members()->detach($user->id);
+    $this->actingAs($user)->delete($url)->assertNotFound();
+
+    expect(ChatImage::count())->toBe(1);
+});
+
+test('a screenshot deleted from a waiting message is still mentioned once the message is sent', function () {
+    [$user, $project, $task] = screenshotTeam();
+    $waiting = $task->messages()->create(['user_id' => $user->id, 'role' => TaskMessage::ROLE_USER, 'body' => '', 'status' => TaskMessage::STATUS_WAITING]);
+    Storage::disk('local')->put('chat-images/a.png', screenshotPng());
+    $image = $waiting->images()->create(['task_id' => $task->id, 'user_id' => $user->id, 'filename' => 'a.png', 'mime_type' => 'image/png', 'size' => 1, 'width' => 1, 'height' => 1, 'path' => 'chat-images/a.png']);
+
+    $this->actingAs($user)->delete(route('projects.tasks.images.destroy', [$project, $task, $image]))->assertRedirect();
+    app(WaitingMessages::class)->join($task);
+
+    expect($task->messages()->sole()->removed_images)->toBe(1)
+        ->and(Storage::disk('local')->exists('chat-images/a.png'))->toBeFalse();
 });
 
 /** A task with an open pull request on GitHub repository 555 and one screenshot in its chat. */

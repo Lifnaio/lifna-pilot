@@ -224,6 +224,15 @@ return [
         'enabled' => (bool) env('PILOT_MONITORING', false),
     ],
 
+    // The terms people accept (decision A94). Off by default, so an install whose operator hasn't published terms of its
+    // own asks for nothing and records nothing.
+    'terms' => [
+        'required' => (bool) env('PILOT_REQUIRE_TERMS', false),
+        // The date shown on the terms page. Change it whenever the wording of resources/views/terms.blade.php changes in a
+        // way that matters: everyone is asked to accept again on their next visit, so email owners first as the terms promise.
+        'version' => '2026-12-21',
+    ],
+
     // Demonstration data and simulated integrations for preview environments (docs/demo-environments.md, decision A56).
     // Off unless the operator turns it on. When on, Pilot sends nothing to Anthropic, GitHub, GitLab, Jira, hosting or mail
     // providers: every integration is simulated, and background work runs only when someone acts.

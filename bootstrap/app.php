@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnforceRepositoryAccess;
 use App\Http\Middleware\EnsureNotBlocked;
+use App\Http\Middleware\EnsureTermsAccepted;
 use App\Http\Middleware\EnsureTwoFactorWhenRequired;
 use App\Http\Middleware\RecordLastSeen;
 use App\Http\Middleware\RememberTasksPage;
@@ -25,6 +26,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // Global rather than web-only, so error pages and webhook replies get the headers too.
         $middleware->append(SecurityHeaders::class);
         $middleware->appendToGroup('web', EnsureNotBlocked::class);
+        $middleware->appendToGroup('web', EnsureTermsAccepted::class);
         $middleware->appendToGroup('web', EnsureTwoFactorWhenRequired::class);
         $middleware->appendToGroup('web', RecordLastSeen::class);
         // Before route bindings, so a task hidden from someone can still answer "restricted" or "not found".

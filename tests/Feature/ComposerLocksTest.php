@@ -179,8 +179,8 @@ test('every package source Pilot can\'t use is named at once', function () {
     expect(fn () => app(ComposerLocks::class)->refresh(json_encode(['require' => [], 'repositories' => [
         ['type' => 'vcs', 'url' => 'https://github.com/acme/fork'],
         ['type' => 'package', 'package' => ['name' => 'acme/lib', 'version' => '1.0.0']],
-        ['type' => 'path', 'url' => 'web/modules/custom/*'],
-    ]]), '{}', []))->toThrow(ComposerLockFailed::class, "sources Pilot can't use:\n\n- vcs https://github.com/acme/fork\n- path web/modules/custom/*");
+        ['type' => 'path', 'url' => '../shared/*'],
+    ]]), '{}', []))->toThrow(ComposerLockFailed::class, "sources Pilot can't use:\n\n- vcs https://github.com/acme/fork\n- path ../shared/*");
 });
 
 test('Composer resolves for the site\'s PHP, and the lock records no platform the site didn\'t set', function () {
@@ -228,4 +228,97 @@ test('the packages whose locked version changed are listed', function () {
         'new/lib' => ['from' => null, 'to' => '2.0.0'],
         'old/lib' => ['from' => '1.0.0', 'to' => null],
     ]);
+});
+
+/** A root composer.json with no registries, so the real Composer can resolve it without a network. */
+function pathManifest(array $require, array $repositories): string
+{
+    return json_encode(['name' => 'acme/site', 'require' => $require, 'repositories' => [...$repositories, ['packagist.org' => false]]]);
+}
+
+test('packages kept in the repository are locked by Composer from their composer.json alone', function () {
+    $module = '{"name": "acme/shop_core", "type": "drupal-custom-module", "require": {"acme/shop_api": "*"}}';
+    $files = [
+        'web/modules/custom/shop_core/composer.json' => $module,
+        'web/modules/custom/shop_core/shop_core.module' => '<?php',
+        'packages/api/composer.json' => '{"name": "acme/shop_api", "version": "1.2.0"}',
+    ];
+    $manifest = pathManifest(['acme/shop_core' => '@dev'], [['type' => 'path', 'url' => 'web/modules/custom/shop_core'], ['type' => 'path', 'url' => 'packages/*', 'options' => ['symlink' => false]]]);
+
+    $lock = json_decode(app(ComposerLocks::class)->refresh($manifest, '{"packages": [], "packages-dev": []}', ['acme/shop_core'], 'composer.json', mergeSource($files)), true);
+
+    $packages = collect($lock['packages'])->keyBy('name');
+    expect($packages->keys()->all())->toEqualCanonicalizing(['acme/shop_api', 'acme/shop_core'])
+        ->and($packages['acme/shop_core']['version'])->toBe('dev-main')
+        ->and($packages['acme/shop_core']['dist'])->toBe(['type' => 'path', 'url' => 'web/modules/custom/shop_core', 'reference' => sha1($module.serialize(['relative' => true]))])
+        ->and($packages['acme/shop_api']['version'])->toBe('1.2.0')
+        ->and($packages['acme/shop_api']['dist']['url'])->toBe('packages/api')
+        ->and($lock['content-hash'])->toBe(Locker::getContentHash($manifest));
+});
+
+test('a package in the repository keeps its locked version, and its new requirements reach the lock', function (array $update) {
+    $repositories = [['type' => 'path', 'url' => './modules/*']];
+    $manifest = pathManifest(['acme/shop_core' => '@dev'], $repositories);
+    $files = ['modules/core/composer.json' => '{"name": "acme/shop_core"}', 'modules/api/composer.json' => '{"name": "acme/shop_api", "version": "1.2.0"}'];
+    $lock = str_replace('"dev-main"', '"dev-develop"', app(ComposerLocks::class)->refresh($manifest, '{"packages": [], "packages-dev": []}', ['acme/shop_core'], 'composer.json', mergeSource($files)));
+    expect($lock)->toContain('dev-develop')->not->toContain('acme/shop_api');
+
+    $files['modules/core/composer.json'] = '{"name": "acme/shop_core", "require": {"acme/shop_api": "^1.0"}}';
+    $new = json_decode(app(ComposerLocks::class)->refresh($manifest, $lock, $update, 'composer.json', mergeSource($files)), true);
+
+    expect(collect($new['packages'])->pluck('version', 'name')->all())->toEqual(['acme/shop_core' => 'dev-develop', 'acme/shop_api' => '1.2.0']);
+})->with(['the new requirement named' => [['acme/shop_api']], 'nothing named' => [[]]]);
+
+test('a composer.json in a subfolder can name packages elsewhere in the repository', function () {
+    $files = ['packages/api/composer.json' => '{"name": "acme/shop_api", "version": "1.2.0"}'];
+
+    $lock = json_decode(app(ComposerLocks::class)->refresh(pathManifest(['acme/shop_api' => '^1.0'], [['type' => 'path', 'url' => '../packages/*']]), '{"packages": [], "packages-dev": []}', ['acme/shop_api'], 'docroot/composer.json', mergeSource($files)), true);
+
+    expect($lock['packages'][0]['dist']['url'])->toBe('../packages/api');
+});
+
+test('an included file\'s path repository is relative to that file, as in the merge plugin', function () {
+    $runs = fakeComposer();
+
+    app(ComposerLocks::class)->refresh('{"extra": {"merge-plugin": {"include": ["modules/*/composer.json"]}}}', '{}', [], 'composer.json', mergeSource([
+        'modules/shop/composer.json' => '{"repositories": [{"type": "path", "url": "lib"}]}',
+        'modules/shop/lib/composer.json' => '{"name": "acme/lib"}',
+    ]));
+
+    expect(json_decode($runs[0]['manifest'], true)['repositories'][0]['url'])->toBe('modules/shop/lib');
+});
+
+test('an included file can name packages beside its own folder', function () {
+    $root = '{"require": {"acme/tiles": "^1.0"}, "repositories": [{"packagist.org": false}], "extra": {"merge-plugin": {"include": ["modules/shop/composer.json"]}}}';
+
+    $lock = json_decode(app(ComposerLocks::class)->refresh($root, '{"packages": [], "packages-dev": []}', ['acme/tiles'], 'composer.json', mergeSource([
+        'modules/shop/composer.json' => '{"repositories": [{"type": "path", "url": "../../packages/*"}]}',
+        'packages/tiles/composer.json' => '{"name": "acme/tiles", "version": "1.4.0"}',
+    ])), true);
+
+    expect($lock['packages'][0]['version'])->toBe('1.4.0');
+});
+
+test('path sources Composer would read outside the repository are refused before it runs', function (string $url) {
+    $runs = fakeComposer();
+
+    expect(fn () => app(ComposerLocks::class)->refresh(json_encode(['repositories' => [['type' => 'path', 'url' => $url]]]), '{}', [], 'composer.json', mergeSource([])))
+        ->toThrow(ComposerLockFailed::class, 'a person needs to run composer update');
+    expect($runs)->toHaveCount(0);
+})->with(['/etc', '../other-site', 'web/../../other', '~/secrets', '$HOME/secrets', '%HOME%/secrets', '{web,/etc}', 'web\\modules', 'file:///etc', '.', 'web/.git/x']);
+
+test('a package folder that is empty or has broken JSON gives a clear reason', function () {
+    $refresh = fn (array $files) => app(ComposerLocks::class)->refresh(pathManifest(['acme/shop_core' => '@dev'], [['type' => 'path', 'url' => 'modules/core']]), '{"packages": [], "packages-dev": []}', ['acme/shop_core'], 'composer.json', mergeSource($files));
+
+    expect(fn () => $refresh([]))->toThrow(ComposerLockFailed::class, 'acme/shop_core');
+    expect(fn () => $refresh(['modules/core/composer.json' => '{']))->toThrow(ComposerLockFailed::class, 'isn\'t valid JSON');
+});
+
+test('a changed composer.json belongs to the root lock only when a path source names it', function () {
+    $root = pathManifest([], [['type' => 'path', 'url' => 'web/modules/custom/*']]);
+
+    expect(ComposerLocks::isPathPackage($root, 'web/modules/custom/shop/composer.json'))->toBeTrue()
+        ->and(ComposerLocks::isPathPackage($root, 'web/modules/custom/shop/sub/composer.json'))->toBeFalse()
+        ->and(ComposerLocks::isPathPackage($root, 'web/themes/custom/shop/composer.json'))->toBeFalse()
+        ->and(ComposerLocks::isPathPackage(null, 'web/modules/custom/shop/composer.json'))->toBeFalse();
 });

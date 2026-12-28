@@ -27,20 +27,27 @@ ddev start
 ddev composer install
 ddev artisan key:generate
 ddev artisan migrate
-ddev artisan test
+ddev exec DB_CONNECTION=sqlite DB_DATABASE=:memory: ./vendor/bin/pest
 ```
 
+Don't run `ddev artisan test` on its own: DDEV points Pilot at your development database, and the tests would empty it.
+
 Or with PHP 8.3+ and Composer: `composer install`, copy `.env.example` to `.env`, `php artisan key:generate`, `php artisan migrate`, `./vendor/bin/pest`.
+
+To run it on your own server, follow [Installing and updating a self-hosted Pilot](docs/self-hosting.md).
 
 ## Documentation
 
 - [AGENTS.md](AGENTS.md): objectives, boundaries and engineering rules (for people and coding agents)
 - [Architecture](docs/architecture.md)
+- [Extending Pilot](docs/extending/README.md): adding a hosting or log provider
 - [Threat model](docs/threat-model.md)
 - [Roadmap](docs/roadmap.md)
 - [Lifna Core integration API (draft)](docs/api/core-integration-v1.md)
 - [UI plan](docs/ui-plan.md)
 - [Decisions](docs/decisions.md)
+- [Installing and updating a self-hosted Pilot](docs/self-hosting.md)
+- [Backing up and restoring](docs/backup-and-restore.md)
 - [Hosting Lifna-managed Pilot](docs/hosting.md)
 - [Deploying to Laravel Cloud](docs/deploy-laravel-cloud.md)
 - [Releasing](docs/releasing.md)

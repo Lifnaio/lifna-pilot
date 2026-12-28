@@ -78,6 +78,7 @@ use App\Http\Controllers\TaskStartController;
 use App\Http\Controllers\TaskTestingController;
 use App\Http\Controllers\TaskTicketController;
 use App\Http\Controllers\TeamController;
+use App\Http\Controllers\TermsController;
 use App\Http\Controllers\TesterSettingsController;
 use App\Http\Controllers\TestingController;
 use App\Http\Controllers\TicketController;
@@ -142,6 +143,9 @@ Route::middleware(['guest', 'throttle:10,1'])->group(function () {
 });
 
 Route::middleware('auth')->group(function () {
+    Route::get('/terms/accept', [TermsController::class, 'show'])->name('terms.accept');
+    Route::post('/terms/accept', [TermsController::class, 'store'])->middleware('throttle:20,1')->name('terms.accept.store');
+
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
     Route::post('/onboarding/workflow', OnboardingWorkflowController::class)->name('onboarding.workflow');
     Route::get('/dashboard/tickets', DashboardTicketController::class)->name('dashboard.tickets');
@@ -230,6 +234,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/projects/{project}/tasks/{task}/messages', [TaskController::class, 'messages'])->scopeBindings()->name('projects.tasks.messages');
     Route::post('/projects/{project}/tasks/{task}/messages', [TaskMessageController::class, 'store'])->scopeBindings()->name('projects.tasks.messages.store');
     Route::get('/projects/{project}/tasks/{task}/images/{image}', [TaskMessageController::class, 'image'])->scopeBindings()->name('projects.tasks.images.show');
+    Route::delete('/projects/{project}/tasks/{task}/images/{image}', [TaskMessageController::class, 'destroyImage'])->scopeBindings()->name('projects.tasks.images.destroy');
     Route::get('/projects/{project}/tasks/{task}/files/{file}', [TaskMessageController::class, 'file'])->scopeBindings()->name('projects.tasks.files.show');
     Route::post('/projects/{project}/tasks/{task}/designs', [TaskDesignController::class, 'store'])->scopeBindings()->middleware('throttle:30,1')->name('projects.tasks.designs.store');
     Route::post('/projects/{project}/tasks/{task}/designs/preview', [TaskDesignController::class, 'preview'])->scopeBindings()->middleware('throttle:30,1')->name('projects.tasks.designs.preview');

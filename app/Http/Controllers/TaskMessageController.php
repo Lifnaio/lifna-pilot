@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Services\Tasks\AgentQuestions;
+use App\Services\Tasks\ChatImages;
 use App\Services\Tasks\OvernightPlanner;
 use App\Services\Tasks\PullRequestSync;
 use App\Services\Tasks\TaskDesigns;
@@ -155,6 +156,16 @@ class TaskMessageController extends Controller
             'Content-Security-Policy' => "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
             'Cache-Control' => 'private, max-age=3600',
         ]);
+    }
+
+    /** Only whoever added a screenshot may delete it, even if they can no longer chat: it may be the one thing they need to take back. */
+    public function destroyImage(Request $request, Project $project, Task $task, ChatImage $image, ChatImages $images): RedirectResponse
+    {
+        $this->authorize('view', $project);
+        abort_unless($image->user_id === $request->user()->id, 403);
+        $images->remove($image, $request->user());
+
+        return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest')->with('status', 'Screenshot deleted.');
     }
 
     public function retry(Request $request, Project $project, Task $task): RedirectResponse

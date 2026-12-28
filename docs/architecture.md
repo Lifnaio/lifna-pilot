@@ -97,7 +97,7 @@ The target is for every UI action to use the same service as a JSON API (`/api/v
 
 ## Extension points
 
-Existing or planned interfaces, documented in `docs/extending/` as they land: `ModelProvider`, `AgentRuntime`, `GitProvider` (read side: GitHub and GitLab; GitLab merge requests in `PlanImplementer`, see `docs/gitlab.md`), `TaskSource` (GitHub Issues, Jira; Linear and GitLab later), `HostingProvider` with capability interfaces such as `ProvidesPreviews` (Upsun, Vallic Cloud, Lifna Core; a manual URL later), `LogProvider` for searching a live site's logs (Logz.io; hosting platforms' own logs later), workflow stage handlers, test reporters, notification channels. Registered in config; no plugin marketplace.
+[Extending Pilot](extending/README.md) has guides to adding a hosting provider and a log provider; other guides follow as their interfaces settle. Existing or planned interfaces: `ModelProvider`, `AgentRuntime`, `GitProvider` (read side: GitHub and GitLab; GitLab merge requests in `PlanImplementer`, see `docs/gitlab.md`), `TaskSource` (GitHub Issues, Jira; Linear and GitLab later), `HostingProvider` with capability interfaces such as `ProvidesPreviews` (Upsun, Vallic Cloud, Lifna Core; a manual URL later), `LogProvider` for searching a live site's logs (Logz.io; hosting platforms' own logs later), workflow stage handlers, test reporters, notification channels. Registered in config; no plugin marketplace.
 
 ## Operating models
 

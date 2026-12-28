@@ -691,6 +691,10 @@ class JiraFollowThrough
             return false;
         }
 
+        if ($accountId === null && $this->alreadyHolds($task, $user, $connection, $tester)) {
+            return true;
+        }
+
         if ($accountId === null) {
             $this->assignFailed($task, $user, $tester, 'I couldn\'t tell for certain which Jira account is theirs, and I don\'t go by name. Someone who approves plans can choose it below, or they can link their Atlassian account on Pilot\'s Jira page.');
 
@@ -743,6 +747,30 @@ class JiraFollowThrough
         }
     }
 
+    /**
+     * Someone may have given the tester the ticket in Jira before asking for testing here. Nothing is left to assign then,
+     * so not knowing their account for certain is no reason to report a failure.
+     */
+    private function alreadyHolds(Task $task, ?User $user, JiraConnection|JiraAppInstallation $connection, User $tester): bool
+    {
+        $organisation = $task->project->organisation;
+
+        try {
+            $assignee = $this->jira->status($connection, $organisation->jira_cloud_id, $task->external_id)['assignee'] ?? null;
+        } catch (RequestException|ConnectionException) {
+            return false;
+        }
+
+        if ($assignee === null || ! $this->people->teammate($organisation, $assignee)?->is($tester)) {
+            return false;
+        }
+
+        $this->audit->record($organisation, $user, 'jira.assigned', $task, ['key' => $task->external_id, 'tester_id' => $tester->id, 'name' => $tester->name, 'already' => true, ...$this->as($connection)]);
+        $task->forceFill(['ticket_assignee' => mb_substr($assignee['name'], 0, 255), 'ticket_assignee_user_id' => $tester->id])->saveQuietly();
+
+        return true;
+    }
+
     private function assignFailed(Task $task, ?User $user, User $tester, string $reason): void
     {
         $this->audit->record($task->project->organisation, $user, 'jira.assign_failed', $task, ['key' => $task->external_id, 'tester_id' => $tester->id, 'name' => $tester->name, 'reason' => $reason]);
@@ -784,18 +812,20 @@ class JiraFollowThrough
             return ['state' => 'waiting', 'key' => $key];
         }
 
+        // A failure is out of date once Jira shows the ticket with that tester, whoever put it there.
+        $holds = $event->action === 'jira.assign_failed' && $task->ticket_assignee_user_id !== null && $task->ticket_assignee_user_id === ($event->metadata['tester_id'] ?? null);
         $stage = lcfirst(JiraProjectLink::STAGES[$event->metadata['stage'] ?? ''] ?? 'an update');
 
         return [
-            'state' => in_array($event->action, ['jira.status_move_failed', 'jira.assign_failed'], true) ? 'failed' : 'done',
+            'state' => ! $holds && in_array($event->action, ['jira.status_move_failed', 'jira.assign_failed'], true) ? 'failed' : 'done',
             'key' => $key,
             'at' => $event->created_at,
-            'text' => match ($event->action) {
+            'text' => $holds ? 'The ticket is assigned to '.($event->metadata['name'] ?? 'the tester').'.' : match ($event->action) {
                 'jira.status_moved' => ($event->metadata['stage'] ?? null) === JiraProjectLink::STAGE_UAT ? 'Moved the ticket to UAT.' : "Moved the ticket for \"{$stage}\".",
                 'jira.plan_commented' => 'Commented with plan v'.($event->metadata['version'] ?? '').'.',
                 'jira.pull_request_commented' => 'Commented with the pull request.',
                 'jira.test_steps_commented' => 'Commented with the test steps.',
-                'jira.assigned' => 'Assigned the ticket to '.($event->metadata['name'] ?? 'the tester').'.',
+                'jira.assigned' => ($event->metadata['already'] ?? false) ? 'The ticket was already assigned to '.($event->metadata['name'] ?? 'the tester').'.' : 'Assigned the ticket to '.($event->metadata['name'] ?? 'the tester').'.',
                 'jira.assign_failed' => "Couldn't assign the ticket to ".($event->metadata['name'] ?? 'the tester').'. '.($event->metadata['reason'] ?? ''),
                 default => "Couldn't update the ticket for \"{$stage}\". ".($event->metadata['reason'] ?? ''),
             },

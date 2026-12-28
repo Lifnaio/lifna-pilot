@@ -61,8 +61,12 @@
                 </div>
             </x-lifna::settings-section>
 
-            {{-- Approvers save as one set, so every switch in the table belongs to this form and sends it on change. --}}
+            {{-- Approvers and testers each save as one set, so every switch in a column belongs to its form and sends it on change. --}}
             <form id="approvers-form" method="POST" action="{{ route('settings.approvals') }}">
+                @csrf
+                @method('PUT')
+            </form>
+            <form id="testers-form" method="POST" action="{{ route('settings.testers') }}">
                 @csrf
                 @method('PUT')
             </form>
@@ -77,6 +81,7 @@
                         <th scope="col" class="px-4 py-2.5 font-medium">Person</th>
                         <th scope="col" class="px-4 py-2.5 font-medium">Role</th>
                         <th scope="col" class="px-4 py-2.5 font-medium">Approves plans</th>
+                        <th scope="col" class="px-4 py-2.5 font-medium">Signs off testing</th>
                         @if ($canManage)
                             <th scope="col" class="px-4 py-2.5 font-medium">Two-factor</th>
                         @endif
@@ -136,6 +141,19 @@
                                     {{ $member->membership->approves_plans ? 'Yes' : 'No' }}
                                 @endif
                             </td>
+                            <td data-label="Signs off testing" class="px-4 py-3">
+                                @if ($role->canManageMembers())
+                                    <span class="text-fg-muted">Always</span>
+                                @elseif (! $role->canReview())
+                                    <span class="text-fg-muted">No</span>
+                                @elseif ($member->membership->approves_plans)
+                                    <span class="text-fg-muted" data-tests-as-approver>Yes, as an approver</span>
+                                @elseif ($canManage && ! $organisation->personal)
+                                    <x-lifna::toggle form="testers-form" name="testers[]" :value="$member->id" :checked="$member->membership->signs_off_testing" data-auto-submit :label="'Signs off testing: '.$member->name" />
+                                @else
+                                    {{ $member->membership->signs_off_testing ? 'Yes' : 'No' }}
+                                @endif
+                            </td>
                             @if ($canManage)
                                 <td data-label="Two-factor" class="px-4 py-3">
                                     @if ($member->hasEnabledTwoFactorAuthentication())
@@ -162,9 +180,9 @@
                     @endforeach
                 </tbody>
             </x-lifna::table>
-            <p class="mt-2 text-xs text-fg-muted">Approvers can approve a plan before code is written and record test results. Owners and admins always can.@if ($canManage) Agencies often invite client contacts as reviewers and make them approvers, so they can approve plans on their own repositories.@endif</p>
+            <p class="mt-2 text-xs text-fg-muted">Approvers can approve a plan before code is written and record test results. To let someone record test results (UAT) but not approve plans, turn on only Signs off testing. Owners and admins can always do both.@if ($canManage) Agencies often invite client contacts as reviewers and make them approvers, so they can approve plans on their own repositories.@endif</p>
             @if ($canManage)
-                <noscript><x-lifna::button form="approvers-form" variant="secondary" size="sm" class="mt-2">Save approvers</x-lifna::button></noscript>
+                <noscript><x-lifna::button form="approvers-form" variant="secondary" size="sm" class="mt-2">Save approvers</x-lifna::button> <x-lifna::button form="testers-form" variant="secondary" size="sm" class="mt-2">Save testers</x-lifna::button></noscript>
             @endif
         </section>
 

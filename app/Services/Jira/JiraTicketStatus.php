@@ -5,7 +5,6 @@ namespace App\Services\Jira;
 use App\Models\JiraProjectLink;
 use App\Models\Task;
 use App\Models\TicketSuggestion;
-use App\Models\User;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -17,7 +16,7 @@ use Throwable;
  */
 class JiraTicketStatus
 {
-    public function __construct(private readonly JiraClient $jira, private readonly JiraApp $jiraApp, private readonly JiraFollowThrough $followThrough) {}
+    public function __construct(private readonly JiraClient $jira, private readonly JiraApp $jiraApp, private readonly JiraFollowThrough $followThrough, private readonly JiraPeople $people) {}
 
     /**
      * Reads the ticket and saves what it found. Returns the status, or null when the ticket can't be read (no Jira
@@ -46,7 +45,7 @@ class JiraTicketStatus
             'ticket_status' => mb_substr($status['name'], 0, 255) ?: null,
             'ticket_in_uat' => $this->inUat($task, $status),
             'ticket_assignee' => $status['assignee'] ? mb_substr($status['assignee']['name'], 0, 255) : null,
-            'ticket_assignee_user_id' => $status['assignee'] ? $this->member($task, $status['assignee'])?->id : null,
+            'ticket_assignee_user_id' => $status['assignee'] ? $this->people->teammate($organisation, $status['assignee'])?->id : null,
             'ticket_checked_at' => now(),
         ])->saveQuietly();
         $this->followThrough->reconcileSuggestions($task, $connection, $status['id'], $status['category']);
@@ -78,24 +77,5 @@ class JiraTicketStatus
 
         return ($link && $link->statusFor(JiraProjectLink::STAGE_UAT) === $status['id'])
             || preg_match('/\bUAT\b/i', $status['name']) === 1;
-    }
-
-    /**
-     * The team member the ticket is assigned to, by email where Jira shares it, otherwise by a name only one member
-     * has. Pilot doesn't ask Atlassian for people's account ids, which would need another scope.
-     *
-     * @param  array{name: string, email: ?string}  $assignee
-     */
-    private function member(Task $task, array $assignee): ?User
-    {
-        $members = $task->project->organisation->members()->get(['users.id', 'users.name', 'users.email']);
-
-        if ($assignee['email'] !== null && ($match = $members->first(fn (User $user) => strcasecmp((string) $user->email, $assignee['email']) === 0))) {
-            return $match;
-        }
-
-        $named = $members->filter(fn (User $user) => mb_strtolower(trim((string) $user->name)) === mb_strtolower(trim($assignee['name'])));
-
-        return $named->count() === 1 ? $named->first() : null;
     }
 }

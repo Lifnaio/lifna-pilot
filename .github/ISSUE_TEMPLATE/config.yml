@@ -1,0 +1,4 @@
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Lifnaio/lifna-pilot/security/advisories/new
+    about: Report vulnerabilities privately, not in a public issue. See SECURITY.md.

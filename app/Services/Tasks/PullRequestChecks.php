@@ -129,11 +129,9 @@ class PullRequestChecks
         $content = 'Checks on the latest commit (`'.substr($sha, 0, 7)."`) of pull request #{$number}:\n"
             .$runs->map(fn ($run) => "- {$run['name']}: ".($run['status'] === 'completed' ? ($run['conclusion'] ?? 'finished') : 'still running'))->implode("\n");
 
-        foreach ($runs->filter(fn ($run) => in_array($run['conclusion'], self::FAILED_CONCLUSIONS, true))->take(self::MAX_FAILED_CHECKS) as $run) {
-            $content .= "\n\n".$this->describe($installationId, $repository->full_name, $run);
-        }
+        $failed = $runs->filter(fn ($run) => in_array($run['conclusion'], self::FAILED_CONCLUSIONS, true));
 
-        return ['content' => $content, 'error' => false];
+        return ['content' => $content.$this->describeAll($installationId, $repository->full_name, $failed), 'error' => false];
     }
 
     /** Short summary of what this reply read, for the team to see. */
@@ -143,13 +141,41 @@ class PullRequestChecks
     }
 
     /**
+     * The failed checks as Markdown, each after a blank line. Checks that failed on the same error are described once:
+     * one broken install step fails every job that needs it, and repeating its log for each buries what went wrong.
+     *
+     * @param  Collection<int, array{id: int, name: string, app: string, title: string, summary: string, text: string}>  $failed
+     */
+    public function describeAll(int $installationId, string $fullName, Collection $failed): string
+    {
+        return $failed->take(self::MAX_FAILED_CHECKS)
+            ->map(function (array $run) use ($installationId, $fullName) {
+                $annotations = $this->annotations($installationId, $fullName, $run['id']);
+                $errors = array_values(array_filter($annotations, fn ($a) => $a['level'] === 'failure' && ! $this->onlyExitCode($a)));
+
+                return ['run' => $run, 'annotations' => $annotations,
+                    // Without an error of its own, nothing says that a check shares another's cause.
+                    'cause' => $errors === [] ? "check {$run['id']}" : json_encode([trim($run['title']), trim($run['summary']), $errors])];
+            })
+            ->groupBy('cause')
+            ->map(fn (Collection $same) => "\n\n".$this->describe($installationId, $fullName, $same->first()['run'], $same->first()['annotations'], $same->pluck('run.name')->all()))
+            ->implode('');
+    }
+
+    /**
      * A failed check as Markdown: its title and summary, annotations and the end of its log.
      *
      * @param  array{id: int, name: string, app: string, title: string, summary: string, text: string}  $run
+     * @param  list<array{path: string, line: ?int, level: string, message: string}>|null  $annotations  read already, or null to read them
+     * @param  list<string>  $names  every check this stands for
      */
-    public function describe(int $installationId, string $fullName, array $run): string
+    public function describe(int $installationId, string $fullName, array $run, ?array $annotations = null, array $names = []): string
     {
-        $text = "### {$run['name']}";
+        $text = '### '.(count($names) > 1 ? collect($names)->join(', ', ' and ') : $run['name']);
+
+        if (count($names) > 1) {
+            $text .= "\nThese ".count($names).' checks failed on the same error, so it is shown once.';
+        }
 
         foreach (['title', 'summary'] as $field) {
             if (trim($run[$field]) !== '') {
@@ -157,13 +183,7 @@ class PullRequestChecks
             }
         }
 
-        try {
-            $annotations = array_filter($this->github->checkRunAnnotations($installationId, $fullName, $run['id']), fn ($a) => $a['level'] !== 'notice');
-        } catch (Throwable) {
-            $annotations = [];
-        }
-
-        foreach (array_slice($annotations, 0, 20) as $a) {
+        foreach (array_slice($annotations ?? $this->annotations($installationId, $fullName, $run['id']), 0, 20) as $a) {
             $where = $a['path'] !== '' && $a['path'] !== '.github' ? '`'.$a['path'].($a['line'] ? ":{$a['line']}" : '').'` ' : '';
             $text .= "\n- {$where}".Str::limit(preg_replace('/\s+/', ' ', $a['message']), 500);
         }
@@ -180,6 +200,35 @@ class PullRequestChecks
 
         // Goes into the conversation and to the AI provider, and a check can print whatever its author likes.
         return $this->redactor->redactSecrets($text);
+    }
+
+    /**
+     * What a check marked, errors first, without what says nothing about the failure: GitHub's own notices about old
+     * actions, and the exit code when something better is there.
+     *
+     * @return list<array{path: string, line: ?int, level: string, message: string}>
+     */
+    private function annotations(int $installationId, string $fullName, int $runId): array
+    {
+        try {
+            $annotations = collect($this->github->checkRunAnnotations($installationId, $fullName, $runId));
+        } catch (Throwable) {
+            return [];
+        }
+
+        $annotations = $annotations
+            ->reject(fn ($a) => $a['level'] === 'notice' || ($a['level'] === 'warning' && preg_match('/^(?:Node\.js \d+ (?:actions are|is) deprecated|The `?(?:set-output|save-state|set-env|add-path)`? command is deprecated)/', $a['message'])))
+            ->sortBy(fn ($a) => $a['level'] === 'failure' ? 0 : 1)
+            ->values();
+        $telling = $annotations->reject(fn ($a) => $this->onlyExitCode($a));
+
+        return ($telling->contains('level', 'failure') ? $telling : $annotations)->values()->all();
+    }
+
+    /** @param  array{message: string}  $annotation */
+    private function onlyExitCode(array $annotation): bool
+    {
+        return preg_match('/^Process completed with exit code \d+\.?$/', trim($annotation['message'])) === 1;
     }
 
     /**
@@ -232,6 +281,12 @@ class PullRequestChecks
         $log = preg_replace('/\e\[[0-9;]*m/', '', $log);
         $log = preg_replace('/^\d{4}-\d\d-\d\dT[\d:.]+Z ?/m', '', $log);
         $log = trim($log);
+
+        // GitHub tidies up after the step that failed, which can push the failure itself out of what is kept.
+        if (($error = strrpos($log, '##[error]')) !== false && ($cleanup = strpos($log, "\nPost job cleanup.", $error)) !== false) {
+            $log = rtrim(substr($log, 0, $cleanup));
+        }
+
         $tail = mb_substr($log, -$limit);
 
         // A cut can fall between a secret and the name that gives it away, so the broken first line goes.

@@ -1741,3 +1741,35 @@ test('a failed check whose log can\'t be read says so instead of leaving the age
 
     expect($text)->toContain('exit code 2')->toContain("Pilot couldn't read this check's log.")->toContain('read-only access to Actions');
 });
+
+test('checks that failed on the same error are shown once, with the error first and nothing about old actions', function () {
+    [, , $task] = followUpTeam();
+    followUpFakeClaude(followUpClaude('Looking.'));
+    config(['testing.check_runs' => collect(['Lint' => 81, 'Tests' => 82, 'Rector' => 83, 'Docs' => 84])->map(fn ($id, $name) => [
+        'id' => $id, 'name' => $name, 'status' => 'completed', 'conclusion' => 'failure', 'app' => ['slug' => 'github-actions'], 'output' => [],
+    ])->values()->all()]);
+    $notices = [
+        ['path' => '.github', 'start_line' => 1, 'annotation_level' => 'warning', 'message' => 'Node.js 20 is deprecated. The following actions target Node.js 20.'],
+        ['path' => '.github', 'start_line' => 2, 'annotation_level' => 'failure', 'message' => 'Process completed with exit code 1.'],
+        ['path' => '.github', 'start_line' => 3, 'annotation_level' => 'warning', 'message' => 'The `set-output` command is deprecated and will be disabled soon.'],
+        ['path' => 'src/Old.php', 'start_line' => 3, 'annotation_level' => 'warning', 'message' => 'Unused import.'],
+    ];
+    $error = ['path' => '.github', 'start_line' => 4, 'annotation_level' => 'failure', 'message' => 'Cannot install the packages.'];
+    Http::fake([
+        'api.github.com/repos/acme/shop/check-runs/84/annotations*' => Http::response(array_slice($notices, 0, 2)),
+        'api.github.com/repos/acme/shop/check-runs/*/annotations*' => Http::response([...$notices, $error]),
+        'api.github.com/repos/acme/shop/actions/jobs/84/logs' => Http::response('Broken link'),
+        'api.github.com/repos/acme/shop/actions/jobs/*/logs' => Http::response("Installing\n##[error]Cannot install the packages.\n##[error]Process completed with exit code 1.\nPost job cleanup.\n".str_repeat("git config --unset\n", 1000)),
+    ]);
+
+    followUpWebhook('check_suite', checkSuitePayload())->assertNoContent();
+
+    $body = $task->messages()->where('external_id', 'checks:head456')->sole()->body;
+    expect($body)->toContain("### Lint, Tests and Rector\nThese 3 checks failed on the same error, so it is shown once.\n- Cannot install the packages.\n- `src/Old.php:3` Unused import.\n")
+        // A bare exit code is all this one says, so it isn't taken to share the cause.
+        ->toContain("### Docs\n- Process completed with exit code 1.\n\nEnd of the log:\n```\nBroken link\n```")
+        ->not->toContain('deprecated')->not->toContain('git config')->not->toContain('Post job cleanup')
+        ->and(substr_count($body, 'End of the log:'))->toBe(2)
+        ->and(substr_count($body, "Installing\n"))->toBe(1);
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/jobs/82/logs') || str_ends_with($r->url(), '/jobs/83/logs'));
+});

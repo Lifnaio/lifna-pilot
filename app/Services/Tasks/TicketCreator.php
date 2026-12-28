@@ -26,7 +26,9 @@ use RuntimeException;
  */
 class TicketCreator
 {
-    private const MAX_BODY = 20000;
+    public const MAX_TITLE = 200;
+
+    public const MAX_BODY = 20000;
 
     public function __construct(
         private readonly JiraClient $jira,
@@ -87,15 +89,19 @@ class TicketCreator
         return ['options' => $options, 'link_jira' => $linkJira];
     }
 
-    /** @throws InvalidArgumentException when the destination isn't one this person can use, RuntimeException when the tracker refuses */
-    public function create(Task $task, User $actor, string $destination): Task
+    /**
+     * Creates the ticket with the title and description this person has checked (TicketDraft writes the first version).
+     *
+     * @throws InvalidArgumentException when the destination isn't one this person can use, RuntimeException when the tracker refuses
+     */
+    public function create(Task $task, User $actor, string $destination, string $title, string $description): Task
     {
         if (! array_key_exists($destination, $this->destinations($task, $actor)['options'])) {
             throw new InvalidArgumentException('Pick where to create the ticket.');
         }
 
-        $title = Str::limit(Str::squish($task->title), 200, '');
-        $body = Str::limit(trim((string) $task->description), self::MAX_BODY, "\n\n(Cut short; the full text is in Pilot.)")
+        $title = Str::limit(Str::squish($title), self::MAX_TITLE, '');
+        $body = trim(Str::limit(trim($description), self::MAX_BODY, "\n\n(Cut short; the full text is in Pilot.)"))
             ."\n\nCreated from a Pilot task: ".route('projects.tasks.show', [$task->project, $task]);
 
         try {

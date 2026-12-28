@@ -25,6 +25,7 @@
 
 <h2>Writing a task yourself</h2>
 <p>If the work isn't in a ticket, choose <strong>New task</strong>, then <strong>Describe a new task</strong>. Say what needs doing in plain words. A title is optional: Pilot suggests one.</p>
+<p>To track it with the rest of your tickets, open <strong>Source</strong> in the task's details and create a Jira ticket, or a GitHub or GitLab issue. Pilot writes the description from the conversation and plan so far, and you can change it before it's created.</p>
 
 <h2>Tickets Pilot picks up on its own</h2>
 <p>A team can have Pilot pick up Jira tickets automatically when they get a label or reach a status. See <a href="{{ route('help.show', 'jira') }}">Link Jira</a>.</p>

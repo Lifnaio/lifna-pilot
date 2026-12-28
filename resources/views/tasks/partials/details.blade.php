@@ -37,7 +37,7 @@
                             <dd class="font-mono tabular-nums text-fg">~{{ \App\Services\Reports\AiCurrency::estimate($stage['cost']) }}</dd>
                         </div>
                     @endforeach
-                    @php($helpers = $task->helperRuns()->get())
+                    @php($helpers = $task->helperRuns()->where('stage', \App\Models\TaskHelperRun::STAGE_EXPLORE)->get())
                     @if ($helpers->isNotEmpty())
                         <p class="text-xs text-fg-muted" data-helper-spend>{{ trans_choice('{1} :count helper|[2,*] :count helpers', $helpers->count()) }} on {{ $helpers->first()->model }} ~{{ \App\Services\Reports\AiCurrency::estimate($helpers->sum(fn ($run) => $run->estimatedCost())) }}</p>
                     @endif

@@ -800,6 +800,7 @@ class Task extends Model
             TaskHelperRun::STAGE_EXPLORE => 'Exploring the code',
             TaskMessage::STAGE_BUILD => 'Building the change',
             TaskMessage::STAGE_CONFLICTS => 'Resolving conflicts',
+            TaskHelperRun::STAGE_TICKET => 'Writing the ticket',
             '' => 'Earlier, not split',
         ];
 

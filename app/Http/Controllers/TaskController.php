@@ -40,6 +40,7 @@ use App\Services\Tasks\TaskService;
 use App\Services\Tasks\TaskTesting;
 use App\Services\Tasks\TestingPlace;
 use App\Services\Tasks\TicketCreator;
+use App\Services\Tasks\TicketDraft;
 use App\Services\Tasks\WaitingMessages;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\RedirectResponse;
@@ -106,7 +107,8 @@ class TaskController extends Controller
             'planNotPosted' => $this->jira->planNotPosted($task),
             'collaborators' => $this->collaborators->current($task),
             'canArchive' => $request->user()->can('archive', $task),
-            'ticketDestinations' => $request->user()->can('createTask', $project) ? $this->ticketCreator->destinations($task, $request->user()) : ['options' => [], 'link_jira' => false],
+            'ticketDestinations' => $ticketDestinations = $request->user()->can('createTask', $project) ? $this->ticketCreator->destinations($task, $request->user()) : ['options' => [], 'link_jira' => false],
+            'ticketDraft' => $this->ticketDraft($request, $task, $ticketDestinations['options']),
             'shareCandidates' => $candidates = $canShare ? $this->collaborators->candidates($task) : collect(),
             'restrictedCandidates' => $candidates->reject(fn ($person) => $this->collaborators->canOpen($task, $person))->pluck('id'),
             'mentionPeople' => $this->mentionPeople($request, $task, $canShare),
@@ -116,6 +118,20 @@ class TaskController extends Controller
             // What Auto means today: the team's own choice in AI settings, named in the model menu.
             'teamModel' => config('pilot.ai.chat_models')[$project->organisation->aiCredentials()->where('provider', AiCredential::ANTHROPIC)->first()?->chatModel() ?? array_key_first(config('pilot.ai.chat_models'))] ?? null,
         ]);
+    }
+
+    /**
+     * The ticket this person asked Pilot to write and hasn't created yet, while they could still create it.
+     *
+     * @param  array<string, string>  $destinations
+     * @return array{destination: string, label: string, title: string, description: string, note: ?string}|null
+     */
+    private function ticketDraft(Request $request, Task $task, array $destinations): ?array
+    {
+        $draft = $request->query('ticket') === 'draft' ? app(TicketDraft::class)->for($task, $request->user()) : null;
+        $label = $destinations[$draft['destination'] ?? ''] ?? null;
+
+        return $label === null ? null : [...$draft, 'label' => $label];
     }
 
     public function messages(Request $request, Project $project, Task $task): View

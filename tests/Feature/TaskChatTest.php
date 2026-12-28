@@ -3375,6 +3375,34 @@ test('a long list of files read folds to one line in the chat, and the rest of t
     $page()->assertSeeInOrder(['data-failure-explanation', 'Read 4 files'], false);
 });
 
+test('Composer\'s output in a failed reply shows in the log viewer, with the first problem marked', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $output = "Updating dependencies\nYour requirements could not be resolved to an installable set of packages.\n\n  Problem 1\n    - Root composer.json requires acme/error-handler <b>2.0</b>, found acme/error-handler[1.0].\n  Problem 2\n    - acme/shop is locked to version 1.4.0.";
+    $reply = $task->messages()->create(['role' => 'assistant', 'status' => 'failed', 'error' => 'Pilot couldn\'t update composer.lock, so nothing was pushed.',
+        'body' => "Composer couldn't update composer.lock:\n\n```\n{$output}\n```"]);
+
+    $page = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertSeeInOrder(['data-failure-explanation', 'Composer couldn&#039;t update composer.lock:', "failure-output-{$reply->id}-1", '7 lines'], false)
+        ->assertSee('acme/error-handler &lt;b&gt;2.0&lt;/b&gt;', false)
+        ->assertDontSee('```');
+
+    expect($page->getContent())->toMatch('/data-log-line="4" data-level="error"\s+data-log-first-error/')
+        ->toContain('data-log-line="5" data-level="info"')
+        ->and(substr_count($page->getContent(), 'data-log-first-error'))->toBe(1);
+});
+
+test('a failed reply without raw output keeps its explanation as text, and other output is marked by its own words', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $say = fn (string $body) => $task->messages()->create(['role' => 'assistant', 'status' => 'failed', 'error' => 'Stopped.', 'body' => $body]);
+    $page = fn () => $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+
+    $say("The plan names a missing file.\n\n```php\necho 1;\n```");
+    $page()->assertSee('The plan names a missing file.')->assertSee('echo 1;')->assertDontSee('data-failure-output', false);
+
+    $say("It said:\n\n```\nLoading\nFatal error: out of memory\n```\n\nTry again later.");
+    $page()->assertSeeInOrder(['It said:', 'data-failure-output', 'data-log-first-error', 'out of memory', 'Try again later.'], false);
+});
+
 test('the agent is told to describe a change in its plan rather than write out the code', function () {
     [$user, $project, $repository] = taskTeam();
     $sent = fakeClaude(claudeReply('Which page?'));

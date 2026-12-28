@@ -9,6 +9,7 @@ import { initTaskWorkspace } from './task-workspace';
 import { initChatComposer } from './chat-composer';
 import { initDesigns } from './designs';
 import { initTicketPreview } from './ticket-preview';
+import { initDeployLogs } from './deploy-logs';
 import { initAttachmentPreview } from './attachment-preview';
 import { initFormErrors } from './form-errors';
 import { initNeedsYou } from './needs-you';
@@ -28,8 +29,9 @@ addCollection(lucide);
 
 initConfirm();
 initCopy();
-// First, because a design opens on this page and the navigation bar is for clicks that leave it.
+// First, because designs and deploy logs open on this page and the navigation bar is for clicks that leave it.
 initDesigns();
+initDeployLogs();
 initNavigation();
 initSubmitOnChange();
 initSidebarSearch();

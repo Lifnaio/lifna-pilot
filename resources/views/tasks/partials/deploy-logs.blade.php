@@ -1,0 +1,53 @@
+{{-- An environment's recent deploys, on their own page and in the task's Deploy logs dialog. --}}
+@php
+    use App\Services\Hosting\HostingDeployment;
+    $environment = $preview['environment'];
+@endphp
+<div class="space-y-4" data-deploy-logs>
+    @if ($deployments === null)
+        <x-lifna::card>
+            <p class="text-sm text-fg-muted">
+                @if ($unavailable)
+                    Pilot couldn't reach {{ $preview['provider'] }} just now. Try again in a minute.
+                @else
+                    There's no preview environment for this task yet, so there's no deploy activity to show.
+                @endif
+            </p>
+        </x-lifna::card>
+    @elseif ($deployments === [])
+        <x-lifna::card>
+            <p class="text-sm text-fg-muted">{{ $preview['provider'] }} has no deploys for {{ $environment->name }} yet.</p>
+        </x-lifna::card>
+    @else
+        <p class="text-sm text-fg-muted">The last {{ count($deployments) }} deploys, newest first. These are build and deploy logs; application and PHP logs aren't available through {{ $preview['provider'] }}'s API.</p>
+        @foreach ($deployments as $deployment)
+            @php
+                [$tone, $label] = match ($deployment->state) {
+                    HostingDeployment::STATE_SUCCEEDED => ['success', 'Succeeded'],
+                    HostingDeployment::STATE_FAILED => ['danger', 'Failed'],
+                    HostingDeployment::STATE_RUNNING => ['purple', 'Running'],
+                    HostingDeployment::STATE_CANCELLED => ['neutral', 'Cancelled'],
+                    default => ['warning', 'Waiting'],
+                };
+            @endphp
+            <x-lifna::card>
+                <div class="flex flex-wrap items-center gap-3 text-sm">
+                    <x-lifna::badge :tone="$tone">{{ $label }}</x-lifna::badge>
+                    <span class="min-w-0 flex-1 text-fg">{{ $deployment->summary }}</span>
+                    @if ($deployment->startedAt)
+                        <span class="text-xs text-fg-muted" title="{{ $deployment->startedAt->toDayDateTimeString() }}">{{ $deployment->startedAt->diffForHumans() }}</span>
+                    @endif
+                </div>
+                @if ($deployment->log)
+                    <details class="mt-3" @if ($loop->first && $deployment->state === HostingDeployment::STATE_FAILED) open @endif>
+                        <summary class="cursor-pointer text-xs font-medium text-fg-muted hover:text-fg">Show log</summary>
+                        @if ($deployment->logTruncated)
+                            <p class="mt-2 text-xs text-fg-muted">Showing the end of the log.</p>
+                        @endif
+                        <x-lifna::log-viewer class="mt-2" :log="$deployment->log" :source="'Deploy '.($deployment->startedAt?->format('j M H:i') ?? 'log')" max-height="max-h-96" />
+                    </details>
+                @endif
+            </x-lifna::card>
+        @endforeach
+    @endif
+</div>

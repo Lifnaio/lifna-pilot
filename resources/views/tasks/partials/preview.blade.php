@@ -5,38 +5,38 @@
     $pullRequestName = ($task->repository?->isGitLab() ? 'merge request !' : 'pull request #').$task->pull_request_number;
 @endphp
 @if ($preview['state'] !== PreviewFinder::NOT_LINKED && ! $task->isTriage())
-    <x-task.details-card title="Preview" data-preview-state="{{ $preview['state'] }}" collapsible :open="false"
-        :summary="match ($preview['state']) { PreviewFinder::FOUND => 'Ready to open', PreviewFinder::WAITING => 'Not deployed yet', PreviewFinder::NOT_FOUND => 'No preview found', PreviewFinder::UNAVAILABLE => 'Hosting not answering', PreviewFinder::NOT_CONNECTED => 'Hosting not connected', default => null }">
-        <div class="px-3.5 py-2.5 text-sm">
-        <p class="mb-2 flex items-center gap-1.5 text-xs text-fg-muted">
-            @if ($preview['provider'])
-                <x-lifna::brand-logo :brand="$preview['provider']" size="xs" />
-            @endif
-            <span>{{ $preview['site'] && $preview['site'] !== $preview['provider'] ? 'On '.$preview['provider'].' · '.$preview['site'] : 'On '.$preview['provider'] }}</span>
-        </p>
+    @php
+        // One verdict, in the title row, so the folded card never says a preview is ready while it is still deploying.
+        [$tone, $label] = match (true) {
+            $preview['waiting_for'] !== null, $preview['state'] === PreviewFinder::WAITING => ['neutral', 'Not built yet'],
+            $preview['state'] === PreviewFinder::NOT_FOUND => ['neutral', 'No preview found'],
+            $preview['state'] === PreviewFinder::UNAVAILABLE => ['warning', 'Hosting not answering'],
+            $preview['state'] === PreviewFinder::NOT_CONNECTED => ['warning', 'Hosting not connected'],
+            $environment->status === HostingEnvironment::STATUS_BUILDING => ['accent', 'Deploying'],
+            $environment->status === HostingEnvironment::STATUS_PAUSED => ['warning', 'Paused'],
+            $environment->status !== HostingEnvironment::STATUS_ACTIVE => ['neutral', 'Switched off'],
+            $environment->lastDeploySucceeded === false => ['danger', 'Last deploy failed'],
+            blank($environment->url) => ['neutral', 'No web address'],
+            default => ['success', 'Ready to open'],
+        };
+        $ready = $tone === 'success';
+    @endphp
+    <x-task.details-card title="Preview" data-preview-state="{{ $preview['state'] }}" collapsible :open="false">
+        <x-slot:verdict><x-lifna::badge :tone="$tone" :pulse="$label === 'Deploying'" data-preview-verdict>{{ $label }}</x-lifna::badge></x-slot:verdict>
+        <div class="px-3.5 py-3 text-sm">
         @if ($preview['state'] === PreviewFinder::FOUND)
             @php
-                [$tone, $label] = $preview['waiting_for'] ? ['neutral', 'Not built yet'] : match ($environment->status) {
-                    HostingEnvironment::STATUS_ACTIVE => $environment->lastDeploySucceeded === false ? ['danger', 'Last deploy failed'] : ['success', 'Live'],
-                    HostingEnvironment::STATUS_BUILDING => ['running', 'Deploying'],
-                    HostingEnvironment::STATUS_PAUSED => ['warning', 'Paused'],
-                    default => ['neutral', 'Not active'],
-                };
                 // A pull request environment (Upsun's pr-42) is the pull request's; a branch environment is the branch's.
-                $codeUrl = $task->repository && $task->branch && $environment->name === $task->branch
-                    ? $task->repository->branchUrl($task->branch)
-                    : ($task->pull_request_url ?: ($task->repository && $task->branch ? $task->repository->branchUrl($task->branch) : null));
-                $codeIcon = $codeUrl && $codeUrl === $task->pull_request_url ? 'lucide:git-pull-request' : 'lucide:git-branch';
+                $onBranch = $task->repository && $task->branch && ($environment->name === $task->branch || ! $task->pull_request_url);
+                $codeUrl = $onBranch ? $task->repository->branchUrl($task->branch) : $task->pull_request_url;
+                $codeLabel = match (true) {
+                    $onBranch => $task->branch,
+                    $task->pull_request_number !== null => ucfirst($pullRequestName),
+                    default => $environment->name,
+                };
+                $canOpen = $environment->url && $environment->status !== HostingEnvironment::STATUS_INACTIVE;
             @endphp
-            <div class="space-y-2 text-sm">
-                <p class="flex items-center gap-2 text-fg"><x-lifna::status-dot :tone="$tone" /> {{ $label }}</p>
-                @if ($codeUrl)
-                    <a href="{{ $codeUrl }}" target="_blank" rel="noopener noreferrer" class="flex items-start gap-1 break-all font-mono text-xs text-accent-fg hover:underline" data-preview-code-link>
-                        <iconify-icon icon="{{ $codeIcon }}" class="mt-0.5 shrink-0"></iconify-icon> {{ $environment->name }}
-                    </a>
-                @else
-                    <p class="flex items-start gap-1 break-all font-mono text-xs text-fg-muted"><iconify-icon icon="lucide:git-branch" class="mt-0.5 shrink-0"></iconify-icon> {{ $environment->name }}</p>
-                @endif
+            <div class="space-y-3">
                 @if ($preview['waiting_for'])
                     @include('tasks.partials.preview-waiting')
                 @elseif ($environment->status === HostingEnvironment::STATUS_INACTIVE)
@@ -47,28 +47,65 @@
                             Activate it in {{ $preview['provider'] }} to build it.
                         @endif
                     </p>
+                @elseif (! $ready)
+                    <p class="text-xs text-fg-muted" data-preview-explanation>
+                        @if ($environment->status === HostingEnvironment::STATUS_BUILDING)
+                            {{ $preview['provider'] }} is deploying the preview now.
+                            @if (! $canOpen)
+                                Reload this page in a few minutes to get the link.
+                            @elseif ($environment->lastDeploySucceeded)
+                                Until it finishes, the link may show the previous version.
+                            @else
+                                The link may not work until it finishes.
+                            @endif
+                        @elseif ($environment->status === HostingEnvironment::STATUS_PAUSED)
+                            The preview is paused. Start it in {{ $preview['provider'] }} to use it.
+                        @elseif ($environment->lastDeploySucceeded === false)
+                            The preview may not have the latest change. The deploy logs say what went wrong.
+                        @else
+                            {{ $preview['provider'] }} says the preview is running but hasn't given it a web address.
+                        @endif
+                    </p>
                 @endif
-                @if ($environment->url && $environment->status !== HostingEnvironment::STATUS_INACTIVE)
-                    <a href="{{ $environment->url }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 break-all font-medium text-accent-fg hover:underline">
-                        <iconify-icon icon="lucide:external-link"></iconify-icon> Open preview
-                    </a>
-                @endif
-                @if ($environment->lastDeployAt)
-                    <p class="text-xs text-fg-muted">Deployed {{ $environment->lastDeployAt->diffForHumans() }}</p>
+                @if ($canOpen)
+                    <x-lifna::button :href="$environment->url" target="_blank" rel="noopener noreferrer" size="sm" :variant="$ready ? 'primary' : 'secondary'" icon="lucide:external-link">Open preview</x-lifna::button>
                 @endif
                 @if ($environment->passwordProtected)
                     <p class="text-xs text-fg-muted">Password protected: the sign-in details are in {{ $preview['provider'] }}.</p>
                 @endif
-                @if ($environment->consoleUrl)
-                    <a href="{{ $environment->consoleUrl }}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1 text-xs font-medium text-accent-fg hover:underline" data-preview-console-link>
-                        <iconify-icon icon="lucide:scroll-text"></iconify-icon> Deploy logs in {{ $preview['provider'] }}
-                    </a>
-                @endif
-                @if ($canStartTasks)
-                    <a href="{{ route('projects.tasks.deploys', [$project, $task]) }}" class="flex items-center gap-1 text-xs font-medium text-accent-fg hover:underline">
-                        <iconify-icon icon="lucide:history"></iconify-icon> {{ $environment->consoleUrl ? 'Recent deploys in Pilot' : 'Deploy activity and logs' }}
-                    </a>
-                @endif
+                <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-xs">
+                    @if ($environment->status !== HostingEnvironment::STATUS_INACTIVE)
+                        <dt class="text-fg-muted">Built from</dt>
+                        <dd class="min-w-0 text-fg [overflow-wrap:anywhere]">
+                            @if ($codeUrl)
+                                <a href="{{ $codeUrl }}" target="_blank" rel="noopener noreferrer" class="font-medium text-accent-fg hover:underline" data-preview-code-link>{{ $codeLabel }}</a>
+                            @else
+                                {{ $codeLabel }}
+                            @endif
+                        </dd>
+                    @endif
+                    <dt class="text-fg-muted">Hosted on</dt>
+                    <dd class="flex min-w-0 items-start gap-1.5 text-fg">
+                        <x-lifna::brand-logo :brand="$preview['provider']" size="xs" />
+                        <span class="min-w-0 [overflow-wrap:anywhere]">{{ $preview['provider'] }}{{ $preview['site'] && $preview['site'] !== $preview['provider'] ? ' · '.$preview['site'] : '' }}</span>
+                    </dd>
+                    @if ($environment->lastDeployAt)
+                        <dt class="text-fg-muted">Last deploy</dt>
+                        <dd class="text-fg">{{ $environment->lastDeployAt->diffForHumans() }}</dd>
+                    @endif
+                    @if ($environment->consoleUrl || $canStartTasks)
+                        <dt class="text-fg-muted">Deploy logs</dt>
+                        <dd class="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
+                            @if ($canStartTasks)
+                                {{-- Never prefetched: opening the logs is recorded on the audit trail, and hovering isn't opening. --}}
+                                <a href="{{ route('projects.tasks.deploys', [$project, $task]) }}" class="font-medium text-accent-fg hover:underline" data-no-prefetch data-preview-deploys-link>View in Pilot</a>
+                            @endif
+                            @if ($environment->consoleUrl)
+                                <a href="{{ $environment->consoleUrl }}" target="_blank" rel="noopener noreferrer" class="font-medium text-accent-fg hover:underline" data-preview-console-link>Open in {{ $preview['provider'] }}</a>
+                            @endif
+                        </dd>
+                    @endif
+                </dl>
             </div>
         @elseif ($preview['waiting_for'])
             @include('tasks.partials.preview-waiting')

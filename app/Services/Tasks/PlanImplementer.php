@@ -65,6 +65,9 @@ class PlanImplementer
 
     private const EDIT_RULES = 'To change an existing file you may return edits instead of its whole contents: each old_text is copied exactly from the current file, with its indentation, and must appear in it exactly once, so include enough surrounding lines to make it unique; new_text replaces it. Edits apply in order. Prefer edits for files over a few hundred lines. New files need their whole contents.';
 
+    // An agent short of something it needs used to commit a note saying the file was still to be written, and the build passed for finished.
+    private const FINISH_RULES = 'Write each file in full, ready to merge. Never leave a placeholder, a stub, or a comment or note that part of the plan is still to be written: look up what you need and write it. If you really can\'t finish a file, say so in unfinished, with what is missing in one short sentence, so the team is told.';
+
     private const EDIT_SCHEMA = [
         'type' => 'object',
         'properties' => ['old_text' => ['type' => 'string'], 'new_text' => ['type' => 'string']],
@@ -357,6 +360,9 @@ class PlanImplementer
 
         try {
             $said = $this->implement($task, $plan, $progress, $usage).$this->lockNote;
+            if ($this->outcome['unbuilt'] !== []) {
+                $said = "**This isn't finished.** Part of the plan is still to be built, listed below.\n\n{$said}";
+            }
 
             return [$said, $this->outcome['written'], $this->outcome['unbuilt']];
         } catch (NothingToChange $e) {
@@ -402,7 +408,7 @@ class PlanImplementer
         $files = implode(', ', $this->part['files']);
 
         if ($this->part['of'] === 1) {
-            return "\n\nMost of this plan is already built on the pull request. An earlier build left these files out, and your job now is to write them so the plan is complete: {$files}. Read the work already there first, and change it only where these files need it. Delete nothing.";
+            return "\n\nMost of this plan is already built on the pull request. An earlier build left these files out or unfinished, and your job now is to write them so the plan is complete: {$files}. Read the work already there first, and change it only where these files need it. Delete nothing.";
         }
 
         $others = collect($this->part['parts'])->map(fn (string $title, int $i) => ($i + 1).'. '.$title.match (true) {
@@ -667,6 +673,7 @@ class PlanImplementer
         // Step 2: the edits themselves. A small change is written in one reply. A large one, or one
         // that turns out not to fit, is written a file at a time, so no reply has to hold all of it.
         $files = null;
+        $unfinished = [];
         $result = ['files' => [], 'edits' => [], 'commit_message' => 'Update composer.lock', 'pull_request_title' => '', 'pull_request_body' => '', 'note' => ''];
         if ($write === []) {
             // Only deletions or a lock refresh: there is nothing for the agent to write.
@@ -692,9 +699,12 @@ class PlanImplementer
                 }
             }
         }
+        if ($files !== null && $write !== []) {
+            $unfinished = $this->unfinishedIn($files, (array) ($result['unfinished'] ?? []));
+        }
         // One reply has room for only so much, and an agent that wrote part of the plan used to pass for one that wrote it all.
-        if ($files === null || (($files !== [] || ($write === [] && $delete !== [])) && $this->notWritten($planned, array_keys($files), $account) !== [])) {
-            $rest = $this->writeFileByFile($credential, $system, $context, $files === null ? $write : [], $files ?? [], $files === null ? [] : $result, $planned, $large, $toRead, $original, $followUp, $tools, $progress, $usage, $account);
+        if ($files === null || $unfinished !== [] || (($files !== [] || ($write === [] && $delete !== [])) && $this->notWritten($planned, array_keys($files), $account) !== [])) {
+            $rest = $this->writeFileByFile($credential, $system, $context, $files === null ? $write : [], $files ?? [], $files === null ? [] : $result, $unfinished, $planned, $large, $toRead, $original, $followUp, $tools, $progress, $usage, $account);
             $files = $rest['files'];
             $result = [...$result ?? [], ...$rest];
         }
@@ -714,7 +724,7 @@ class PlanImplementer
         if ($notes = trim($this->partNote().$this->lockNote)) {
             $result['pull_request_body'] = trim(trim((string) ($result['pull_request_body'] ?? ''))."\n\n".$notes);
         }
-        $this->outcome = ['written' => array_keys($files), 'unbuilt' => array_keys($account['unbuilt'])];
+        $this->outcome = ['written' => array_values(array_diff(array_keys($files), array_keys($account['unbuilt']))), 'unbuilt' => array_keys($account['unbuilt'])];
 
         foreach ($files as $path => $content) {
             if (strlen((string) $content) > (ComposerLocks::isLock($path) ? self::MAX_LOCK_BYTES : self::MAX_WRITE_BYTES)) {
@@ -965,7 +975,11 @@ class PlanImplementer
     /** @param  array<string, ?string>  $files */
     private function changed(array $files): string
     {
-        return collect($files)->map(fn (?string $content, string $path) => "- `{$path}`".($content === null ? ' (deleted)' : ''))->implode("\n");
+        return collect($files)->map(fn (?string $content, string $path) => "- `{$path}`".match (true) {
+            $content === null => ' (deleted)',
+            in_array($path, $this->outcome['unbuilt'], true) => ' (unfinished)',
+            default => '',
+        })->implode("\n");
     }
 
     /**
@@ -1288,6 +1302,7 @@ class PlanImplementer
             .($followUp
                 ? "\nReturn the complete new contents of each file you write whole in files, edits to existing files in edits, a one-line commit message, and in pull_request_body a short note for the reviewers on what this commit changes and why. Leave pull_request_title empty."
                 : "\nReturn the complete new contents of each file you write whole in files, edits to existing files in edits, a one-line commit message, and a pull request title and description that explain the change and how to check it.")
+            ."\n".self::FINISH_RULES
             ."\nIf you can't make the change, return no files or edits and explain why in note, in a sentence or two for the team."), [
                 'type' => 'object',
                 'properties' => [
@@ -1303,9 +1318,15 @@ class PlanImplementer
                         'required' => ['path', 'old_text', 'new_text'],
                         'additionalProperties' => false,
                     ]],
+                    'unfinished' => ['type' => 'array', 'description' => 'Files you could not finish. Usually empty.', 'items' => [
+                        'type' => 'object',
+                        'properties' => ['path' => ['type' => 'string'], 'missing' => ['type' => 'string']],
+                        'required' => ['path', 'missing'],
+                        'additionalProperties' => false,
+                    ]],
                     ...self::SUMMARY_PROPERTIES,
                 ],
-                'required' => ['files', 'edits', ...array_keys(self::SUMMARY_PROPERTIES)],
+                'required' => ['files', 'edits', 'unfinished', ...array_keys(self::SUMMARY_PROPERTIES)],
                 'additionalProperties' => false,
             ], (int) config('pilot.ai.max_edit_tokens'), $usage, tools: $tools);
     }
@@ -1315,6 +1336,9 @@ class PlanImplementer
      * text. The plan and file contents are the same in every request and cached, so each extra
      * request pays a tenth of their price, and files written earlier are passed on to keep them consistent.
      *
+     * A file the agent says it couldn't finish is written once more, with fresh lookups. If it still isn't finished it
+     * is committed as it is and counts as not built.
+     *
      * Before that text, what was written is checked against the files the plan names: the agent writes the ones
      * the change still needs, and says why it leaves the others.
      *
@@ -1322,6 +1346,7 @@ class PlanImplementer
      * @param  list<string>  $write
      * @param  array<string, string>  $done  files one reply already wrote, path => new contents
      * @param  array<string, mixed>  $reply  that reply
+     * @param  array<string, string>  $unfinished  files that reply left unfinished, path => what is missing
      * @param  list<string>  $planned  files the plan names
      * @param  list<string>  $large  files that may only be changed with edits
      * @param  list<string>  $shown  files whose current contents are in $context
@@ -1330,14 +1355,14 @@ class PlanImplementer
      * @param  array{left: array<string, string>, unbuilt: array<string, string>}  $account  the planned files not written, path => why
      * @return array<string, mixed>
      */
-    private function writeFileByFile(AiCredential $credential, array $system, string $context, array $write, array $done, array $reply, array $planned, array $large, array $shown, callable $original, bool $followUp, RepositoryTools $tools, TaskMessage $progress, array &$usage, array &$account): array
+    private function writeFileByFile(AiCredential $credential, array $system, string $context, array $write, array $done, array $reply, array $unfinished, array $planned, array $large, array $shown, callable $original, bool $followUp, RepositoryTools $tools, TaskMessage $progress, array &$usage, array &$account): array
     {
         // Pictures first, so the cached part ends with the text and covers them too.
         $shared = [...$this->designBlocks, ['type' => 'text', 'text' => $context, 'cacheControl' => ['type' => 'ephemeral']]];
         $files = $done;
         $written = $this->asWritten($reply, array_keys($done));
 
-        $writeOne = function (string $path, string $step) use ($credential, $system, $shared, $tools, $progress, $large, $shown, $planned, $original, &$usage, &$files, &$written, &$account) {
+        $writeOne = function (string $path, string $step, ?string $missing = null) use ($credential, $system, $shared, $tools, $progress, $large, $shown, $planned, $original, &$usage, &$files, &$written, &$account) {
             // Also shows the stall check that a long build is still going (TaskService::recoverStalled).
             $progress->update(['body' => "Writing {$path} ({$step})"]);
             $problem = null;
@@ -1345,16 +1370,24 @@ class PlanImplementer
             $unseen = ! in_array($path, $shown, true) && $original($path) !== null;
 
             for ($attempt = 1; $attempt <= 2; $attempt++) {
-                $result = $this->ask($credential, $system, [...$shared, ['type' => 'text', 'text' => ($written !== '' ? "You have already written these files for this change:\n{$written}\n" : '')
-                    ."Now write {$path}. Return either its complete new contents in content, or edits to its current contents in edits and leave content empty. If the plan turns out not to need a change to it, set unchanged to true and leave both empty."
+                $result = $this->ask($credential, $system, [...$shared, ['type' => 'text', 'text' => ($written !== [] ? "You have already written these files for this change:\n".implode('', $written)."\n" : '')
+                    ."Now write {$path}. Return either its complete new contents in content, or edits to its current contents in edits and leave content empty. If the plan turns out not to need a change to it, set unchanged to true and leave both empty. ".self::FINISH_RULES.' Otherwise leave unfinished empty.'
+                    .($missing !== null ? "\n\nThe version of {$path} you wrote above isn't finished: {$missing} Look up what you still need, then write the whole change to it again, starting from its contents on the branch and not from that version." : '')
                     .($unseen ? " Its current contents aren't shown above, so read it first".($tooLarge ? ', and change it only with edits because it is large.' : '.') : '')
                     .($problem ? "\n\nYour last answer for {$path} could not be applied: {$problem} Read the file again where you need to, and answer again." : '')]], [
                         'type' => 'object',
-                        'properties' => ['content' => ['type' => 'string'], 'edits' => ['type' => 'array', 'items' => self::EDIT_SCHEMA], 'unchanged' => ['type' => 'boolean']],
-                        'required' => ['content', 'edits', 'unchanged'],
+                        'properties' => ['content' => ['type' => 'string'], 'edits' => ['type' => 'array', 'items' => self::EDIT_SCHEMA], 'unchanged' => ['type' => 'boolean'], 'unfinished' => ['type' => 'string']],
+                        'required' => ['content', 'edits', 'unchanged', 'unfinished'],
                         'additionalProperties' => false,
-                    ], (int) config('pilot.ai.max_file_tokens'), $usage, stream: true, tools: $tools)
-                    ?? throw new PlanImplementationFailed("{$path} is too long for Pilot to write as a whole file. Split it into smaller files in the plan, or make that part of the change by hand.");
+                    ], (int) config('pilot.ai.max_file_tokens'), $usage, stream: true, tools: $tools);
+
+                // The version already written is better than losing the build.
+                if ($missing !== null && ($result === null || ($result['unchanged'] ?? false))) {
+                    break;
+                }
+                if ($result === null) {
+                    throw new PlanImplementationFailed("{$path} is too long for Pilot to write as a whole file. Split it into smaller files in the plan, or make that part of the change by hand.");
+                }
 
                 if ($result['unchanged'] ?? false) {
                     if (array_filter($planned, fn ($p) => PlanSections::covered($p, [$path])) !== []) {
@@ -1369,20 +1402,34 @@ class PlanImplementer
                 try {
                     if ($edits !== []) {
                         $content = $this->applyEdits($original($path), $edits, $path);
-                        $written .= "<file path=\"{$path}\">(changed with these edits)\n".json_encode($edits, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n</file>\n";
+                        $written[$path] = "<file path=\"{$path}\">(changed with these edits)\n".json_encode($edits, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n</file>\n";
                     } elseif ($tooLarge) {
                         throw new InvalidArgumentException("{$path} is too large to rewrite whole, so change it with edits.");
                     } else {
                         $content = (string) ($result['content'] ?? '');
-                        $written .= "<file path=\"{$path}\">\n{$content}\n</file>\n";
+                        $written[$path] = "<file path=\"{$path}\">\n{$content}\n</file>\n";
                     }
 
                     $files[$path] = $content;
+                    $problem = null;
+                    $again = $missing !== null;
+                    $missing = $this->unfinishedIn([$path => $content], [['path' => $path, 'missing' => $result['unfinished'] ?? '']])[$path] ?? null;
 
-                    return;
+                    if ($missing === null) {
+                        return;
+                    }
+                    if ($again) {
+                        break;
+                    }
                 } catch (InvalidArgumentException $e) {
                     $problem = $e->getMessage();
                 }
+            }
+
+            if ($missing !== null) {
+                $account['unbuilt'][$path] = "only partly written. {$missing}";
+
+                return;
             }
 
             throw new PlanImplementationFailed("Pilot could not apply the agent's edits to {$path}. Try again, or reply in the chat to adjust the plan.", $problem);
@@ -1392,14 +1439,20 @@ class PlanImplementer
             $writeOne($path, ($i + 1).' of '.count($write));
         }
 
-        $missing = $this->notWritten($planned, array_keys($files), $account);
         $added = 0;
+
+        foreach ($unfinished as $path => $what) {
+            $writeOne($path, 'finishing it', $what);
+            $added++;
+        }
+
+        $missing = $this->notWritten($planned, array_keys($files), $account);
 
         if ($missing !== []) {
             $progress->update(['body' => 'Checking the change against the plan']);
 
             // Asking first keeps a plan that only mentions files for context from costing a reply per file.
-            $answer = $this->ask($credential, $system, [...$shared, ['type' => 'text', 'text' => ($written !== '' ? "You have written these files for this change:\n{$written}\n" : '')
+            $answer = $this->ask($credential, $system, [...$shared, ['type' => 'text', 'text' => ($written !== [] ? "You have written these files for this change:\n".implode('', $written)."\n" : '')
                 .'The approved plan also names these files, and you have not changed them: '.implode(', ', $missing).".\n"
                 .'Go through the plan step by step. In paths, list every one of them that the plan creates or changes, with its full path, including files that do not exist yet. '
                 .'The plan was approved as a whole, so its size, or leaving part of it for a later pull request, is no reason to leave one out. '
@@ -1454,12 +1507,12 @@ class PlanImplementer
 
         $progress->update(['body' => 'Opening the pull request']);
 
-        $summary = $this->ask($credential, $system, [...$shared, ['type' => 'text', 'text' => ($written !== '' ? "You have written these files for this change:\n{$written}\n" : "You found that no file needed a change.\n")
+        $summary = $this->ask($credential, $system, [...$shared, ['type' => 'text', 'text' => ($written !== [] ? "You have written these files for this change:\n".implode('', $written)."\n" : "You found that no file needed a change.\n")
             .($followUp
                 ? 'Return a one-line commit message, and in pull_request_body a short note for the reviewers on what this commit changes and why. Leave pull_request_title empty.'
                 : 'Return a one-line commit message, and a pull request title and description that explain the change and how to check it.')
-            .($account['unbuilt'] !== [] ? ' These files the plan needs are not written, so don\'t describe their part as done: '.implode(', ', array_keys($account['unbuilt'])).'.' : '')
-            .($written === '' ? ' Explain in note, in a sentence or two for the team, why nothing needed to change.' : ' Leave note empty.')]], [
+            .($account['unbuilt'] !== [] ? ' These files the plan needs are missing or unfinished, so don\'t describe their part as done: '.implode(', ', array_keys($account['unbuilt'])).'.' : '')
+            .($written === [] ? ' Explain in note, in a sentence or two for the team, why nothing needed to change.' : ' Leave note empty.')]], [
                 'type' => 'object',
                 'properties' => self::SUMMARY_PROPERTIES,
                 'required' => array_keys(self::SUMMARY_PROPERTIES),
@@ -1512,20 +1565,45 @@ class PlanImplementer
     }
 
     /**
+     * The written files that aren't finished: those the agent says so about, and patches that couldn't apply.
+     *
+     * @param  array<string, string>  $files
+     * @param  array<mixed>  $said  what the agent answered, each with a path and what is missing
+     * @return array<string, string> path => what is missing
+     */
+    private function unfinishedIn(array $files, array $said): array
+    {
+        $unfinished = [];
+
+        foreach ($said as $each) {
+            $path = is_array($each) ? $this->cleanPath((string) ($each['path'] ?? '')) : null;
+            $missing = is_array($each) ? Str::finish(Str::limit(Str::squish((string) ($each['missing'] ?? '')), 300), '.') : '.';
+
+            if ($path !== null && isset($files[$path]) && $missing !== '.') {
+                $unfinished[$path] = $missing;
+            }
+        }
+
+        return $unfinished + collect($files)->map(fn (string $content, string $path) => PatchFile::problem($path, $content))->filter()->all();
+    }
+
+    /**
      * What one reply wrote, the way files written one at a time are shown to the agent.
      *
      * @param  array<string, mixed>  $reply
      * @param  list<string>  $paths
+     * @return array<string, string>
      */
-    private function asWritten(array $reply, array $paths): string
+    private function asWritten(array $reply, array $paths): array
     {
         $whole = collect((array) ($reply['files'] ?? []))->filter(fn ($file) => in_array($this->cleanPath((string) ($file['path'] ?? '')), $paths, true))
-            ->map(fn ($file) => "<file path=\"{$this->cleanPath((string) $file['path'])}\">\n".($file['content'] ?? '')."\n</file>\n");
+            ->mapWithKeys(fn ($file) => [$this->cleanPath((string) $file['path']) => "<file path=\"{$this->cleanPath((string) $file['path'])}\">\n".($file['content'] ?? '')."\n</file>\n"]);
         $edited = collect((array) ($reply['edits'] ?? []))->groupBy(fn ($edit) => (string) $this->cleanPath((string) ($edit['path'] ?? '')))->only($paths)
             ->map(fn ($edits, $path) => "<file path=\"{$path}\">(changed with these edits)\n"
                 .json_encode($edits->map(fn ($edit) => ['old_text' => $edit['old_text'] ?? '', 'new_text' => $edit['new_text'] ?? ''])->values(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n</file>\n");
 
-        return $whole->concat($edited->values())->implode('');
+        // A file may be written whole and then edited in the same reply.
+        return $whole->map(fn (string $text, string $path) => $text.$edited->get($path, ''))->all() + $edited->all();
     }
 
     /**

@@ -74,6 +74,7 @@ use App\Http\Controllers\TaskStartController;
 use App\Http\Controllers\TaskTestingController;
 use App\Http\Controllers\TaskTicketController;
 use App\Http\Controllers\TeamController;
+use App\Http\Controllers\TermsController;
 use App\Http\Controllers\TesterSettingsController;
 use App\Http\Controllers\TicketController;
 use App\Http\Controllers\TicketSuggestionController;
@@ -136,6 +137,9 @@ Route::middleware(['guest', 'throttle:10,1'])->group(function () {
 });
 
 Route::middleware('auth')->group(function () {
+    Route::get('/terms/accept', [TermsController::class, 'show'])->name('terms.accept');
+    Route::post('/terms/accept', [TermsController::class, 'store'])->middleware('throttle:20,1')->name('terms.accept.store');
+
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
     Route::post('/onboarding/workflow', OnboardingWorkflowController::class)->name('onboarding.workflow');
     Route::get('/dashboard/tickets', DashboardTicketController::class)->name('dashboard.tickets');

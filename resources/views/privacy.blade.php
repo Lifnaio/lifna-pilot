@@ -35,7 +35,7 @@
                 <dl class="mt-3 space-y-4">
                     <div>
                         <dt class="font-medium text-fg">Your account</dt>
-                        <dd class="mt-1">Your name, email address and a hashed password (we never store it in plain text). While you are signed in we keep a session with your IP address and browser details, and note when you last used Pilot, so we can keep you signed in and spot misuse.</dd>
+                        <dd class="mt-1">Your name, email address and a hashed password (we never store it in plain text). While you are signed in we keep a session with your IP address and browser details, and note when you last used Pilot, so we can keep you signed in and spot misuse. If this installation asks people to accept its terms, we record which version you accepted and when.</dd>
                     </div>
                     <div>
                         <dt class="font-medium text-fg">Devices with push notifications</dt>

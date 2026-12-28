@@ -17,6 +17,7 @@ use App\Models\Task;
 use App\Models\TaskDesign;
 use App\Models\TaskMessage;
 use App\Models\TaskNote;
+use App\Models\TermsAcceptance;
 use App\Models\User;
 
 /**
@@ -46,6 +47,10 @@ class PersonalDataExport
                 'created_at' => $date($user->created_at),
                 'last_seen_at' => $date($user->last_seen_at),
             ],
+            'terms_accepted' => TermsAcceptance::where('user_id', $user->id)->orderBy('id')->get()->map(fn ($t) => [
+                'version' => $t->version,
+                'accepted_at' => $date($t->accepted_at),
+            ])->all(),
             'teams' => $user->organisations()->orderBy('name')->get()->map(fn ($team) => [
                 'name' => $team->name,
                 'personal' => (bool) $team->personal,

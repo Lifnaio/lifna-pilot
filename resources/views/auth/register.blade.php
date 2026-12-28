@@ -38,7 +38,7 @@
             <x-lifna::password-input id="password_confirmation" autocomplete="new-password" required />
         </div>
         <x-lifna::button class="w-full !h-10">Create account</x-lifna::button>
-        <p class="text-center text-xs leading-5 text-fg-muted">By creating an account you have read the <x-lifna::link :href="route('privacy')" :subtle="true">privacy notice</x-lifna::link>.</p>
+        <x-auth.terms-notice />
     </form>
 
     <x-slot:after>

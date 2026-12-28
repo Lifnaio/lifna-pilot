@@ -64,12 +64,14 @@ class AcceptInvitationController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'password' => $this->passwordRules(),
+            'terms_version' => ['nullable', 'string', 'max:20'],
         ]);
 
         $user = $this->invitations->registerAndAccept($invitation, [
             'name' => $data['name'],
             'password' => $data['password'],
             'password_confirmation' => $request->input('password_confirmation'),
+            'terms_version' => $data['terms_version'] ?? null,
         ]);
 
         Auth::login($user);

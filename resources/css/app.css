@@ -114,6 +114,14 @@ html[data-keyboard] .pilot-workspace-main .sticky {
     }
 }
 
+/* lifna-ui makes every control that closes a drawer a 44px square, for its icon. The ones among the task's details lead
+   back to the conversation and carry words, so they keep their own width. */
+@media not all and (min-width: 64em) {
+    #task-details[data-lifna-drawer] [data-task-details] [data-lifna-drawer-close] {
+        width: auto;
+    }
+}
+
 @media (min-width: 64em) {
     /* The details column scrolls inside itself beside the conversation, so the page never scrolls under the header. */
     .pilot-workspace .pilot-details {

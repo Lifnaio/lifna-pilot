@@ -212,3 +212,23 @@ test('Radar needs a signed-in person', function () {
     $this->get(route('radar'))->assertRedirect(route('login'));
     $this->post(route('radar.scan'))->assertRedirect(route('login'));
 });
+
+test('the Repositories page never calls a repository with open vulnerabilities ready', function () {
+    [$user, $organisation, $project, $shop] = radarTeam();
+    $blog = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/blog', 'security_scanned_at' => now()]);
+    $docs = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/docs', 'security_scanned_at' => now()]);
+    radarAlert($shop, 'vendor/critical', 'critical');
+    radarAlert($shop, 'vendor/low', 'low');
+    radarAlert($blog, 'vendor/medium', 'medium');
+    radarAlert($docs, 'vendor/gone', 'critical', ['state' => RepositoryVulnerability::STATE_RESOLVED]);
+    [, , , $rival] = radarTeam();
+    radarAlert($rival, 'rival/secret', 'critical');
+
+    $html = $this->actingAs($user)->get(route('repositories.index'))->assertOk()->getContent();
+    $row = fn (ProjectRepository $repository) => preg_match('/<li[^>]*data-repository="'.$repository->id.'".*?data-lifna-menu-button/s', $html, $m) ? preg_replace('/\s+/', ' ', strip_tags($m[0])) : '';
+
+    expect($row($shop))->toContain('2 open vulnerabilities, 1 serious')->not->toContain('Ready')
+        ->and($row($blog))->toContain('1 open vulnerability')->not->toContain('serious')->not->toContain('Ready')
+        ->and($row($docs))->toContain('Ready')
+        ->and($row($rival))->toBe('');
+});

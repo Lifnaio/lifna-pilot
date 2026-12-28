@@ -25,7 +25,11 @@ class RepositoryIndexController extends Controller
         $repositories = ProjectRepository::query()
             ->whereIn('project_id', $projects->pluck('id'))
             ->with('workflow:id,name')
-            ->withCount(['siteFindings as open_findings_count' => fn ($query) => $query->open()])
+            ->withCount([
+                'siteFindings as open_findings_count' => fn ($query) => $query->open(),
+                'vulnerabilities as open_vulnerabilities_count' => fn ($query) => $query->open(),
+                'vulnerabilities as serious_vulnerabilities_count' => fn ($query) => $query->open()->whereIn('severity', ['critical', 'high']),
+            ])
             ->orderBy('full_name')
             ->get()
             ->each(fn (ProjectRepository $repository) => $repository->setRelation('project', $projects->firstWhere('id', $repository->project_id)));

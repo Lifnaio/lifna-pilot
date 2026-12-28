@@ -169,6 +169,28 @@ test('Overview counts every task in a section, not just the eight shown, and lin
         ->and(substr_count($html, 'Alex building'))->toBe(8);
 });
 
+test('See all beside the tasks with someone else opens those tasks and no others', function () {
+    [$sam, $organisation] = nextTeam();
+    $project = nextProject($organisation, 'Shop', 'acme/shop', 'SHOP');
+    $alex = User::factory()->create(['name' => 'Alex']);
+    $organisation->members()->attach($alex->id, ['role' => OrganisationRole::Owner]);
+    foreach (range(1, 9) as $n) {
+        // Sam doesn't approve plans here, so a plan waits on someone who does.
+        nextTask($project, $alex, "Plan for an approver {$n}", Task::STATUS_PLAN_READY);
+    }
+    nextTask($project, $alex, 'Alex building', Task::STATUS_IMPLEMENTING);
+    $list = route('tasks.index', ['scope' => 'all', 'state' => 'in_review']);
+
+    $this->actingAs($sam)->get(route('dashboard'))->assertOk()->assertSee('See all 9')->assertSee(e($list), false);
+
+    preg_match('/data-task-list="all".*?<\/table>/s', $this->get($list)->assertOk()->getContent(), $m);
+    expect(substr_count($m[0], 'data-task-row='))->toBe(9)
+        ->and($m[0])->toContain('Plan for an approver 9')->not->toContain('Alex building');
+
+    // For the person who can approve them, the same plans need them and are not with someone else.
+    $this->actingAs($alex)->get($list)->assertOk()->assertDontSee('data-task-row=', false);
+});
+
 test('a missing GitHub username is asked for on its own, without also saying nothing is assigned', function () {
     [$sam, $organisation] = nextTeam();
     $project = Project::factory()->for($organisation)->create();

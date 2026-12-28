@@ -37,7 +37,9 @@ class TaskIndexController extends Controller
         $counts = $workspace->counts($request->user(), $organisation, $unfiltered ? $items : null);
 
         if ($state) {
-            $items = $items->filter(fn (array $item) => $item['state']['group'] === $state)->values();
+            // Something only a teammate can act on is with someone else for this person, as it is in the sidebar and on Overview.
+            $items = $items->filter(fn (array $item) => $item['state']['group'] === $state
+                || ($state === TaskAttention::IN_REVIEW && $item['state']['group'] === TaskAttention::NEEDS_YOU && ! $item['mine']))->values();
         }
 
         return view('tasks.index', [

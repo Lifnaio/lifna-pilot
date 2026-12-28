@@ -72,8 +72,12 @@
                         </div>
                         @if ($repository->isGitLab() && ! $repository->gitlab_connection_id)
                             <span class="inline-flex items-center gap-1.5 text-xs text-warning-fg"><span aria-hidden="true" class="inline-flex"><x-lifna::status-dot tone="warning" size="sm" /></span>Pilot can't read this repository: the GitLab token that linked it was removed</span>
-                        @elseif ($repository->open_findings_count)
-                            <span class="inline-flex items-center gap-1.5 text-xs text-warning-fg"><span aria-hidden="true" class="inline-flex"><x-lifna::status-dot tone="warning" size="sm" /></span>{{ trans_choice('{1} :count site finding|[2,*] :count site findings', $repository->open_findings_count) }}</span>
+                        @elseif ($repository->open_findings_count || $repository->open_vulnerabilities_count)
+                            @php($serious = $repository->serious_vulnerabilities_count > 0)
+                            <a href="{{ route('projects.repositories.index', ['project' => $repository->project_id, 'repository' => $repository->id]) }}#repository-{{ $repository->id }}" @class(['inline-flex items-center gap-1.5 text-xs hover:underline', $serious ? 'text-danger-fg' : 'text-warning-fg']) data-repository-problems><span aria-hidden="true" class="inline-flex"><x-lifna::status-dot :tone="$serious ? 'danger' : 'warning'" size="sm" /></span>{{ collect([
+                                $repository->open_vulnerabilities_count ? trans_choice('{1} :count open vulnerability|[2,*] :count open vulnerabilities', $repository->open_vulnerabilities_count).($serious ? ', '.$repository->serious_vulnerabilities_count.' serious' : '') : null,
+                                $repository->open_findings_count ? trans_choice('{1} :count site finding|[2,*] :count site findings', $repository->open_findings_count) : null,
+                            ])->filter()->join(' · ') }}</a>
                         @else
                             <span class="inline-flex items-center gap-1.5 text-xs text-fg-muted"><span aria-hidden="true" class="inline-flex"><x-lifna::status-dot tone="success" size="sm" /></span>Ready</span>
                         @endif

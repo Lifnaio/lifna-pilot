@@ -134,7 +134,7 @@
                                 @endif
                                 @if (filled($message->body))
                                     {{-- The agent's own explanation of why it stopped, so the team can adjust the plan. --}}
-                                    <div class="pilot-prose mt-2 text-fg" data-failure-explanation>{!! $markdown($message->body) !!}</div>
+                                    <div class="mt-2 text-fg" data-failure-explanation>@include('tasks.partials.reply-body', ['text' => $message->body])</div>
                                 @endif
                             </div>
                         </div>
@@ -154,7 +154,7 @@
                     </div>
                 @else
                     @if (filled($message->body) || ! $message->questions)
-                        <div class="pilot-prose break-words">{!! $markdown($message->body) !!}</div>
+                        @include('tasks.partials.reply-body', ['text' => $message->body])
                     @endif
                     @if ($message->questions)
                         @include('tasks.partials.questions')

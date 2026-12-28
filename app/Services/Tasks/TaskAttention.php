@@ -74,7 +74,7 @@ class TaskAttention
             $task->status === Task::STATUS_PLANNING && $last?->role === TaskMessage::ROLE_ASSISTANT && $last->status === TaskMessage::STATUS_COMPLETE => $last->questions !== null
                 ? $this->state(self::NEEDS_YOU, 'questions', 'Questions to answer', 'lucide:message-circle-question', $last)
                 // No answer card, so it doesn't promise one. Keeps the key it had as a question, so nobody is told twice about the same reply.
-                : [...$this->state(self::NEEDS_YOU, 'replied', 'Pilot replied, your turn', 'lucide:message-circle', $last), 'key' => 'questions:'.$last->id],
+                : [...$this->state(self::NEEDS_YOU, 'replied', 'Reply from Pilot to read', 'lucide:message-circle', $last), 'key' => 'questions:'.$last->id],
             $task->status === Task::STATUS_PLANNING => $this->state(self::WORKING, 'planning', $task->isTriage() ? 'Triaging' : 'Planning', 'lucide:loader-circle'),
 
             // Ahead of the failure itself: the task isn't waiting on anyone while Pilot is on it.

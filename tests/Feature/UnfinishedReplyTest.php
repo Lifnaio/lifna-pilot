@@ -109,11 +109,11 @@ test('an agent that still only promises says so, and no screen claims there are 
         ->assertSee('Pilot stopped before doing this, and nothing is running now.')
         ->assertSee('data-suggested-reply="'.UnfinishedReply::CARRY_ON.'"', false)
         ->assertSee('Pilot has replied. Reply to carry on.')
-        ->assertSee('data-task-status-line="replied"', false)
+        ->assertSee('data-task-status-line="replied"', false)->assertSee('reply from Pilot to read')
         ->assertDontSee('Questions to answer')->assertDontSee('Pilot has questions');
 
     foreach ([route('dashboard'), route('tasks.index')] as $page) {
-        $this->get($page)->assertSee('Pilot replied, your turn')->assertDontSee('Questions to answer');
+        $this->get($page)->assertSee('Reply from Pilot to read')->assertDontSee('Questions to answer');
     }
 });
 

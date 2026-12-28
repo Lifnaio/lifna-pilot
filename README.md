@@ -32,6 +32,8 @@ ddev artisan test
 
 Or with PHP 8.3+ and Composer: `composer install`, copy `.env.example` to `.env`, `php artisan key:generate`, `php artisan migrate`, `./vendor/bin/pest`.
 
+To run it on your own server, follow [Installing and updating a self-hosted Pilot](docs/self-hosting.md).
+
 ## Documentation
 
 - [AGENTS.md](AGENTS.md): objectives, boundaries and engineering rules (for people and coding agents)
@@ -41,6 +43,8 @@ Or with PHP 8.3+ and Composer: `composer install`, copy `.env.example` to `.env`
 - [Lifna Core integration API (draft)](docs/api/core-integration-v1.md)
 - [UI plan](docs/ui-plan.md)
 - [Decisions](docs/decisions.md)
+- [Installing and updating a self-hosted Pilot](docs/self-hosting.md)
+- [Backing up and restoring](docs/backup-and-restore.md)
 - [Hosting Lifna-managed Pilot](docs/hosting.md)
 - [Deploying to Laravel Cloud](docs/deploy-laravel-cloud.md)
 - [Releasing](docs/releasing.md)

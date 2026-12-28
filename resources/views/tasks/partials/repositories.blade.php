@@ -13,6 +13,7 @@
             $row['checks'] === \App\Models\Task::CHECKS_FAILING => ['danger', 'lucide:circle-x', $failed === [] || $cut ? 'Checks failed' : trans_choice('{1} :count check failed|[2,*] :count checks failed', count($failed))],
             $row['conflicts'] => ['warning', 'lucide:triangle-alert', 'Merge conflicts'],
             $row['checks'] === \App\Models\Task::CHECKS_PASSING => ['success', 'lucide:circle-check', 'Checks passed'],
+            $row['ignored'] !== null => ['neutral', 'lucide:bell-off', $failed === [] || $cut ? 'Failing checks ignored' : trans_choice('{1} :count failing check ignored|[2,*] :count failing checks ignored', count($failed))],
             $row['checks'] === \App\Models\Task::CHECKS_PENDING => ['running', 'lucide:loader-circle', 'Checks running'],
             $row['checks'] === \App\Models\Task::CHECKS_UNREADABLE => ['neutral', 'lucide:circle-help', 'Checks can\'t be read'],
             $row['number'] !== null => ['neutral', 'lucide:circle-dashed', 'No checks yet'],
@@ -149,6 +150,23 @@
             @elseif ($row['conflicts'] && $conflictMessageId)
                 <div class="flex flex-wrap items-center gap-2 px-3.5 pb-3 pl-9">
                     <x-lifna::button size="sm" variant="secondary" icon="lucide:git-merge" class="max-sm:h-10" href="#conflicts" data-lifna-drawer-close>See conflicts</x-lifna::button>
+                </div>
+            @elseif ($row['ignored'] !== null)
+                <div class="px-3.5 pb-3 pl-9" data-ignored-checks>
+                    <p class="text-xs text-fg [overflow-wrap:anywhere]">{{ $row['failing'] }}</p>
+                    <p class="mt-1 text-xs text-fg-muted [overflow-wrap:anywhere]">Ignored by {{ $row['ignored']['by_name'] }}: “{{ $row['ignored']['reason'] }}”. A new commit brings it back.</p>
+                    @unless ($pending)
+                        <div class="mt-2 flex flex-wrap items-center gap-2">
+                            @include('tasks.partials.check-follow-up', ['variant' => 'secondary', 'size' => 'sm'])
+                            @if ($canApprove)
+                                <form method="POST" action="{{ route('projects.tasks.checks.stop-ignoring', [$project, $task, $repository->id]) }}">
+                                    @csrf
+                                    @method('DELETE')
+                                    <x-lifna::button size="sm" variant="ghost" icon="lucide:bell" class="max-sm:h-10" data-stop-ignoring>Stop ignoring</x-lifna::button>
+                                </form>
+                            @endif
+                        </div>
+                    @endunless
                 </div>
             @elseif ($row['checks'] === \App\Models\Task::CHECKS_UNREADABLE && $repository->installation)
                 @php($access = app(\App\Services\GitHub\ChecksAccess::class)->explain($repository->installation))

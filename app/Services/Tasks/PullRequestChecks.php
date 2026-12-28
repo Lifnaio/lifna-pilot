@@ -29,6 +29,18 @@ class PullRequestChecks
 
     private const MAX_FAILED_CHECKS = 5;
 
+    /**
+     * The names of the checks that failed, each once and always in the same order, so two readings can be compared.
+     *
+     * @param  iterable<array{name: string, conclusion: ?string}>  $runs
+     * @return list<string>
+     */
+    public static function failedNames(iterable $runs): array
+    {
+        return collect($runs)->filter(fn (array $run) => in_array($run['conclusion'], self::FAILED_CONCLUSIONS, true))
+            ->pluck('name')->unique()->sort()->values()->all();
+    }
+
     private Task $task;
 
     /** @var Collection<int, Task> one per repository whose pull request is open on GitHub */

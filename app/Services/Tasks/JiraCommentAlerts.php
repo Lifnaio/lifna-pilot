@@ -116,7 +116,7 @@ class JiraCommentAlerts
             $number = $waiting->pull_request_number ? " in [pull request #{$waiting->pull_request_number}]({$waiting->pull_request_url})" : '';
             $next = $this->tasks->create($task->project, $actor, Str::limit("Follow up: {$task->title}", 200, ''),
                 "\"{$task->title}\" has merged{$number}. A comment on {$task->external_id} came in after that. Plan what it needs, as a new pull request.",
-                $waiting->repository, also: $waiting->repository ? $waiting->repositories : [], fromJira: $comment);
+                $waiting->repository, also: $waiting->repository ? $waiting->repositories : [], about: $comment);
 
             $waiting->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE,
                 'body' => "{$actor->name} started a follow-up task for this comment: [{$next->title}](".route('projects.tasks.show', [$next->project_id, $next]).').']);

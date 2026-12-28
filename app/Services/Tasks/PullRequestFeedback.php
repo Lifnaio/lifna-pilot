@@ -29,6 +29,9 @@ class PullRequestFeedback
     /** Failed CI runs Pilot will answer on its own per pull request before leaving it to people. */
     private const MAX_COMMENT_CHARS = 4000;
 
+    /** Closes a report of failed checks that Pilot won't act on, in the workflow's case and for checks ignored before. */
+    public const LEFT_TO_PEOPLE = '_Pilot leaves this to people: ';
+
     public function __construct(
         private readonly GitHubApp $github,
         private readonly TaskService $tasks,
@@ -281,21 +284,24 @@ class PullRequestFeedback
 
         $failed = $runs->filter(fn ($run) => in_array($run['conclusion'], PullRequestChecks::FAILED_CONCLUSIONS, true))->values();
         $running = $runs->contains(fn ($run) => $run['status'] !== 'completed');
+        $names = PullRequestChecks::failedNames($runs);
+        $ignored = $task->hasIgnored($names, $sha);
 
         $task->update([
             'checks_state' => match (true) {
-                $failed->isNotEmpty() => Task::CHECKS_FAILING,
+                $failed->isNotEmpty() && ! $ignored => Task::CHECKS_FAILING,
                 $running => Task::CHECKS_PENDING,
+                $ignored => Task::CHECKS_IGNORED,
                 $runs->isEmpty() => null,
                 default => Task::CHECKS_PASSING,
             },
             'checks_sha' => $sha,
-            'checks_failing' => $failed->isEmpty() ? null : Str::limit($failed->pluck('name')->unique()->implode(', '), 490),
+            'checks_failing' => Task::failingLabel($names),
         ]);
 
         // Wait for every check, so the agent fixes all of the failures in one go.
         $externalId = 'checks:'.$sha;
-        if ($failed->isEmpty() || $running || $task->messages()->where('external_id', $externalId)->exists()) {
+        if ($failed->isEmpty() || $ignored || $running || $task->messages()->where('external_id', $externalId)->exists()) {
             return null;
         }
 
@@ -304,7 +310,12 @@ class PullRequestFeedback
         $text .= $this->checks->describeAll($installationId, $repository->full_name, $failed);
 
         if (! $this->workflows->settingsFor($task)->fixFailedChecks) {
-            return $this->record($task, $externalId, $text."\n\n_This task's workflow doesn't let Pilot fix failed checks on its own. Ask in the chat if you want it to try._", ask: false);
+            return $this->record($task, $externalId, $text."\n\n".self::LEFT_TO_PEOPLE."this task's workflow doesn't let Pilot fix failed checks on its own. Ask in the chat if you want it to try._", ask: false);
+        }
+
+        // Someone already said this failure isn't this task's to fix, so a new commit doesn't set Pilot on it again.
+        if ($task->hasIgnored($names)) {
+            return $this->record($task, $externalId, $text."\n\n".self::LEFT_TO_PEOPLE."{$task->checksIgnoredBy()} ignored the same failure on an earlier commit. Ignore it again for this one, or ask Pilot to fix it._", ask: false);
         }
 
         return $this->record($task, $externalId, $text);
@@ -385,7 +396,7 @@ class PullRequestFeedback
         }
 
         $workflow = $this->workflows->settingsFor($task);
-        $answers = str_starts_with((string) $last->external_id, 'checks:') ? $workflow->fixFailedChecks : $workflow->answerReviews;
+        $answers = str_starts_with((string) $last->external_id, 'checks:') ? $workflow->fixFailedChecks && ! $task->hasChecksLeftToPeople() : $workflow->answerReviews;
 
         if (! $answers) {
             return;

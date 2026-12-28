@@ -140,7 +140,7 @@
                                 @endif
                                 @if (filled($message->body))
                                     {{-- The agent's own explanation of why it stopped, so the team can adjust the plan. --}}
-                                    <div class="mt-2 text-fg" data-failure-explanation>@include('tasks.partials.reply-body', ['text' => $message->body])</div>
+                                    <div class="mt-2 text-fg" data-failure-explanation>@include('tasks.partials.failure-explanation')</div>
                                 @endif
                             </div>
                         </div>

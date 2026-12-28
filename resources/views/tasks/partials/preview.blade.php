@@ -97,7 +97,8 @@
                         <dt class="text-fg-muted">Deploy logs</dt>
                         <dd class="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
                             @if ($canStartTasks)
-                                <a href="{{ route('projects.tasks.deploys', [$project, $task]) }}" class="font-medium text-accent-fg hover:underline" data-preview-deploys-link>View in Pilot</a>
+                                {{-- Never prefetched: opening the logs is recorded on the audit trail, and hovering isn't opening. --}}
+                                <a href="{{ route('projects.tasks.deploys', [$project, $task]) }}" class="font-medium text-accent-fg hover:underline" data-no-prefetch data-preview-deploys-link>View in Pilot</a>
                             @endif
                             @if ($environment->consoleUrl)
                                 <a href="{{ $environment->consoleUrl }}" target="_blank" rel="noopener noreferrer" class="font-medium text-accent-fg hover:underline" data-preview-console-link>Open in {{ $preview['provider'] }}</a>

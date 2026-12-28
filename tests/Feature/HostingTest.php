@@ -451,6 +451,28 @@ test('a developer requests a preview environment\'s deploy activity and logs, an
     Http::assertSent(fn (Request $request) => $request->url() === UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT.'/environments/pr-42/activities');
 });
 
+test('the task page opens deploy logs in a dialog, which asks for the logs without the rest of the page', function () {
+    [$user, $organisation, $project, $repository] = upsunTeam(OrganisationRole::Developer);
+    connectUpsun($organisation);
+    linkUpsun($repository);
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'pull_request_number' => 42]);
+    fakeUpsun([upsunEnvironment()], activities: [upsunActivity(['log' => '<script>alert(1)</script>'])]);
+
+    $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
+        ->assertOk()
+        ->assertSee('data-deploy-logs-dialog', false)
+        // Hovering a link prefetches it, which would be audited as reading the logs.
+        ->assertSee('data-no-prefetch data-preview-deploys-link', false);
+    expect(AuditEvent::where('action', 'hosting.deploy_logs_viewed')->count())->toBe(0);
+
+    $this->get(route('projects.tasks.deploys', [$project, $task]), ['X-Requested-With' => 'XMLHttpRequest', 'Accept' => 'text/html'])
+        ->assertOk()
+        ->assertSee('Pilot pushed to pr-42')
+        ->assertDontSee('<html', false)
+        ->assertDontSee('<script>alert(1)</script>', false);
+    expect(AuditEvent::where('action', 'hosting.deploy_logs_viewed')->count())->toBe(1);
+});
+
 test('branch environment ids with slashes are sent as one encoded path segment', function () {
     [$user, $organisation, $project, $repository] = upsunTeam();
     connectUpsun($organisation);
@@ -480,7 +502,9 @@ test('viewers and other teams cannot read deploy logs', function () {
     fakeUpsun([upsunEnvironment()], activities: [upsunActivity()]);
 
     $this->actingAs($viewer)->get(route('projects.tasks.deploys', [$project, $task]))->assertForbidden();
+    $this->get(route('projects.tasks.deploys', [$project, $task]), ['X-Requested-With' => 'XMLHttpRequest'])->assertForbidden();
     $this->actingAs($outsider)->get(route('projects.tasks.deploys', [$project, $task]))->assertNotFound();
+    $this->get(route('projects.tasks.deploys', [$project, $task]), ['X-Requested-With' => 'XMLHttpRequest'])->assertNotFound();
 
     Http::assertNothingSent();
     expect(AuditEvent::where('action', 'hosting.deploy_logs_viewed')->count())->toBe(0);

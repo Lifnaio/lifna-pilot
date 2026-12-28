@@ -5,6 +5,7 @@ namespace App\Services\Jira;
 use App\Models\JiraAccountMatch;
 use App\Models\JiraAppInstallation;
 use App\Models\JiraConnection;
+use App\Models\Organisation;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\AuditLogger;
@@ -66,6 +67,25 @@ class JiraPeople
         }
 
         return $confirmed;
+    }
+
+    /**
+     * The team member a ticket is assigned to, by email where Jira shares it, otherwise by a name only one member has.
+     * Only for reading who holds a ticket: giving one to somebody needs accountId(), which never goes by name.
+     *
+     * @param  array{name: string, email: ?string}  $assignee
+     */
+    public function teammate(Organisation $organisation, array $assignee): ?User
+    {
+        $members = $organisation->members()->get(['users.id', 'users.name', 'users.email']);
+
+        if ($assignee['email'] !== null && ($match = $members->first(fn (User $user) => strcasecmp((string) $user->email, $assignee['email']) === 0))) {
+            return $match;
+        }
+
+        $named = $members->filter(fn (User $user) => mb_strtolower(trim((string) $user->name)) === mb_strtolower(trim($assignee['name'])));
+
+        return $named->count() === 1 ? $named->first() : null;
     }
 
     /**

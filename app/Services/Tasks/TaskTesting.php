@@ -21,8 +21,8 @@ use Throwable;
  * Testing inside Pilot (UAT): a task is handed to someone who tests the preview and records a pass or a fail against
  * the commits they tested. A fail goes back to the agent with the tester's note, so the task returns to Implement.
  * Whether testing comes before or after merging is the workflow's choice; merging itself always stays with people.
- * Testers are the people who may sign off UAT, which the roles say are the team's approvers, and they must be able to
- * read every repository the task works on, checked before they are asked (decided 19 Dec).
+ * Testers are the people who may sign off UAT, the team's approvers and anyone chosen only to test (A93), and they must be
+ * able to read every repository the task works on, checked before they are asked (decided 19 Dec).
  */
 class TaskTesting
 {
@@ -80,13 +80,14 @@ class TaskTesting
         return $organisation->members()->orderBy('name')->get()
             ->map(function (User $user) use ($organisation, $repositories) {
                 $missing = $repositories->first(fn ($repository) => ! $this->access->can($user, $repository));
-                $signs = $organisation->canApprovePlans($user);
+                $signs = $organisation->canSignOffTesting($user);
 
                 return [
                     'user' => $user,
                     'allowed' => $signs && $missing === null,
                     'note' => match (true) {
-                        ! $signs => 'Not an approver on this team, so can\'t sign off testing yet',
+                        $user->membership?->role?->canReview() === false => 'Viewers can\'t sign off testing. An owner or admin can make them a reviewer',
+                        ! $signs => 'Can\'t sign off testing yet. An owner or admin can turn it on under Members',
                         $missing !== null => "No access to {$missing->full_name}. Its administrators can grant it. Pilot can't.",
                         default => $user->membership?->role?->label() ?? 'On this team',
                     },

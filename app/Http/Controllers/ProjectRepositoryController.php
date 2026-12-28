@@ -8,8 +8,11 @@ use App\Services\Billing\Billing;
 use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
 use App\Services\GitLab\GitLabConnectionService;
+use App\Services\Monitoring\Finding;
+use App\Services\Monitoring\Monitoring;
 use App\Services\ProjectRepositoryService;
 use App\Services\Reports\Dashboard;
+use App\Services\Testing\Testing;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
@@ -20,13 +23,19 @@ class ProjectRepositoryController extends Controller
 {
     public function __construct(private readonly ProjectRepositoryService $repositories) {}
 
-    public function index(Request $request, Project $project): View
+    public function index(Request $request, Project $project, Monitoring $monitoring, Testing $testing): View
     {
         $this->authorize('view', $project);
+        $watching = Monitoring::enabled() ? [
+            'sites' => $monitoring->sites($project->organisation, $request->user()),
+            'findings' => $monitoring->findings($project->organisation, $request->user())->filter(fn (Finding $finding) => $finding->status->isActive())->sortBy(fn (Finding $finding) => $finding->severity->rank()),
+            'runs' => $testing->runs($project->organisation, $request->user()),
+        ] : null;
 
         return view('projects.repositories.index', [
             'project' => $project,
             'repositories' => $project->repositories()->orderBy('full_name')->with(['siteFindings' => fn ($query) => $query->open()->latest('opened_at'), 'vulnerabilities' => fn ($query) => $query->open()->with('task:id,project_id,title,status'), 'workflow'])->get(),
+            'watching' => $watching,
             'canUpdate' => $request->user()->can('update', $project),
             'canCreateTask' => $request->user()->can('createTask', $project),
         ]);

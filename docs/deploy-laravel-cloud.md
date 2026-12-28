@@ -48,6 +48,7 @@ php artisan migrate --force
 | `SESSION_DRIVER` | `redis` | Sessions in Valkey rather than MySQL |
 | `SESSION_ENCRYPT` | leave unset (`true`) | Sessions hold half-finished sign-ins to GitHub, Jira and Lifna, and what people typed into a form that failed |
 | `SESSION_DOMAIN` | leave unset | A domain would break the `__Host-` cookie and share it with `*.lifna.io` |
+| `PILOT_MONITORING` | leave unset (`false`) | Monitoring and Testing are screens only for now (`docs/monitoring.md`). Demonstrations turn them on themselves |
 | `PILOT_REGISTRATION` | `true` until your own account exists, then `false` | Stops strangers signing up while Pilot is private |
 | `PILOT_EMAIL_VERIFICATION` | leave unset (`true`) | New accounts confirm their email address before they can connect GitHub, Jira, GitLab, an AI key, hosting or logs (A42). Needs working mail |
 | `PILOT_SUPPORT_EMAIL` | `support@lifna.io` | Messages from **Help → Contact Lifna support** are emailed here, with the sender as reply-to. The form is hidden until this is set |

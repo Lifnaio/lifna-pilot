@@ -177,6 +177,10 @@
                 <x-slot:footer class="!block !p-0">
                     <nav aria-label="Workspace" class="space-y-px px-3 py-2" data-sidebar-secondary>
                         <x-lifna::nav-item :href="route('tasks.index', ['scope' => 'all'])" icon="lucide:list-checks" :active="request()->routeIs('tasks.index')">All tasks</x-lifna::nav-item>
+                        @if (\App\Services\Monitoring\Monitoring::enabled())
+                            <x-lifna::nav-item :href="route('monitoring.overview')" icon="lucide:activity" :active="request()->routeIs('monitoring.*')">Monitoring</x-lifna::nav-item>
+                            <x-lifna::nav-item :href="route('testing.overview')" icon="lucide:flask-conical" :active="request()->routeIs('testing.*')">Testing</x-lifna::nav-item>
+                        @endif
                         <x-lifna::nav-item :href="route('settings.workflows')" icon="lucide:workflow" :active="request()->routeIs('settings.workflows*')">Workflows</x-lifna::nav-item>
                         <x-lifna::nav-item :href="route('repositories.index')" icon="lucide:folder-git-2" :active="request()->routeIs('repositories.*', 'projects.*') && ! $currentTask && ! request()->routeIs('projects.tasks.*')">Repositories</x-lifna::nav-item>
                         <x-lifna::nav-item :href="route('settings.index')" icon="lucide:settings" :active="request()->routeIs('members.*', 'settings.*', 'reports.*') && ! request()->routeIs('settings.workflows*')">Settings</x-lifna::nav-item>

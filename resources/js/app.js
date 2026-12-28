@@ -21,6 +21,7 @@ import { initCopy } from './copy';
 import { initWorkflowBuilder } from './workflow-builder';
 import { initStartTask } from './start-task';
 import { initTicketSearch } from './ticket-search';
+import { initJourneyForm } from './journey-form';
 import { initJiraSettings } from './jira-settings';
 
 // Icons are bundled so browsers never call the public Iconify API: self-hosted
@@ -48,6 +49,7 @@ initLazyFragments();
 initWorkflowBuilder();
 initStartTask();
 initTicketSearch();
+initJourneyForm();
 initJiraSettings();
 initNeedsYou();
 const notifications = initNotifications();

@@ -44,6 +44,12 @@ class OrganisationPolicy
         return (bool) $organisation->roleOf($user)?->canManageMembers();
     }
 
+    // Revenue and customer figures are as sensitive as spend. Whether others may see them is an open decision (docs/decisions.md).
+    public function viewBusinessMonitoring(User $user, Organisation $organisation): bool
+    {
+        return (bool) $organisation->roleOf($user)?->canManageMembers();
+    }
+
     public function manageBilling(User $user, Organisation $organisation): bool
     {
         return $organisation->roleOf($user) === OrganisationRole::Owner;

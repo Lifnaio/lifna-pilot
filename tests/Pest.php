@@ -1,8 +1,13 @@
 <?php
 
 use App\Models\ProjectRepository;
+use App\Models\Task;
 use App\Models\User;
 use App\Models\Workflow;
+use App\Providers\DemoServiceProvider;
+use App\Services\Demo\DemoStore;
+use App\Services\Demo\DemoWorld;
+use App\Services\Repositories\RepositoryAccess;
 use App\Services\Workflows\WorkflowService;
 use App\Services\Workflows\WorkflowSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -52,4 +57,30 @@ function fakeComposer(string $lock = "{\"content-hash\": \"new\"}\n", int $exitC
     });
 
     return $runs;
+}
+
+/** Turns demo mode on for this test, as PILOT_DEMO=true on a preview would at boot. */
+function enableDemo(array $config = []): void
+{
+    config(['pilot.demo.enabled' => true, 'pilot.demo.step_seconds' => 0, 'pilot.demo.password' => 'demo-password-for-tests', 'app.url' => 'https://pilot-pr-1.example.test', ...$config]);
+    app()->register(DemoServiceProvider::class, force: true);
+}
+
+function seedDemo(): void
+{
+    enableDemo();
+    test()->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful();
+}
+
+function demoUser(string $person): User
+{
+    return User::query()->where('email', DemoWorld::email($person))->firstOrFail();
+}
+
+/** A seeded scenario's task, found the way the guide lists them. */
+function demoTask(string $scenario): Task
+{
+    $id = collect(app(DemoStore::class)->get('scenarios'))->firstWhere('key', $scenario)['task_id'];
+
+    return RepositoryAccess::unrestricted(fn () => Task::query()->findOrFail($id));
 }

@@ -12,7 +12,7 @@ use App\Services\Workflows\WorkflowService;
  * Overview, the sidebar, the task list, the task header, Task details, notifications and the chat,
  * so no two places disagree (a task once said "ready to merge" beside a chat saying testing came first).
  *
- * Ready means: the whole plan is built (or a person chose to go on without the rest), checks are not failing, every pull request is approved, and, when the workflow tests
+ * Ready means: the whole plan is built (or a person chose to go on without the rest), checks are not failing (or a plan approver chose to ignore the failure on this commit), every pull request is approved, and, when the workflow tests
  * before merging, a pass was recorded on the commits now on the task. Merging itself stays with people.
  */
 class MergeReadiness

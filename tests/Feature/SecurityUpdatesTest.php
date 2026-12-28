@@ -98,6 +98,60 @@ test('a scan records each vulnerability once, however often it is reported, and 
         ->and($repository->vulnerabilities()->where('package', 'twig/twig')->sole()->state)->toBe(RepositoryVulnerability::STATE_RESOLVED);
 });
 
+/** GitHub's own paging for alerts: a hundred at a time, with the next page's cursor in the Link header. */
+function pagedAlerts(int $total, ?int $failFrom = null): void
+{
+    $alerts = array_map(fn (int $i) => securityAlert($i, "GHSA-{$i}", "vendor/package-{$i}"), range(1, $total));
+
+    Http::fake([
+        'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'ghs_test'], 201),
+        'api.github.com/repos/*/dependabot/alerts*' => function ($request) use ($alerts, $failFrom) {
+            $from = (int) base64_decode($request->data()['after'] ?? '');
+
+            if ($failFrom !== null && $from >= $failFrom) {
+                return Http::response(['message' => 'no'], 502);
+            }
+
+            $next = $from + 100 < count($alerts)
+                ? '<https://api.github.com/repositories/1/dependabot/alerts?state=open&per_page=100&after='.rawurlencode(base64_encode((string) ($from + 100))).'>; rel="next", ' : '';
+
+            return Http::response(array_slice($alerts, $from, 100), 200, ['Link' => $next.'<https://api.github.com/repositories/1/dependabot/alerts?before=x>; rel="prev"']);
+        },
+    ]);
+}
+
+test('a scan reads every page of alerts, and opens again the ones an earlier scan never reached', function () {
+    [$user, , , $repository] = securityTeam();
+    pagedAlerts(230);
+
+    expect(app(SecurityUpdates::class)->scan($repository, $user))->toBe(230)
+        ->and($repository->vulnerabilities()->open()->count())->toBe(230);
+
+    // What a scan that stopped at the first hundred left behind.
+    $repository->vulnerabilities()->where('advisory_id', 'GHSA-150')->update(['state' => RepositoryVulnerability::STATE_RESOLVED]);
+
+    expect(app(SecurityUpdates::class)->scan($repository))->toBe(0)
+        ->and($repository->vulnerabilities()->open()->count())->toBe(230)
+        ->and($repository->vulnerabilities()->count())->toBe(230);
+});
+
+test('a scan that can\'t read the whole list marks nothing as resolved', function (int $total, ?int $failFrom, string $why) {
+    [$user, , , $repository] = securityTeam();
+    $known = $repository->vulnerabilities()->create([
+        'advisory_id' => 'GHSA-known', 'package' => 'drupal/core', 'url' => 'https://github.com/acme/shop', 'first_seen_at' => now(), 'last_seen_at' => now(),
+    ]);
+    pagedAlerts($total, $failFrom);
+
+    expect(fn () => app(SecurityUpdates::class)->scan($repository, $user))->toThrow(InvalidArgumentException::class, $why)
+        ->and($known->fresh()->state)->toBe(RepositoryVulnerability::STATE_OPEN)
+        ->and($repository->vulnerabilities()->count())->toBe(1)
+        ->and($repository->fresh()->security_scan_error)->toContain($why)
+        ->and($repository->fresh()->security_scanned_at)->toBeNull();
+})->with([
+    'GitHub fails on the second page' => [230, 100, 'couldn\'t be asked'],
+    'more alerts than one scan reads' => [2001, null, 'more open Dependabot alerts than Pilot can read'],
+]);
+
 test('a scan that GitHub refuses says what to change and keeps what was known', function () {
     [$user, , $project, $repository] = securityTeam();
     securityFakes([securityAlert(1, 'GHSA-aaaa', 'drupal/core')]);

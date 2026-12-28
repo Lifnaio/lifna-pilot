@@ -372,9 +372,13 @@ export function initChatComposer(root = document) {
         });
 
         // Coming back with the browser's Back button restores the page as it was, mid-send. The shared
-        // composer makes the form ready again; the message shown while sending goes.
+        // composer makes the form ready again; the message shown while sending goes, and its words and attachments are
+        // back in the box.
         window.addEventListener('pageshow', () => {
             document.querySelectorAll('[data-sending-message]').forEach((message) => message.remove());
+            form.querySelector('[data-sending-box]')?.remove();
+            body.style.display = '';
+            slot.style.display = '';
         });
     });
 }
@@ -404,7 +408,25 @@ function showSending(form, text, files, designs = []) {
         return img;
     }));
     chat.append(message);
+    showEmptyBox(form);
     // Scrolls the conversation only: scrollIntoView would also move the page while a phone's keyboard is open.
     const thread = chat.closest('[data-task-thread]');
     if (thread) thread.scrollTop = thread.scrollHeight;
+}
+
+// The message is in the chat now, so the box looks empty. Its text and files are only hidden, never cleared: the browser
+// is still sending them, and they have to be there if sending fails and the person goes back.
+function showEmptyBox(form) {
+    const body = form.querySelector('textarea[name="body"]');
+    const empty = body.cloneNode();
+    empty.removeAttribute('id');
+    empty.removeAttribute('name');
+    empty.value = '';
+    empty.readOnly = true;
+    empty.dataset.sendingBox = '';
+    empty.setAttribute('aria-label', 'Message Pilot');
+    body.after(empty);
+    if (document.activeElement === body) empty.focus({ preventScroll: true });
+    body.style.display = 'none';
+    form.querySelector('[data-lifna-composer-attachments]').style.display = 'none';
 }

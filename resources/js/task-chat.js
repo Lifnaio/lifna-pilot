@@ -35,8 +35,10 @@ export function initTaskChat() {
     const poll = async () => {
         try {
             const response = await fetch(chat.dataset.pollUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
-            if (response.ok) {
-                const html = await response.text();
+            const html = response.ok ? await response.text() : null;
+            // A message on its way is already in the chat, and the page reloads once it is stored. Refreshing before then
+            // would show it a second time.
+            if (html !== null && !document.querySelector('[data-sending-message]')) {
                 keepPlace(() => refresh(html));
                 if (!chat.dataset.pollUrl) {
                     // The message box isn't refreshed, and Stop has nothing left to stop.

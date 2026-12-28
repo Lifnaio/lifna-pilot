@@ -319,3 +319,61 @@ test('Stop goes and Send comes back once Pilot has finished, without losing what
     box.dispatchEvent(new window.Event('input', { bubbles: true }));
     assert.equal(send.disabled, false);
 });
+
+function openWithComposer(html) {
+    open(html);
+    // jsdom has no DataTransfer or object URLs, and an input there only takes a list of its own.
+    globalThis.DataTransfer = class { files = document.createElement('input').files; items = { add() {} }; };
+    globalThis.File = window.File;
+    globalThis.URL.createObjectURL = () => 'blob:picture';
+    globalThis.URL.revokeObjectURL = () => {};
+    document.body.insertAdjacentHTML('beforeend', `<form id="chat" data-chat-composer data-max-images="4" data-max-bytes="1000"><textarea id="chat-body" name="body" placeholder="Message Pilot…"></textarea>
+        <div data-lifna-composer-attachments></div><input type="file" data-chat-images><div data-lifna-composer-bar></div><button data-lifna-composer-send>Send</button>
+        <template data-sending-template><article data-sending-message><div data-sending-body></div><div data-sending-images></div></article></template></form>`);
+    initChatComposer();
+}
+function send(text) {
+    const box = $('[name="body"]');
+    const paste = new window.Event('paste', { bubbles: true, cancelable: true });
+    paste.clipboardData = { files: [new window.File(['x'], 'page.png', { type: 'image/png' })], getData: () => '' };
+    box.dispatchEvent(paste);
+    box.value = text;
+    box.focus();
+    $('#chat').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+}
+
+test('a message being sent shows in the chat and no longer in the box, which still holds what the browser is sending', () => {
+    openWithComposer(chat([message(1)], { pending: false }));
+    send('Match the design');
+
+    assert.equal($('[data-sending-body]').textContent, 'Match the design');
+    assert.equal(document.querySelectorAll('[data-sending-images] img').length, 1);
+    const empty = $('[data-sending-box]');
+    assert.equal(empty.value, '');
+    assert.equal(empty.placeholder, 'Message Pilot…');
+    assert.equal(document.activeElement, empty);
+    assert.equal($('[name="body"]').style.display, 'none');
+    assert.equal($('[data-lifna-composer-attachments]').style.display, 'none');
+    assert.deepEqual([...new window.FormData($('#chat')).entries()].filter(([name]) => name).map(([name, value]) => [name, value]), [['body', 'Match the design']]);
+});
+
+test('going back after a message failed to send brings its text and screenshot back to the box', () => {
+    openWithComposer(chat([message(1)], { pending: false }));
+    send('Match the design');
+    window.dispatchEvent(new window.Event('pageshow'));
+
+    assert.equal($('[data-sending-message]'), null);
+    assert.equal($('[data-sending-box]'), null);
+    assert.equal($('[name="body"]').value, 'Match the design');
+    assert.equal($('[name="body"]').style.display, '');
+    assert.equal($('[data-lifna-composer-attachments]').style.display, '');
+    assert.equal(document.querySelectorAll('[data-chat-image-previews] li').length, 1);
+});
+
+test('a refresh that arrives while a message is being sent doesn\'t show it a second time', async () => {
+    openWithComposer(chat([message(1)]));
+    send('Match the design');
+    await refresh(chat([message(1), message(2, 'Match the design')]));
+
+    assert.equal($('#task-chat').textContent.split('Match the design').length - 1, 1);
+});

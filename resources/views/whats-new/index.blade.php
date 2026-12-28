@@ -18,6 +18,9 @@
                         @if ($running)
                             <p class="mt-0.5 text-sm text-fg-muted">Released {{ \Illuminate\Support\Carbon::parse($running['published_at'])->format('j F Y') }}</p>
                         @endif
+                    @elseif ($commit && ! $checked)
+                        <h2 class="text-sm font-semibold text-fg">You are using commit <span class="font-mono">{{ $commit }}</span></h2>
+                        <p class="mt-0.5 text-sm text-fg-muted">{{ $feedback ? 'GitHub didn\'t answer, so Pilot can\'t tell which release this is. Try again in a few minutes.' : 'This installation isn\'t set up to look up which release that is.' }}</p>
                     @elseif ($commit)
                         <h2 class="text-sm font-semibold text-fg">You are using a build that isn't a numbered release</h2>
                         <p class="mt-0.5 text-sm text-fg-muted">Built from commit <span class="font-mono">{{ $commit }}</span></p>

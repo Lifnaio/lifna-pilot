@@ -16,7 +16,7 @@ GitHub is asked at most every ten minutes. When it doesn't answer, Pilot keeps s
 
 ## Which release is running
 
-Pilot reads the commit it was built from, either from `.git` or from `release-commit.txt`, which GitHub fills in when it makes an archive. The release whose tag points at that commit is the one in use. A release that is published but not deployed is therefore never shown as in use. `php artisan config:cache` keeps the commit, so run it in the build as `docs/deploy-laravel-cloud.md` says. A copy built from any other commit says it isn't a numbered release.
+Pilot reads the commit it was built from, either from `.git` or from `release-commit.txt`, which GitHub fills in when it makes an archive. The release whose tag points at that commit is the one in use. A release that is published but not deployed is therefore never shown as in use. `php artisan config:cache` keeps the commit, so run it in the build as `docs/deploy-laravel-cloud.md` says. A copy built from any other commit says it isn't a numbered release. Without `PILOT_FEEDBACK_REPOSITORY` Pilot can't look releases up, so the page names only the commit.
 
 ## Votes
 

@@ -25,6 +25,7 @@ class WhatsNewController extends Controller
         return view('whats-new.index', [
             'tag' => $release->tag(),
             'commit' => $release->shortCommit(),
+            'checked' => $release->checked(),
             'releases' => $release->history(),
             'feedback' => $feedback,
             'features' => $feedback ? $this->feedback->features($request->user()) : [],

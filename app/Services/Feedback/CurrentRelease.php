@@ -21,6 +21,12 @@ class CurrentRelease
         return $this->from(fn () => $this->repository->keptReleases());
     }
 
+    /** Whether the releases could be read. Without them, a missing tag doesn't mean the build isn't a release. */
+    public function checked(): bool
+    {
+        return $this->repository->isConfigured() && $this->repository->releases() !== null;
+    }
+
     /** The commit in the short form GitHub shows. */
     public function shortCommit(): ?string
     {

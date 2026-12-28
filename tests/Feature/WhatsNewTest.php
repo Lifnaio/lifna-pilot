@@ -91,6 +91,16 @@ test('a build from any other commit says it is not a numbered release', function
     $this->actingAs(User::factory()->create())->get('/whats-new')->assertSee("isn't a numbered release", false)->assertSee('ccccccc')->assertDontSee('In use');
 });
 
+test('a build Pilot could not look up is never said not to be a release', function () {
+    config(['pilot.feedback.repository' => null, 'app.version' => null, 'app.commit' => RUNNING_COMMIT]);
+    $this->actingAs(User::factory()->create())->get('/whats-new')->assertOk()
+        ->assertSee('aaaaaaa')->assertSee("isn't set up to look up which release")->assertDontSee("isn't a numbered release", false);
+
+    config(['pilot.feedback.repository' => 'acme/pilot']);
+    Http::fake(['*' => Http::response('down', 500)]);
+    $this->get('/whats-new')->assertOk()->assertSee("GitHub didn't answer")->assertDontSee("isn't a numbered release", false);
+});
+
 test('the menu names the release without asking GitHub', function () {
     fakePilotRepository();
     $this->actingAs(User::factory()->create());

@@ -56,9 +56,6 @@ Right (fixed, ~380 px): conversation with the agent, execution progress (stage s
 ### Workflow wizard
 One question per step (Plan, Build, Pull request, Testing, Jira ticket, Security scan), then Check and publish: what happens to every task in the four states, what changed since the published version, and the fixed parts people always do. Wide screens list every step with its answer and open any of them; phones show progress and Skip to the end. A workflow that stops at the plan leaves out the questions about pull requests, testing and scans.
 
-### Monitoring and Testing
-Two sidebar items, each with its sections as tabs (a menu on phones). Every section is a plain list or table: finding, severity, status, last seen, task. Colour marks only a state or a severity, always beside a word. A finding reads top to bottom: why it matters, what to do next, likely causes, evidence, history; status, place and dates sit in the side column. Charts are for one check on one website, never on the overview. `docs/monitoring.md` has the rules.
-
 ### Projects, Agents, Integrations, Settings
 Standard Lifna list + detail pages built from `card`, `page-header`, `badge` and `empty-state`.
 

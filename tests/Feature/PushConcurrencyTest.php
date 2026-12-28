@@ -127,7 +127,7 @@ test('news that changes while an older message is on its way ends with the newer
         },
     );
 
-    expect(array_column($sent, 'title'))->toBe(['Plan to review', 'Questions to answer'])
+    expect(array_column($sent, 'title'))->toBe(['Plan to review', 'Reply from Pilot to read'])
         ->and(PushDelivery::sole())->attempts->toBe(1)->retry_at->toBeNull()->sent_at->not->toBeNull();
     expect(lookForNews(fn () => null))->toBe(0);
 });

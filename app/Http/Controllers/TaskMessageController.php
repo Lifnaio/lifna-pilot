@@ -71,6 +71,13 @@ class TaskMessageController extends Controller
                 $this->tasks->chooseModel($task, $request->user(), $data['chat_model'] ?? null);
             }
 
+            // Pilot often starts on a failed check before anyone presses the button, so show the fix rather than refuse it.
+            if (($data['fix_and_push'] ?? false) && trim($body) === '' && $images === [] && $files === [] && $designs === []
+                && $this->tasks->isFixingChecks($task, isset($data['repository_id']) ? (int) $data['repository_id'] : null)) {
+                return redirect()->to(route('projects.tasks.show', [$project, $task]).'#latest')
+                    ->with('status', 'Pilot is already fixing the failed checks. You can follow it in the conversation.');
+            }
+
             if ($images === [] && $files === [] && $designs === []) {
                 $mentioned = $this->mentions->post($task, $request->user(), $body);
                 if ($mentioned !== null) {

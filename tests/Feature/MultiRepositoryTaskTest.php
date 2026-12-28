@@ -379,17 +379,41 @@ test('a failing check in one repository shows there with its own Fix with Pilot'
     config()->set('testing.check_runs.shop', [['id' => 72, 'name' => 'lint', 'status' => 'completed', 'conclusion' => 'success', 'app' => ['slug' => 'other'], 'output' => []]]);
     legsClaude(legsText('The tests fail because of the missing field.'));
 
-    $page = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+    // Finding the failure starts the fix, so the first page says so on that repository in place of the button.
+    $first = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('data-fix-with-pilot', false);
+    expect(substr_count($first->getContent(), 'data-fix-under-way'))->toBe(1);
+
+    $page = $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('data-fix-under-way', false);
 
     $page->assertSee('data-task-repository="'.$repositories['api']->id.'" data-checks="failing"', false)
         ->assertSee('data-task-repository="'.$repositories['shop']->id.'" data-checks="passing"', false)
         ->assertSeeText('1 check failed')->assertSee('data-failing-checks', false);
-    expect(substr_count($page->getContent(), 'data-fix-with-pilot'))->toBe(1);
+    // Once in the conversation and once in Task details, both for acme/api.
+    expect(substr_count($page->getContent(), 'data-fix-with-pilot'))->toBe(2);
 
     legsClaude(legsText('Looking.'));
     $this->post(route('projects.tasks.messages.store', [$project, $task]), ['fix_and_push' => 1, 'repository_id' => $repositories['api']->id])->assertRedirect();
 
     expect($task->messages()->where('role', TaskMessage::ROLE_USER)->whereNull('source')->sole()->body)->toBe('Fix the failing checks on the pull request in acme/api and push the fix.');
+});
+
+test('a fix asked for in one repository isn\'t shown on another that is failing too', function () {
+    [$user, $project, $task, $repositories] = legsOpen();
+    config()->set('services.github.app_id', null);
+    foreach (['api', 'shop'] as $name) {
+        $task->legIn($repositories[$name]->id)->update(['checks_state' => Task::CHECKS_FAILING, 'checks_sha' => "head-{$name}", 'checks_failing' => 'tests']);
+    }
+    $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'user_id' => $user->id, 'fix_and_push' => true, 'body' => 'Fix the failing checks on the pull request in acme/api and push the fix.']);
+    $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
+
+    $page = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertDontSee('data-fix-with-pilot', false);
+    expect(substr_count($page->getContent(), 'data-fix-under-way'))->toBe(1)
+        ->and(substr_count($page->getContent(), 'data-fix-after'))->toBe(1);
+
+    // Pressing it for the repository being fixed shows the fix; for the other one it has to wait.
+    $press = fn (string $name) => $this->post(route('projects.tasks.messages.store', [$project, $task]), ['fix_and_push' => 1, 'repository_id' => $repositories[$name]->id]);
+    $press('api')->assertSessionHas('status')->assertSessionMissing('composer_error');
+    $press('shop')->assertSessionHas('composer_error');
 });
 
 test('the agent can read each of the task\'s repositories, and no other', function () {

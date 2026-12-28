@@ -19,34 +19,9 @@
         $steps = [['label' => 'Write the change'], ['label' => $prStep]];
         $current = $message->body === 'Opening the pull request' ? 1 : 0;
     }
+    $steps = array_map(fn ($step, $n) => $step + ['state' => ($step['done'] ?? $n < $current) ? 'done' : ($n === $current ? 'current' : 'pending')], $steps, array_keys($steps));
 @endphp
 <section aria-labelledby="building-{{ $message->id }}" class="rounded-card border border-line bg-surface p-4" data-building>
     <h2 id="building-{{ $message->id }}" class="mb-3 text-sm font-semibold text-fg">{{ $rest ? 'Building the rest of plan v'.$plan->version : ($plan ? 'Implementing plan v'.$plan->version : 'Implementing the plan') }}</h2>
-    <ol role="status" aria-live="polite">
-        @foreach ($steps as $n => $step)
-            @php($state = ($step['done'] ?? $n < $current) ? 'done' : ($n === $current ? 'current' : 'pending'))
-            <li class="relative flex gap-3 {{ $loop->last ? '' : 'pb-4' }}" @if ($state === 'current') aria-current="step" @endif data-building-step="{{ $state }}">
-                @unless ($loop->last)
-                    <span class="absolute bottom-0 left-[9px] top-6 w-px {{ $state === 'done' ? 'bg-fg/40' : 'bg-line-strong' }}" aria-hidden="true"></span>
-                @endunless
-                <span class="mt-0.5 flex h-[1.125rem] w-[1.125rem] flex-shrink-0 items-center justify-center" aria-hidden="true">
-                    @if ($state === 'done')
-                        <iconify-icon icon="lucide:circle-check" class="text-base text-fg-muted"></iconify-icon>
-                    @elseif ($state === 'current')
-                        <iconify-icon icon="lucide:loader-circle" class="text-base text-accent motion-safe:animate-spin"></iconify-icon>
-                    @else
-                        <span class="h-3.5 w-3.5 rounded-full border-[1.5px] border-line-strong"></span>
-                    @endif
-                </span>
-                <div class="min-w-0 flex-1">
-                    <p class="text-sm {{ $state === 'pending' ? 'text-fg-muted' : 'font-medium text-fg' }} {{ $legs->count() > 1 && count($steps) > 2 ? 'font-mono text-[0.8125rem]' : '' }}">
-                        <span class="sr-only">{{ ['done' => 'Done: ', 'current' => 'In progress: ', 'pending' => 'Not started: '][$state] }}</span>{{ $step['label'] }}
-                    </p>
-                    @if ($state === 'current' && $detail)
-                        <p class="mt-0.5 break-words text-xs text-fg-muted" data-building-detail>{{ $detail }}</p>
-                    @endif
-                </div>
-            </li>
-        @endforeach
-    </ol>
+    <x-task.steps :detail="$detail" :mono="$legs->count() > 1 && count($steps) > 2" :steps="$steps" />
 </section>

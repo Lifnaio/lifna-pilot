@@ -267,6 +267,8 @@ class AgentReplier
 
         try {
             for ($round = 1; ; $round++) {
+                // Also says this reply is still alive: one that goes quiet for ten minutes is taken as stopped.
+                $this->workingOn($reply, $reply->body);
                 $response = $this->chat->send($request['api_key'], $request['model'], $request['system'], $messages, $request['max_tokens'],
                     outputConfig: ['effort' => config('pilot.ai.agent_effort')],
                     tools: $definitions, toolChoice: $forced ? ['type' => 'none'] : null);
@@ -323,6 +325,10 @@ class AgentReplier
             }
 
             $text = $this->textOf($response);
+
+            if ($response->stopReason === 'max_tokens' && self::hasUnfinishedPlan($text)) {
+                $this->workingOn($reply, 'Finishing a long plan');
+            }
 
             // Half a plan can't be approved, and showing it as text once led someone to approve it by writing so.
             for ($more = 0; $more < self::MAX_CONTINUATIONS && $response->stopReason === 'max_tokens' && self::hasUnfinishedPlan($text) && ! $this->atTokenLimit($task, $usage); $more++) {
@@ -450,7 +456,7 @@ class AgentReplier
         $reply->fill(['model' => $response->model, 'stage' => TaskMessage::STAGE_REPLY, ...$usage]);
 
         if ($response->stopReason === 'refusal') {
-            $reply->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => 'Claude declined to help with this request.'])->save();
+            $reply->fill(['status' => TaskMessage::STATUS_FAILED, 'body' => null, 'error' => 'Claude declined to help with this request.'])->save();
 
             return;
         }
@@ -509,10 +515,40 @@ class AgentReplier
         return $call ? AgentQuestions::parse(json_decode(json_encode($call->input), true) ?: []) : null;
     }
 
+    /** Keeps what the agent is doing on its pending message, where the task page shows it. */
+    private function workingOn(TaskMessage $reply, ?string $doing): void
+    {
+        // Only while it is still pending: someone may have been told it stopped, and may have tried again since.
+        TaskMessage::whereKey($reply->id)->where('status', TaskMessage::STATUS_PENDING)->update(['body' => $doing]);
+        $reply->body = $doing;
+        $reply->syncOriginalAttribute('body');
+    }
+
+    /** @param  array<string, mixed>  $input */
+    private function describeLookup(string $tool, array $input): string
+    {
+        $path = is_string($input['path'] ?? null) ? Str::limit(Str::squish($input['path']), 120) : '';
+
+        return match ($tool) {
+            'read_file', 'read_package_file' => $path === '' ? 'Reading the code' : "Reading {$path}",
+            'list_directory', 'find_files', 'search_code', 'search_files', 'find_package_files', 'search_package_files', CodeExplorer::TOOL => 'Searching the code',
+            PullRequestChecks::TOOL => 'Reading the checks and their logs',
+            PullRequestComments::TOOL => 'Reading the comments on the pull request',
+            LinkedPullRequests::TOOL => 'Reading another pull request',
+            JiraTicketReader::TOOL => 'Reading the Jira ticket',
+            LogSearch::TOOL => 'Searching the site\'s logs',
+            SiteHealth::TOOL => 'Checking the live site',
+            DesignContext::TOOL => 'Looking at the design',
+            'read_attachment', ChatImages::TOOL => 'Looking at the attachments',
+            default => 'Looking things up',
+        };
+    }
+
     /** @param  string|null  $detail  what the provider said, shown to owners and admins only */
     public function fail(TaskMessage $reply, string $error, ?string $detail = null): void
     {
-        $reply->fill(['status' => TaskMessage::STATUS_FAILED, 'stage' => TaskMessage::STAGE_REPLY, 'error' => $error, 'error_detail' => $detail === null ? null : app(LogRedactor::class)->redactSecrets($detail)])->save();
+        // The body said what the agent was doing; on a failed message it would read as its explanation.
+        $reply->fill(['status' => TaskMessage::STATUS_FAILED, 'stage' => TaskMessage::STAGE_REPLY, 'body' => null, 'error' => $error, 'error_detail' => $detail === null ? null : app(LogRedactor::class)->redactSecrets($detail)])->save();
     }
 
     /** @param array{input_tokens: int, output_tokens: int, cache_read_tokens: int, cache_write_tokens: int, cache_write_1h_tokens: int} $usage */
@@ -559,6 +595,8 @@ class AgentReplier
     {
         return AssistantTurn::calls($response)
             ->map(function ($block) use ($tools, $files, $screenshots, $tickets, $logs, $health, $task, $reply, &$helpers, $unsaved) {
+                $this->workingOn($reply, $this->describeLookup($block->name, (array) $block->input));
+
                 try {
                     $result = match (true) {
                         $block->name === CodeExplorer::TOOL && $tools !== null && CodeExplorer::enabled() => $this->explore($task, $reply, (array) $block->input, $helpers, $unsaved),

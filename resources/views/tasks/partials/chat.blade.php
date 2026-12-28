@@ -100,6 +100,8 @@
             <x-task.message author="Lifna Pilot" pilot :time="$ago($message->created_at)" :data-message="$message->id" :data-message-pending="$message->isPending()">
                 @if ($message->isPending() && $task->status === \App\Models\Task::STATUS_IMPLEMENTING && ! str_starts_with((string) $message->external_id, ConflictResolver::PROGRESS_MARKER))
                     @include('tasks.partials.building')
+                @elseif ($message->isPending() && ($checkFix ?? null))
+                    @include('tasks.partials.fixing-checks')
                 @elseif ($message->isPending())
                     <p class="inline-flex items-center gap-2 text-fg-muted" role="status" data-agent-working>
                         <iconify-icon icon="lucide:loader-circle" class="text-base text-accent motion-safe:animate-spin" aria-hidden="true"></iconify-icon> {{ match (true) {
@@ -110,6 +112,10 @@
                             default => 'Writing the change and opening a pull request…',
                         } }}
                     </p>
+                    @if (filled($message->body) && $task->status !== \App\Models\Task::STATUS_IMPLEMENTING)
+                        <p class="mt-0.5 break-words pl-6 text-xs text-fg-muted" data-working-on>{{ $message->body }}</p>
+                    @endif
+                    @include('tasks.partials.gone-quiet')
                 @elseif ($message->isQueued())
                     <div class="rounded-card border border-line bg-surface px-4 py-3" data-queued-reply>
                         <p class="flex items-center gap-2 font-medium text-fg"><iconify-icon icon="lucide:moon" class="text-base text-fg-muted" aria-hidden="true"></iconify-icon> Planning overnight</p>
@@ -229,5 +235,8 @@
         {{-- The poller swaps these in so the header and the details keep up with the chat. --}}
         <template data-progress>@include('tasks.partials.progress')</template>
         <template data-task-status>@include('tasks.partials.status')</template>
+        @unless ($task->isTriage())
+            <template data-repositories>@include('tasks.partials.repositories')</template>
+        @endunless
     @endif
 </div>

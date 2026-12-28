@@ -16,6 +16,7 @@ use App\Services\Billing\Billing;
 use App\Services\Hosting\PreviewFinder;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Jira\JiraTicketStatus;
+use App\Services\Tasks\CheckFix;
 use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\DesignChanges;
 use App\Services\Tasks\JiraCommentAlerts;
@@ -146,8 +147,9 @@ class TaskController extends Controller
      *
      * @return Collection<int, array<string, mixed>>
      */
-    private function repositoryRows(Task $task): Collection
+    private function repositoryRows(Task $task, ?TaskMessage $checkFix): Collection
     {
+        $fixes = app(CheckFix::class);
         $legs = $task->legs();
         $readiness = app(MergeReadiness::class);
         $conflicted = $task->status === Task::STATUS_PR_OPEN ? $readiness->conflictedHead($task) : null;
@@ -161,6 +163,7 @@ class TaskController extends Controller
                 'url' => $task->pull_request_url,
                 'checks' => $task->hasOpenPullRequest() ? $task->checks_state : null,
                 'failing' => $task->checks_failing,
+                'fixing' => $checkFix !== null && $fixes->covers($checkFix, (string) $repository->full_name, $task->checks_sha),
                 'conflicts' => $readiness->isConflicted($task, $conflicted),
                 'merged' => $task->status === Task::STATUS_MERGED,
                 'closed' => $task->status === Task::STATUS_PR_CLOSED,
@@ -172,7 +175,7 @@ class TaskController extends Controller
         // Merging stays with people, so the order is advice: each repository names the one to merge before it.
         $waiting = $legs->filter(fn (Task $leg) => $leg->leg->status === null || $leg->leg->status === Task::STATUS_PR_OPEN)->values();
 
-        return $legs->map(function (Task $leg) use ($waiting, $readiness, $conflicted) {
+        return $legs->map(function (Task $leg) use ($waiting, $readiness, $conflicted, $checkFix, $fixes) {
             $place = $waiting->search(fn (Task $other) => $other->leg->id === $leg->leg->id);
 
             return [
@@ -183,6 +186,7 @@ class TaskController extends Controller
                 'url' => $leg->pull_request_url,
                 'checks' => $leg->hasOpenPullRequest() ? $leg->checks_state : null,
                 'failing' => $leg->checks_failing,
+                'fixing' => $checkFix !== null && $fixes->covers($checkFix, (string) $leg->repository?->full_name, $leg->checks_sha),
                 'conflicts' => $leg->hasOpenPullRequest() && $readiness->isConflicted($leg, $conflicted),
                 'merged' => $leg->leg->status === Task::STATUS_MERGED,
                 'closed' => $leg->leg->status === Task::STATUS_PR_CLOSED,
@@ -230,7 +234,10 @@ class TaskController extends Controller
             'workflowName' => $task->workflowVersion?->workflow?->name
                 ?? ($task->repository ? app(WorkflowService::class)->currentVersionFor($task->repository)->workflow?->name : null),
             'repositories' => $task->repositories,
-            'repositoryRows' => $this->repositoryRows($task),
+            // The report or request Pilot is fixing failed checks for right now, if it is.
+            'checkFix' => $checkFix = app(CheckFix::class)->underWay($task),
+            'checkFixPushes' => $checkFix !== null && app(CheckFix::class)->pushesByItself($task, $checkFix),
+            'repositoryRows' => $this->repositoryRows($task, $checkFix),
             'canAddRepository' => $canAdd = $request->user()->can('createTask', $project) && ! $task->isWaitingForPickup()
                 && ! in_array($task->status, [Task::STATUS_IMPLEMENTING, ...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE], true)
                 && $task->repositories->count() < TaskRepositories::LIMIT && $task->project_repository_id !== null,

@@ -23,6 +23,8 @@ ddev start
 ddev composer install
 ddev artisan key:generate
 ddev artisan migrate
+ddev npm ci
+ddev npm run build
 ```
 
 Without DDEV you need PHP 8.3+, Composer and Node.js 22 (the version CI and DDEV use):
@@ -43,14 +45,20 @@ npm run build
 CI runs these on every pull request. Run them before you push:
 
 ```bash
-./vendor/bin/pest          # or: ddev artisan test
+./vendor/bin/pest          # with DDEV, use the command below
 npm test                   # the scripts in tests/js/
 ./vendor/bin/pint --test   # code style; ./vendor/bin/pint fixes it
 composer audit
 npm audit --audit-level=high
 ```
 
-Pest uses an in-memory SQLite database by default (`phpunit.xml`). CI also runs Pest against MySQL 8. To do the same locally, create an empty database and point Pest at it with your own credentials. CI uses these:
+With DDEV, don't run `ddev artisan test` on its own. DDEV points Pilot at your development database, and the tests would empty it. Name the in-memory database instead:
+
+```bash
+ddev exec DB_CONNECTION=sqlite DB_DATABASE=:memory: ./vendor/bin/pest
+```
+
+Outside DDEV, Pest uses an in-memory SQLite database by default (`phpunit.xml`). CI also runs Pest against MySQL 8. To do the same locally, create an empty database, because the tests wipe it, and point Pest at it with your own credentials. CI uses these:
 
 ```bash
 DB_CONNECTION=mysql DB_DATABASE=pilot DB_HOST=127.0.0.1 DB_USERNAME=root DB_PASSWORD=root ./vendor/bin/pest

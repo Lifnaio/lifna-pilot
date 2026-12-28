@@ -6,9 +6,11 @@ use App\Models\ChatImage;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\User;
+use App\Services\AuditLogger;
 use GdImage;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Number;
@@ -28,6 +30,8 @@ class ChatImages
     private const TYPES = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/gif' => 'png', 'image/webp' => 'webp'];
 
     private const MAX_VIEWS_PER_REPLY = 5;
+
+    public function __construct(private readonly AuditLogger $audit) {}
 
     private Task $task;
 
@@ -97,6 +101,27 @@ class ChatImages
         $name = (string) config('pilot.chat_images.disk');
 
         return config("filesystems.disks.{$name}.driver") ? Storage::disk($name) : null;
+    }
+
+    /**
+     * Someone deletes a screenshot they added. The message keeps a count, so the team and the agent can tell that something
+     * was there; the file's name isn't kept, as it can give away as much as the picture.
+     */
+    public function remove(ChatImage $image, User $actor): void
+    {
+        DB::transaction(function () use ($image, $actor): void {
+            // The lock WaitingMessages takes: a waiting message's screenshots move to a new message when it is sent.
+            Task::query()->whereKey($image->task_id)->lockForUpdate()->first();
+            $current = ChatImage::query()->with('task.project.organisation')->find($image->id);
+
+            if (! $current) {
+                return;
+            }
+
+            $current->message()->increment('removed_images');
+            $current->delete();
+            $this->audit->record($current->task->project->organisation, $actor, 'task.screenshot_removed', $current->task, ['image_id' => $current->id, 'task_message_id' => $current->task_message_id]);
+        });
     }
 
     /** Deletes a task's screenshots and their files, once the task is done. */
@@ -188,6 +213,12 @@ class ChatImages
     {
         return "(Attached screenshot {$image->filename}, id {$image->id}. "
             .($canView ? 'Look at it again with '.self::TOOL.' if it matters.)' : 'You cannot open it in this reply.)');
+    }
+
+    /** How the agent hears that screenshots were deleted, so it doesn't refer to them or take the message as empty. */
+    public static function removedNote(int $count): string
+    {
+        return $count === 0 ? '' : "\n(".($count === 1 ? 'A screenshot was attached here, but the person who added it has deleted it.' : "{$count} screenshots were attached here, but the person who added them has deleted them.").' Nobody can open '.($count === 1 ? 'it' : 'them').' now.)';
     }
 
     /** @return array{filename: string, mime_type: string, bytes: string, width: int, height: int} */

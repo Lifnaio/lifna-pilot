@@ -11,11 +11,23 @@
     <div class="mt-2 flex flex-wrap gap-2" data-chat-images-shown>
         @foreach ($message->images as $image)
             @php($url = route('projects.tasks.images.show', [$project, $task, $image]))
-            <a href="{{ $url }}" target="_blank" rel="noopener" class="block overflow-hidden rounded-control border border-line bg-subtle hover:border-line-strong" title="{{ $image->filename }}" data-attachment="image" data-filename="{{ $image->filename }}">
-                <img src="{{ $url }}" alt="Screenshot {{ $image->filename }}" loading="lazy" width="{{ $image->width }}" height="{{ $image->height }}" class="h-32 w-auto max-w-[16rem] object-cover object-top">
-            </a>
+            <div class="relative">
+                <a href="{{ $url }}" target="_blank" rel="noopener" class="block overflow-hidden rounded-control border border-line bg-subtle hover:border-line-strong" title="{{ $image->filename }}" data-attachment="image" data-filename="{{ $image->filename }}">
+                    <img src="{{ $url }}" alt="Screenshot {{ $image->filename }}" loading="lazy" width="{{ $image->width }}" height="{{ $image->height }}" class="h-32 w-auto max-w-[16rem] object-cover object-top">
+                </a>
+                @if ($image->user_id === auth()->id())
+                    <form method="POST" action="{{ route('projects.tasks.images.destroy', [$project, $task, $image]) }}" class="absolute right-1 top-1" data-confirm="Delete this screenshot? It can't be undone, and the agent may already have seen it.">
+                        @csrf
+                        @method('DELETE')
+                        <x-lifna::button type="submit" size="sm" variant="secondary" icon="lucide:trash-2" class="!px-2 max-sm:h-10 max-sm:w-10" title="Delete screenshot" data-delete-screenshot><span class="sr-only">Delete screenshot {{ $image->filename }}</span></x-lifna::button>
+                    </form>
+                @endif
+            </div>
         @endforeach
     </div>
+@endif
+@if ($message->removed_images > 0)
+    <p class="mt-2 inline-flex items-center gap-1.5 text-xs text-fg-muted" data-screenshots-removed><iconify-icon icon="lucide:image-off" aria-hidden="true"></iconify-icon> {{ $message->removed_images === 1 ? 'Screenshot deleted' : $message->removed_images.' screenshots deleted' }} by {{ $message->user?->name ?? 'a former member' }}</p>
 @endif
 @if ($message->attachedDesigns->isNotEmpty())
     <ul class="mt-2 flex flex-wrap gap-2" data-message-designs>

@@ -70,6 +70,7 @@ CI runs Pint, `composer audit`, `npm test` (the conversation's scripts, in `test
 | `app/Services/Admin/`, `app/Console/Commands/SuperAdminCommand.php` | Super admin area across all teams (decision A18) |
 | `app/Services/Feedback/` | What's new: the running release, votes on GitHub feature issues, feature requests (`docs/feature-votes.md`) |
 | `app/Services/Notifications/` | Push notifications and the number on the app icon (`docs/notifications.md`) |
+| `app/Services/Security/` | Vulnerability scans, the tasks and tickets they start, and Radar, which lists them for the whole team |
 | `app/Services/` | All business logic |
 | `app/Policies/` | Authorisation; reuse, never bypass |
 | `docs/` | Architecture, threat model, API contracts, decisions. Planned work is in GitHub Issues (`docs/roadmap.md`) |

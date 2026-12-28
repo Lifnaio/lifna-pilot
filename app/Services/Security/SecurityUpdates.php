@@ -8,6 +8,7 @@ use App\Models\Task;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\GitHub\GitHubApp;
+use App\Services\GitHub\TooManyAlerts;
 use App\Services\Jira\JiraApp;
 use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraConnectionService;
@@ -51,7 +52,7 @@ class SecurityUpdates
      */
     public function scan(ProjectRepository $repository, ?User $actor = null): int
     {
-        if ($repository->isGitLab() || ! $repository->installation) {
+        if (! $repository->canBeScanned()) {
             throw new InvalidArgumentException('Security scans read GitHub\'s Dependabot alerts, so they work on GitHub repositories only for now.');
         }
 
@@ -61,7 +62,9 @@ class SecurityUpdates
             $why = match ($e instanceof RequestException ? $e->response->status() : 0) {
                 403 => 'Pilot\'s GitHub App can\'t read Dependabot alerts here. Give the App the "Dependabot alerts" read permission, or turn alerts on for the repository.',
                 404 => 'Dependabot alerts are turned off for this repository on GitHub.',
-                default => 'GitHub couldn\'t be asked for this repository\'s alerts. Pilot will try again at the next scan.',
+                default => $e instanceof TooManyAlerts
+                    ? 'This repository has more open Dependabot alerts than Pilot can read in one scan, so nothing was changed. Fix or dismiss some on GitHub, then scan again.'
+                    : 'GitHub couldn\'t be asked for this repository\'s alerts. Pilot will try again at the next scan.',
             };
             $repository->update(['security_scan_error' => $why]);
 

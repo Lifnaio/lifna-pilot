@@ -69,6 +69,12 @@ class ProjectRepository extends Model
         return $this->provider === self::PROVIDER_GITLAB;
     }
 
+    /** Security scans read Dependabot alerts through the GitHub App (A48). */
+    public function canBeScanned(): bool
+    {
+        return ! $this->isGitLab() && $this->installation !== null;
+    }
+
     /** The GitHub or GitLab organisation, user or group the repository lives under: "acme" in "acme/shop". */
     public function owner(): string
     {

@@ -43,6 +43,7 @@ use App\Http\Controllers\ProjectJiraController;
 use App\Http\Controllers\ProjectRepositoryController;
 use App\Http\Controllers\PullRequestConflictController;
 use App\Http\Controllers\PushDeviceController;
+use App\Http\Controllers\RadarController;
 use App\Http\Controllers\RepositoryAccessController;
 use App\Http\Controllers\RepositoryHealthController;
 use App\Http\Controllers\RepositoryHostingController;
@@ -209,6 +210,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/tasks/new', [TaskPickUpController::class, 'store'])->name('tasks.new.store');
     Route::get('/tasks/create', [TaskStartController::class, 'create'])->name('tasks.create');
     Route::post('/tasks', [TaskStartController::class, 'store'])->name('tasks.store');
+    Route::get('/radar', [RadarController::class, 'show'])->name('radar');
+    Route::post('/radar/scan', [RadarController::class, 'scan'])->middleware('throttle:4,1')->name('radar.scan');
     Route::get('/repositories', RepositoryIndexController::class)->name('repositories.index');
     Route::put('/repositories/access', [RepositoryAccessController::class, 'update'])->name('repositories.access');
     // "restricted", not "task": the task is hidden from the person asking, so it can't be route-bound.

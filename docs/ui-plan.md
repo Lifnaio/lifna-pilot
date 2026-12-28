@@ -56,6 +56,9 @@ Right (fixed, ~380 px): conversation with the agent, execution progress (stage s
 ### Workflow wizard
 One question per step (Plan, Build, Pull request, Testing, Jira ticket, Security scan), then Check and publish: what happens to every task in the four states, what changed since the published version, and the fixed parts people always do. Wide screens list every step with its answer and open any of them; phones show progress and Skip to the end. A workflow that stops at the plan leaves out the questions about pull requests, testing and scans.
 
+### Radar
+One page: open alerts by severity, the list of vulnerable packages worst first with one action each, then when each repository was last scanned. A clean result is claimed only when every scan worked.
+
 ### Projects, Agents, Integrations, Settings
 Standard Lifna list + detail pages built from `card`, `page-header`, `badge` and `empty-state`.
 

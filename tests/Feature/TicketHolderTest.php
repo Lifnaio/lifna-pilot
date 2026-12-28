@@ -178,7 +178,7 @@ test('a task assigned elsewhere still needs you when the agent has questions', f
     Http::fake();
 
     $this->actingAs($chris)->get(route('dashboard'))
-        ->assertSee('Questions to answer')
+        ->assertSee('Pilot replied, your turn')
         ->assertSee('data-needs-you-count', false)
         ->assertDontSee('data-with-someone-else', false);
 });

@@ -160,7 +160,7 @@ test('the sidebar puts tasks that need me first, says why, and counts them on th
 
     $html = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $planned]))
         ->assertSeeInOrder(['data-task-group="you"', 'Add VAT', 'Plan to review', 'data-task-group="pilot"'], false)
-        ->assertSeeInOrder(['data-task-group="you"', 'Fix the basket', 'Questions to answer', 'data-task-group="pilot"'], false)
+        ->assertSeeInOrder(['data-task-group="you"', 'Fix the basket', 'Pilot replied, your turn', 'data-task-group="pilot"'], false)
         ->assertSeeInOrder(['data-task-group="you"', 'Gift wrap', 'Approved, ready to merge', 'data-task-group="pilot"'], false)
         ->assertSeeInOrder(['Pilot is working', 'Speed up search', 'Writing the change', 'With someone else', 'Tidy footer', 'In review, #8'])
         ->assertSee('aria-label="3 tasks need you"', false)
@@ -199,7 +199,7 @@ test('the Overview lists everything that needs me and groups the rest', function
 
     $this->actingAs($user)->get(route('dashboard'))
         ->assertOk()
-        ->assertSeeInOrder(['Needs your attention', 'Questions to answer', 'Pilot is working'])
+        ->assertSeeInOrder(['Needs your attention', 'Pilot replied, your turn', 'Pilot is working'])
         ->assertSee('Build failed, try again')
         ->assertSee('Approved, ready to merge')
         ->assertSeeInOrder(['Pilot is working', 'Speed up search', 'Waiting on someone else', 'Tidy footer']);
@@ -235,7 +235,7 @@ test('the person who picked a task up is emailed once it has been waiting on the
     Notification::assertSentTo($user, TaskNeedsYouNotification::class, function ($notification) use ($user, $project, $task) {
         $mail = $notification->toMail($user);
 
-        return $mail->subject === 'Questions to answer: Fix the basket'
+        return $mail->subject === 'Pilot replied, your turn: Fix the basket'
             && $mail->actionUrl === route('projects.tasks.show', [$project, $task]);
     });
 
@@ -409,7 +409,7 @@ test('people added to a task see it under Needs you and are emailed too, but not
 
     $this->actingAs($client)->get(route('tasks.index', ['scope' => 'all']))
         ->assertSee('aria-label="1 task needs you"', false)
-        ->assertSeeInOrder(['data-task-group="you"', 'Fix the basket', 'Questions to answer', 'data-task-group="others"', 'Not shared'], false)
+        ->assertSeeInOrder(['data-task-group="you"', 'Fix the basket', 'Pilot replied, your turn', 'data-task-group="others"', 'Not shared'], false)
         ->assertSee('data-shared-task', false);
 
     $emails = app(AttentionEmails::class);

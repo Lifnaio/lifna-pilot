@@ -3358,3 +3358,28 @@ test('a turn another model finished goes back with the switch marked and the fir
         ['type' => 'tool_use', 'id' => 'toolu_new', 'name' => 'read_file', 'input' => []],
     ])->and(AssistantTurn::calls($response)->pluck('id')->all())->toBe(['toolu_new']);
 });
+
+test('a long list of files read folds to one line in the chat, and the rest of the reply stays in view', function () {
+    [$user, $project, $task] = taskWithPlan();
+    $say = fn (string $body, string $status = 'complete') => $task->messages()->create(['role' => 'assistant', 'status' => $status, 'body' => $body, 'error' => $status === 'failed' ? 'Stopped.' : null]);
+    $page = fn () => $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertOk();
+
+    $say("Done.\n\n_Read `a.php`, `b.php` and `c.php`._\n\n_Read `a.php`, `b.php`; searched the code once._");
+    $page()->assertDontSee('data-files-read', false)->assertSee('searched the code once');
+
+    $say("I found it.\n\n_Read `a.php`, `b.php`, `drupal/shop 1.1.0:src/<c>.php` and 15 more; searched the code 19 times; sent 2 helpers to explore the code, which read `13` files._\n\nComposer regenerated the lock.");
+    $page()->assertSeeInOrder(['I found it.', 'data-files-read', 'Read 18 files', '</summary>', 'searched the code 19 times', '</details>', 'Composer regenerated the lock.'], false)
+        ->assertDontSee('src/<c>.php', false);
+
+    $say('_Read `a.php`, `b.php`, `c.php`, `d.php`._', 'failed');
+    $page()->assertSeeInOrder(['data-failure-explanation', 'Read 4 files'], false);
+});
+
+test('the agent is told to describe a change in its plan rather than write out the code', function () {
+    [$user, $project, $repository] = taskTeam();
+    $sent = fakeClaude(claudeReply('Which page?'));
+
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Docs', 'description' => 'Add docs.', 'repository_id' => $repository->id]);
+
+    expect(sentBody($sent)['system'][0]['text'])->toContain('Never put whole files, functions, patches or diffs in a plan.');
+});

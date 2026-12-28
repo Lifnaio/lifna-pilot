@@ -27,7 +27,7 @@ Pilot asks Vallic Cloud when someone opens a task page, and remembers the answer
 
 ## Deploy activity and logs
 
-Owners, admins and developers can open **Deploy activity and logs** from a task's preview card. Pilot lists that environment's last five builds and deploys from `GET /tasks`, with their result and the end of each log (up to 300 lines, from `GET /tasks/{id}/log`). Each time someone opens the page, it's recorded on the team's audit trail. Viewers can't open it.
+Owners, admins and developers can choose **View in Pilot**, next to **Deploy logs** on a task's preview card. Pilot lists that environment's last five builds and deploys from `GET /tasks`, with their result and the end of each log (up to 300 lines, from `GET /tasks/{id}/log`). Each time someone opens the page, it's recorded on the team's audit trail. Viewers can't open it.
 
 ## Error logs
 

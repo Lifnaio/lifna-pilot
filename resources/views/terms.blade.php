@@ -20,7 +20,7 @@
         <article class="space-y-8 text-sm leading-6 text-fg-muted">
             <header>
                 <h1 class="text-2xl font-semibold text-fg">Terms of service</h1>
-                <p class="mt-1 text-fg-muted">Last updated 21 December 2026</p>
+                <p class="mt-1 text-fg-muted">Last updated {{ \Illuminate\Support\Carbon::parse(config('pilot.terms.version'))->format('j F Y') }}</p>
                 <p class="mt-4">
                     These terms apply when you use this Pilot installation at {{ parse_url(config('app.url'), PHP_URL_HOST) ?: config('app.url') }}.
                     Pilot is a tool for businesses and professionals: it plans and writes changes to code, and people on your team approve each step and decide what is merged.

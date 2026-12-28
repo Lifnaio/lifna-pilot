@@ -63,6 +63,7 @@
                 <x-lifna::password-input id="password_confirmation" autocomplete="new-password" required />
             </div>
             <x-lifna::button class="w-full !h-10">Create account and join</x-lifna::button>
+            <x-auth.terms-notice />
         </form>
         <x-slot:after>
             <p>Already have an account? <x-lifna::link :href="route('login')">Sign in to accept</x-lifna::link></p>

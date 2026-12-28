@@ -27,6 +27,8 @@ class EnsureTwoFactorWhenRequired
         'verification.*',
         'logout',
         'privacy',
+        'terms',
+        'terms.*',
     ];
 
     public function handle(Request $request, Closure $next): Response

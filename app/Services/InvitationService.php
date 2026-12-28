@@ -10,6 +10,7 @@ use App\Models\OrganisationInvitation;
 use App\Models\User;
 use App\Notifications\OrganisationInvitationNotification;
 use App\Services\Billing\Billing;
+use App\Services\Legal\Terms;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -25,6 +26,7 @@ class InvitationService
         private readonly OrganisationService $organisations,
         private readonly AuditLogger $audit,
         private readonly Billing $billing,
+        private readonly Terms $terms,
     ) {}
 
     public function invite(Organisation $organisation, User $actor, string $email, OrganisationRole $role): OrganisationInvitation
@@ -136,6 +138,7 @@ class InvitationService
             $user = app(CreateNewUser::class)->create([...$input, 'email' => $invitation->email], withWorkspace: false);
             $user->forceFill(['email_verified_at' => now()])->save();
             $this->accept($invitation, $user);
+            $this->terms->accept($user, $input['terms_version'] ?? null, 'sign_up');
 
             return $user;
         });

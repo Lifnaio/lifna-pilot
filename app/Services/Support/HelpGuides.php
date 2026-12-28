@@ -18,6 +18,7 @@ class HelpGuides
             'pull-requests' => ['title' => 'Pull requests and follow-ups', 'summary' => 'Reviews, failed checks, automatic fixes and merge conflicts'],
             'testing' => ['title' => 'Testing a change', 'summary' => 'Ask someone to test the preview, and record a pass or fail'],
             'previews' => ['title' => 'Preview sites', 'summary' => 'Lifna Cloud, Upsun and Vallic Cloud previews and deploy logs'],
+            'radar' => ['title' => 'Radar: security alerts', 'summary' => 'See vulnerable packages across your repositories and start the updates'],
         ],
         'Connecting services' => [
             'github' => ['title' => 'Link GitHub', 'summary' => 'Install the app, choose repositories, and link your own account'],

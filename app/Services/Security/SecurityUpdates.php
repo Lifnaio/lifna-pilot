@@ -51,7 +51,7 @@ class SecurityUpdates
      */
     public function scan(ProjectRepository $repository, ?User $actor = null): int
     {
-        if ($repository->isGitLab() || ! $repository->installation) {
+        if (! $repository->canBeScanned()) {
             throw new InvalidArgumentException('Security scans read GitHub\'s Dependabot alerts, so they work on GitHub repositories only for now.');
         }
 

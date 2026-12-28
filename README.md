@@ -27,8 +27,10 @@ ddev start
 ddev composer install
 ddev artisan key:generate
 ddev artisan migrate
-ddev artisan test
+ddev exec DB_CONNECTION=sqlite DB_DATABASE=:memory: ./vendor/bin/pest
 ```
+
+Don't run `ddev artisan test` on its own: DDEV points Pilot at your development database, and the tests would empty it.
 
 Or with PHP 8.3+ and Composer: `composer install`, copy `.env.example` to `.env`, `php artisan key:generate`, `php artisan migrate`, `./vendor/bin/pest`.
 

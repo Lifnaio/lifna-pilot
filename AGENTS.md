@@ -38,9 +38,12 @@ With DDEV:
 ```bash
 ddev start
 ddev composer install
+ddev artisan key:generate
 ddev artisan migrate
-ddev artisan test
+ddev exec DB_CONNECTION=sqlite DB_DATABASE=:memory: ./vendor/bin/pest
 ```
+
+Don't run `ddev artisan test` on its own: DDEV points Pilot at your development database, and the tests would empty it.
 
 Without DDEV (PHP 8.3+, Composer):
 

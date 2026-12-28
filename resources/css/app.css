@@ -199,6 +199,13 @@ html[data-keyboard] .pilot-workspace-main .sticky {
     .pilot-prose :where(th, td) { border: 1px solid rgb(var(--lifna-line)); padding: 0.25rem 0.5rem; text-align: left; }
 }
 
+/* Output in the conversation is read, not skimmed, so it takes the size and shaded line numbers of Lifna Cloud's
+   command editor. The shading scrolls with the lines when Wrap is off. */
+@layer components {
+    #task-chat [data-lifna-log] [data-log-body] { font-size: 0.875rem; line-height: 1.5rem; }
+    #task-chat [data-lifna-log] [data-log-body]:has([data-log-line] > [aria-hidden]:first-child) { background: linear-gradient(to right, rgb(var(--lifna-terminal-header)) 3.875rem, transparent 3.875rem) local; }
+}
+
 /* Send and Fix and push are 36px tall on phones, like the composer's other buttons, so they are easy to tap. The
    shared composer keeps its compact size elsewhere. A candidate for lifna-ui's composer itself. */
 @layer components {

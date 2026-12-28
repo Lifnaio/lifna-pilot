@@ -168,7 +168,7 @@ test('people name pull requests in the ways they usually write them', function (
     'another repository' => ['https://github.com/acme/secret/pull/2775', []],
     'a repository whose name only starts the same' => ['https://github.com/acme/shop-two/pull/2775', []],
     'another host' => ['https://evil.example/acme/shop/pull/2775 and https://evil.example/?x=#9', []],
-    'not a pull request' => ['Ticket VS-5043 has 12 lots, colour &#39; and lot/#7', []],
+    'not a pull request' => ['Ticket WEB-5043 has 12 lots, colour &#39; and lot/#7', []],
 ]);
 
 test('only what a team member named is read', function (Closure $arrange) {
@@ -185,7 +185,7 @@ test('only what a team member named is read', function (Closure $arrange) {
     'nobody named one' => [fn (Task $task, User $user) => linkedSays($task, $user, 'Have a look')],
     'GitHub activity named it' => [fn (Task $task) => linkedSays($task, null, 'See #2775 and feature/other', ['source' => TaskMessage::SOURCE_GITHUB])],
     'the agent named it' => [fn (Task $task) => $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_COMPLETE, 'body' => 'See #2775 and feature/other'])],
-    'an imported ticket named it' => [fn (Task $task) => $task->update(['source' => Task::SOURCE_JIRA, 'external_id' => 'VS-1', 'description' => 'See #2775 and feature/other'])],
+    'an imported ticket named it' => [fn (Task $task) => $task->update(['source' => Task::SOURCE_JIRA, 'external_id' => 'WEB-1', 'description' => 'See #2775 and feature/other'])],
     'someone outside the team named it' => [fn (Task $task) => linkedSays($task, User::factory()->create(), 'See #2775 and feature/other')],
 ]);
 

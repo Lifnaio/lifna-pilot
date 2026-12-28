@@ -35,6 +35,7 @@ Or with PHP 8.3+ and Composer: `composer install`, copy `.env.example` to `.env`
 - [Decisions](docs/decisions.md)
 - [Hosting Lifna-managed Pilot](docs/hosting.md)
 - [Deploying to Laravel Cloud](docs/deploy-laravel-cloud.md)
+- [Releasing](docs/releasing.md)
 
 ## Security
 

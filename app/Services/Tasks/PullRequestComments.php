@@ -4,6 +4,7 @@ namespace App\Services\Tasks;
 
 use App\Models\ProjectRepository;
 use App\Models\Task;
+use App\Services\AI\PromptSecrets;
 use App\Services\GitHub\GitHubApp;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -130,7 +131,7 @@ class PullRequestComments
 
     private function body(string $body): string
     {
-        $body = trim($body);
+        $body = PromptSecrets::mask(trim($body));
 
         return $body === '' ? ' (no text)' : "\n".Str::limit($body, self::MAX_COMMENT_CHARS);
     }

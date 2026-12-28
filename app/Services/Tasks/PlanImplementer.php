@@ -14,6 +14,7 @@ use App\Models\TaskPlan;
 use App\Models\TaskRepository;
 use App\Services\AI\AnthropicChat;
 use App\Services\AI\AssistantTurn;
+use App\Services\AI\PromptSecrets;
 use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
 use App\Services\GitLab\GitLabProvider;
@@ -530,7 +531,8 @@ class PlanImplementer
             ['text' => "<repository_context>\n".($this->context->overview($repository) ?? 'Not available.')."\n</repository_context>".(($notes = $this->notes->forPrompt($repository)) ? "\n\n{$notes}" : ''), 'cache' => true],
         ];
         $followUp = $task->hasOpenPullRequest();
-        $planText = "Task: {$task->title}\n\n{$task->description}\n\nApproved plan (v{$plan->version}):\n{$plan->body}";
+        // The plan goes as it was approved; only what the task says is masked.
+        $planText = PromptSecrets::mask("Task: {$task->title}\n\n{$task->description}")."\n\nApproved plan (v{$plan->version}):\n{$plan->body}";
         $planText .= $this->acrossRepositories($task).$this->onlyThisPart();
         // A follow-up builds on the pull request's branch, which already holds the earlier work.
         // Work that needs code from a pull request still open starts from that one's branch, and asks to merge into it (A77).

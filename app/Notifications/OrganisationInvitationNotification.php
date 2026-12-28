@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Models\OrganisationInvitation;
+use App\Services\Notifications\EmailLinks;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -21,7 +22,7 @@ class OrganisationInvitationNotification extends Notification
 
     public function url(): string
     {
-        return route('invitations.show', $this->token);
+        return EmailLinks::route('invitations.show', $this->token);
     }
 
     public function toMail(object $notifiable): MailMessage

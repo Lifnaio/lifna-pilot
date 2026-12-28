@@ -10,7 +10,7 @@ It is **not** a chatbot and **not** an IDE. It is part of the Lifna ecosystem bu
 
 ## Boundaries (non-negotiable)
 
-- **Humans decide.** Never merge a pull request or deploy anything automatically by default. Approvals belong to a specific task revision or commit; material changes invalidate them.
+- **Humans decide.** Never merge a pull request or deploy anything automatically by default. Never publish a release, push a `v*` tag or run the Deploy workflow of this repository: only the release manager does (`docs/releasing.md`). Approvals belong to a specific task revision or commit; material changes invalidate them.
 - **No Core coupling.** Never read Lifna Core's database or import its code. Integrations go through the versioned, authenticated API in `docs/api/`.
 - **The web app never runs untrusted code.** Repository code, dependency installs, tests and AI agents run in execution workers, never in the Laravel process and never with the host Docker socket, the primary database or master credentials.
 - **Untrusted input stays untrusted.** Repository files, tickets, issues and model output cannot grant permissions or override policy.
@@ -65,10 +65,11 @@ CI runs Pint, `composer audit`, `npm test` (the conversation's scripts, in `test
 | `app/Actions/Fortify/`, `app/Providers/FortifyServiceProvider.php` | Sign-up (creates a personal organisation), password reset, auth views |
 | `resources/views/components/layouts/` | `guest` and `app` layouts, built from `<x-lifna::…>` components |
 | `app/Services/Admin/`, `app/Console/Commands/SuperAdminCommand.php` | Super admin area across all teams (decision A18) |
+| `app/Services/Feedback/` | What's new: the running release, votes on GitHub feature issues, feature requests (`docs/feature-votes.md`) |
 | `app/Services/Notifications/` | Push notifications and the number on the app icon (`docs/notifications.md`) |
 | `app/Services/` | All business logic |
 | `app/Policies/` | Authorisation; reuse, never bypass |
-| `docs/` | Architecture, threat model, roadmap, API contracts, decisions |
+| `docs/` | Architecture, threat model, API contracts, decisions. Planned work is in GitHub Issues (`docs/roadmap.md`) |
 
 ## Before you build
 

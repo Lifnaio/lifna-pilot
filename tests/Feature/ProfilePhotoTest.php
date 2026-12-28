@@ -73,7 +73,7 @@ test('people without a linked GitHub account keep their initial, even with a typ
 test('super admins see GitHub photos on the people list and team page', function () {
     [$organisation] = photoTeam();
     $admin = User::factory()->create();
-    $admin->forceFill(['super_admin_at' => now()])->save();
+    $admin->forceFill(['super_admin_at' => now(), 'two_factor_secret' => 'set', 'two_factor_confirmed_at' => now()])->save();
 
     $this->actingAs($admin)->withSession(['auth.password_confirmed_at' => time()])
         ->get(route('admin.users'))->assertOk()->assertSee(linkedPhoto(), false);

@@ -8,15 +8,26 @@ use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\User;
 use App\Services\CurrentOrganisation;
+use App\Services\Hosting\HostAddresses;
 use App\Services\Hosting\HostingDeployment;
 use App\Services\Hosting\HostingEnvironment;
 use App\Services\Hosting\HostingUnavailable;
 use App\Services\Hosting\Lifna\LifnaCredential;
 use App\Services\Hosting\Lifna\LifnaProvider;
+use App\Services\Hosting\PublicHttp;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 
 const LIFNA_URL = 'https://lifna.example.com';
+
+/** Says what every name looked up resolves to; several lists are successive answers. */
+function lifnaResolvesTo(array ...$answers): void
+{
+    test()->mock(HostAddresses::class)->shouldReceive('for')->andReturn(...$answers);
+}
+
+// No test asks real DNS.
+beforeEach(fn () => lifnaResolvesTo(['93.184.215.14']));
 
 function lifnaTeam(OrganisationRole $role = OrganisationRole::Admin): array
 {
@@ -152,10 +163,53 @@ test('only https Lifna addresses on public hosts are accepted, and endpoints mus
     ]);
 
     $this->actingAs($user)->post(route('settings.hosting.lifna.connect'), ['lifna_url' => 'http://lifna.example.com'])->assertSessionHasErrors('lifna_url');
-    $this->post(route('settings.hosting.lifna.connect'), ['lifna_url' => 'https://127.0.0.1'])->assertSessionHasErrors('lifna_url');
     $this->post(route('settings.hosting.lifna.connect'), ['lifna_url' => LIFNA_URL])->assertSessionHasErrors('lifna_url');
 
     Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'register'));
+});
+
+test('an address that leads inside the network is refused before anything is sent', function (array $addresses): void {
+    [$user] = lifnaTeam();
+    lifnaResolvesTo($addresses);
+    Http::fake();
+
+    $this->actingAs($user)->post(route('settings.hosting.lifna.connect'), ['lifna_url' => LIFNA_URL])->assertSessionHasErrors('lifna_url');
+
+    Http::assertNothingSent();
+})->with([
+    'loopback' => [['127.0.0.1']],
+    'private' => [['10.0.0.4']],
+    'cloud metadata' => [['169.254.169.254']],
+    'carrier-grade NAT, used inside clouds' => [['100.64.0.1']],
+    'one public address and one private' => [['93.184.215.14', '10.0.0.4']],
+    'private IPv6 only' => [['fd00::1']],
+    'IPv4 inside IPv6' => [['::ffff:169.254.169.254']],
+    'IPv4 through NAT64' => [['64:ff9b::a9fe:a9fe']],
+    'nothing' => [[]],
+]);
+
+test('IPv6 and IPv4 addresses typed as they are get the same check', function (): void {
+    $addresses = new HostAddresses;
+
+    expect($addresses->for('[::1]'))->toBe(['::1'])
+        ->and($addresses->for('127.0.0.1'))->toBe(['127.0.0.1']);
+});
+
+test('a name that starts pointing inside the network after connecting is not called', function (): void {
+    [, $organisation] = lifnaTeam();
+    $connection = connectLifna($organisation);
+    lifnaResolvesTo(['169.254.169.254']);
+    Http::fake();
+
+    expect(fn () => app(LifnaProvider::class)->site($connection, 'acme-shop'))->toThrow(HostingUnavailable::class);
+    Http::assertNothingSent();
+});
+
+test('requests are pinned to the addresses that were checked and never follow a redirect', function (): void {
+    lifnaResolvesTo(['93.184.215.14', '2606:2800:21f:cb07::1']);
+
+    expect(app(PublicHttp::class)->to(LIFNA_URL.'/api/mcp')->getOptions())
+        ->toMatchArray(['allow_redirects' => false, 'curl' => [CURLOPT_RESOLVE => ['lifna.example.com:443:93.184.215.14,2606:2800:21f:cb07::1']]]);
 });
 
 test('developers cannot connect Lifna', function (): void {

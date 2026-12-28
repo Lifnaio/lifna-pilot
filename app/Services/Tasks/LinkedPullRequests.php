@@ -7,6 +7,7 @@ use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
+use App\Services\AI\PromptSecrets;
 use App\Services\GitLab\GitLabClient;
 use App\Services\GitLab\GitLabProvider;
 use App\Services\Repositories\BranchNamer;
@@ -287,7 +288,7 @@ class LinkedPullRequests
         $text = Str::ucfirst($this->kind($repository))." {$this->label($repository, $pr['number'])} in {$repository->full_name}: {$pr['title']}\n"
             ."State: {$pr['state']}".($pr['draft'] ? ', draft' : '')." · By {$pr['author']} · Branch {$pr['head_ref']} into {$pr['base_ref']}"
             .($pr['fork'] ? ' · The branch is in a fork, not in this repository' : '')
-            ."\n\nDescription:\n".(trim($pr['body']) === '' ? '(none)' : Str::limit(trim($pr['body']), self::MAX_DESCRIPTION_CHARS, "\n…(cut short)"));
+            ."\n\nDescription:\n".(trim($pr['body']) === '' ? '(none)' : Str::limit(PromptSecrets::mask(trim($pr['body'])), self::MAX_DESCRIPTION_CHARS, "\n…(cut short)"));
 
         $listed = array_slice($files, 0, self::MAX_FILES_LISTED);
         $text .= "\n\nChanged files (".count($files)."):\n".collect($listed)->map(fn (array $file) => "- {$file['path']} ({$file['status']}"
@@ -363,7 +364,7 @@ class LinkedPullRequests
         $left = $notes->count() - $trusted->count();
 
         return ($trusted->isEmpty() ? 'None yet.' : $trusted->map(fn (array $note) => "Comment by @{$note['author']}"
-                .($note['path'] ? " on {$note['path']}".($note['line'] ? " line {$note['line']}" : '') : '').":\n".Str::limit(trim($note['body']), self::MAX_COMMENT_CHARS))->implode("\n\n"))
+                .($note['path'] ? " on {$note['path']}".($note['line'] ? " line {$note['line']}" : '') : '').":\n".Str::limit(PromptSecrets::mask(trim($note['body'])), self::MAX_COMMENT_CHARS))->implode("\n\n"))
             .($left > 0 ? "\n\n({$left} from bots, or from people who can't change the repository, left out.)" : '');
     }
 

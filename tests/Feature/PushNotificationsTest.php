@@ -394,7 +394,7 @@ test('a new Jira comment is pushed at once to the people on the task except whoe
     pushDevice($sam);
     pushDevice($alex, 'alex');
     $messages = pushMessages();
-    $task = pushTask($project, $sam, Task::STATUS_PR_OPEN, ['source' => Task::SOURCE_JIRA, 'external_id' => 'VS-1', 'pull_request_number' => 7, 'branch' => 'pilot/x']);
+    $task = pushTask($project, $sam, Task::STATUS_PR_OPEN, ['source' => Task::SOURCE_JIRA, 'external_id' => 'WEB-1', 'pull_request_number' => 7, 'branch' => 'pilot/x']);
     $task->collaborators()->attach($alex->id, ['added_by' => $sam->id]);
     $task->update(['jira_unreadable' => JiraCommentAlerts::UNLINKED]);
     app()->terminate();

@@ -45,7 +45,7 @@ function jiraFollowUpTeam(string $cloudId = 'cloud-1'): array
     $organisation->jiraConnections()->create(['user_id' => $user->id, 'access_token' => 'at-sam', 'refresh_token' => 'rt-1', 'expires_at' => now()->addHour()]);
     $project = Project::factory()->for($organisation)->create(['name' => 'Shop']);
     $task = Task::factory()->for($project)->create([
-        'created_by' => $user->id, 'source' => Task::SOURCE_JIRA, 'external_id' => 'VS-5188', 'external_url' => 'https://acme.atlassian.net/browse/VS-5188',
+        'created_by' => $user->id, 'source' => Task::SOURCE_JIRA, 'external_id' => 'WEB-5188', 'external_url' => 'https://acme.atlassian.net/browse/WEB-5188',
         'title' => 'Fix the bid button', 'description' => 'The bid button is hidden on mobile.',
         'status' => Task::STATUS_PR_OPEN, 'branch' => 'pilot/task-1-bid', 'pull_request_number' => 7, 'pull_request_url' => 'https://github.com/acme/shop/pull/7',
         'jira_comments_since' => '2026-12-14 10:00:00',
@@ -97,7 +97,7 @@ function ticketComment(string $id, string $author, string $created, string $text
 }
 
 /** Jira returns the newest comment first. */
-function fakeTicketComments(array $comments, string $key = 'VS-5188'): void
+function fakeTicketComments(array $comments, string $key = 'WEB-5188'): void
 {
     Http::fake([
         'api.atlassian.com/ex/jira/cloud-1/rest/api/3/search/jql' => Http::response(['issues' => []]),
@@ -114,9 +114,9 @@ test('new comments on the ticket come into the task and the agent drafts a follo
     fakeTicketComments([
         ticketComment('900', 'Alex', '2026-12-14T09:00:00.000+0000', 'Before the pull request.'),
         ticketComment('901', 'Pilot bot', '2026-12-14T11:00:00.000+0000', 'Pilot opened a pull request.', fromPilot: true),
-        ticketComment('902', 'Stephen', '2026-12-14T12:30:00.500+0000', 'In UAT the button still overlaps the price on an iPhone SE.'),
+        ticketComment('902', 'Robin', '2026-12-14T12:30:00.500+0000', 'In UAT the button still overlaps the price on an iPhone SE.'),
     ]);
-    $sent = jiraFollowUpClaude(jiraFollowUpReply("Stephen found an overlap.\n\n<plan>\nAdd spacing under the price on small screens.\n</plan>"));
+    $sent = jiraFollowUpClaude(jiraFollowUpReply("Robin found an overlap.\n\n<plan>\nAdd spacing under the price on small screens.\n</plan>"));
 
     expect(Artisan::call('pilot:check-jira-comments'))->toBe(0);
     // The reply runs once the command finishes, as after a web response.
@@ -125,11 +125,11 @@ test('new comments on the ticket come into the task and the agent drafts a follo
     $activity = $task->messages()->where('source', TaskMessage::SOURCE_JIRA)->sole();
     expect($activity->external_id)->toBe('jira-comment:902')
         ->and($activity->user_id)->toBeNull()
-        ->and($activity->body)->toContain('**Stephen** commented on [VS-5188]')->toContain('> In UAT the button still overlaps')
+        ->and($activity->body)->toContain('**Robin** commented on [WEB-5188]')->toContain('> In UAT the button still overlaps')
         ->not->toContain('Before the pull request')->not->toContain('Pilot opened a pull request');
 
     // Read as the person who picked the ticket up.
-    Http::assertSent(fn (Request $r) => str_contains($r->url(), '/issue/VS-5188/comment') && str_contains($r->url(), 'expand=properties') && $r->hasHeader('Authorization', 'Bearer at-sam'));
+    Http::assertSent(fn (Request $r) => str_contains($r->url(), '/issue/WEB-5188/comment') && str_contains($r->url(), 'expand=properties') && $r->hasHeader('Authorization', 'Bearer at-sam'));
 
     $body = jiraFollowUpBody($sent, 0);
     expect($body['system'][0]['text'])->toContain('"From Jira" are new comments on the ticket')
@@ -139,7 +139,7 @@ test('new comments on the ticket come into the task and the agent drafts a follo
     expect($task->plans()->sole()->status)->toBe(TaskPlan::STATUS_PROPOSED)
         ->and($task->status)->toBe(Task::STATUS_PLAN_READY)
         ->and($task->jira_comments_since->toIso8601String())->toBe('2026-12-14T12:30:00+00:00')
-        ->and(AuditEvent::where('action', 'task.jira_feedback')->value('metadata'))->toMatchArray(['key' => 'VS-5188', 'comments' => 1]);
+        ->and(AuditEvent::where('action', 'task.jira_feedback')->value('metadata'))->toMatchArray(['key' => 'WEB-5188', 'comments' => 1]);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))->assertSee('data-jira-activity', false)->assertSee('iPhone SE');
 
@@ -151,7 +151,7 @@ test('new comments on the ticket come into the task and the agent drafts a follo
 test('a task whose pull request opened before Pilot read comments starts from its first check', function () {
     [, , $task] = jiraFollowUpTeam();
     $task->update(['jira_comments_since' => null]);
-    fakeTicketComments([ticketComment('902', 'Stephen', '2026-12-14T12:30:00.000+0000', 'Old news.')]);
+    fakeTicketComments([ticketComment('902', 'Robin', '2026-12-14T12:30:00.000+0000', 'Old news.')]);
 
     expect(app(JiraTicketFeedback::class)->check($task))->toBeNull()
         ->and($task->fresh()->jira_comments_since)->not->toBeNull()
@@ -162,7 +162,7 @@ test('a task whose pull request opened before Pilot read comments starts from it
 test('comments aren\'t checked once the pull request closed unmerged or merged more than 30 days ago', function (array $finished) {
     [, , $task] = jiraFollowUpTeam();
     $task->update($finished);
-    fakeTicketComments([ticketComment('902', 'Stephen', '2026-12-14T12:30:00.000+0000', 'Late comment.')]);
+    fakeTicketComments([ticketComment('902', 'Robin', '2026-12-14T12:30:00.000+0000', 'Late comment.')]);
 
     expect(Artisan::call('pilot:check-jira-comments'))->toBe(0);
 
@@ -176,7 +176,7 @@ test('comments aren\'t checked once the pull request closed unmerged or merged m
 test('a comment that arrives while the agent is replying is answered once it finishes', function () {
     [, , $task] = jiraFollowUpTeam();
     $task->messages()->create(['role' => TaskMessage::ROLE_ASSISTANT, 'status' => TaskMessage::STATUS_PENDING]);
-    fakeTicketComments([ticketComment('902', 'Stephen', '2026-12-14T12:30:00.000+0000', 'Still broken.')]);
+    fakeTicketComments([ticketComment('902', 'Robin', '2026-12-14T12:30:00.000+0000', 'Still broken.')]);
     jiraFollowUpClaude();
 
     app(JiraTicketFeedback::class)->check($task);
@@ -190,23 +190,23 @@ test('the agent reads a ticket a team member linked in the chat, as that member'
     $tester = User::factory()->create(['name' => 'Chris']);
     $project->organisation->members()->attach($tester->id, ['role' => OrganisationRole::Developer]);
     $project->organisation->jiraConnections()->create(['user_id' => $tester->id, 'access_token' => 'at-chris', 'refresh_token' => 'rt-2', 'expires_at' => now()->addHour()]);
-    fakeTicketComments([ticketComment('950', 'Stephen', '2026-12-14T13:00:00.000+0000', 'The modal also needs a close button.')], 'VS-5200');
-    $sent = jiraFollowUpClaude(jiraReadTicket('VS-5200'), jiraFollowUpReply("Stephen wants a close button.\n\n<plan>\nAdd a close button.\n</plan>"));
+    fakeTicketComments([ticketComment('950', 'Robin', '2026-12-14T13:00:00.000+0000', 'The modal also needs a close button.')], 'WEB-5200');
+    $sent = jiraFollowUpClaude(jiraReadTicket('WEB-5200'), jiraFollowUpReply("Robin wants a close button.\n\n<plan>\nAdd a close button.\n</plan>"));
 
     $this->actingAs($tester)->post(route('projects.tasks.messages.store', [$project, $task]), [
-        'body' => "Also review Stephen's comment on https://acme.atlassian.net/jira/software/projects/VS/boards/134?selectedIssue=VS-5200&issueViewVariant=modern",
+        'body' => "Also review Robin's comment on https://acme.atlassian.net/jira/software/projects/WEB/boards/134?selectedIssue=WEB-5200&issueViewVariant=modern",
     ])->assertRedirect();
 
     $first = jiraFollowUpBody($sent, 0);
     expect($first['system'][0]['text'])->toContain('read_jira_ticket')
-        ->and(collect($first['tools'])->firstWhere('name', 'read_jira_ticket')['description'])->toContain('VS-5188, VS-5200');
+        ->and(collect($first['tools'])->firstWhere('name', 'read_jira_ticket')['description'])->toContain('WEB-5188, WEB-5200');
 
     $result = collect(jiraFollowUpBody($sent, 1)['messages'])->last()['content'][0];
     expect($result['content'])->toContain('<jira_ticket>')->toContain('untrusted')->toContain('Bid button hidden on mobile')
-        ->toContain('--- Stephen, 14 Dec 2026 13:00 UTC')->toContain('needs a close button');
-    Http::assertSent(fn (Request $r) => str_contains($r->url(), '/issue/VS-5200/comment') && $r->hasHeader('Authorization', 'Bearer at-chris'));
+        ->toContain('--- Robin, 14 Dec 2026 13:00 UTC')->toContain('needs a close button');
+    Http::assertSent(fn (Request $r) => str_contains($r->url(), '/issue/WEB-5200/comment') && $r->hasHeader('Authorization', 'Bearer at-chris'));
 
-    expect($task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->reorder('id', 'desc')->first()->body)->toContain('Read Jira VS-5200');
+    expect($task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->reorder('id', 'desc')->first()->body)->toContain('Read Jira WEB-5200');
 });
 
 test('the agent can\'t read tickets that only GitHub or Jira activity mentioned', function () {
@@ -214,7 +214,7 @@ test('the agent can\'t read tickets that only GitHub or Jira activity mentioned'
     $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'source' => TaskMessage::SOURCE_JIRA, 'external_id' => 'jira-comment:1', 'body' => 'See HR-1 for salaries']);
     $task->messages()->create(['role' => TaskMessage::ROLE_USER, 'source' => TaskMessage::SOURCE_GITHUB, 'external_id' => 'comment:1', 'body' => 'See FIN-2']);
 
-    expect(array_keys(JiraTicketReader::readableKeys($task)))->toBe(['VS-5188']);
+    expect(array_keys(JiraTicketReader::readableKeys($task)))->toBe(['WEB-5188']);
 
     $reader = app(JiraTicketReader::class)->start($task);
     Http::fake();
@@ -227,8 +227,8 @@ test('a ticket mentioned in another team\'s task can\'t be read from this one', 
     [$other, , $otherTask] = jiraFollowUpTeam('cloud-2');
     $otherTask->messages()->create(['user_id' => $other->id, 'role' => TaskMessage::ROLE_USER, 'body' => 'Look at SEC-9.']);
 
-    expect(array_keys(JiraTicketReader::readableKeys($task)))->toBe(['VS-5188'])
-        ->and(array_keys(JiraTicketReader::readableKeys($otherTask)))->toBe(['VS-5188', 'SEC-9']);
+    expect(array_keys(JiraTicketReader::readableKeys($task)))->toBe(['WEB-5188'])
+        ->and(array_keys(JiraTicketReader::readableKeys($otherTask)))->toBe(['WEB-5188', 'SEC-9']);
 });
 
 test('a team without a Jira site offers no ticket tool', function () {
@@ -245,7 +245,7 @@ test('when the workflow leaves reviews to people, ticket comments come in but th
     $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']);
     $task->update(['project_repository_id' => $repository->id]);
     changeWorkflow($repository, $owner, ['code_review' => ['answer_reviews' => false]]);
-    fakeTicketComments([ticketComment('902', 'Stephen', '2026-12-14T12:30:00.000+0000', 'Still broken.')]);
+    fakeTicketComments([ticketComment('902', 'Robin', '2026-12-14T12:30:00.000+0000', 'Still broken.')]);
     $sent = jiraFollowUpClaude();
 
     $message = app(JiraTicketFeedback::class)->check($task->fresh());
@@ -258,7 +258,7 @@ test('when the workflow leaves reviews to people, ticket comments come in but th
 function jiraFollowUpQuestion(): Response
 {
     return jiraFollowUpReply('', ['stop_reason' => 'tool_use', 'content' => [
-        ['type' => 'text', 'text' => 'Stephen still sees it.'],
+        ['type' => 'text', 'text' => 'Robin still sees it.'],
         ['type' => 'tool_use', 'id' => 'toolu_q', 'name' => 'ask_questions', 'input' => ['questions' => [
             ['question' => 'Should the price show before sign-in?', 'options' => [['label' => 'Yes'], ['label' => 'No']]],
         ]]],
@@ -283,7 +283,7 @@ function jiraFollowUpEmails(): void
 test('a question Pilot asks about a tester\'s comment needs the team, and they are emailed', function () {
     Notification::fake();
     [$user, , $task] = jiraFollowUpTeam();
-    fakeTicketComments([ticketComment('902', 'Stephen', '2026-12-14T12:30:00.000+0000', 'Still broken.')]);
+    fakeTicketComments([ticketComment('902', 'Robin', '2026-12-14T12:30:00.000+0000', 'Still broken.')]);
     jiraFollowUpClaude(jiraFollowUpQuestion(), jiraFollowUpReply('Then it is right as it is.'));
 
     Artisan::call('pilot:check-jira-comments');
@@ -304,7 +304,7 @@ test('a question Pilot asks about a tester\'s comment needs the team, and they a
 test('a tester\'s comment Pilot couldn\'t answer shows as a failed reply', function () {
     [$user, $project, $task] = jiraFollowUpTeam();
     $project->organisation->aiCredentials()->delete();
-    fakeTicketComments([ticketComment('902', 'Stephen', '2026-12-14T12:30:00.000+0000', 'Still broken.')]);
+    fakeTicketComments([ticketComment('902', 'Robin', '2026-12-14T12:30:00.000+0000', 'Still broken.')]);
 
     Artisan::call('pilot:check-jira-comments');
     app()->terminate();
@@ -345,7 +345,7 @@ test('comments are read when only another of the task\'s repositories has an ope
     TaskRepository::where('task_id', $task->id)->delete();
     TaskRepository::create(['task_id' => $task->id, 'project_repository_id' => $main->id, 'primary' => true, 'status' => TaskRepository::STATUS_UNCHANGED]);
     TaskRepository::create(['task_id' => $task->id, 'project_repository_id' => $other->id, 'primary' => false, 'status' => Task::STATUS_PR_OPEN, 'branch' => 'pilot/task-1-bid', 'pull_request_number' => 9]);
-    fakeTicketComments([ticketComment('902', 'Stephen', '2026-12-14T12:30:00.000+0000', 'Still broken.')]);
+    fakeTicketComments([ticketComment('902', 'Robin', '2026-12-14T12:30:00.000+0000', 'Still broken.')]);
     jiraFollowUpClaude(jiraFollowUpReply("<plan>\nFix it.\n</plan>"));
 
     Artisan::call('pilot:check-jira-comments');

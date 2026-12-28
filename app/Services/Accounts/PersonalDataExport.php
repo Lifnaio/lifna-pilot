@@ -5,6 +5,8 @@ namespace App\Services\Accounts;
 use App\Models\AuditEvent;
 use App\Models\ChatFile;
 use App\Models\ChatImage;
+use App\Models\FeatureRequest;
+use App\Models\FeatureVote;
 use App\Models\FigmaConnection;
 use App\Models\GitLabConnection;
 use App\Models\JiraAccountMatch;
@@ -119,6 +121,18 @@ class PersonalDataExport
                 'topic' => $r->topic,
                 'subject' => $r->subject,
                 'body' => $r->body,
+                'sent_at' => $date($r->created_at),
+            ])->all(),
+            'feature_votes' => FeatureVote::where('user_id', $user->id)->orderBy('id')->get()->map(fn ($v) => [
+                'repository' => $v->repository,
+                'issue' => $v->issue_number,
+                'voted_at' => $date($v->created_at),
+            ])->all(),
+            'feature_requests' => FeatureRequest::where('user_id', $user->id)->orderBy('id')->get()->map(fn ($r) => [
+                'title' => $r->title,
+                'body' => $r->body,
+                'status' => $r->status,
+                'reply' => $r->reply,
                 'sent_at' => $date($r->created_at),
             ])->all(),
             // Only what they did and when: metadata can name other people, whose data isn't theirs to receive.

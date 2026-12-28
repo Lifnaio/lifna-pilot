@@ -14,6 +14,13 @@ return [
     // Turn off only on an install that can't send email; people created with pilot:create-user are verified anyway.
     'email_verification' => (bool) env('PILOT_EMAIL_VERIFICATION', true),
 
+    // The What's new page (docs/feature-votes.md). Pilot reads this repository's releases, and its open issues with
+    // the label are the features people vote on. Off, and GitHub is not asked, until a repository is named.
+    'feedback' => [
+        'repository' => env('PILOT_FEEDBACK_REPOSITORY'),
+        'label' => env('PILOT_FEEDBACK_LABEL', 'open for votes'),
+    ],
+
     'ai' => [
         // Models a team can pick for the task chat. The first is the default. Opus 5.6 and Fable 5.2 only work where
         // Anthropic keeps the account's data for 30 days, so Opus 5.5 stays for teams whose account keeps none.

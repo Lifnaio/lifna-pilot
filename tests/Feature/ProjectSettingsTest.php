@@ -21,7 +21,7 @@ function projectSettingsTeam(OrganisationRole $role = OrganisationRole::Admin, b
     $user = User::factory()->create();
     $organisation = Organisation::factory()->create($jira ? ['jira_cloud_id' => 'cloud-1', 'jira_site_url' => 'https://acme.atlassian.net', 'jira_site_name' => 'Acme'] : []);
     $organisation->members()->attach($user->id, ['role' => $role]);
-    $project = Project::factory()->for($organisation)->create(['name' => 'Auctioneer']);
+    $project = Project::factory()->for($organisation)->create(['name' => 'Atelier']);
     $shop = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']);
     $site = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/site']);
 

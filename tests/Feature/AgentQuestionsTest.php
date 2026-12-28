@@ -22,7 +22,7 @@ function questionTeam(OrganisationRole $role = OrganisationRole::Developer): arr
     $organisation->members()->attach($user->id, ['role' => $role]);
     $organisation->aiCredentials()->create(['provider' => AiCredential::ANTHROPIC, 'api_key' => 'sk-ant-test-key', 'key_hint' => '-key']);
     // No repository, so the only tool on offer is ask_questions.
-    $project = Project::factory()->for($organisation)->create(['name' => 'Auctioneer']);
+    $project = Project::factory()->for($organisation)->create(['name' => 'Atelier']);
 
     return [$user, $project];
 }
@@ -46,7 +46,7 @@ function questionResponse(array $content, string $stopReason = 'end_turn'): Resp
     ]));
 }
 
-function askingReply(array $questions, string $text = 'The Eurotax spec lists QTYTYP but not the unit.'): Response
+function askingReply(array $questions, string $text = 'The Customs spec lists UNITTYPE but not the unit.'): Response
 {
     return questionResponse([
         ['type' => 'text', 'text' => $text],
@@ -54,13 +54,13 @@ function askingReply(array $questions, string $text = 'The Eurotax spec lists QT
     ], 'tool_use');
 }
 
-function eurotaxQuestions(): array
+function customsQuestions(): array
 {
     return [
         [
-            'question' => 'Should QTYTYP be units or litres?',
-            'context' => 'The supplier recommends counting bottles.',
-            'options' => [['label' => 'Units (UNS)', 'description' => 'One per bottle'], ['label' => 'Litres']],
+            'question' => 'Should UNITTYPE be units or litres?',
+            'context' => 'The supplier recommends counting boxes.',
+            'options' => [['label' => 'Units (UNS)', 'description' => 'One per box'], ['label' => 'Litres']],
             'recommended' => 0,
         ],
         ['question' => 'Check other fields as well?', 'options' => [['label' => 'Yes'], ['label' => 'No']]],
@@ -74,7 +74,7 @@ function questionSentBody(ArrayObject $sent, int $index): array
 
 function startQuestionTask($test, User $user, Project $project): Task
 {
-    $test->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Add QTYTYP', 'description' => 'Eurotax needs QTYTYP.']);
+    $test->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Add UNITTYPE', 'description' => 'Customs needs UNITTYPE.']);
 
     return Task::sole();
 }
@@ -94,18 +94,18 @@ test('the agent is offered the ask_questions tool and told to use it', function 
 
 test('questions the agent asks end its reply and are kept with it', function () {
     [$user, $project] = questionTeam();
-    $sent = questionClaude(askingReply(eurotaxQuestions()));
+    $sent = questionClaude(askingReply(customsQuestions()));
 
     $task = startQuestionTask($this, $user, $project);
 
     $reply = $task->messages()->sole();
     expect($sent)->toHaveCount(1)
         ->and($reply->status)->toBe(TaskMessage::STATUS_COMPLETE)
-        ->and($reply->body)->toBe('The Eurotax spec lists QTYTYP but not the unit.')
+        ->and($reply->body)->toBe('The Customs spec lists UNITTYPE but not the unit.')
         ->and($reply->questions)->toHaveCount(2)
-        ->and($reply->questions[0]['question'])->toBe('Should QTYTYP be units or litres?')
+        ->and($reply->questions[0]['question'])->toBe('Should UNITTYPE be units or litres?')
         ->and($reply->questions[0]['recommended'])->toBe(0)
-        ->and($reply->questions[0]['options'][0])->toBe(['label' => 'Units (UNS)', 'description' => 'One per bottle'])
+        ->and($reply->questions[0]['options'][0])->toBe(['label' => 'Units (UNS)', 'description' => 'One per box'])
         ->and($reply->questions[1]['recommended'])->toBeNull()
         ->and($reply->questions[1]['context'])->toBeNull()
         ->and($reply->hasOpenQuestions())->toBeTrue();
@@ -113,14 +113,14 @@ test('questions the agent asks end its reply and are kept with it', function () 
 
 test('the task page shows the questions as an answer card and the Progress panel points to it', function () {
     [$user, $project] = questionTeam();
-    questionClaude(askingReply(eurotaxQuestions()));
+    questionClaude(askingReply(customsQuestions()));
     $task = startQuestionTask($this, $user, $project);
 
     $this->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
         ->assertSee('data-question-card', false)
         ->assertSee('Pilot has 2 questions for you')
-        ->assertSeeInOrder(['Should QTYTYP be units or litres?', 'The supplier recommends counting bottles.', 'Units (UNS)', 'Recommended', 'One per bottle', 'Litres', 'Something else'])
+        ->assertSeeInOrder(['Should UNITTYPE be units or litres?', 'The supplier recommends counting boxes.', 'Units (UNS)', 'Recommended', 'One per box', 'Litres', 'Something else'])
         ->assertSeeInOrder(['Check other fields as well?', 'Yes', 'No', 'Something else'])
         ->assertSee('Send answers')
         ->assertSee('Pilot has 2 questions. Answer them to carry on.')
@@ -129,7 +129,7 @@ test('the task page shows the questions as an answer card and the Progress panel
 
 test('the box for writing your own answer sits under the Something else option, not inside it', function () {
     [$user, $project] = questionTeam();
-    questionClaude(askingReply(eurotaxQuestions()));
+    questionClaude(askingReply(customsQuestions()));
     $task = startQuestionTask($this, $user, $project);
 
     $this->get(route('projects.tasks.show', [$project, $task]))
@@ -140,7 +140,7 @@ test('the box for writing your own answer sits under the Something else option, 
 
 test('answering sends every answer back to the agent as one message', function () {
     [$user, $project] = questionTeam();
-    $sent = questionClaude(askingReply(eurotaxQuestions()), questionResponse([['type' => 'text', 'text' => 'Thanks, planning now.']]));
+    $sent = questionClaude(askingReply(customsQuestions()), questionResponse([['type' => 'text', 'text' => 'Thanks, planning now.']]));
     $task = startQuestionTask($this, $user, $project);
     $asked = $task->messages()->sole();
 
@@ -151,14 +151,14 @@ test('answering sends every answer back to the agent as one message', function (
 
     $answer = $task->messages()->where('role', TaskMessage::ROLE_USER)->sole();
     expect($answer->user_id)->toBe($user->id)
-        ->and($answer->body)->toBe("Answers to your questions:\n\n1. Should QTYTYP be units or litres?\n   Answer: Units (UNS)\n\n2. Check other fields as well?\n   Answer: Only the mandatory ones\n\nNote: Pack sizes come later.")
+        ->and($answer->body)->toBe("Answers to your questions:\n\n1. Should UNITTYPE be units or litres?\n   Answer: Units (UNS)\n\n2. Check other fields as well?\n   Answer: Only the mandatory ones\n\nNote: Pack sizes come later.")
         ->and($asked->fresh()->hasOpenQuestions())->toBeFalse();
 
     // The agent sees its own questions as text, then the answers.
     $messages = questionSentBody($sent, 1)['messages'];
     expect($messages[1]['role'])->toBe('assistant')
-        ->and($messages[1]['content'])->toContain('The Eurotax spec lists QTYTYP')->toContain('1. Should QTYTYP be units or litres?')
-        ->toContain('a) Units (UNS) (One per bottle) [recommended]')->toContain('b) Litres')
+        ->and($messages[1]['content'])->toContain('The Customs spec lists UNITTYPE')->toContain('1. Should UNITTYPE be units or litres?')
+        ->toContain('a) Units (UNS) (One per box) [recommended]')->toContain('b) Litres')
         ->and($messages[2]['content'])->toStartWith('Sam: Answers to your questions:');
 
     $this->get(route('projects.tasks.show', [$project, $task]))
@@ -169,7 +169,7 @@ test('answering sends every answer back to the agent as one message', function (
 
 test('questions left blank are left to the agent, but an empty answer is refused', function () {
     [$user, $project] = questionTeam();
-    questionClaude(askingReply(eurotaxQuestions()), questionResponse([['type' => 'text', 'text' => 'OK.']]));
+    questionClaude(askingReply(customsQuestions()), questionResponse([['type' => 'text', 'text' => 'OK.']]));
     $task = startQuestionTask($this, $user, $project);
     $asked = $task->messages()->sole();
 
@@ -180,13 +180,13 @@ test('questions left blank are left to the agent, but an empty answer is refused
     $this->post(route('projects.tasks.messages.answer', [$project, $task, $asked]), ['answers' => [1 => ['choice' => '1']]]);
 
     expect($task->messages()->where('role', TaskMessage::ROLE_USER)->sole()->body)
-        ->toContain("1. Should QTYTYP be units or litres?\n   No answer: use your judgement and say what you assumed.")
+        ->toContain("1. Should UNITTYPE be units or litres?\n   No answer: use your judgement and say what you assumed.")
         ->toContain("2. Check other fields as well?\n   Answer: No");
 });
 
 test('when answers cannot be sent, the reason shows on the card and the answers are kept', function () {
     [$user, $project] = questionTeam();
-    questionClaude(askingReply(eurotaxQuestions()));
+    questionClaude(askingReply(customsQuestions()));
     $task = startQuestionTask($this, $user, $project);
     $asked = $task->messages()->sole();
 
@@ -195,12 +195,12 @@ test('when answers cannot be sent, the reason shows on the card and the answers 
         ->assertRedirect(route('projects.tasks.show', [$project, $task]).'#questions');
 
     $this->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSeeInOrder(['data-question-card', 'data-question-error', 'Pick an answer to at least one question, or add a note.', 'Should QTYTYP be units or litres?'], false);
+        ->assertSeeInOrder(['data-question-card', 'data-question-error', 'Pick an answer to at least one question, or add a note.', 'Should UNITTYPE be units or litres?'], false);
 });
 
 test('an answer that fails validation is explained on the card too', function () {
     [$user, $project] = questionTeam();
-    questionClaude(askingReply(eurotaxQuestions()));
+    questionClaude(askingReply(customsQuestions()));
     $task = startQuestionTask($this, $user, $project);
     $asked = $task->messages()->sole();
 
@@ -215,7 +215,7 @@ test('an answer that fails validation is explained on the card too', function ()
 
 test('questions can only be answered once', function () {
     [$user, $project] = questionTeam();
-    questionClaude(askingReply(eurotaxQuestions()), questionResponse([['type' => 'text', 'text' => 'OK.']]));
+    questionClaude(askingReply(customsQuestions()), questionResponse([['type' => 'text', 'text' => 'OK.']]));
     $task = startQuestionTask($this, $user, $project);
     $asked = $task->messages()->sole();
 
@@ -228,7 +228,7 @@ test('questions can only be answered once', function () {
 
 test('a plain reply in the chat box still works while questions are open', function () {
     [$user, $project] = questionTeam();
-    questionClaude(askingReply(eurotaxQuestions()), questionResponse([['type' => 'text', 'text' => 'OK.']]));
+    questionClaude(askingReply(customsQuestions()), questionResponse([['type' => 'text', 'text' => 'OK.']]));
     $task = startQuestionTask($this, $user, $project);
 
     $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Use units throughout.']);
@@ -257,7 +257,7 @@ test('an unusable ask_questions call is sent back to the agent as an error so it
     [$user, $project] = questionTeam();
     $sent = questionClaude(
         askingReply([['question' => 'Units?', 'options' => [['label' => 'Yes']]]]),
-        questionResponse([['type' => 'text', 'text' => 'Should QTYTYP be units?']]),
+        questionResponse([['type' => 'text', 'text' => 'Should UNITTYPE be units?']]),
     );
 
     $task = startQuestionTask($this, $user, $project);
@@ -267,12 +267,12 @@ test('an unusable ask_questions call is sent back to the agent as an error so it
         ->and($result['tool_use_id'])->toBe('toolu_q')
         ->and($result['is_error'])->toBeTrue()
         ->and($task->messages()->sole()->questions)->toBeNull()
-        ->and($task->messages()->sole()->body)->toBe('Should QTYTYP be units?');
+        ->and($task->messages()->sole()->body)->toBe('Should UNITTYPE be units?');
 });
 
 test('viewers see the questions but cannot answer them', function () {
     [$user, $project] = questionTeam();
-    questionClaude(askingReply(eurotaxQuestions()));
+    questionClaude(askingReply(customsQuestions()));
     $task = startQuestionTask($this, $user, $project);
     $asked = $task->messages()->sole();
     $viewer = User::factory()->create();
@@ -282,14 +282,14 @@ test('viewers see the questions but cannot answer them', function () {
         ->assertOk()
         ->assertDontSee('data-question-card', false)
         ->assertSee('Waiting for an answer from the team')
-        ->assertSee('Should QTYTYP be units or litres?');
+        ->assertSee('Should UNITTYPE be units or litres?');
 
     $this->post(route('projects.tasks.messages.answer', [$project, $task, $asked]), ['answers' => [['choice' => '0']]])->assertForbidden();
 });
 
 test('another team cannot answer the questions', function () {
     [$user, $project] = questionTeam();
-    questionClaude(askingReply(eurotaxQuestions()));
+    questionClaude(askingReply(customsQuestions()));
     $task = startQuestionTask($this, $user, $project);
     $asked = $task->messages()->sole();
     [$outsider, $otherProject] = questionTeam(OrganisationRole::Owner);
@@ -305,14 +305,14 @@ test('another team cannot answer the questions', function () {
 
 test('the dashboard lists tasks with open questions for people who can answer them', function () {
     [$user, $project] = questionTeam();
-    questionClaude(askingReply(eurotaxQuestions()));
+    questionClaude(askingReply(customsQuestions()));
     $task = startQuestionTask($this, $user, $project);
     $viewer = User::factory()->create();
     $project->organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
 
-    $this->actingAs($user)->get(route('dashboard'))->assertSeeInOrder(['Needs you', 'Add QTYTYP', 'Questions to answer']);
+    $this->actingAs($user)->get(route('dashboard'))->assertSeeInOrder(['Needs you', 'Add UNITTYPE', 'Questions to answer']);
     // Viewers can't answer, so it isn't theirs; they see it as waiting on a teammate.
-    $this->actingAs($viewer)->get(route('dashboard'))->assertSee('Nothing needs you right now.')->assertSeeInOrder(['Waiting on someone else', 'Add QTYTYP', 'Questions to answer']);
+    $this->actingAs($viewer)->get(route('dashboard'))->assertSee('Nothing needs you right now.')->assertSeeInOrder(['Waiting on someone else', 'Add UNITTYPE', 'Questions to answer']);
 
     $task->messages()->create(['user_id' => $user->id, 'role' => TaskMessage::ROLE_USER, 'body' => 'Units.']);
     $this->actingAs($user)->get(route('dashboard'))->assertDontSee('Questions to answer');
@@ -327,7 +327,7 @@ test('overnight replies are not offered the tool, since batch requests cannot us
         'ended_at' => null, 'cancel_initiated_at' => null, 'archived_at' => null, 'results_url' => null,
     ])));
 
-    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Add QTYTYP', 'description' => 'Eurotax.', 'overnight' => '1']);
+    $this->actingAs($user)->post(route('projects.tasks.store', $project), ['title' => 'Add UNITTYPE', 'description' => 'Customs.', 'overnight' => '1']);
 
     $params = questionSentBody($sent, 0)['requests'][0]['params'];
     expect($params)->not->toHaveKey('tools')
@@ -337,7 +337,7 @@ test('overnight replies are not offered the tool, since batch requests cannot us
 test('answering works when the screenshot disk is not configured', function () {
     config()->set('pilot.chat_images.disk', 'chat-images');
     [$user, $project] = questionTeam();
-    questionClaude(askingReply(eurotaxQuestions()), questionResponse([['type' => 'text', 'text' => 'Thanks, planning now.']]));
+    questionClaude(askingReply(customsQuestions()), questionResponse([['type' => 'text', 'text' => 'Thanks, planning now.']]));
     $task = startQuestionTask($this, $user, $project);
     $asked = $task->messages()->sole();
 

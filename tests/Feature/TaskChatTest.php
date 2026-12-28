@@ -2010,7 +2010,7 @@ function fakeLargeCheckout(): string
     $large = "<?php\n\n".str_repeat("// existing checkout code\n", 1600);
     Http::fake([
         'api.github.com/repos/acme/shop/contents/app/Checkout.php*' => Http::response($large),
-        'api.github.com/repos/acme/shop/contents/app/Eurotax.php*' => Http::response('', 404),
+        'api.github.com/repos/acme/shop/contents/app/Customs.php*' => Http::response('', 404),
     ]);
 
     return $large;
@@ -2021,9 +2021,9 @@ test('a large change is written one file per streamed reply, sharing the cached 
     fakeGitHubWrites();
     fakeLargeCheckout();
     $sent = fakeClaude(
-        claudeChooseFiles(['app/Checkout.php', 'app/Eurotax.php']),
+        claudeChooseFiles(['app/Checkout.php', 'app/Customs.php']),
         claudeStream(json_encode(['content' => "<?php\n// new checkout\n", 'unchanged' => false])),
-        claudeStream(json_encode(['content' => "<?php\n// eurotax\n", 'unchanged' => false])),
+        claudeStream(json_encode(['content' => "<?php\n// customs\n", 'unchanged' => false])),
         claudeSummary(),
     );
 
@@ -2044,17 +2044,17 @@ test('a large change is written one file per streamed reply, sharing the cached 
         ->and($first['messages'][0]['content'][1]['text'])->toContain('Now write app/Checkout.php')
         // Later files see what was already written, so the change stays consistent.
         ->and($second['messages'][0]['content'][1]['text'])->toContain("<file path=\"app/Checkout.php\">\n<?php\n// new checkout")
-        ->toContain('Now write app/Eurotax.php')
+        ->toContain('Now write app/Customs.php')
         ->and(sentBody($sent, 3))->not->toHaveKey('stream')
         ->and(sentBody($sent, 3)['output_config']['format']['schema']['required'])->toBe(['commit_message', 'pull_request_title', 'pull_request_body', 'note']);
 
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees')
-        && collect($r['tree'])->pluck('content', 'path')->all() === ['app/Checkout.php' => "<?php\n// new checkout\n", 'app/Eurotax.php' => "<?php\n// eurotax\n"]);
+        && collect($r['tree'])->pluck('content', 'path')->all() === ['app/Checkout.php' => "<?php\n// new checkout\n", 'app/Customs.php' => "<?php\n// customs\n"]);
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/pulls') && $r['title'] === 'Update checkout');
 
     $last = $task->messages()->reorder('id', 'desc')->first();
     expect($last->status)->toBe('complete')
-        ->and($last->body)->toContain('pull request #7')->toContain('`app/Eurotax.php`')
+        ->and($last->body)->toContain('pull request #7')->toContain('`app/Customs.php`')
         ->and($last->output_tokens)->toBe(80 + 900 + 900 + 80);
 });
 
@@ -2101,16 +2101,16 @@ test('a file the agent finds needs no change is left out of the commit', functio
     fakeGitHubWrites();
     fakeLargeCheckout();
     $sent = fakeClaude(
-        claudeChooseFiles(['app/Checkout.php', 'app/Eurotax.php']),
+        claudeChooseFiles(['app/Checkout.php', 'app/Customs.php']),
         claudeStream(json_encode(['content' => '', 'unchanged' => true])),
-        claudeStream(json_encode(['content' => "<?php\n// eurotax\n", 'unchanged' => false])),
+        claudeStream(json_encode(['content' => "<?php\n// customs\n", 'unchanged' => false])),
         claudeSummary(),
     );
 
     $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
 
     expect(sentBody($sent, 2)['messages'][0]['content'][1]['text'])->not->toContain('already written');
-    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && collect($r['tree'])->pluck('path')->all() === ['app/Eurotax.php']);
+    Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees') && collect($r['tree'])->pluck('path')->all() === ['app/Customs.php']);
 });
 
 test('a long build shows which file it is writing and is not mistaken for a stalled one', function () {
@@ -2952,9 +2952,9 @@ test('a change written file by file can use edits for an existing file', functio
     fakeGitHubWrites();
     $large = fakeLargeCheckout();
     $sent = fakeClaude(
-        claudeChooseFiles(['app/Checkout.php', 'app/Eurotax.php']),
+        claudeChooseFiles(['app/Checkout.php', 'app/Customs.php']),
         claudeStream(json_encode(['content' => '', 'edits' => [['old_text' => "<?php\n", 'new_text' => "<?php\n// edited\n"]], 'unchanged' => false])),
-        claudeStream(json_encode(['content' => "<?php\n// eurotax\n", 'edits' => [], 'unchanged' => false])),
+        claudeStream(json_encode(['content' => "<?php\n// customs\n", 'edits' => [], 'unchanged' => false])),
         claudeSummary(),
     );
 
@@ -2963,7 +2963,7 @@ test('a change written file by file can use edits for an existing file', functio
     expect($task->fresh()->status)->toBe(Task::STATUS_PR_OPEN)
         ->and(sentBody($sent, 2)['messages'][0]['content'][1]['text'])->toContain('<file path="app/Checkout.php">(changed with these edits)');
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/git/trees')
-        && collect($r['tree'])->pluck('content', 'path')->all() === ['app/Checkout.php' => str_replace("<?php\n", "<?php\n// edited\n", $large), 'app/Eurotax.php' => "<?php\n// eurotax\n"]);
+        && collect($r['tree'])->pluck('content', 'path')->all() === ['app/Checkout.php' => str_replace("<?php\n", "<?php\n// edited\n", $large), 'app/Customs.php' => "<?php\n// customs\n"]);
 });
 
 test('search_files reads files code search skips, but never secret files', function () {

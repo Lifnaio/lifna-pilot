@@ -4,7 +4,7 @@
 // Accents and case don't count, so "cafe" finds "Café".
 const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-// Every word has to appear, in any order: "basket stephen" finds the basket task that is with Stephen.
+// Every word has to appear, in any order: "basket robin" finds the basket task that is with Stephen.
 export function matcher(query) {
     const words = plain(query).split(/\s+/).filter(Boolean);
     return (text) => {

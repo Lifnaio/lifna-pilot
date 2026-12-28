@@ -816,7 +816,7 @@ test('pickup by status pauses until a status is chosen', function () {
 test('owners send tickets to a repository by label, and it is audited', function () {
     [$owner, , $project] = jiraTeam();
     $auctions = $project->repositories()->sole();
-    $shop = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/bottle-shop']);
+    $shop = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/art-shop']);
     linkJira($project, 'SHOP');
     fakeAtlassian();
 
@@ -832,7 +832,7 @@ test('owners send tickets to a repository by label, and it is audited', function
         ->and($shop->fresh()->jiraLabels())->toBe(['BS'])
         ->and($shop->fresh()->jira_default)->toBeTrue()
         ->and($auctions->fresh()->jira_default)->toBeFalse()
-        ->and(AuditEvent::where('action', 'project.jira_routes_changed')->sole()->metadata['to'])->toBe(['acme/bottle-shop default labels:BS', 'acme/shop labels:AUC']);
+        ->and(AuditEvent::where('action', 'project.jira_routes_changed')->sole()->metadata['to'])->toBe(['acme/art-shop default labels:BS', 'acme/shop labels:AUC']);
 
     $this->put(route('projects.jira', $project), [
         'links' => [$project->id => [['key' => 'SHOP']]],

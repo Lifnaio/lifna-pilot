@@ -4,15 +4,18 @@ namespace App\Providers;
 
 use App\Models\Organisation;
 use App\Models\Task;
+use App\Models\User;
 use App\Services\Billing\Billing;
 use App\Services\CurrentOrganisation;
 use App\Services\Jira\JiraFollowThrough;
+use App\Services\Notifications\EmailLinks;
 use App\Services\Tasks\TaskWorkspace;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Events\Terminating;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
@@ -43,8 +46,14 @@ class AppServiceProvider extends ServiceProvider
         ResetPassword::toMailUsing(fn (object $user, string $token) => (new MailMessage)
             ->subject('Reset your Pilot password')
             ->line('Someone asked to reset the password for your Pilot account. If it was you, choose a new password below.')
-            ->action('Choose a new password', url(route('password.reset', ['token' => $token, 'email' => $user->getEmailForPasswordReset()], false)))
+            ->action('Choose a new password', EmailLinks::route('password.reset', ['token' => $token, 'email' => $user->getEmailForPasswordReset()]))
             ->line('This link expires in '.config('auth.passwords.'.config('auth.defaults.passwords').'.expire').' minutes. If you didn\'t ask for this, you can ignore this email and your password stays the same.'));
+
+        VerifyEmail::createUrlUsing(fn (User $user) => EmailLinks::build(fn () => URL::temporarySignedRoute(
+            'verification.verify',
+            now()->addMinutes((int) config('auth.verification.expire', 60)),
+            ['id' => $user->getKey(), 'hash' => sha1($user->getEmailForVerification())],
+        )));
 
         VerifyEmail::toMailUsing(fn (object $user, string $url) => (new MailMessage)
             ->subject('Confirm your email for Pilot')

@@ -12,6 +12,9 @@
             ['workspaces', 'Personal workspaces', 'lucide:circle-user-round', route('admin.teams', ['show' => 'personal'])],
             ['people', 'People', 'lucide:users', route('admin.users')],
         ],
+        ...(app(\App\Services\Feedback\PilotRepository::class)->isConfigured() ? ['Feedback' => [
+            ['feature-requests', 'Feature requests', 'lucide:lightbulb', route('admin.feature-requests'), \App\Models\FeatureRequest::where('status', \App\Models\FeatureRequest::PENDING)->count()],
+        ]] : []),
         'Money' => [
             ['usage', 'AI usage', 'lucide:chart-column', route('admin.usage')],
             ['billing', 'Billing', 'lucide:receipt', route('admin.billing')],
@@ -29,8 +32,10 @@
     <p class="px-2.5 pb-2 text-xs text-fg-muted max-lg:sr-only">Every team on this installation</p>
     @foreach ($sections as $title => $items)
         <x-lifna::nav-section :title="$title" data-admin-group="{{ \Illuminate\Support\Str::slug($title) }}">
-            @foreach ($items as [$key, $label, $icon, $url])
-                <x-lifna::nav-item :href="$url" :icon="$icon" :active="$current === $key" data-admin-link="{{ $key }}">{{ $label }}</x-lifna::nav-item>
+            @foreach ($items as $item)
+                @php([$key, $label, $icon, $url] = $item)
+                @php($waiting = $item[4] ?? 0)
+                <x-lifna::nav-item :href="$url" :icon="$icon" :active="$current === $key" :count="$waiting ?: null" :count-label="$waiting ? $waiting.' waiting' : null" data-admin-link="{{ $key }}">{{ $label }}</x-lifna::nav-item>
             @endforeach
         </x-lifna::nav-section>
     @endforeach

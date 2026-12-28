@@ -28,7 +28,7 @@ function grantsBillingOn(): void
 function grantsAdmin(): User
 {
     $user = User::factory()->create(['name' => 'Sam Super']);
-    $user->forceFill(['super_admin_at' => now()])->save();
+    $user->forceFill(['super_admin_at' => now(), 'two_factor_secret' => 'set', 'two_factor_confirmed_at' => now()])->save();
 
     return $user;
 }

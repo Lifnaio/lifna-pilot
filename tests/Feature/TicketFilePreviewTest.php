@@ -32,8 +32,8 @@ function previewTask(): array
     $task = Task::factory()->for($project)->create([
         'created_by' => $picker->id,
         'source' => Task::SOURCE_JIRA,
-        'external_id' => 'VS-1',
-        'external_url' => 'https://acme.atlassian.net/browse/VS-1',
+        'external_id' => 'WEB-1',
+        'external_url' => 'https://acme.atlassian.net/browse/WEB-1',
         'ticket_files' => ['attachments' => [
             ['id' => '20001', 'filename' => 'screen.png', 'mime_type' => 'image/png', 'size' => 70, 'created' => null],
             ['id' => '20002', 'filename' => 'notes.txt', 'mime_type' => 'text/plain', 'size' => 20, 'created' => null],

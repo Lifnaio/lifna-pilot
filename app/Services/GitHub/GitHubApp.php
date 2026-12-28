@@ -136,6 +136,14 @@ class GitHubApp
         ], $repositories);
     }
 
+    /** The installation that covers one repository, or null when the App isn't installed on it. */
+    public function repositoryInstallation(string $fullName): ?int
+    {
+        $response = $this->api()->withToken($this->jwt())->get("/repos/{$fullName}/installation");
+
+        return $response->notFound() ? null : (int) $response->throw()->json('id');
+    }
+
     /** @return array{paths: list<string>, truncated: bool} */
     public function repositoryTree(int $installationId, string $fullName, string $branch): array
     {
@@ -782,9 +790,9 @@ class GitHubApp
     }
 
     /** @return array{number: int, url: string} */
-    public function createIssue(int $installationId, string $fullName, string $title, string $body): array
+    public function createIssue(int $installationId, string $fullName, string $title, string $body, array $labels = []): array
     {
-        $response = $this->repo($installationId)->post("/repos/{$fullName}/issues", ['title' => $title, 'body' => $body])->throw();
+        $response = $this->repo($installationId)->post("/repos/{$fullName}/issues", ['title' => $title, 'body' => $body, ...($labels ? ['labels' => $labels] : [])])->throw();
 
         return ['number' => (int) $response->json('number'), 'url' => (string) $response->json('html_url')];
     }

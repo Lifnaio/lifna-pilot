@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\Demo\DemoMode;
+use App\Services\Feedback\PilotRepository;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -41,6 +42,13 @@ Schedule::command('pilot:refresh-repository-access')->everyFifteenMinutes()->wit
 
 // Repositories whose workflow turned on the daily security scan (off unless a team opts in) have their Dependabot alerts read, and a few remediation tasks started.
 Schedule::command('pilot:scan-vulnerabilities')->dailyAt('03:30')->withoutOverlapping();
+
+// The release number in the account menu comes from what was last read, so it is kept up to date in the background.
+Schedule::call(function (PilotRepository $repository) {
+    if ($repository->isConfigured()) {
+        $repository->releases();
+    }
+})->name('refresh-pilot-releases')->everyTenMinutes()->withoutOverlapping();
 
 // A demonstration environment runs nothing on a timer, so a preview scaled to zero stays asleep until someone opens it (decision A56). Its simulated work happens when a person acts.
 if (DemoMode::active()) {

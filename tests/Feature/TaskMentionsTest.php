@@ -20,7 +20,7 @@ function mentionTeam(): array
         $people[$key] = User::factory()->create(['name' => $name]);
         $organisation->members()->attach($people[$key]->id, ['role' => $role]);
     }
-    $project = Project::factory()->for($organisation)->create(['name' => 'Auctioneer']);
+    $project = Project::factory()->for($organisation)->create(['name' => 'Atelier']);
     $task = Task::factory()->for($project)->create(['created_by' => $people['sam']->id, 'title' => 'Fix the basket']);
 
     return [$project, $task, $people];

@@ -9,6 +9,7 @@ use App\Models\TaskHelperRun;
 use App\Models\TaskMessage;
 use App\Services\AI\AnthropicChat;
 use App\Services\AI\AssistantTurn;
+use App\Services\AI\PromptSecrets;
 use App\Services\Repositories\PackageSources;
 use Illuminate\Support\Facades\Concurrency;
 use Illuminate\Support\Facades\Log;
@@ -182,7 +183,7 @@ class CodeExplorer
             ['text' => self::INSTRUCTIONS."\n\n".PackageSources::instructions()],
             ['text' => "<repository_context>\n".$this->context->overview($task->repository)."\n</repository_context>", 'cache' => true],
         ];
-        $messages = [['role' => 'user', 'content' => "Task: {$task->title}\n\nQuestion: {$question}"]];
+        $messages = [['role' => 'user', 'content' => PromptSecrets::mask("Task: {$task->title}\n\nQuestion: {$question}")]];
         $usage = ['model' => $model, 'rounds' => 0, 'files_read' => 0, 'input_tokens' => 0, 'output_tokens' => 0, 'cache_read_tokens' => 0, 'cache_write_tokens' => 0, 'cache_write_1h_tokens' => 0];
 
         $started = microtime(true);

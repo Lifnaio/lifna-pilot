@@ -50,7 +50,7 @@ test('guests record nothing', function () {
 
 test('the super admin People list shows last seen from the user row, not sessions', function () {
     $admin = User::factory()->create();
-    $admin->forceFill(['super_admin_at' => now()])->save();
+    $admin->forceFill(['super_admin_at' => now(), 'two_factor_secret' => 'set', 'two_factor_confirmed_at' => now()])->save();
     $seen = lastSeenUser();
     $seen->forceFill(['last_seen_at' => now()->subHours(3)])->save();
     $never = User::factory()->create(['name' => 'Nina New']);

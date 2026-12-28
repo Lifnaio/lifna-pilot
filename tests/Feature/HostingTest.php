@@ -25,7 +25,7 @@ function upsunTeam(OrganisationRole $role = OrganisationRole::Admin): array
     $organisation = Organisation::factory()->create();
     $organisation->members()->attach($user->id, ['role' => $role]);
     $project = Project::factory()->for($organisation)->create();
-    $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/auctioneer']);
+    $repository = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/atelier']);
 
     return [$user, $organisation, $project, $repository];
 }
@@ -39,7 +39,7 @@ function connectUpsun(Organisation $organisation, string $token = UPSUN_TOKEN): 
 
 function linkUpsun(ProjectRepository $repository): void
 {
-    $repository->update(['hosting_provider' => 'upsun', 'hosting_site_id' => UPSUN_PROJECT, 'hosting_site_name' => 'Auctioneer']);
+    $repository->update(['hosting_provider' => 'upsun', 'hosting_site_id' => UPSUN_PROJECT, 'hosting_site_name' => 'Atelier']);
 }
 
 /** @param  list<array<string, mixed>>  $environments */
@@ -48,7 +48,7 @@ function fakeUpsun(array $environments = [], int $authStatus = 200, array $activ
     Http::preventStrayRequests();
     Http::fake([
         UpsunProvider::AUTH_URL => Http::response($authStatus === 200 ? ['access_token' => 'short-lived', 'expires_in' => 900] : ['error' => 'invalid_grant'], $authStatus),
-        UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT => Http::response(['id' => UPSUN_PROJECT, 'title' => 'Auctioneer', 'organization' => '01ACMEORG']),
+        UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT => Http::response(['id' => UPSUN_PROJECT, 'title' => 'Atelier', 'organization' => '01ACMEORG']),
         UpsunProvider::API_URL.'/organizations/01ACMEORG' => Http::response($organisationStatus === 200 ? ['id' => '01ACMEORG', 'name' => 'acme-agency'] : ['message' => 'Forbidden'], $organisationStatus),
         UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT.'/environments' => Http::response($environments),
         UpsunProvider::API_URL.'/projects/'.UPSUN_PROJECT.'/environments/*/activities' => Http::response($activities),
@@ -138,10 +138,10 @@ test('a repository links to an Upsun project its team token can see', function (
 
     $repository->refresh();
     expect($repository->hosting_site_id)->toBe(UPSUN_PROJECT)
-        ->and($repository->hosting_site_name)->toBe('Auctioneer')
+        ->and($repository->hosting_site_name)->toBe('Atelier')
         ->and(AuditEvent::where('action', 'repository.hosting_linked')->value('metadata'))->toEqual(['from' => null, 'to' => 'upsun:'.UPSUN_PROJECT]);
 
-    $this->get(route('projects.settings', $project))->assertOk()->assertSee('Auctioneer on Upsun');
+    $this->get(route('projects.settings', $project))->assertOk()->assertSee('Atelier on Upsun');
 
     $this->put(route('projects.repositories.hosting', [$project, $repository]), ['provider' => 'upsun', 'site_id' => ''])->assertRedirect();
     expect($repository->refresh()->hosting_site_id)->toBeNull();
@@ -238,13 +238,13 @@ test('the preview card names its provider, links the branch and sends deploy log
     [$user, $organisation, $project, $repository] = upsunTeam();
     connectUpsun($organisation);
     linkUpsun($repository);
-    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'pilot/task-5-on-hold', 'pull_request_number' => 5, 'pull_request_url' => 'https://github.com/acme/auctioneer/pull/5']);
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'pilot/task-5-on-hold', 'pull_request_number' => 5, 'pull_request_url' => 'https://github.com/acme/atelier/pull/5']);
     fakeUpsun([upsunEnvironment(['id' => 'pilot/task-5-on-hold', 'name' => 'pilot/task-5-on-hold', 'is_pr' => false])]);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
-        ->assertSee('On Upsun · Auctioneer')
-        ->assertSee('href="https://github.com/acme/auctioneer/tree/pilot/task-5-on-hold"', false)
+        ->assertSee('On Upsun · Atelier')
+        ->assertSee('href="https://github.com/acme/atelier/tree/pilot/task-5-on-hold"', false)
         ->assertSee('href="https://console.upsun.com/acme-agency/'.UPSUN_PROJECT.'/pilot%2Ftask-5-on-hold"', false)
         ->assertSee('Deploy logs in Upsun')
         ->assertSee('Recent deploys in Pilot');
@@ -254,12 +254,12 @@ test('a pull request environment links to the pull request', function () {
     [$user, $organisation, $project, $repository] = upsunTeam();
     connectUpsun($organisation);
     linkUpsun($repository);
-    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'pilot/42-fix', 'pull_request_number' => 42, 'pull_request_url' => 'https://github.com/acme/auctioneer/pull/42']);
+    $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'pilot/42-fix', 'pull_request_number' => 42, 'pull_request_url' => 'https://github.com/acme/atelier/pull/42']);
     fakeUpsun([upsunEnvironment()]);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
-        ->assertSee('href="https://github.com/acme/auctioneer/pull/42" target="_blank" rel="noopener noreferrer" class="flex items-start', false);
+        ->assertSee('href="https://github.com/acme/atelier/pull/42" target="_blank" rel="noopener noreferrer" class="flex items-start', false);
 });
 
 test('a GitLab branch links to its tree on the GitLab host', function () {
@@ -290,7 +290,7 @@ test('a draft pull request says Upsun builds the preview once it is ready for re
     connectUpsun($organisation);
     linkUpsun($repository);
     $task = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'pilot/task-5-on-hold', 'pull_request_number' => 5,
-        'pull_request_url' => 'https://github.com/acme/auctioneer/pull/5', 'pull_request_draft' => true]);
+        'pull_request_url' => 'https://github.com/acme/atelier/pull/5', 'pull_request_draft' => true]);
     // Upsun keeps a switched-off environment for every branch; the pull request's own one only appears once it's built.
     fakeUpsun([upsunEnvironment(['id' => 'pilot/task-5-on-hold', 'name' => 'pilot/task-5-on-hold', 'status' => 'inactive', 'is_pr' => false])]);
 
@@ -299,7 +299,7 @@ test('a draft pull request says Upsun builds the preview once it is ready for re
         ->assertSee('Not built yet')
         ->assertDontSee('Not active')
         ->assertSee('data-preview-waiting="draft"', false)
-        ->assertSee('<a href="https://github.com/acme/auctioneer/pull/5" target="_blank" rel="noopener noreferrer" class="font-medium text-accent-fg hover:underline">Pull request #5</a> is still a draft.', false)
+        ->assertSee('<a href="https://github.com/acme/atelier/pull/5" target="_blank" rel="noopener noreferrer" class="font-medium text-accent-fg hover:underline">Pull request #5</a> is still a draft.', false)
         ->assertSee('Upsun builds the preview once it\'s marked ready for review.', false)
         ->assertDontSee('switched off')
         ->assertDontSee('Activate it in Upsun');
@@ -311,7 +311,7 @@ test('without a pull request, or with one ready for review that Upsun has not bu
     linkUpsun($repository);
     $none = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'pilot/7-banner']);
     $ready = Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'branch' => 'pilot/8-footer', 'pull_request_number' => 8,
-        'pull_request_url' => 'https://github.com/acme/auctioneer/pull/8', 'pull_request_draft' => false]);
+        'pull_request_url' => 'https://github.com/acme/atelier/pull/8', 'pull_request_draft' => false]);
     fakeUpsun([upsunEnvironment(['id' => 'pilot/7-banner', 'name' => 'pilot/7-banner', 'status' => 'inactive', 'is_pr' => false])]);
 
     $this->actingAs($user)->get(route('projects.tasks.show', [$project, $none]))
@@ -322,7 +322,7 @@ test('without a pull request, or with one ready for review that Upsun has not bu
     $this->get(route('projects.tasks.show', [$project, $ready]))
         ->assertOk()
         ->assertSee('data-preview-waiting="ready"', false)
-        ->assertSee('href="https://github.com/acme/auctioneer/pull/8"', false)
+        ->assertSee('href="https://github.com/acme/atelier/pull/8"', false)
         ->assertSee('once the pull request is ready for review');
 });
 

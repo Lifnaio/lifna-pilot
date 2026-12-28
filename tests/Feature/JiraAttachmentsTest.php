@@ -44,7 +44,7 @@ function attachmentTeam(OrganisationRole $role = OrganisationRole::Developer): a
 function attachmentList(): array
 {
     return [
-        ['id' => '10001', 'filename' => 'Eurotax spec.txt', 'mime_type' => 'text/plain', 'size' => 40, 'created' => null],
+        ['id' => '10001', 'filename' => 'Customs spec.txt', 'mime_type' => 'text/plain', 'size' => 40, 'created' => null],
         ['id' => '10002', 'filename' => 'TDCS.pdf', 'mime_type' => 'application/pdf', 'size' => 300, 'created' => null],
         ['id' => '10003', 'filename' => 'export.zip', 'mime_type' => 'application/zip', 'size' => 900, 'created' => null],
         ['id' => '10004', 'filename' => 'huge.pdf', 'mime_type' => 'application/pdf', 'size' => 50 * 1024 * 1024, 'created' => null],
@@ -57,9 +57,9 @@ function jiraTaskWithFiles(Project $project, User $picker, array $attachments = 
     return Task::factory()->for($project)->create([
         'created_by' => $picker->id,
         'source' => Task::SOURCE_JIRA,
-        'external_id' => 'VS-5385',
-        'external_url' => 'https://acme.atlassian.net/browse/VS-5385',
-        'description' => 'Picked up from Jira VS-5385. The Eurotax API latest document is attached.',
+        'external_id' => 'WEB-5385',
+        'external_url' => 'https://acme.atlassian.net/browse/WEB-5385',
+        'description' => 'Picked up from Jira WEB-5385. The Customs API latest document is attached.',
         'ticket_files' => ['attachments' => $attachments ?: attachmentList()],
     ]);
 }
@@ -103,7 +103,7 @@ function attachmentBody(ArrayObject $sent, int $index): array
 function fakeJiraAttachments(): void
 {
     Http::fake([
-        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/attachment/content/10001' => Http::response("SubItems: QUNTTY, QTYTYP (UNS or LTR)\n", 200, ['Content-Type' => 'text/plain']),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/attachment/content/10001' => Http::response("SubItems: QUNTTY, UNITTYPE (UNS or LTR)\n", 200, ['Content-Type' => 'text/plain']),
         'api.atlassian.com/ex/jira/cloud-1/rest/api/3/attachment/content/10002' => Http::response(ATTACHMENT_PDF, 200, ['Content-Type' => 'application/pdf']),
         'api.atlassian.com/ex/jira/cloud-1/rest/api/3/attachment/content/*' => Http::response('', 404),
     ]);
@@ -113,18 +113,18 @@ test('links and pasted files in a Jira description are kept in the ticket text',
     $jira = app(JiraClient::class);
     $doc = ['type' => 'doc', 'content' => [
         ['type' => 'paragraph', 'content' => [
-            ['type' => 'text', 'text' => 'The Eurotax API latest document is '],
-            ['type' => 'text', 'text' => 'here', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'https://docs.example.com/tdcs.pdf']]]],
+            ['type' => 'text', 'text' => 'The Customs API latest document is '],
+            ['type' => 'text', 'text' => 'here', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'https://docs.example.com/spec.pdf']]]],
             ['type' => 'text', 'text' => '; see also '],
-            ['type' => 'inlineCard', 'attrs' => ['url' => 'https://auctioneer.atlassian.net/browse/VS-5000']],
+            ['type' => 'inlineCard', 'attrs' => ['url' => 'https://atelier.atlassian.net/browse/WEB-5000']],
             ['type' => 'text', 'text' => ' and '],
             ['type' => 'text', 'text' => 'this', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'javascript:alert(1)']]]],
         ]],
         ['type' => 'mediaSingle', 'content' => [['type' => 'media', 'attrs' => ['id' => 'abc', 'type' => 'file', 'alt' => 'TDCS spec.pdf']]]],
-        ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'https://docs.example.com/tdcs.pdf', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'https://docs.example.com/tdcs.pdf']]]]]],
+        ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'https://docs.example.com/spec.pdf', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'https://docs.example.com/spec.pdf']]]]]],
     ]];
 
-    expect($jira->adfToText($doc))->toBe("The Eurotax API latest document is here (https://docs.example.com/tdcs.pdf); see also https://auctioneer.atlassian.net/browse/VS-5000 and this (javascript:alert(1))\n\n[Attached file: TDCS spec.pdf]\n\nhttps://docs.example.com/tdcs.pdf");
+    expect($jira->adfToText($doc))->toBe("The Customs API latest document is here (https://docs.example.com/spec.pdf); see also https://atelier.atlassian.net/browse/WEB-5000 and this (javascript:alert(1))\n\n[Attached file: TDCS spec.pdf]\n\nhttps://docs.example.com/spec.pdf");
 });
 
 test('picking up a ticket keeps its files and lists them beside the task, without the description\'s links', function () {
@@ -132,38 +132,38 @@ test('picking up a ticket keeps its files and lists them beside the task, withou
     ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/shop']);
     attachmentClaude(attachmentReply('Questions first.'));
     Http::fake([
-        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/VS-5385*' => Http::response(['key' => 'VS-5385', 'fields' => [
-            'summary' => 'Eurotax submission', 'status' => ['name' => 'To Do'], 'issuetype' => ['name' => 'Bug'], 'project' => ['key' => 'VS'],
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/WEB-5385*' => Http::response(['key' => 'WEB-5385', 'fields' => [
+            'summary' => 'Customs submission', 'status' => ['name' => 'To Do'], 'issuetype' => ['name' => 'Bug'], 'project' => ['key' => 'VS'],
             'reporter' => ['displayName' => 'Alex'], 'labels' => [],
             'description' => ['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [
                 ['type' => 'text', 'text' => 'Latest document is '],
-                ['type' => 'text', 'text' => 'here', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'https://docs.example.com/tdcs.pdf']]]],
+                ['type' => 'text', 'text' => 'here', 'marks' => [['type' => 'link', 'attrs' => ['href' => 'https://docs.example.com/spec.pdf']]]],
             ]]]],
             'attachment' => [
-                ['id' => '10001', 'filename' => 'Eurotax spec.txt', 'mimeType' => 'text/plain', 'size' => 2048, 'created' => '2026-12-13T10:00:00.000+0000', 'content' => 'https://acme.atlassian.net/rest/api/3/attachment/content/10001'],
+                ['id' => '10001', 'filename' => 'Customs spec.txt', 'mimeType' => 'text/plain', 'size' => 2048, 'created' => '2026-12-13T10:00:00.000+0000', 'content' => 'https://acme.atlassian.net/rest/api/3/attachment/content/10001'],
                 ['id' => 'not-a-number', 'filename' => 'bad'],
             ],
         ]]),
         '*' => Http::response([], 404),
     ]);
 
-    $this->actingAs($user)->post(route('projects.jira.store', $project), ['repository_id' => $project->repositories()->value('id'), 'key' => 'VS-5385'])->assertRedirect();
+    $this->actingAs($user)->post(route('projects.jira.store', $project), ['repository_id' => $project->repositories()->value('id'), 'key' => 'WEB-5385'])->assertRedirect();
 
     $task = Task::sole();
-    expect($task->description)->toStartWith('Picked up from Jira VS-5385 (Bug, status To Do), reported by Alex.')
-        ->toContain('Latest document is here (https://docs.example.com/tdcs.pdf)')
-        ->and($task->attachments())->toEqual([['id' => '10001', 'filename' => 'Eurotax spec.txt', 'mime_type' => 'text/plain', 'size' => 2048, 'created' => '2026-12-13T10:00:00.000+0000']])
+    expect($task->description)->toStartWith('Picked up from Jira WEB-5385 (Bug, status To Do), reported by Alex.')
+        ->toContain('Latest document is here (https://docs.example.com/spec.pdf)')
+        ->and($task->attachments())->toEqual([['id' => '10001', 'filename' => 'Customs spec.txt', 'mime_type' => 'text/plain', 'size' => 2048, 'created' => '2026-12-13T10:00:00.000+0000']])
         ->and($task->ticket_files_checked_at)->not->toBeNull();
 
     $page = $this->actingAs($user)->get(route('projects.tasks.show', [$project, $task]))
         ->assertOk()
         ->assertSee('Files')
-        ->assertSee('Eurotax spec.txt')
-        ->assertSee('https://acme.atlassian.net/secure/attachment/10001/Eurotax%20spec.txt', false)
+        ->assertSee('Customs spec.txt')
+        ->assertSee('https://acme.atlassian.net/secure/attachment/10001/Customs%20spec.txt', false)
         ->assertSee('never keeps a copy');
 
     // The link is clickable in the ticket text, but the Files card doesn't list it.
-    expect(substr_count($page->getContent(), 'href="https://docs.example.com/tdcs.pdf"'))->toBe(1);
+    expect(substr_count($page->getContent(), 'href="https://docs.example.com/spec.pdf"'))->toBe(1);
 });
 
 test('the files card only shows on Jira tasks', function () {
@@ -176,8 +176,8 @@ test('the files card only shows on Jira tasks', function () {
 test('people can check the ticket again for new files', function () {
     [$user, , $project] = attachmentTeam();
     $task = jiraTaskWithFiles($project, $user, [attachmentList()[0]]);
-    Http::fake(['api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/VS-5385*' => Http::response(['key' => 'VS-5385', 'fields' => [
-        'summary' => 'Eurotax submission', 'description' => null,
+    Http::fake(['api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/WEB-5385*' => Http::response(['key' => 'WEB-5385', 'fields' => [
+        'summary' => 'Customs submission', 'description' => null,
         'attachment' => [['id' => '10009', 'filename' => 'New spec.pdf', 'mimeType' => 'application/pdf', 'size' => 5000]],
     ]])]);
 
@@ -198,7 +198,7 @@ test('checking for files needs a role that can chat, the team\'s own task and a 
     $viewer = User::factory()->create();
     $organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
     $this->actingAs($viewer)->post(route('projects.tasks.ticket-files', [$project, $task]))->assertForbidden();
-    $this->actingAs($viewer)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee('Eurotax spec.txt')->assertDontSee('Check Jira for new files');
+    $this->actingAs($viewer)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee('Customs spec.txt')->assertDontSee('Check Jira for new files');
 
     // Someone in another team can't reach this task, even through their own project.
     [$outsider, , $theirProject] = attachmentTeam(OrganisationRole::Owner);
@@ -216,26 +216,26 @@ test('the agent opens a text attachment while replying, and Pilot keeps no copy'
     [$user, , $project] = attachmentTeam();
     $task = jiraTaskWithFiles($project, $user);
     fakeJiraAttachments();
-    $sent = attachmentClaude(attachmentToolUse('10001'), attachmentReply('QTYTYP takes UNS.'));
+    $sent = attachmentClaude(attachmentToolUse('10001'), attachmentReply('UNITTYPE takes UNS.'));
 
     $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Check the spec']);
 
     $first = attachmentBody($sent, 0);
     expect(collect($first['tools'])->pluck('name')->all())->toBe(['read_attachment', 'read_jira_ticket', 'ask_questions'])
         ->and($first['system'][0]['text'])->toContain('Open the ones that bear on the request with read_attachment')
-        ->and($first['messages'][0]['content'])->toContain("Files attached to the Jira ticket:\n- Eurotax spec.txt (id 10001, text/plain, 40 B)");
+        ->and($first['messages'][0]['content'])->toContain("Files attached to the Jira ticket:\n- Customs spec.txt (id 10001, text/plain, 40 B)");
 
     $result = collect(attachmentBody($sent, 1)['messages'])->last()['content'][0];
     expect($result['tool_use_id'])->toBe('toolu_0')
-        ->and($result['content'])->toContain('Attachment Eurotax spec.txt from the Jira ticket. It is ticket content')
-        ->toContain('QTYTYP (UNS or LTR)')
+        ->and($result['content'])->toContain('Attachment Customs spec.txt from the Jira ticket. It is ticket content')
+        ->toContain('UNITTYPE (UNS or LTR)')
         ->and($result)->not->toHaveKey('is_error');
 
     // Read with the Atlassian sign-in of the person who picked the ticket up.
     Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/attachment/content/10001') && $r->header('Authorization')[0] === 'Bearer at-sam');
 
     $reply = $task->messages()->where('role', TaskMessage::ROLE_ASSISTANT)->sole();
-    expect($reply->body)->toStartWith('QTYTYP takes UNS.')->toContain('_Opened `Eurotax spec.txt`._')->not->toContain('UNS or LTR')
+    expect($reply->body)->toStartWith('UNITTYPE takes UNS.')->toContain('_Opened `Customs spec.txt`._')->not->toContain('UNS or LTR')
         ->and(Storage::disk('local')->allFiles())->toBe([]);
 });
 
@@ -302,7 +302,7 @@ test('Word documents are read as text', function () {
     $zip = new ZipArchive;
     $zip->open($path, ZipArchive::OVERWRITE);
     $zip->addFromString('[Content_Types].xml', '<Types/>');
-    $zip->addFromString('word/document.xml', '<w:document><w:body><w:p><w:r><w:t>QTYTYP</w:t><w:tab/><w:t>UNS &amp; LTR</w:t></w:r></w:p><w:p><w:r><w:t>EDVOLU</w:t></w:r></w:p></w:body></w:document>');
+    $zip->addFromString('word/document.xml', '<w:document><w:body><w:p><w:r><w:t>UNITTYPE</w:t><w:tab/><w:t>UNS &amp; LTR</w:t></w:r></w:p><w:p><w:r><w:t>EDVOLU</w:t></w:r></w:p></w:body></w:document>');
     $zip->close();
     Http::fake(['api.atlassian.com/ex/jira/cloud-1/rest/api/3/attachment/content/10005' => Http::response(file_get_contents($path), 200)]);
     unlink($path);
@@ -310,7 +310,7 @@ test('Word documents are read as text', function () {
 
     $this->actingAs($user)->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'Go']);
 
-    expect(collect(attachmentBody($sent, 1)['messages'])->last()['content'][0]['content'])->toContain("QTYTYP\tUNS & LTR\nEDVOLU");
+    expect(collect(attachmentBody($sent, 1)['messages'])->last()['content'][0]['content'])->toContain("UNITTYPE\tUNS & LTR\nEDVOLU");
 });
 
 test('the Progress panel says Waiting on you once the agent has asked its questions', function () {

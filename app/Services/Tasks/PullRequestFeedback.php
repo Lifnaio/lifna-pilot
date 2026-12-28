@@ -29,8 +29,6 @@ class PullRequestFeedback
     /** Failed CI runs Pilot will answer on its own per pull request before leaving it to people. */
     private const MAX_COMMENT_CHARS = 4000;
 
-    private const MAX_FAILED_CHECKS = 5;
-
     public function __construct(
         private readonly GitHubApp $github,
         private readonly TaskService $tasks,
@@ -303,9 +301,7 @@ class PullRequestFeedback
 
         $text = '**Checks failed** on the latest commit (`'.substr($sha, 0, 7)."`) of [pull request #{$task->pull_request_number}]({$task->pull_request_url})".$this->where($task).'.';
 
-        foreach ($failed->take(self::MAX_FAILED_CHECKS) as $run) {
-            $text .= "\n\n".$this->checks->describe($installationId, $repository->full_name, $run);
-        }
+        $text .= $this->checks->describeAll($installationId, $repository->full_name, $failed);
 
         if (! $this->workflows->settingsFor($task)->fixFailedChecks) {
             return $this->record($task, $externalId, $text."\n\n_This task's workflow doesn't let Pilot fix failed checks on its own. Ask in the chat if you want it to try._", ask: false);

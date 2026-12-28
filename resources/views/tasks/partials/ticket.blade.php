@@ -1,5 +1,5 @@
 {{-- The ticket and its own status, kept apart from Pilot's state: the two can differ, and neither overwrites the other. --}}
-<x-task.details-card :title="$task->external_url ? 'Ticket' : 'Source'" data-task-ticket collapsible :open="false" :summary="$task->ticketRef() ?? $task->sourceLabel()">
+<x-task.details-card :title="$task->external_url ? 'Ticket' : 'Source'" data-task-ticket collapsible :open="$errors->has('ticket')" :summary="$task->ticketRef() ?? $task->sourceLabel()">
     @if ($task->ticket_status)
         <x-slot:verdict><x-lifna::badge tone="neutral" data-ticket-status>{{ $task->ticket_status }}</x-lifna::badge></x-slot:verdict>
     @endif
@@ -22,7 +22,7 @@
             @if ($ticketDestinations['options'] !== [])
                 @php($onlyChoice = count($ticketDestinations['options']) === 1 ? array_key_first($ticketDestinations['options']) : null)
                 <dd class="mt-3">
-                    <form method="POST" action="{{ route('projects.tasks.ticket', [$project, $task]) }}" class="space-y-2" data-create-ticket>
+                    <form method="POST" action="{{ route('projects.tasks.ticket.draft', [$project, $task]) }}" class="space-y-2" data-create-ticket data-busy-on-submit>
                         @csrf
                         @if ($onlyChoice)
                             <input type="hidden" name="destination" value="{{ $onlyChoice }}">
@@ -38,7 +38,7 @@
                         @error('ticket')
                             <p class="text-xs text-danger-fg" role="alert">{{ $message }}</p>
                         @else
-                            <p class="text-xs text-fg-muted">Tracks this task with the rest of your tickets. Pilot copies the title and description across, then keeps the ticket up to date as it would for one you picked up.</p>
+                            <p class="text-xs text-fg-muted">Tracks this task with the rest of your tickets. Pilot writes the description from the conversation and plan, and you check it before it's created. Pilot then keeps the ticket up to date as it would for one you picked up.</p>
                         @enderror
                     </form>
                 </dd>

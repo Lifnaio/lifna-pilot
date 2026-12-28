@@ -53,6 +53,12 @@ class DemoAnthropicChat extends AnthropicChat
         $last = collect($messages)->last();
         $content = is_array($last['content'] ?? null) ? collect($last['content'])->pluck('text')->filter()->implode(' ') : (string) ($last['content'] ?? '');
 
+        if (str_contains($instructions, 'ticket description')) {
+            $request = Str::of($content)->between('<request>', '</request>')->after("\n\n")->trim();
+
+            return "{$request}\n\n### Done when\n\n- The change works as described above.\n- Its tests pass.\n\n_Demo: simulated description. No AI provider was called._";
+        }
+
         if (str_contains($instructions, 'title')) {
             return Str::of(Str::squish($content))->before('.')->words(8, '')->ucfirst()->toString() ?: 'New task';
         }

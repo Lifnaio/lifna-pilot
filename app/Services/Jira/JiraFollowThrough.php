@@ -27,6 +27,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 use function Illuminate\Support\defer;
@@ -513,7 +514,11 @@ class JiraFollowThrough
     private function testResultComment(TaskTestRun $run): array
     {
         $passed = $run->status === TaskTestRun::STATUS_PASSED;
+        $done = $run->stepsDone();
+        // Numbered as on the ticket's own test steps, which a list of only the ticked ones wouldn't be.
+        $steps = collect($done)->map(fn (string $step, int $number) => "- Step {$number}: ".Str::squish($step))->implode("\n");
         $text = ($passed ? 'Testing passed.' : 'Testing failed.').' '.($run->tester?->name ?? 'A former member').' tested '.$run->commitLabel().' and recorded the result in Pilot.'
+            .($done !== [] ? "\n\nSteps done (".count($done).' of '.count($run->steps)."):\n\n{$steps}" : '')
             .(filled($run->note) ? "\n\nTester's note:\n\n{$run->note}" : '');
 
         return ['jira.test_result_commented', $this->clip($text), $run];

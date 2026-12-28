@@ -3,6 +3,15 @@
 <section class="rounded-card border border-line bg-surface px-4 py-3.5 shadow-surface" aria-label="{{ $result['passed'] ? 'Testing passed' : 'Testing failed' }}" data-activity-line data-test-result="{{ $result['passed'] ? 'passed' : 'failed' }}">
     <p><x-lifna::badge :tone="$result['passed'] ? 'success' : 'danger'" :icon="$result['passed'] ? 'lucide:check' : 'lucide:x'">{{ $result['passed'] ? 'Testing passed' : 'Testing failed' }}</x-lifna::badge></p>
     <p class="mt-2 text-sm text-fg">{{ $line['text'] }} <span class="text-xs text-fg-muted">· {{ $line['at']->diffForHumans() }}</span></p>
+    @if ($result['steps'])
+        <div class="mt-2 text-sm" data-steps-done><p class="text-xs text-fg-muted">Steps done ({{ count($result['steps']) }} of {{ $result['stepCount'] }})</p>
+            <ol class="mt-0.5 space-y-0.5">
+                @foreach ($result['steps'] as $number => $step)
+                    <li class="flex gap-1.5 text-fg"><iconify-icon icon="lucide:check" class="mt-1 flex-shrink-0 text-xs text-success-fg" aria-hidden="true"></iconify-icon><span class="min-w-0 break-words">{{ $number }}. {{ $step }}</span></li>
+                @endforeach
+            </ol>
+        </div>
+    @endif
     @if ($result['note'])
         <div class="mt-2 text-sm"><p class="text-xs text-fg-muted">Tester's note</p><div class="whitespace-pre-line break-words text-fg">{{ $result['note'] }}</div></div>
     @endif

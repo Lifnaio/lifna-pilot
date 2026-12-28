@@ -12,7 +12,21 @@
         id="testing" data-open-test="{{ $openTest->id }}">
         @include('tasks.partials.testing-place')
         @if ($testSteps)
-            <div><p class="text-xs text-fg-muted">Test steps</p><div class="whitespace-pre-line break-words text-fg">{{ $testSteps }}</div></div>
+            @php($split = \App\Services\Tasks\TestSteps::split($testSteps))
+            @if ($split['steps'] === [])
+                <div><p class="text-xs text-fg-muted">Test steps</p><div class="whitespace-pre-line break-words text-fg">{{ $testSteps }}</div></div>
+            @else
+                <fieldset data-test-steps>
+                    <legend class="text-xs text-fg-muted">Test steps. Tick each one you've done.</legend>
+                    @if ($split['intro'] !== '')
+                        <p class="clear-both pt-1 whitespace-pre-line break-words text-fg">{{ $split['intro'] }}</p>
+                    @endif
+                    <input type="hidden" form="record-test" name="steps_plan" value="{{ $testStepsPlanId }}">
+                    <div class="clear-both pt-1 break-words [&_label_span>span]:whitespace-pre-line">
+                        @foreach ($split['steps'] as $at => $step)<x-lifna::checkbox id="test-step-{{ $at }}" form="record-test" name="steps[]" :value="$at" :checked="in_array((string) $at, array_map('strval', (array) old('steps', [])), true)" :label="($at + 1).'. '.$step" />@endforeach
+                    </div>
+                </fieldset>
+            @endif
         @endif
         <p class="text-xs text-fg-muted">The result is recorded against {{ $openTest->commitLabel() }}.</p>
         <form method="POST" action="{{ route('projects.tasks.testing.record', [$project, $task, $openTest]) }}" id="record-test" class="space-y-1.5">
@@ -22,7 +36,7 @@
             @if ($canPostTestResult ?? false)
                 {{-- Sent when the box is unticked; a ticked box comes after it and wins. --}}
                 <input type="hidden" name="post_result" value="0">
-                <div class="pt-1.5"><x-lifna::checkbox id="test-post-result" name="post_result" value="1" :checked="old('post_result', '1') === '1'" :label="'Post the result to '.$task->external_id.' in Jira'" description="Your note goes with it, so everyone who can see the ticket can read it." data-test-post-result /></div>
+                <div class="pt-1.5"><x-lifna::checkbox id="test-post-result" name="post_result" value="1" :checked="old('post_result', '1') === '1'" :label="'Post the result to '.$task->external_id.' in Jira'" description="Your note and the steps you ticked go with it, so everyone who can see the ticket can read them." data-test-post-result /></div>
             @endif
         </form>
         <x-slot:actions>

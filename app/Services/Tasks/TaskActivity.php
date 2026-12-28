@@ -19,7 +19,7 @@ class TaskActivity
 {
     public function __construct(private readonly MergeReadiness $readiness) {}
 
-    /** @return Collection<int, array{at: Carbon, text: string, result?: array{passed: bool, note: ?string, next: ?string}}> oldest first */
+    /** @return Collection<int, array{at: Carbon, text: string, result?: array{passed: bool, note: ?string, steps: array<int, string>, stepCount: int, next: ?string}}> oldest first */
     public function for(Task $task, User $viewer): Collection
     {
         $name = fn (?User $user) => $user === null ? 'A former member' : ($user->is($viewer) ? 'You' : $user->name);
@@ -39,6 +39,8 @@ class TaskActivity
                     'passed' => $passed,
                     // A fail's note is the tester's own message in the conversation, straight after this.
                     'note' => $passed ? $run->note : null,
+                    'steps' => $run->stepsDone(),
+                    'stepCount' => count($run->steps ?? []),
                     'next' => $run->is($standing) ? $this->afterTesting($task, $passed) : null,
                 ]];
             }

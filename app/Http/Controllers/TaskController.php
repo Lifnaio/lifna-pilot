@@ -411,7 +411,7 @@ class TaskController extends Controller
         ];
     }
 
-    /** @return array{testingReady: ?string, testCandidates: Collection, openTest: ?TaskTestRun, testingPlace: ?array<string, mixed>, testSteps: ?string} */
+    /** @return array{testingReady: ?string, testCandidates: Collection, openTest: ?TaskTestRun, testingPlace: ?array<string, mixed>, testSteps: ?string, testStepsPlanId: ?int} */
     private function testingData(Task $task, User $user): array
     {
         $testing = app(TaskTesting::class);
@@ -427,6 +427,7 @@ class TaskController extends Controller
             'testingPlace' => $ready || $open ? app(TestingPlace::class)->for($task) : null,
             // The plan's own test steps for a tester, when it has them.
             'testSteps' => filled($plan?->test_steps) ? $plan->test_steps : null,
+            'testStepsPlanId' => $plan?->id,
         ];
     }
 }

@@ -139,7 +139,8 @@ class TaskTesting
         return $run;
     }
 
-    public function record(TaskTestRun $run, User $actor, bool $passed, ?string $note): void
+    /** @param  list<array{text: string, done: bool}>|null  $steps  from TestSteps::ticked() */
+    public function record(TaskTestRun $run, User $actor, bool $passed, ?string $note, ?array $steps = null): void
     {
         $task = $run->task;
         $note = trim((string) $note);
@@ -164,10 +165,10 @@ class TaskTesting
             throw new InvalidArgumentException('Pilot pushed a newer commit after testing was asked for, so this result would be for older code. Ask for testing again on the latest commit.');
         }
 
-        DB::transaction(function () use ($run, $task, $actor, $passed, $note): void {
+        DB::transaction(function () use ($run, $task, $actor, $passed, $note, $steps): void {
             // A pass after merging was the last gate, so the task is done and tidied away like any merged task.
             $done = $passed && $task->awaitsTestingAfterMerge();
-            $run->update(['status' => $passed ? TaskTestRun::STATUS_PASSED : TaskTestRun::STATUS_FAILED, 'note' => $note ?: null, 'recorded_at' => now()]);
+            $run->update(['status' => $passed ? TaskTestRun::STATUS_PASSED : TaskTestRun::STATUS_FAILED, 'note' => $note ?: null, 'steps' => $steps, 'recorded_at' => now()]);
             $task->update(['tester_id' => null, 'testing_passed_at' => $passed ? now() : null, ...($done ? ['archived_at' => $task->archived_at ?? now()] : [])]);
             $this->audit->record($task->project->organisation, $actor, $passed ? 'task.testing_passed' : 'task.testing_failed', $task, ['commits' => $run->commits]);
 

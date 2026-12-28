@@ -13,6 +13,7 @@ use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Tasks\TaskProgress;
 use App\Services\Tasks\TaskTesting;
+use App\Services\Tasks\TestSteps;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -197,4 +198,36 @@ test('someone from another team can\'t record a result or have it posted', funct
 
     expect($this->actingAs($outsider)->post(route('projects.tasks.testing.record', [$project, $task, $run]), ['result' => 'passed', 'post_result' => '1'])->status())->toBeIn([403, 404]);
     expect(resultComments())->toBe([])->and($run->fresh()->status)->toBe(TaskTestRun::STATUS_REQUESTED);
+});
+
+test('the steps a tester ticked are kept with the result, shown in Pilot and posted to the ticket with their own numbers', function () {
+    [$owner, $tester, $project, $task] = testResultTask();
+    $reply = $task->messages()->create(['role' => 'assistant', 'status' => 'complete', 'body' => 'Here is the plan.']);
+    $plan = $task->plans()->create(['task_message_id' => $reply->id, 'version' => 1, 'body' => 'Add it.', 'test_steps' => "Use the preview.\n\n1. Open the basket.\n2. Add gift wrap.\n3. Pay for it.", 'status' => TaskPlan::STATUS_APPROVED, 'decided_by' => $owner->id, 'decided_at' => now()]);
+    app(TaskTesting::class)->request($task->fresh(), $owner, $tester, false);
+    $this->actingAs($tester)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Use the preview.')->assertSee('2. Add gift wrap.')->assertSee('name="steps[]"', false);
+
+    recordResult($tester, $project, $task, ['result' => 'passed', 'post_result' => '1', 'steps_plan' => $plan->id, 'steps' => ['0', '2', '9']]);
+
+    expect($task->testRuns()->first()->stepsDone())->toBe([1 => 'Open the basket.', 3 => 'Pay for it.'])
+        ->and(resultComments()[0])->toContain('Steps done (2 of 3):')->toContain('Step 1: Open the basket.')->toContain('Step 3: Pay for it.')->not->toContain('Add gift wrap');
+    $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertSee('Steps done (2 of 3)')->assertSee('3. Pay for it.');
+});
+
+test('nothing is said about steps when none are ticked, and another task\'s plan can\'t be named', function () {
+    [$owner, $tester, $project, $task] = testResultTask();
+    [, , , $other] = testResultTask();
+    $reply = $other->messages()->create(['role' => 'assistant', 'status' => 'complete', 'body' => 'Here is the plan.']);
+    $foreign = $other->plans()->create(['task_message_id' => $reply->id, 'version' => 1, 'body' => 'Add it.', 'test_steps' => '1. Secret step.', 'status' => TaskPlan::STATUS_APPROVED, 'decided_at' => now()]);
+
+    recordResult($tester, $project, $task, ['result' => 'passed', 'post_result' => '1', 'steps_plan' => $foreign->id, 'steps' => ['0']]);
+
+    expect($task->testRuns()->first()->steps)->toBeNull()
+        ->and(resultComments()[0])->not->toContain('Steps done')->not->toContain('Secret step');
+});
+
+test('test steps are split into the ones to tick, keeping what belongs to each', function () {
+    expect(TestSteps::split("Before 2pm.\n1. Open it.\n   - on a phone\n2) Close it."))->toBe(['intro' => 'Before 2pm.', 'steps' => ["Open it.\n- on a phone", 'Close it.']])
+        ->and(TestSteps::split("- One\n- Two")['steps'])->toBe(['One', 'Two'])
+        ->and(TestSteps::split('Just look at it.'))->toBe(['intro' => 'Just look at it.', 'steps' => []]);
 });

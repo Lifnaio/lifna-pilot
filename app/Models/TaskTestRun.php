@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
 
-#[Fillable(['task_id', 'tester_id', 'requested_by', 'commits', 'status', 'note', 'recorded_at'])]
+#[Fillable(['task_id', 'tester_id', 'requested_by', 'commits', 'status', 'note', 'steps', 'recorded_at'])]
 class TaskTestRun extends Model
 {
     public const STATUS_REQUESTED = 'requested';
@@ -21,7 +21,7 @@ class TaskTestRun extends Model
 
     protected function casts(): array
     {
-        return ['commits' => 'array', 'recorded_at' => 'datetime'];
+        return ['commits' => 'array', 'steps' => 'array', 'recorded_at' => 'datetime'];
     }
 
     public function task(): BelongsTo
@@ -42,6 +42,13 @@ class TaskTestRun extends Model
     public function hasResult(): bool
     {
         return in_array($this->status, [self::STATUS_PASSED, self::STATUS_FAILED], true);
+    }
+
+    /** @return array<int, string> the steps the tester ticked, by their number in the plan's list */
+    public function stepsDone(): array
+    {
+        return collect($this->steps ?? [])->mapWithKeys(fn (array $step, int $at) => [$at + 1 => $step])
+            ->filter(fn (array $step) => $step['done'])->map(fn (array $step) => $step['text'])->all();
     }
 
     /** The commits tested, shortened, such as "abc1234" or "shop abc1234, payments def5678". */

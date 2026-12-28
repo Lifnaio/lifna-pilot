@@ -1571,6 +1571,39 @@ test('changing a module\'s composer.json that the merge plugin includes refreshe
         && collect($r['tree'])->pluck('path')->sort()->values()->all() === ['composer.lock', 'web/modules/custom/maps/composer.json']);
 });
 
+test('changing a module composer.json lists as a local package updates the root lock with Composer', function () {
+    [$user, $project, $task, $plan] = lockFollowUp();
+    $module = '{"name": "acme/maps", "require": {"acme/tiles": "^2.0"}}';
+    config()->set('testing.files', [
+        'composer.json@head456' => '{"require": {"acme/maps": "@dev"}, "repositories": [{"type": "path", "url": "web/modules/custom/maps"}, {"type": "path", "url": "packages/*"}, {"packagist.org": false}]}',
+        'composer.lock@head456' => '{"content-hash": "old", "packages": [{"name": "acme/maps", "version": "dev-develop", "dist": {"type": "path", "url": "web/modules/custom/maps"}}], "packages-dev": []}',
+        'web/modules/custom/maps/composer.json@head456' => '{"name": "acme/maps"}',
+        'packages/tiles/composer.json@head456' => '{"name": "acme/tiles", "version": "2.1.0"}',
+    ]);
+    config()->set('testing.tree', collect(['composer.json', 'composer.lock', 'web/modules/custom/maps/composer.json', 'packages/tiles/composer.json'])
+        ->map(fn ($path) => ['path' => $path, 'type' => 'blob', 'mode' => '100644'])->all());
+    followUpFakeClaude(chooseWithComposer(['web/modules/custom/maps/composer.json'], []), followUpClaude(json_encode([
+        'files' => [['path' => 'web/modules/custom/maps/composer.json', 'content' => $module]],
+        'edits' => [],
+        'commit_message' => 'Require tiles',
+        'pull_request_title' => '',
+        'pull_request_body' => 'Adds tiles.',
+        'note' => '',
+    ])));
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $plan]))->assertRedirect();
+
+    expect($task->messages()->reorder('id', 'desc')->first()->error)->toBeNull();
+    Http::assertSent(function ($r) {
+        if ($r->method() !== 'POST' || ! str_ends_with($r->url(), '/git/trees')) {
+            return false;
+        }
+        $lock = json_decode((string) collect($r['tree'])->firstWhere('path', 'composer.lock')['content'], true);
+
+        return collect($lock['packages'])->pluck('version', 'name')->sortKeys()->all() === ['acme/maps' => 'dev-develop', 'acme/tiles' => '2.1.0'];
+    });
+});
+
 test('a lock refresh resolves for the PHP the site runs, read from the repository', function () {
     [$user, $project, $task, $plan] = lockFollowUp();
     config()->set('testing.files', [

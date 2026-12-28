@@ -1169,10 +1169,12 @@ class PlanImplementer
             }
 
             $lock = ComposerLocks::lockFor($path);
-            // A module's composer.json has no lock of its own, but the merge plugin can bring it into the root's.
-            if ($original($lock) === null && $path !== 'composer.json' && $original('composer.lock') !== null
-                && ComposerMerge::uses(json_decode((string) ($files['composer.json'] ?? $original('composer.json'))))) {
-                $lock = 'composer.lock';
+            // A module's composer.json has no lock of its own, but the merge plugin or a path repository can bring it into the root's.
+            if ($original($lock) === null && $path !== 'composer.json' && $original('composer.lock') !== null) {
+                $root = $files['composer.json'] ?? $original('composer.json');
+                if (ComposerMerge::uses(json_decode((string) $root)) || ComposerLocks::isPathPackage($root, $path)) {
+                    $lock = 'composer.lock';
+                }
             }
 
             if ($original($lock) !== null) {
@@ -1180,7 +1182,7 @@ class PlanImplementer
             }
         }
 
-        // For a composer.json using the merge plugin: the files it includes, as they will be after this change.
+        // The files a composer.json includes with the merge plugin or names in path repositories, as they will be after this change.
         $tree = null;
         $merge = new ComposerMerge(
             fn (string $path) => $files[$path] ?? $original($path),

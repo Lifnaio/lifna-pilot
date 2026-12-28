@@ -12,9 +12,9 @@ use Symfony\Component\Process\PhpExecutableFinder;
  * Regenerates a repository's composer.lock with Composer, so a change to composer.json ships with
  * a matching lock instead of a hand-edited one (decision A40). Composer resolves versions only: it
  * runs with --no-install, --no-scripts and --no-plugins, in an empty folder holding just the two
- * files, with none of Pilot's environment, and may fetch only from the registries the operator
- * allows. Nothing from the repository runs and no credentials are offered, so private packages are
- * left to people.
+ * files and the composer.json of each package kept in the repository itself, with none of Pilot's
+ * environment, and may fetch only from the registries the operator allows. Nothing from the
+ * repository runs and no credentials are offered, so private packages are left to people.
  */
 class ComposerLocks
 {
@@ -31,6 +31,18 @@ class ComposerLocks
     public static function isManifest(string $path): bool
     {
         return basename($path) === 'composer.json';
+    }
+
+    /** Whether $root names the package whose composer.json is at $path through a path repository. */
+    public static function isPathPackage(?string $root, string $path): bool
+    {
+        $json = json_decode((string) $root, true);
+
+        return collect(is_array($json) ? self::pathRepositories($json) : [])->contains(function (array $repository) use ($path) {
+            $pattern = ComposerMerge::pathManifest($repository['url'], 'composer.json');
+
+            return $pattern !== null && fnmatch($pattern, $path, FNM_PATHNAME | FNM_PERIOD);
+        });
     }
 
     public static function lockFor(string $manifest): string
@@ -87,7 +99,7 @@ class ComposerLocks
      * packages, only the lock's content hash is brought up to date.
      *
      * @param  list<string>  $packages
-     * @param  ?ComposerMerge  $merge  reads the files a composer.json using the merge plugin includes
+     * @param  ?ComposerMerge  $merge  reads the files a composer.json using the merge plugin includes, and the packages in its path repositories
      * @param  ?string  $php  the site's PHP version, such as 8.3, used unless composer.json sets config.platform.php
      *
      * @throws ComposerLockFailed
@@ -135,18 +147,31 @@ class ComposerLocks
         }
 
         // Checked after merging, since included files can name package sources too.
-        $this->checkSources(json_decode(json_encode($safe), true));
+        $sources = json_decode(json_encode($safe), true);
+        $this->checkSources($sources, $merge !== null ? $path : null);
+        [$folders, $references] = $merge === null ? [[], []] : $this->pathPackages($sources, $lock, $merge, $path);
 
         $dir = sys_get_temp_dir().'/pilot-composer-'.Str::random(16);
+        // Laid out as in the repository, so path repositories resolve to the same relative folders.
+        $site = $dir.'/site'.(dirname($path) === '.' ? '' : '/'.dirname($path));
         File::ensureDirectoryExists($dir.'/home', 0700);
+        File::ensureDirectoryExists($site, 0700);
 
         try {
-            File::put($dir.'/composer.json', json_encode($safe, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
-            File::put($dir.'/composer.lock', $lock);
+            foreach ($folders as $folder => $json) {
+                File::ensureDirectoryExists($dir.'/site/'.$folder, 0700);
+                // A pattern can match the root itself, whose copy below is the one Composer must read.
+                if ($json !== null) {
+                    File::put($dir.'/site/'.$folder.'/composer.json', $json);
+                }
+            }
+
+            File::put($site.'/composer.json', json_encode($safe, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            File::put($site.'/composer.lock', $lock);
 
             // As few changes as possible: only the named packages and what they need. Packages the site
             // requires itself are only touched when the update can't be resolved without them.
-            $run = fn (string $dependencies) => Process::path($dir)
+            $run = fn (string $dependencies) => Process::path($site)
                 ->env($this->environment($dir))
                 ->timeout((int) config('pilot.composer.timeout'))
                 ->run([
@@ -170,7 +195,8 @@ class ComposerLocks
 
             // Composer hashed the file it was given; the repository's own composer.json is what the
             // lock must match, as it would after composer update with the merge plugin.
-            $new = preg_replace('/"content-hash": "[0-9a-f]+"/', '"content-hash": "'.Locker::getContentHash($manifest).'"', File::get($dir.'/composer.lock'), 1);
+            $new = preg_replace('/"content-hash": "[0-9a-f]+"/', '"content-hash": "'.Locker::getContentHash($manifest).'"', File::get($site.'/composer.lock'), 1);
+            $new = strtr($new, $references);
 
             // The site's own composer.json sets no platform, so its lock records none.
             return $pinnedPhp ? preg_replace('/\n    "platform-overrides": \{[^{}]*\},?/', '', $new, 1) : $new;
@@ -208,13 +234,82 @@ class ComposerLocks
     }
 
     /**
-     * Only public registries the operator allows, and inline package definitions: anything else
-     * could make Composer clone repositories, read local paths or reach private hosts. Every
-     * source Pilot can't use is named at once, so the team sees the whole list in one go.
+     * The path repositories in a decoded composer.json.
      *
      * @param  array<string, mixed>  $json
+     * @return list<array<string, mixed>>
      */
-    private function checkSources(array $json): void
+    private static function pathRepositories(array $json): array
+    {
+        return array_values(array_filter((array) ($json['repositories'] ?? []), fn ($r) => is_array($r) && ($r['type'] ?? null) === 'path' && is_string($r['url'] ?? null)));
+    }
+
+    /**
+     * What Composer needs from the packages kept in the repository itself: the folders its path
+     * repositories name, each with its composer.json or null when it has none, and the references to
+     * put right in the new lock.
+     *
+     * A package that sets no version gets one from the Git branch, which Pilot's folder doesn't have,
+     * so the version already locked is kept. That goes into Pilot's copy of its composer.json, which
+     * Composer's reference is a hash of, so the reference is changed to the real file's.
+     *
+     * @param  array<string, mixed>  $sources
+     * @return array{array<string, ?string>, array<string, string>}
+     */
+    private function pathPackages(array $sources, string $lock, ComposerMerge $merge, string $path): array
+    {
+        $json = json_decode($lock, true);
+        $locked = collect(is_array($json) ? [...(array) ($json['packages'] ?? []), ...(array) ($json['packages-dev'] ?? [])] : [])
+            ->filter(fn ($p) => is_array($p) && is_string($p['name'] ?? null) && is_string($p['version'] ?? null) && ($p['dist']['type'] ?? null) === 'path')
+            ->mapWithKeys(fn ($p) => [strtolower($p['name']) => $p['version']]);
+        [$folders, $references] = [[], []];
+
+        foreach (self::pathRepositories($sources) as $repository) {
+            // Composer stops at a folder that doesn't exist, including one a ".." only passes through,
+            // but not at one with no packages in it.
+            $walked = [];
+            foreach (explode('/', dirname($path).'/'.$repository['url']) as $part) {
+                if (strpbrk($part, '*?[') !== false) {
+                    break;
+                }
+                if ($part === '..') {
+                    array_pop($walked);
+                } elseif ($part !== '' && $part !== '.') {
+                    $walked[] = $part;
+                    $folders[implode('/', $walked)] ??= null;
+                }
+            }
+
+            $options = (array) ($repository['options'] ?? []);
+            $options['relative'] ??= true;
+
+            foreach ($merge->pathPackages($repository['url'], $path) as $file => $manifest) {
+                $package = json_decode($manifest);
+                $copy = $manifest;
+
+                if (! isset($package->version)) {
+                    $package->version = $locked[is_string($package->name ?? null) ? strtolower($package->name) : ''] ?? 'dev-main';
+                    $copy = json_encode($package, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                    $references[sha1($copy.serialize($options))] = sha1($manifest.serialize($options));
+                }
+
+                $folders[dirname($file)] = $copy;
+            }
+        }
+
+        return [$folders, $references];
+    }
+
+    /**
+     * Only public registries the operator allows, inline package definitions and folders inside the
+     * repository: anything else could make Composer clone repositories, read Pilot's own files or
+     * reach private hosts. Every source Pilot can't use is named at once, so the team sees the whole
+     * list in one go.
+     *
+     * @param  array<string, mixed>  $json
+     * @param  ?string  $path  where composer.json is, or null when Pilot can't read the repository's other files
+     */
+    private function checkSources(array $json, ?string $path): void
     {
         $allowed = (array) config('pilot.composer.registries');
         $refused = [];
@@ -233,7 +328,13 @@ class ComposerLocks
                 continue;
             }
 
-            $url = is_array($repository) ? (string) ($repository['url'] ?? '') : '';
+            $url = is_array($repository) && is_string($repository['url'] ?? null) ? $repository['url'] : '';
+
+            // Pilot copies in the composer.json of each package there and nothing else.
+            if ($type === 'path' && $path !== null && ComposerMerge::pathManifest($url, $path) !== null) {
+                continue;
+            }
+
             $host = strtolower((string) parse_url($url, PHP_URL_HOST));
 
             if ($type !== 'composer' || parse_url($url, PHP_URL_SCHEME) !== 'https' || ! collect($allowed)->contains(fn ($a) => $host === $a || str_ends_with($host, '.'.$a))) {
@@ -245,7 +346,7 @@ class ComposerLocks
             $refused = array_values(array_unique($refused));
 
             throw new ComposerLockFailed((count($refused) === 1 ? "composer.json lists a package source Pilot can't use: {$refused[0]}." : "composer.json lists package sources Pilot can't use:\n\n- ".implode("\n- ", $refused)."\n\n")
-                .' Pilot only fetches from '.implode(', ', $allowed).' and package definitions written into composer.json, so a person needs to run composer update and push the result.');
+                .' Pilot only fetches from '.implode(', ', $allowed).', package definitions written into composer.json and folders inside the repository, so a person needs to run composer update and push the result.');
         }
     }
 

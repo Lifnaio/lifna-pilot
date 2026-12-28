@@ -1,6 +1,6 @@
 # Deploying to Laravel Cloud
 
-How Lifna-managed Pilot is set up on Laravel Cloud. Self-hosters can ignore this page. Pull request previews with demonstration data are set up as in `docs/demo-environments.md`.
+How Lifna-managed Pilot is set up on Laravel Cloud. Self-hosters can ignore this page and follow [Installing and updating a self-hosted Pilot](self-hosting.md) instead. Pull request previews with demonstration data are set up as in `docs/demo-environments.md`.
 
 ## Resources
 

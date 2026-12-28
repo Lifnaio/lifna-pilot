@@ -16,6 +16,7 @@
         // These belong to a team, and answer 404 to someone who is in none.
         ...($currentOrganisation ? [
             ['All tasks', route('tasks.index', ['scope' => 'all']), 'lucide:list-checks'],
+            ['Radar', route('radar'), 'lucide:radar'],
             ['Workflows', route('settings.workflows'), 'lucide:workflow'],
             ['Repositories', route('repositories.index'), 'lucide:folder-git-2'],
         ] : [['New team', route('teams.create'), 'lucide:plus']]),

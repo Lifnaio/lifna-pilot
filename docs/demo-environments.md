@@ -146,7 +146,7 @@ Twenty-two tasks, listed with links and what each is for in **/demo**. Between t
 - **Review and testing:** changes requested in code review, merge conflicts, a tester at work (FERN-71), a failed test, a retest after a new commit, testing after merging, and a pull request ready to merge.
 - **Finished work:** a merged task, and a pull request closed without merging.
 - **Access:** a restricted review across repositories, a private repository, and a second team on GitLab.
-- **Security:** an update started from a Dependabot alert.
+- **Security:** an update started from a Dependabot alert. Radar lists the simulated alerts of two repositories; the others can be scanned from there.
 
 Usage and spend shows made-up token counts and says so. No AI provider is called.
 

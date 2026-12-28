@@ -41,6 +41,7 @@ Each module is a folder of services, models and policies in the one app. Modules
 | Execution | Implement approved plans, then run code and tests in isolated workers | Repository API edits and PR/MR creation (`PlanImplementer`); isolated workers, leases and local test execution are planned |
 | Context | Repository retrieval, redaction and prompt assembly | Repository tools, notes and prompt secret masking (`RepositoryTools`, `RepositoryNotes`, `PromptSecrets`) |
 | Hosting | Hosting connections and previews | Registered hosting providers, preview lookup and deployment information (`app/Services/Hosting/`) |
+| Security | Vulnerability scans and Radar | Reads GitHub's Dependabot alerts, starts tasks to update packages, and lists every open alert on Radar (`app/Services/Security/`, A48, A97) |
 | Integrations | Git and ticket providers, design imports | GitHub, GitLab, Jira and Figma services; Lifna Cloud is connected as a hosting provider (`docs/api/lifna-hosting-v1.md`); the Lifna Core integration API is a draft |
 | Web interface | Task-first workspace, settings and reports | Blade views and JavaScript (`resources/views/`, `resources/js/`) |
 

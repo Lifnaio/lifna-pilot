@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Models\Task;
+use App\Services\Notifications\EmailLinks;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -18,7 +19,7 @@ class TaskNeedsYouNotification extends Notification
 
     public function url(): string
     {
-        return route('projects.tasks.show', [$this->task->project_id, $this->task]);
+        return EmailLinks::route('projects.tasks.show', [$this->task->project_id, $this->task]);
     }
 
     public function toMail(object $notifiable): MailMessage
@@ -28,6 +29,6 @@ class TaskNeedsYouNotification extends Notification
             ->line("**{$this->reason}** on \"{$this->task->title}\" in {$this->task->project->name}.")
             ->line('Pilot is waiting for you before it carries on.')
             ->action('Open the task', $this->url())
-            ->line('You get these emails for tasks you picked up or were added to. You can choose which emails you get in your [settings]('.route('settings.account').').');
+            ->line('You get these emails for tasks you picked up or were added to. You can choose which emails you get in your [settings]('.EmailLinks::route('settings.account').').');
     }
 }

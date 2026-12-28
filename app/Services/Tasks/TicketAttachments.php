@@ -3,6 +3,7 @@
 namespace App\Services\Tasks;
 
 use App\Models\Task;
+use App\Services\AI\PromptSecrets;
 use App\Services\Jira\AttachmentTooLarge;
 use App\Services\Jira\JiraApp;
 use App\Services\Jira\JiraAppUnavailable;
@@ -235,7 +236,7 @@ class TicketAttachments
     /** @return array{content: string, error: bool} */
     private function text(string $intro, string $text): array
     {
-        $text = mb_scrub($text, 'UTF-8');
+        $text = PromptSecrets::mask(mb_scrub($text, 'UTF-8'));
         $cut = mb_strlen($text) > self::MAX_TEXT_CHARS;
 
         return $this->result($intro."\n\n".mb_substr($text, 0, self::MAX_TEXT_CHARS).($cut ? "\n\n(Cut short: the file is longer than Pilot passes on.)" : ''));

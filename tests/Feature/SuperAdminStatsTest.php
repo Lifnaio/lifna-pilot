@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Route;
 function statsAdmin(): User
 {
     $user = User::factory()->create();
-    $user->forceFill(['super_admin_at' => now()])->save();
+    $user->forceFill(['super_admin_at' => now(), 'two_factor_secret' => 'set', 'two_factor_confirmed_at' => now()])->save();
 
     return $user;
 }

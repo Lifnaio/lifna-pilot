@@ -111,6 +111,43 @@ class OrganisationService
         });
     }
 
+    /**
+     * People who sign off testing without approving plans. Approvers can test already, so their own setting is left alone.
+     *
+     * @param  list<int>  $testerIds
+     */
+    public function setTesters(Organisation $organisation, User $actor, array $testerIds): void
+    {
+        if (! $organisation->roleOf($actor)?->canManageMembers()) {
+            throw new AuthorizationException('You cannot manage members of this organisation.');
+        }
+
+        DB::transaction(function () use ($organisation, $actor, $testerIds): void {
+            $candidates = $organisation->approverCandidates();
+
+            if (array_diff($testerIds, $candidates->modelKeys()) !== []) {
+                throw new InvalidArgumentException('Only developers and reviewers in this team can be chosen as testers.');
+            }
+
+            $added = [];
+            $removed = [];
+
+            foreach ($candidates->reject(fn (User $member) => $member->membership->approves_plans) as $member) {
+                $tests = in_array($member->id, $testerIds, true);
+                if ($tests === $member->membership->signs_off_testing) {
+                    continue;
+                }
+
+                $organisation->members()->updateExistingPivot($member->id, ['signs_off_testing' => $tests]);
+                $tests ? $added[] = $member->id : $removed[] = $member->id;
+            }
+
+            if ($added !== [] || $removed !== []) {
+                $this->audit->record($organisation, $actor, 'organisation.testers_changed', $organisation, ['added' => $added, 'removed' => $removed]);
+            }
+        });
+    }
+
     /** Only an owner who uses two-factor authentication can require it, so turning it on never locks out the person doing it. */
     public function setTwoFactorRequired(Organisation $organisation, User $actor, bool $required): void
     {

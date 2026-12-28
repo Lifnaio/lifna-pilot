@@ -6,7 +6,7 @@ Optional. Lets a Pilot team see the sites of a Lifna team, so tasks show their p
 
 A team owner or admin enters the Lifna Cloud address under **Settings → Hosting** and chooses **Connect Lifna Cloud**. Pilot then:
 
-1. Reads `{lifna}/.well-known/oauth-authorization-server` (RFC 8414). Every endpoint it lists must be on the same origin as the address the admin typed, which must be `https` and resolve to a public address.
+1. Reads `{lifna}/.well-known/oauth-authorization-server` (RFC 8414). Every endpoint it lists must be on the same origin as the address the admin typed, which must be `https` and resolve only to public addresses. Pilot checks this before every call and follows no redirects.
 2. Registers itself as a public OAuth client named "Lifna Pilot" with its callback URL (RFC 7591).
 3. Sends the admin to Lifna's consent screen with PKCE (S256) and `scope=mcp:read`. There the admin signs in to Lifna and chooses what to share: every site in one of their Lifna teams, all their own sites, or a hand-picked list.
 4. Swaps the code for an access token and a refresh token, calls `list_sites` once to learn the Lifna team's name for the label, and stores everything encrypted on the team's `hosting_connections` row (`provider = lifna`).

@@ -681,7 +681,7 @@ test('a green pull request is offered for testing, and handing it to an approver
         ->assertOk()
         ->assertSee('data-testing-ready="before_merge"', false)
         ->assertSee('Test this change')->assertSee('This repository has no preview site linked.')->assertDontSee('Test it on the preview')
-        ->assertSeeInOrder(['Riley Unlinked', 'Not an approver on this team', 'Sam Dev'], false);
+        ->assertSeeInOrder(['Riley Unlinked', 'Can\'t sign off testing yet', 'Sam Dev'], false);
 
     $this->post(route('projects.tasks.testing.store', [$project, $task]), ['tester_id' => $sam->id])
         ->assertSessionHas('status', 'Sam Dev has been asked to test it. They\'ve been emailed.');

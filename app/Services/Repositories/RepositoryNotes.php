@@ -10,6 +10,7 @@ use App\Models\TaskMessage;
 use App\Models\TaskPlan;
 use App\Models\User;
 use App\Services\AI\AnthropicChat;
+use App\Services\AI\PromptSecrets;
 use App\Services\AuditLogger;
 use App\Services\Reports\BudgetGuard;
 use App\Services\Tasks\RepositoryContext;
@@ -278,10 +279,10 @@ class RepositoryNotes
         $reviews = $task->messages()->where('source', TaskMessage::SOURCE_GITHUB)->latest('id')->limit(10)->pluck('body')
             ->map(fn ($body) => Str::limit((string) $body, 1500))->reverse()->implode("\n---\n");
 
-        return implode("\n\n", array_filter([
+        return PromptSecrets::mask(implode("\n\n", array_filter([
             "<merged_task>\nTitle: {$task->title}\n\n".Str::limit((string) $task->description, 3000)."\n</merged_task>",
             $plan ? "<approved_plan>\n".Str::limit($plan->body, 8000)."\n</approved_plan>" : null,
             $reviews !== '' ? "<review_comments>\n{$reviews}\n</review_comments>" : null,
-        ]));
+        ])));
     }
 }

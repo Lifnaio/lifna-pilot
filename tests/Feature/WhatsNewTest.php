@@ -220,7 +220,7 @@ test('a request needs a title and a description', function () {
 function featureAdmin(): User
 {
     $admin = User::factory()->create();
-    $admin->forceFill(['super_admin_at' => now()])->save();
+    $admin->forceFill(['super_admin_at' => now(), 'two_factor_secret' => 'set', 'two_factor_confirmed_at' => now()])->save();
     test()->actingAs($admin)->withSession(['auth.password_confirmed_at' => time()]);
 
     return $admin;

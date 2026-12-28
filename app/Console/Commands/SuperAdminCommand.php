@@ -35,6 +35,10 @@ class SuperAdminCommand extends Command
 
         $this->info($revoke ? "{$user->email} is no longer a super admin." : "{$user->email} is now a super admin.");
 
+        if (! $revoke && ! $user->hasEnabledTwoFactorAuthentication()) {
+            $this->line('They need to turn on two-factor authentication under Sign-in and security before the super admin area opens.');
+        }
+
         return self::SUCCESS;
     }
 }

@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use App\Models\Task;
 use App\Models\User;
+use App\Services\Notifications\EmailLinks;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -38,7 +39,7 @@ class TaskSharedNotification extends Notification
 
         return $mail
             ->line("Where it's at: {$this->task->statusLabel()}.")
-            ->action('Open the task', route('projects.tasks.show', [$this->task->project_id, $this->task]))
+            ->action('Open the task', EmailLinks::route('projects.tasks.show', [$this->task->project_id, $this->task]))
             ->line($this->added ? 'You can take yourself off the task from its page at any time.' : 'You\'re getting this because you were mentioned in a note on the task.');
     }
 }

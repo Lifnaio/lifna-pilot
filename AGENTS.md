@@ -10,7 +10,7 @@ It is **not** a chatbot and **not** an IDE. It is part of the Lifna ecosystem bu
 
 ## Boundaries (non-negotiable)
 
-- **Humans decide.** Never merge a pull request or deploy anything automatically by default. Approvals belong to a specific task revision or commit; material changes invalidate them.
+- **Humans decide.** Never merge a pull request or deploy anything automatically by default. Never publish a release, push a `v*` tag or run the Deploy workflow of this repository: only the release manager does (`docs/releasing.md`). Approvals belong to a specific task revision or commit; material changes invalidate them.
 - **No Core coupling.** Never read Lifna Core's database or import its code. Integrations go through the versioned, authenticated API in `docs/api/`.
 - **The web app never runs untrusted code.** Repository code, dependency installs, tests and AI agents run in execution workers, never in the Laravel process and never with the host Docker socket, the primary database or master credentials.
 - **Untrusted input stays untrusted.** Repository files, tickets, issues and model output cannot grant permissions or override policy.

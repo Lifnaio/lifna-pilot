@@ -5,9 +5,9 @@ namespace App\Services\Hosting\Lifna;
 use App\Models\HostingConnection;
 use App\Services\Hosting\CredentialRejected;
 use App\Services\Hosting\HostingUnavailable;
+use App\Services\Hosting\PublicHttp;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
 /**
@@ -17,6 +17,8 @@ use Illuminate\Support\Str;
  */
 class LifnaClient
 {
+    public function __construct(private readonly PublicHttp $http) {}
+
     /**
      * The tool's structured result, or null when Lifna says the site or environment isn't available to this connection.
      *
@@ -65,7 +67,7 @@ class LifnaClient
     public function send(LifnaCredential $credential, string $tool, array $arguments): array|false|null
     {
         try {
-            $response = Http::withToken($credential->accessToken)->acceptJson()->timeout(10)
+            $response = $this->http->to($credential->baseUrl)->withToken($credential->accessToken)
                 ->post($credential->baseUrl.'/api/mcp', [
                     'jsonrpc' => '2.0',
                     'id' => (string) Str::uuid(),
@@ -103,7 +105,7 @@ class LifnaClient
     public function token(string $tokenEndpoint, array $params): array
     {
         try {
-            $response = Http::asForm()->acceptJson()->timeout(10)->post($tokenEndpoint, $params);
+            $response = $this->http->to($tokenEndpoint)->asForm()->post($tokenEndpoint, $params);
         } catch (ConnectionException) {
             throw new HostingUnavailable('Lifna could not be reached.');
         }

@@ -12,7 +12,7 @@ use App\Models\User;
 function superAdmin(): User
 {
     $user = User::factory()->create(['name' => 'Chris']);
-    $user->forceFill(['super_admin_at' => now()])->save();
+    $user->forceFill(['super_admin_at' => now(), 'two_factor_secret' => 'set', 'two_factor_confirmed_at' => now()])->save();
 
     return $user;
 }
@@ -71,6 +71,21 @@ test('super admin cannot be granted through a web form', function () {
 
     expect($user->fresh()->isSuperAdmin())->toBeFalse()
         ->and((new User)->isFillable('super_admin_at'))->toBeFalse();
+});
+
+test('a super admin without two-factor authentication sets it up before the area opens, and comes back to the page they asked for', function () {
+    $user = superAdmin();
+    $user->forceFill(['two_factor_secret' => null, 'two_factor_confirmed_at' => null])->save();
+
+    $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('admin.teams'))->assertRedirect(route('settings.two-factor.setup'));
+    $this->get(route('settings.two-factor.setup'))->assertOk()->assertSee('The super admin area needs a code from your phone');
+    $this->post(route('admin.users.block', User::factory()->create()))->assertRedirect(route('settings.two-factor.setup'));
+    $this->get(route('dashboard'))->assertOk();
+
+    $user->forceFill(['two_factor_secret' => 'set', 'two_factor_confirmed_at' => now()])->save();
+    $this->get(route('settings.two-factor.continue'))->assertRedirect(route('admin.teams'));
+    $this->get(route('admin.teams'))->assertOk();
 });
 
 test('everyone else gets a 404 from every super admin page, team owners included', function (string $route) {

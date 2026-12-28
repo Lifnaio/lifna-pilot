@@ -78,6 +78,7 @@ use App\Http\Controllers\TaskStartController;
 use App\Http\Controllers\TaskTestingController;
 use App\Http\Controllers\TaskTicketController;
 use App\Http\Controllers\TeamController;
+use App\Http\Controllers\TesterSettingsController;
 use App\Http\Controllers\TestingController;
 use App\Http\Controllers\TicketController;
 use App\Http\Controllers\TicketSuggestionController;
@@ -195,6 +196,7 @@ Route::middleware('auth')->group(function () {
     Route::patch('/settings/members/{member}', [MemberController::class, 'update'])->name('members.update');
     Route::delete('/settings/members/{member}', [MemberController::class, 'destroy'])->name('members.destroy');
     Route::put('/settings/approvals', ApprovalSettingsController::class)->name('settings.approvals');
+    Route::put('/settings/testers', TesterSettingsController::class)->name('settings.testers');
     Route::put('/settings/two-factor-requirement', TwoFactorRequirementController::class)->name('settings.two-factor-requirement');
     Route::post('/settings/invitations', [InvitationController::class, 'store'])->name('member-invitations.store');
     Route::post('/settings/invitations/{invitation}/resend', [InvitationController::class, 'resend'])->name('member-invitations.resend');

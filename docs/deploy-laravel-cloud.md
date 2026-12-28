@@ -14,6 +14,8 @@ How Lifna-managed Pilot is set up on Laravel Cloud. Self-hosters can ignore this
 
 ## Settings → Deployments
 
+**Push to deploy** is off and the **Deploy hook** is on: only a published release goes live (`docs/releasing.md`). The **Deploy** button here ships the latest commit on `main`, released or not, so redeploy through the release workflow instead.
+
 Build commands. Replace Cloud's defaults with exactly these. Without `npm ci && npm run build` there is no `public/build/manifest.json` and every page fails with `ViteManifestNotFoundException`. The asset build also pulls the Inter font from Bunny Fonts and bundles it, and needs Node 20.19+ or 22.12+ (Vite 8).
 
 ```bash
@@ -76,6 +78,6 @@ Add `pilot.lifna.io` under Domains with wildcard off, then add the DNS record Cl
 
 ## First user
 
-With `PILOT_REGISTRATION=true`, open `https://pilot.lifna.io/register` and create your account. Then set `PILOT_REGISTRATION=false` and redeploy; **/register** then shows a "Sign-ups are closed" page asking people to get an invitation. Further users can be created from a shell with `php artisan pilot:create-user email@example.com` (it prompts for the password, so it needs an interactive terminal).
+With `PILOT_REGISTRATION=true`, open `https://pilot.lifna.io/register` and create your account. Then set `PILOT_REGISTRATION=false` and redeploy (`docs/releasing.md`); **/register** then shows a "Sign-ups are closed" page asking people to get an invitation. Further users can be created from a shell with `php artisan pilot:create-user email@example.com` (it prompts for the password, so it needs an interactive terminal).
 
-To see every team, run `php artisan pilot:super-admin you@example.com` from Cloud's Commands tab, then open **Super admin** in the sidebar (it asks for your password again). `--revoke` takes it away. Nothing in the web app can grant it.
+To see every team, run `php artisan pilot:super-admin you@example.com` from Cloud's Commands tab, then open **Super admin** in the sidebar (it asks for your password again, and for two-factor authentication to be on). `--revoke` takes it away. Nothing in the web app can grant it.

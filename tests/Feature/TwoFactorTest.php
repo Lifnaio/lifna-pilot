@@ -309,7 +309,7 @@ test('owners and admins see who hasn\'t turned it on; one team\'s setting doesn\
 });
 
 test('a super admin can turn it off for someone who lost their phone and codes, audited on the platform', function () {
-    $admin = User::factory()->create(['super_admin_at' => now()]);
+    $admin = User::factory()->create(['super_admin_at' => now(), 'two_factor_secret' => 'set', 'two_factor_confirmed_at' => now()]);
     [$person] = twoFactorUser();
 
     $this->actingAs($admin)->withSession(['auth.password_confirmed_at' => time()])

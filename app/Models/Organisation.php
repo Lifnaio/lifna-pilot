@@ -50,7 +50,7 @@ class Organisation extends Model
         return $this->belongsToMany(User::class)
             ->using(Membership::class)
             ->as('membership')
-            ->withPivot('role', 'approves_plans')
+            ->withPivot('role', 'approves_plans', 'signs_off_testing')
             ->withTimestamps();
     }
 
@@ -145,7 +145,16 @@ class Organisation extends Model
         return $role !== null && ($role->canManageMembers() || ($role->canReview() && $membership->approves_plans));
     }
 
-    /** @return Collection<int, User> Members an owner or admin can choose as approvers. */
+    /** Anyone who approves plans, and developers and reviewers chosen only to test, which never lets them approve a plan. */
+    public function canSignOffTesting(User $user): bool
+    {
+        $membership = $this->members()->whereKey($user->id)->first()?->membership;
+        $role = $membership?->role;
+
+        return $role !== null && ($role->canManageMembers() || ($role->canReview() && ($membership->approves_plans || $membership->signs_off_testing)));
+    }
+
+    /** @return Collection<int, User> Members an owner or admin can choose as approvers or testers. */
     public function approverCandidates(): Collection
     {
         return $this->members()

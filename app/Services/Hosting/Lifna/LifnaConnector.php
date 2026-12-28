@@ -8,8 +8,8 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Hosting\CredentialRejected;
 use App\Services\Hosting\HostingUnavailable;
+use App\Services\Hosting\PublicHttp;
 use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -24,6 +24,7 @@ class LifnaConnector
     public function __construct(
         private readonly LifnaClient $client,
         private readonly AuditLogger $audit,
+        private readonly PublicHttp $http,
     ) {}
 
     /**
@@ -35,7 +36,7 @@ class LifnaConnector
         $metadata = $this->discover($baseUrl);
 
         try {
-            $registration = Http::acceptJson()->timeout(10)->post($metadata['registration_endpoint'], [
+            $registration = $this->http->to($metadata['registration_endpoint'])->post($metadata['registration_endpoint'], [
                 'client_name' => 'Lifna Pilot',
                 'redirect_uris' => [$redirectUri],
             ]);
@@ -125,13 +126,13 @@ class LifnaConnector
         $scheme = strtolower($parts['scheme'] ?? '');
         $host = strtolower($parts['host'] ?? '');
 
-        $local = app()->environment('local', 'testing') && $scheme === 'http' && ($host === 'localhost' || str_ends_with($host, '.ddev.site'));
+        $local = $this->http->isLocal($url);
 
         if (($scheme !== 'https' && ! $local) || $host === '' || isset($parts['user']) || isset($parts['query']) || isset($parts['fragment'])) {
             throw $this->invalid('Enter your Lifna Cloud address starting with https://, like https://lifna.example.com.');
         }
 
-        if (! $local && ! $this->isPublicHost($host)) {
+        if (! $local && ! $this->http->isPublicHost($host)) {
             throw $this->invalid('That address is not a public Lifna installation.');
         }
 
@@ -142,7 +143,8 @@ class LifnaConnector
     private function discover(string $baseUrl): array
     {
         try {
-            $response = Http::acceptJson()->timeout(10)->get($baseUrl.'/.well-known/oauth-authorization-server');
+            $url = $baseUrl.'/.well-known/oauth-authorization-server';
+            $response = $this->http->to($url)->get($url);
         } catch (ConnectionException) {
             throw $this->invalid('Pilot could not reach Lifna at that address.');
         }
@@ -170,20 +172,6 @@ class LifnaConnector
         $parts = parse_url($url);
 
         return strtolower(($parts['scheme'] ?? '').'://'.($parts['host'] ?? '').(isset($parts['port']) ? ':'.$parts['port'] : ''));
-    }
-
-    private function isPublicHost(string $host): bool
-    {
-        // A name that doesn't resolve here can't reach an internal service either; the request will simply fail.
-        $addresses = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (gethostbynamel($host) ?: []);
-
-        foreach ($addresses as $address) {
-            if (! filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private function invalid(string $message): ValidationException

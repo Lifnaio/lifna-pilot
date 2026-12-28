@@ -11,6 +11,7 @@ use App\Models\TaskPlan;
 use App\Services\AI\AnthropicChat;
 use App\Services\AI\AnthropicFailure;
 use App\Services\AI\AssistantTurn;
+use App\Services\AI\PromptSecrets;
 use App\Services\Hosting\SiteWatch\SiteHealth;
 use App\Services\Jira\JiraCommentService;
 use App\Services\Logs\LogRedactor;
@@ -833,7 +834,7 @@ class AgentReplier
             }
         }
 
-        return $turns;
+        return PromptSecrets::maskTurns($turns);
     }
 
     /**

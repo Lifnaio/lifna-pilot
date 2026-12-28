@@ -1,6 +1,6 @@
 <x-layouts.app title="Set up two-factor authentication" settings="security">
     <x-lifna::page-header title="Set up two-factor authentication"
-        :subtitle="$requiredBy ? $requiredBy->name.' needs a code from your phone as well as your password. Finish this step to carry on.' : 'Add a code from your phone to your password, or GitHub, when you sign in.'"
+        :subtitle="$requiredBy ? $requiredBy->name.' needs a code from your phone as well as your password. Finish this step to carry on.' : (auth()->user()->isSuperAdmin() ? 'The super admin area needs a code from your phone as well as your password. Finish this step to open it.' : 'Add a code from your phone to your password, or GitHub, when you sign in.')"
         icon="lucide:shield-check" />
 
     <div class="max-w-2xl space-y-4">

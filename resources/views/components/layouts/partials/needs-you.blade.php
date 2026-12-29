@@ -51,7 +51,7 @@
     </div>
     <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5 text-sm">
         @if ($currentOrganisation)
-            <a href="{{ route('tasks.index', ['scope' => 'feedback']) }}" class="font-medium text-accent-fg hover:text-fg">Everything awaiting my feedback</a>
+            <a href="{{ route('tasks.index', ['scope' => 'feedback']) }}" class="font-medium text-accent-fg hover:text-fg">See everything that needs you</a>
         @endif
         <a href="{{ route('settings.notifications') }}" class="text-fg-muted hover:text-fg">Notification settings</a>
     </div>

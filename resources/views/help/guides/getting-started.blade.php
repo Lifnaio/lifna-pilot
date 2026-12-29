@@ -28,4 +28,4 @@
     <li>Answer any questions it asks, then review its plan. Approve it, or ask for changes.</li>
     <li>Once a plan is approved, Pilot writes the change and opens a pull request in GitHub. Review and merge it there as you would any other.</li>
 </ol>
-<p>The <strong>Overview</strong> page shows what needs your attention, what Pilot is working on, what is waiting on someone else and which tickets you could pick up. When no tasks are open, it offers the two ways to start one instead of those lists.</p>
+<p>The <strong>Overview</strong> page shows what needs you, what Pilot is working on, what is with someone else and which tickets you could pick up. When no tasks are open, it offers the two ways to start one instead of those lists.</p>

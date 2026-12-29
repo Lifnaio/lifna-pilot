@@ -29,8 +29,8 @@ class TaskWorkspace
 
     public const SCOPES = [
         self::MINE => 'My tasks',
-        self::FEEDBACK => 'Awaiting my feedback',
-        self::ALL => 'All accessible tasks',
+        self::FEEDBACK => 'Needs you',
+        self::ALL => 'All open tasks',
         self::COMPLETED => 'Completed tasks',
     ];
 
@@ -147,7 +147,7 @@ class TaskWorkspace
     }
 
     /**
-     * Who the task waits on now, for the All tasks page's Next column: this person, Pilot, a named
+     * Who the task waits on now, for the All tasks page's Waiting on column: this person, Pilot, a named
      * teammate, or no one once it is done.
      *
      * @param  array{task: Task, state: array<string, mixed>, mine: bool}  $item
@@ -170,10 +170,10 @@ class TaskWorkspace
     }
 
     /**
-     * How many tasks each of the four lists holds, for the All tasks page's tabs. Awaiting my
-     * feedback depends on each task's state, so it is worked out from the open tasks themselves.
+     * How many tasks each of the four lists holds, for the All tasks page's tabs. Needs
+     * you depends on each task's state, so it is worked out from the open tasks themselves.
      *
-     * @param  Collection<int, array<string, mixed>>|null  $open  the All accessible list, when already loaded
+     * @param  Collection<int, array<string, mixed>>|null  $open  the All open list, when already loaded
      * @return array<string, int>
      */
     public function counts(User $user, Organisation $organisation, ?Collection $open = null): array
@@ -238,12 +238,11 @@ class TaskWorkspace
         } else {
             // Three holders, as designed: this person, Pilot, or anyone else (a teammate, a tester, a reviewer on GitHub).
             // Each row's own label says what it is waiting for, so the group heading doesn't have to.
-            [$mine, $rest] = $shown->partition(fn (array $item) => $item['mine'] && $item['state']['reason'] !== 'someone_else');
-            [$working, $others] = $rest->partition(fn (array $item) => $item['state']['reason'] !== 'someone_else' && $item['state']['group'] === TaskAttention::WORKING);
+            $held = $shown->groupBy(fn (array $item) => TaskAttention::holder($item));
             $groups = [
-                ['key' => 'you', 'title' => 'Needs you', 'items' => $mine->values()],
-                ['key' => 'pilot', 'title' => 'Pilot is working', 'items' => $working->values()],
-                ['key' => 'others', 'title' => 'With someone else', 'items' => $others->values()],
+                ['key' => 'you', 'title' => TaskAttention::NAMES[TaskAttention::NEEDS_YOU], 'items' => $held->get(TaskAttention::NEEDS_YOU, collect())],
+                ['key' => 'pilot', 'title' => TaskAttention::NAMES[TaskAttention::WORKING], 'items' => $held->get(TaskAttention::WORKING, collect())],
+                ['key' => 'others', 'title' => TaskAttention::NAMES[TaskAttention::IN_REVIEW], 'items' => $held->get(TaskAttention::IN_REVIEW, collect())],
             ];
         }
 

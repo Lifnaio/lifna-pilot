@@ -45,7 +45,7 @@ test('the dashboard shows what is waiting on me, work in progress, merges and sp
 
     $this->actingAs($owner)->get(route('dashboard'))
         ->assertOk()
-        ->assertSeeInOrder(['Needs your attention', 'Add gift wrapping', 'Plan to review', 'Waiting on someone else', 'Show stock levels', 'Recent activity', 'Merged #55', 'Fix VAT rounding', 'data-usage', 'Usage and spend', 'data-stat="active"'], false)
+        ->assertSeeInOrder(['Needs you', 'Add gift wrapping', 'Plan to review', 'With someone else', 'Show stock levels', 'Recent activity', 'Merged #55', 'Fix VAT rounding', 'data-usage', 'Usage and spend', 'data-stat="active"'], false)
         ->assertSee('data-stat="active">2<', false)
         ->assertSee('data-stat="pull-requests">1<', false)
         ->assertSee('data-stat="merged">1<', false)
@@ -171,7 +171,7 @@ test('with no tasks open the Overview offers the next one instead of empty lists
         ->assertSee('What should Pilot work on next?')
         ->assertSee(route('tasks.create'), false)
         ->assertSee('Fix VAT rounding')
-        ->assertDontSee('Needs your attention')->assertDontSee('Pilot is working')->assertDontSee('Waiting on someone else')
+        ->assertDontSee('id="ov-needs"', false)->assertDontSee('id="ov-working"', false)->assertDontSee('id="ov-others"', false)
         ->assertDontSee('data-stat="active"', false)->assertDontSee('data-stat="pull-requests"', false)
         ->assertSee('data-stat="merged">1<', false)
         // Setup carries on, each step with its own action.
@@ -184,7 +184,7 @@ test('with no tasks open the Overview offers the next one instead of empty lists
     dashboardTask($project, $teammate, 'Show stock levels', Task::STATUS_PLANNING);
 
     $this->actingAs($owner)->get(route('dashboard'))->assertOk()
-        ->assertSeeInOrder(['Needs your attention', 'Pilot is working', 'Show stock levels', 'Waiting on someone else'])
+        ->assertSeeInOrder(['Needs you', 'Pilot is working', 'Show stock levels', 'With someone else'])
         ->assertDontSee('What should Pilot work on next?');
 });
 

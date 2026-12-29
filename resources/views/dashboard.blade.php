@@ -191,8 +191,8 @@
             @else
                 <section aria-labelledby="ov-needs" data-needs-you>
                     <div class="mb-2 flex items-baseline justify-between gap-3">
-                        <h2 id="ov-needs" class="text-sm font-semibold text-fg">Needs your attention <span class="sr-only">(yours)</span><span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-needs-you-total>{{ $dashboard['waitingCount'] }}</span></h2>
-                        {{-- The same list as All tasks' "Awaiting my feedback" tab and the bell, so the three numbers always agree. --}}
+                        <h2 id="ov-needs" class="text-sm font-semibold text-fg">Needs you <span class="sr-only">(yours)</span><span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-needs-you-total>{{ $dashboard['waitingCount'] }}</span></h2>
+                        {{-- The same list as All tasks' "Needs you" tab and the bell, so the three numbers always agree. --}}
                         <a href="{{ route('tasks.index', ['scope' => 'feedback']) }}" class="whitespace-nowrap text-sm font-medium text-accent-fg hover:text-fg" data-needs-you-all>{{ $dashboard['waitingCount'] > $dashboard['waiting']->count() ? 'See all '.$dashboard['waitingCount'] : 'Open as a list' }}</a>
                     </div>
                     @if ($dashboard['waiting']->isEmpty())
@@ -231,7 +231,7 @@
                             @foreach ($dashboard['working'] as $item)
                                 @php $task = $item['task']; @endphp
                                 <li class="flex items-center gap-4 px-4 py-3">
-                                    <x-lifna::status-dot tone="running" label="Working" />
+                                    <x-lifna::status-dot tone="running" label="Pilot is working" />
                                     <div class="min-w-0 flex-1">
                                         <a href="{{ route('projects.tasks.show', [$task->project_id, $task]) }}" class="text-sm font-medium text-fg hover:underline">{{ $task->title }}</a>
                                         <p class="mt-0.5 text-xs text-fg-muted">{{ $item['state']['label'] }}@if ($task->ticketRef()) · <span @class(['font-mono' => $task->source !== \App\Models\Task::SOURCE_SECURITY])>{{ $task->ticketRef() }}</span>@endif · {{ $task->repository?->shortName() }}@if ($task->shared_with_count) · shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}@endif</p>
@@ -245,7 +245,7 @@
 
                 <section aria-labelledby="ov-others" data-with-others>
                     <div class="mb-2 flex items-baseline justify-between gap-3">
-                        <h2 id="ov-others" class="text-sm font-semibold text-fg">Waiting on someone else <span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-with-others-total>{{ $dashboard['withOthersCount'] }}</span> <span class="ml-1 text-xs font-normal text-fg-muted">across the team</span></h2>
+                        <h2 id="ov-others" class="text-sm font-semibold text-fg">With someone else <span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-with-others-total>{{ $dashboard['withOthersCount'] }}</span> <span class="ml-1 text-xs font-normal text-fg-muted">across the team</span></h2>
                         @if ($dashboard['withOthersCount'] > $dashboard['withOthers']->count())
                             <a href="{{ route('tasks.index', ['scope' => 'all']) }}" class="whitespace-nowrap text-sm font-medium text-accent-fg hover:text-fg">See all {{ $dashboard['withOthersCount'] }}</a>
                         @endif

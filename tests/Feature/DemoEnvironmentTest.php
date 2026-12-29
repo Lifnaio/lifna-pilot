@@ -3,6 +3,8 @@
 use App\Actions\Fortify\CreateNewUser;
 use App\Models\JiraProjectLink;
 use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
@@ -313,20 +315,78 @@ it('lists only accounts and scenarios that exist in this database in the guide',
         ->assertDontSee('Closed without merging');
 });
 
-it('sends CORE tickets to lifna-core, mends that once on an older preview, and keeps what a tester chooses after', function () {
+/** The demo's CORE Jira project, with the repository its tickets go to. */
+function demoCore(): JiraProjectLink
+{
+    return RepositoryAccess::unrestricted(fn () => JiraProjectLink::query()->with('defaultRepository')->where('jira_project_key', 'CORE')->sole());
+}
+
+/** Saves CORE's page in Settings as Chris, with this repository or '' for the team's default. */
+function saveDemoCore(string|int $repository, array $fields = []): void
+{
+    $core = demoCore();
+    test()->actingAs(demoUser('chris'))->put(route('projects.jira', $core->project_id), ['links' => [$core->project_id => [
+        ['key' => 'CORE', 'was' => 'CORE', 'purpose' => 'work', 'repository' => $repository, ...$fields],
+    ]]])->assertSessionHasNoErrors();
+}
+
+it('sends CORE tickets to lifna-core on a new preview', function () {
     seedDemo();
-    $core = fn () => RepositoryAccess::unrestricted(fn () => JiraProjectLink::query()->with('defaultRepository')->where('jira_project_key', 'CORE')->sole());
-    expect($core()->defaultRepository->full_name)->toBe('Lifnaio/lifna-core');
-    $this->actingAs(demoUser('chris'))->get(route('settings.jira.project', $core()))->assertOk()->assertSee('Lifnaio/lifna-core');
 
-    $core()->update(['default_repository_id' => null]);
-    app(DemoStore::class)->put(DemoSeeder::DATASET_VERSION, 5);
-    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful();
-    expect($core()->defaultRepository->full_name)->toBe('Lifnaio/lifna-core');
+    expect(demoCore()->defaultRepository->full_name)->toBe('Lifnaio/lifna-core');
+    $this->actingAs(demoUser('chris'))->get(route('settings.jira.project', demoCore()))->assertOk()->assertSee('Lifnaio/lifna-core');
+});
 
-    $core()->update(['default_repository_id' => null]);
+it('mends CORE on an older preview, whichever version it says it holds', function (int $version) {
+    seedDemo();
+    demoCore()->update(['default_repository_id' => null]);
+    // Saving something else on its page is not a choice of repository, and stays.
+    saveDemoCore('', ['filter_label' => 'from-a-tester']);
+    $others = fn () => RepositoryAccess::unrestricted(fn () => JiraProjectLink::query()->where('jira_project_key', '!=', 'CORE')->orderBy('id')->get()->map->getAttributes()->all());
+    $before = $others();
+    app(DemoStore::class)->put(DemoSeeder::DATASET_VERSION, $version);
+
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful()
+        ->expectsOutputToContain("version {$version} to ".DemoSeeder::VERSION)
+        ->expectsOutputToContain('CORE to Lifnaio/lifna-core');
+
+    expect(demoCore()->defaultRepository->full_name)->toBe('Lifnaio/lifna-core')
+        ->and(demoCore()->filter_label)->toBe('from-a-tester')
+        ->and($others())->toBe($before)
+        ->and(app(DemoStore::class)->get(DemoSeeder::DATASET_VERSION))->toBe(DemoSeeder::VERSION);
+
+    // Nothing left to do on the next deployment.
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful()->expectsOutputToContain('Nothing was missing.');
+})->with([5, 6, 7]);
+
+it('keeps the repository a tester chose for CORE, the team\'s default included, when a version 6 preview is upgraded', function (string $choice) {
+    seedDemo();
+    $pilot = RepositoryAccess::unrestricted(fn () => ProjectRepository::query()->where('project_id', demoCore()->project_id)->where('full_name', 'Lifnaio/lifna-pilot')->sole());
+    $chosen = $choice === 'lifna-pilot' ? $pilot->id : null;
+    saveDemoCore($chosen ?? '');
+    app(DemoStore::class)->put(DemoSeeder::DATASET_VERSION, 6);
+
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful()->expectsOutputToContain('Left as it is.');
+
+    expect(demoCore()->default_repository_id)->toBe($chosen);
+})->with(['lifna-pilot', 'the team\'s default']);
+
+it('leaves an account whose GitHub link a tester removed alone when a version 6 preview is upgraded', function () {
+    seedDemo();
+    demoUser('sam')->forceFill(['github_user_id' => null, 'github_username' => null])->save();
+    app(DemoStore::class)->put(DemoSeeder::DATASET_VERSION, 6);
+
     $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful();
-    expect($core()->default_repository_id)->toBeNull();
+
+    expect(demoUser('sam')->hasLinkedGitHub())->toBeFalse();
+});
+
+it('never touches a real installation\'s Jira projects', function () {
+    $link = JiraProjectLink::query()->create(['project_id' => Project::factory()->create()->id, 'jira_project_key' => 'CORE', 'purpose' => 'work']);
+
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful()->expectsOutputToContain('nothing to seed');
+
+    expect($link->fresh()->default_repository_id)->toBeNull();
 });
 
 it('says which commit is running, so a preview can be matched with its pull request', function () {

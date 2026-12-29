@@ -5,6 +5,7 @@ namespace App\Services\Demo;
 use App\Enums\OrganisationRole;
 use App\Http\Controllers\Demo\DemoGuideController;
 use App\Models\AiCredential;
+use App\Models\AuditEvent;
 use App\Models\FigmaConnection;
 use App\Models\GitHubInstallation;
 use App\Models\GitLabConnection;
@@ -93,8 +94,11 @@ class DemoSeeder
     /** @var list<string> fixtures this run created, for the command's report */
     private array $added = [];
 
-    /** Raised when fixtures are added or reshaped, so the report says which version a preview now holds. */
-    public const VERSION = 6;
+    /**
+     * Raised when fixtures are added or reshaped, so the report says which version a preview now holds. Never lowered or
+     * reused: 6 was once two different datasets, so a preview on 6 may hold either.
+     */
+    public const VERSION = 7;
 
     /** Ledger in the demo store: fixture key => [id, version], plus the dataset version last applied. */
     public const LEDGER = 'fixtures';
@@ -131,7 +135,7 @@ class DemoSeeder
             $this->integrations();
             $this->workflows();
             $this->repositories();
-            $this->jira();
+            $this->jira($say);
         }));
 
         // Sent on the demonstration's first day, so it would have expired before anyone looked at it.
@@ -229,10 +233,10 @@ class DemoSeeder
         }
     }
 
-    /** An account seeded before it had a simulated GitHub account gets one, or it couldn't see the repositories it adds. */
+    /** An account seeded before version 4 may lack a simulated GitHub account. It gets one, or it couldn't see the repositories it adds. */
     private function linkGitHub(User $user, array $person): void
     {
-        if ($person['github_id'] === null || $user->hasLinkedGitHub() || (int) $this->store->get(self::DATASET_VERSION, 1) >= self::VERSION) {
+        if ($person['github_id'] === null || $user->hasLinkedGitHub() || (int) $this->store->get(self::DATASET_VERSION, 1) >= 4) {
             return;
         }
 
@@ -424,7 +428,8 @@ class DemoSeeder
         app(RepositoryAccess::class)->refresh($this->otherTeam);
     }
 
-    private function jira(): void
+    /** @param  callable(string): void  $say */
+    private function jira(callable $say): void
     {
         $this->team->jira_cloud_id || $this->team->forceFill([
             'jira_cloud_id' => DemoWorld::JIRA_CLOUD_ID,
@@ -448,10 +453,15 @@ class DemoSeeder
             $repositoryId = $repository ? $this->repositories[$repository]->id : null;
             $link = JiraProjectLink::query()->where('project_id', $this->projects[$owner]->id)->where('jira_project_key', $key)->first();
             if ($link) {
-                // Before version 6 CORE's tickets went to the wrong repository. Mended once, so a tester's own later choice stays.
-                if ($key === 'CORE' && $link->default_repository_id === null && (int) $this->store->get(self::DATASET_VERSION, 1) < 6) {
-                    $link->update(['default_repository_id' => $repositoryId]);
-                    $this->added[] = 'CORE\'s repository';
+                // CORE was first seeded without a repository, so its tickets went to the team default. Judged by what the link
+                // holds and who changed it, not by the dataset version, because a preview on 6 can still have it.
+                if ($key === 'CORE' && $link->default_repository_id !== $repositoryId) {
+                    if ($link->default_repository_id === null && ! $this->repositoryChosen($link)) {
+                        $link->update(['default_repository_id' => $repositoryId]);
+                        $this->added[] = 'jira-repository:CORE to '.$repository;
+                    } else {
+                        $say("CORE tickets don't go to {$repository}, because someone changed that in Settings. Left as it is.");
+                    }
                 }
 
                 continue;
@@ -462,6 +472,21 @@ class DemoSeeder
                 'status_moves' => $moves, 'comment_on_pull_request' => true, 'comment_test_steps' => true,
             ]);
         }
+    }
+
+    /** Whether someone connected this Jira project themselves, or changed where its tickets go, going by the audit log. */
+    private function repositoryChosen(JiraProjectLink $link): bool
+    {
+        $repository = function (mixed $described) use ($link): ?string {
+            $entry = collect((array) $described)->first(fn ($line) => str_starts_with((string) $line, $link->jira_project_key.' '));
+
+            // "CORE work to:12 …", or no "to:" while it follows the team. Null when it wasn't connected.
+            return $entry === null ? null : (preg_match('/^\S+ \S+ to:(\d+)/', $entry, $match) ? $match[1] : 'team');
+        };
+
+        return AuditEvent::query()->where('organisation_id', $this->team->id)->where('action', 'project.jira_links_changed')
+            ->where('subject_id', $link->project_id)->get()
+            ->contains(fn (AuditEvent $event) => $repository($event->metadata['from'] ?? []) !== $repository($event->metadata['to'] ?? []));
     }
 
     /**

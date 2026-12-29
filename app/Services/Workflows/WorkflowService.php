@@ -311,6 +311,6 @@ class WorkflowService
     {
         $old = Arr::dot($before->toArray());
 
-        return array_keys(array_filter(Arr::dot($after->toArray()), fn ($value, $key) => $old[$key] !== $value, ARRAY_FILTER_USE_BOTH));
+        return array_keys(array_filter(Arr::dot($after->toArray()), fn ($value, $key) => ($old[$key] ?? null) !== $value, ARRAY_FILTER_USE_BOTH));
     }
 }

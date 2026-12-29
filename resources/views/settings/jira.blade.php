@@ -10,6 +10,34 @@
                 <p class="text-sm text-fg-muted">Whoever runs this Pilot needs to register an Atlassian OAuth app and set <code>ATLASSIAN_CLIENT_ID</code> and <code>ATLASSIAN_CLIENT_SECRET</code>. The steps are in <code>docs/jira.md</code>.</p>
             </x-lifna::card>
         @else
+            @can('manageIntegrations', $organisation)
+                @php
+                    $work = $jiraRoutes->reject(fn ($route) => $route['support']);
+                    $unset = $work->firstWhere('set', false) ?? $work->first();
+                    $setUp = [
+                        ['Connect your team\'s Jira site', $organisation->hasJiraSite(), null, null],
+                        ['Link your Atlassian account', $connection !== null, null, null],
+                        ['Choose Jira projects and where their tickets go', $jiraRoutes->isNotEmpty(), route('settings.defaults').'#jira', 'Choose projects'],
+                        ['Choose what happens to a ticket at each step', $jiraRoutes->isNotEmpty() && $work->every('set'), $unset ? route('settings.workflows.show', $unset['workflow']) : route('settings.workflows'), 'Open the workflow'],
+                    ];
+                    $next = collect($setUp)->search(fn ($step) => ! $step[1]);
+                @endphp
+                @if ($next !== false)
+                    <x-lifna::card :level="2" title="Set up Jira" data-jira-set-up>
+                        <ol class="space-y-3">
+                            @foreach ($setUp as $i => [$label, $done, $url, $action])
+                                <li class="flex min-h-8 items-center gap-3 text-sm" @if ($i === $next) aria-current="step" @endif>
+                                    <iconify-icon icon="{{ $done ? 'lucide:circle-check' : 'lucide:circle' }}" @class(['flex-shrink-0 text-base', 'text-success-fg' => $done, 'text-fg-muted' => ! $done]) aria-hidden="true"></iconify-icon>
+                                    <span @class(['min-w-0 flex-1', 'font-medium text-fg' => $i === $next, 'text-fg-muted' => $i !== $next])>{{ $label }}<span class="sr-only">{{ $done ? ', done' : ', to do' }}</span></span>
+                                    @if ($i === $next && $url)
+                                        <x-lifna::button size="sm" class="max-sm:h-11" :href="$url">{{ $action }}</x-lifna::button>
+                                    @endif
+                                </li>
+                            @endforeach
+                        </ol>
+                    </x-lifna::card>
+                @endif
+            @endcan
             <x-lifna::card :level="2" title="Team Jira site" subtitle="Tickets are picked up from one Jira site per team.">
                 <x-slot:actions><x-lifna::brand-logo :brand="'jira'" size="lg" /></x-slot:actions>
                 @if ($organisation->hasJiraSite())
@@ -43,7 +71,7 @@
                         <x-lifna::button icon="lucide:check">Use this site</x-lifna::button>
                     </form>
                 @elsecan('manageIntegrations', $organisation)
-                    <p class="mb-4 text-sm text-fg-muted">Sign in with Atlassian to choose your team's Jira site. You'll be asked to let Pilot read Jira tickets. Pilot can't change anything in Jira yet.</p>
+                    <p class="mb-4 text-sm text-fg-muted">Sign in with Atlassian to choose your team's Jira site. You'll be asked to let Pilot read and update Jira tickets. It only updates one when your team asks it to, or a workflow says so.</p>
                     <form method="POST" action="{{ route('jira.connect') }}">
                         @csrf
                         <x-lifna::button><x-lifna::brand-logo brand="jira" size="sm" mono class="-ml-0.5" />Connect Jira</x-lifna::button>
@@ -138,17 +166,28 @@
             @endif
 
             @if ($organisation->hasJiraSite() && $projects->isNotEmpty())
-                <x-lifna::card :level="2" title="Jira projects" subtitle="Which Jira projects Pilot works from, their pick-up rules, plan ahead and comments are part of the repository defaults." data-jira-project-list>
-                    <div class="flex flex-wrap items-center gap-3">
-                        <div class="flex min-w-0 flex-1 flex-wrap gap-1.5">
-                            @forelse ($projects->flatMap->jiraLinks as $link)
-                                <x-lifna::badge>{{ $link->jira_project_key }}</x-lifna::badge>
-                            @empty
-                                <span class="text-xs text-fg-muted">No Jira projects linked yet.</span>
-                            @endforelse
-                        </div>
-                        <x-lifna::button variant="secondary" size="sm" icon="lucide:settings" :href="route('settings.defaults').'#jira'">Repository defaults</x-lifna::button>
-                    </div>
+                <x-lifna::card :level="2" title="Jira projects" subtitle="Where each one's tickets go, and the workflow that decides what happens to them." data-jira-project-list>
+                    @if ($jiraRoutes->isEmpty())
+                        <p class="text-sm text-fg-muted">No Jira projects linked yet.</p>
+                    @else
+                        <ul class="divide-y divide-line border-y border-line">
+                            @foreach ($jiraRoutes as $route)
+                                <li class="flex flex-wrap items-center gap-x-4 gap-y-1 py-3 text-sm" data-jira-route="{{ $route['link']->jira_project_key }}">
+                                    <span class="w-20 flex-shrink-0 font-mono text-xs text-fg">{{ $route['link']->jira_project_key }}</span>
+                                    <span class="min-w-0 flex-1 basis-48">
+                                        <span class="block truncate text-fg">{{ $route['repository']?->full_name ?? 'No repository yet' }}</span>
+                                        <span class="block text-xs text-fg-muted">{{ $route['link']->default_repository_id ? 'Chosen for this Jira project' : 'Team default' }}. Labels can send a ticket elsewhere.</span>
+                                    </span>
+                                    @if ($route['support'])
+                                        <span class="text-fg-muted">Triages support</span>
+                                    @else
+                                        <a href="{{ route('settings.workflows.show', $route['workflow']) }}" class="font-medium text-fg underline underline-offset-4 hover:no-underline max-sm:py-2">{{ $route['workflow']->name }}<span class="sr-only"> workflow, used for {{ $route['link']->jira_project_key }}</span></a>
+                                    @endif
+                                </li>
+                            @endforeach
+                        </ul>
+                    @endif
+                    <x-lifna::button variant="secondary" size="sm" icon="lucide:settings" class="mt-4 max-sm:h-11" :href="route('settings.defaults').'#jira'">Choose Jira projects</x-lifna::button>
                 </x-lifna::card>
             @endif
         @endunless

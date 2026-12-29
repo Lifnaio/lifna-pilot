@@ -16,7 +16,6 @@ use App\Models\TicketSuggestion;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Workflows\WorkflowService;
-use App\Services\Workflows\WorkflowSettings;
 use Closure;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -33,8 +32,8 @@ use Throwable;
 use function Illuminate\Support\defer;
 
 /**
- * Keeps a Jira ticket in step with its task: moves it to the status its Jira project chose when it is picked up and when
- * a person moves it to UAT, and can comment with the approved plan, the pull request link and the plan's test steps. Runs as the Pilot
+ * Keeps a Jira ticket in step with its task: at each step it moves the ticket, assigns it and comments as the task's workflow says for
+ * its Jira project (A99), asking a person first unless the workflow says not to. It can comment with the approved plan, the pull request link and the plan's test steps. Runs as the Pilot
  * app where the team turned it on, otherwise as the person who picked the ticket up, so Jira's own workflow and
  * permissions decide what is allowed. Nothing here can stop the task itself: a move that fails is audited and noted
  * in the task chat.
@@ -47,7 +46,7 @@ class JiraFollowThrough
 
     private const ASSIGN_WAIT_SECONDS = 10;
 
-    private const UPDATE_ACTIONS = ['jira.status_moved', 'jira.plan_commented', 'jira.pull_request_commented', 'jira.test_steps_commented', 'jira.test_result_commented', 'jira.assigned', 'jira.status_move_failed', 'jira.assign_failed'];
+    private const UPDATE_ACTIONS = ['jira.status_moved', 'jira.plan_commented', 'jira.pull_request_commented', 'jira.test_steps_commented', 'jira.test_result_commented', 'jira.assigned', 'jira.assigned_to_owner', 'jira.status_move_failed', 'jira.assign_failed'];
 
     private bool $finishing = false;
 
@@ -72,20 +71,24 @@ class JiraFollowThrough
     {
         $link = $this->linkFor($task);
 
-        if ($link && ($link->statusFor($stage) !== null || $this->comments($task, $link, $stage) !== [])) {
-            // A move always waits for a person to accept, change or decline it, whatever the workflow says (A69). Most
-            // workflows only suggest comments too (A46). Approving a plan is already a person's go-ahead, so its comment
-            // doesn't ask for a second one (A61).
-            if ($link->statusFor($stage) !== null
-                || ($stage !== JiraProjectLink::STAGE_PLAN_APPROVED && $this->workflows->settingsFor($task)->ticketUpdates === WorkflowSettings::TICKETS_SUGGEST)) {
-                $this->suggest($task, $link, $stage);
+        if (! $link) {
+            return;
+        }
 
-                return;
-            }
+        $sends = $this->automatic($task, $link, $stage);
+        $target = $sends['target'] === null ? $link->statusFor($stage) : null;
+        $comments = $sends['comments'] === [] && $this->comments($task, $link, $stage) !== [];
+        $assign = ! $sends['assign'] && $link->assignsAt($stage);
 
+        // Whatever the workflow doesn't say to do by itself waits for a person to accept, change or decline it (A46, A99).
+        if ($target !== null || $comments || $assign) {
+            $this->suggest($task, $stage, $target, $comments, $assign);
+        } elseif ($sends['target'] !== null || $sends['comments'] !== []) {
             // An unanswered suggestion for this stage, from before a workflow or rule changed, would offer what is sent now.
             $this->replacePending($task, $stage);
+        }
 
+        if ($sends['target'] !== null || $sends['comments'] !== [] || $sends['assign']) {
             $send = fn () => MoveJiraTicket::dispatchSync($task, $stage);
 
             // Deferred callbacks run before after-response jobs, so the agent's work, which can take minutes and be
@@ -96,15 +99,32 @@ class JiraFollowThrough
         }
     }
 
+    /**
+     * What the workflow says to do at a stage without asking anyone.
+     *
+     * @return array{target: ?string, comments: list<array{0: string, 1: string, 2: TaskPlan|TaskTestRun|null}>, assign: bool}
+     */
+    private function automatic(Task $task, JiraProjectLink $link, string $stage): array
+    {
+        $moves = $link->movesAutomatically($stage);
+
+        return [
+            'target' => $moves ? $link->statusFor($stage) : null,
+            'comments' => $link->commentsAutomatically($stage) ? $this->comments($task, $link, $stage) : [],
+            'assign' => $moves && $link->assignsAt($stage),
+        ];
+    }
+
     /** Records what Pilot would send for this stage, replacing an unanswered suggestion for the same stage. */
-    private function suggest(Task $task, JiraProjectLink $link, string $stage): TicketSuggestion
+    private function suggest(Task $task, string $stage, ?string $target, bool $comments, bool $assign): TicketSuggestion
     {
         $this->replacePending($task, $stage);
 
         $suggestion = $task->ticketSuggestions()->create([
             'stage' => $stage,
-            'target' => $link->statusFor($stage),
-            'comments' => $this->comments($task, $link, $stage) !== [],
+            'target' => $target,
+            'comments' => $comments,
+            'assign' => $assign,
         ]);
         $this->audit->record($task->project->organisation, null, 'ticket.update_suggested', $task, ['key' => $task->external_id, 'stage' => $stage]);
 
@@ -132,7 +152,7 @@ class JiraFollowThrough
 
         foreach ($pending as $suggestion) {
             if ($suggestion->target === $current || $this->isFurtherOn($link, $suggestion->stage, $current) || $this->wouldGoBack($task, $suggestion->stage, $category)) {
-                $suggestion->update($suggestion->comments ? ['target' => null, 'target_name' => null] : ['status' => TicketSuggestion::STATUS_REPLACED]);
+                $suggestion->update($suggestion->comments || $suggestion->assign ? ['target' => null, 'target_name' => null] : ['status' => TicketSuggestion::STATUS_REPLACED]);
             } elseif ($suggestion->target_name === null) {
                 $suggestion->update(['target_name' => $this->statusName($task, $connection, $link, $suggestion->target)]);
             }
@@ -187,7 +207,8 @@ class JiraFollowThrough
         $this->audit->record($task->project->organisation, $actor, 'ticket.suggestion_accepted', $task, [
             'key' => $task->external_id, 'stage' => $suggestion->stage, 'suggested' => $suggestion->target, 'sent' => $send, 'changed' => $send !== $suggestion->target,
         ]);
-        $this->send($task, $link, $suggestion->stage, $send, $this->comments($task, $link, $suggestion->stage), chosen: $target !== null);
+        $this->send($task, $link, $suggestion->stage, $send, $suggestion->comments ? $this->comments($task, $link, $suggestion->stage) : [],
+            $suggestion->assign ? $this->ownerAssignment($task, $suggestion->stage) : null, chosen: $target !== null);
     }
 
     public function decline(TicketSuggestion $suggestion, User $actor): void
@@ -228,6 +249,7 @@ class JiraFollowThrough
         }
     }
 
+    /** Does what the workflow says to do at this stage without asking. Anything else is with a person, as a suggestion. */
     public function move(Task $task, string $stage): void
     {
         $task = $task->fresh(['project.organisation', 'creator', 'repository']);
@@ -237,7 +259,36 @@ class JiraFollowThrough
             return;
         }
 
-        $this->send($task, $link, $stage, $link->statusFor($stage), $this->comments($task, $link, $stage));
+        $sends = $this->automatic($task, $link, $stage);
+        $this->send($task, $link, $stage, $sends['target'], $sends['comments'], $sends['assign'] ? $this->ownerAssignment($task, $stage) : null, automatic: true);
+    }
+
+    /**
+     * Gives the ticket to whoever picked it up, where the workflow says to (A99).
+     *
+     * @return Closure(JiraConnection|JiraAppInstallation, ?User, string): void
+     */
+    private function ownerAssignment(Task $task, string $stage): Closure
+    {
+        return function (JiraConnection|JiraAppInstallation $connection, ?User $user) use ($task, $stage): void {
+            $owner = $task->creator;
+
+            if (! $owner || $task->ticket_assignee_user_id === $owner->id) {
+                return;
+            }
+
+            $accountId = $this->people->accountId($task, $owner, $connection);
+
+            if ($accountId === null) {
+                $this->failed($task, $user, $stage, "I couldn't tell for certain which Jira account is {$owner->name}'s, so I didn't assign the ticket. They can link their Atlassian account on Pilot's Jira page.");
+
+                return;
+            }
+
+            $this->jira->assignTo($connection, $task->project->organisation->jira_cloud_id, $task->external_id, $accountId);
+            $this->audit->record($task->project->organisation, $user, 'jira.assigned_to_owner', $task, ['key' => $task->external_id, 'user_id' => $owner->id, 'name' => $owner->name, ...$this->as($connection)]);
+            $task->forceFill(['ticket_assignee' => mb_substr((string) $owner->name, 0, 255), 'ticket_assignee_user_id' => $owner->id])->saveQuietly();
+        };
     }
 
     /**
@@ -685,9 +736,10 @@ class JiraFollowThrough
      * @param  list<array{0: string, 1: string, 2: TaskPlan|TaskTestRun|null}>  $comments
      * @param  ?Closure(JiraConnection|JiraAppInstallation, ?User, string): void  $last  done after the rest, unless a comment failed
      * @param  bool  $chosen  a person named this status, so it isn't second-guessed
+     * @param  bool  $automatic  nobody was asked about the move, so it is only made from where the workflow expects the ticket to be
      * @return bool false when a comment is held by an earlier attempt that may still succeed
      */
-    private function send(Task $task, JiraProjectLink $link, string $stage, ?string $target, array $comments, ?Closure $last = null, bool $chosen = false): bool
+    private function send(Task $task, JiraProjectLink $link, string $stage, ?string $target, array $comments, ?Closure $last = null, bool $chosen = false, bool $automatic = false): bool
     {
         if ($target === null && $comments === [] && $last === null) {
             return true;
@@ -711,8 +763,8 @@ class JiraFollowThrough
             return true;
         }
 
-        $steps = $target === null ? [] : [function () use ($task, $link, $user, $who, $connection, $stage, $target, $chosen): bool {
-            $this->moveTo($task, $link, $user, $who, $connection, $stage, $target, $chosen);
+        $steps = $target === null ? [] : [function () use ($task, $link, $user, $who, $connection, $stage, $target, $chosen, $automatic): bool {
+            $this->moveTo($task, $link, $user, $who, $connection, $stage, $target, $chosen, $automatic);
 
             return true;
         }];
@@ -940,6 +992,7 @@ class JiraFollowThrough
                 'jira.test_steps_commented' => 'Commented with the test steps.',
                 'jira.test_result_commented' => 'Commented with the testing result.',
                 'jira.assigned' => ($event->metadata['already'] ?? false) ? 'The ticket was already assigned to '.($event->metadata['name'] ?? 'the tester').'.' : 'Assigned the ticket to '.($event->metadata['name'] ?? 'the tester').'.',
+                'jira.assigned_to_owner' => 'Assigned the ticket to '.($event->metadata['name'] ?? 'whoever picked it up').'.',
                 'jira.assign_failed' => "Couldn't assign the ticket to ".($event->metadata['name'] ?? 'the tester').'. '.($event->metadata['reason'] ?? ''),
                 default => "Couldn't update the ticket for \"{$stage}\". ".($event->metadata['reason'] ?? ''),
             },
@@ -1022,7 +1075,7 @@ class JiraFollowThrough
         return mb_strlen($text) > self::MAX_COMMENT ? mb_substr($text, 0, self::MAX_COMMENT - 40)."\n\n(Cut short. The full text is in Pilot.)" : $text;
     }
 
-    private function moveTo(Task $task, JiraProjectLink $link, ?User $user, string $who, JiraConnection|JiraAppInstallation $connection, string $stage, string $target, bool $chosen): void
+    private function moveTo(Task $task, JiraProjectLink $link, ?User $user, string $who, JiraConnection|JiraAppInstallation $connection, string $stage, string $target, bool $chosen, bool $automatic): void
     {
         $organisation = $task->project->organisation;
         $status = $this->jira->status($connection, $organisation->jira_cloud_id, $task->external_id);
@@ -1041,6 +1094,16 @@ class JiraFollowThrough
             return;
         }
 
+        // Someone moved the ticket to a status the workflow says nothing about. Pilot can't know what that means to the team,
+        // so it asks instead of moving it on, or back, from there.
+        if ($automatic && ! $this->expects($link, $stage, $status)) {
+            $asked = $task->ticketSuggestions()->where('stage', $stage)->where('status', TicketSuggestion::STATUS_PENDING)->first();
+            ($asked ?? $this->suggest($task, $stage, $target, false, false))
+                ->update(['target' => $target, 'target_name' => $this->statusName($task, $connection, $link, $target)]);
+
+            return;
+        }
+
         $transition = collect($this->jira->transitions($connection, $organisation->jira_cloud_id, $task->external_id))->firstWhere('to', $target);
 
         if (! $transition) {
@@ -1055,6 +1118,7 @@ class JiraFollowThrough
             'stage' => $stage,
             'from' => $current,
             'to' => $target,
+            ...($automatic ? ['automatic' => true] : []),
             ...$this->as($connection),
         ]);
     }
@@ -1072,6 +1136,19 @@ class JiraFollowThrough
         $later = array_slice($stages, array_search($stage, $stages, true) + 1);
 
         return in_array($current, array_map(fn ($later) => $link->statusFor($later), $later), true);
+    }
+
+    /**
+     * Whether the ticket is where a task at this stage would have left it: not started, or in a status the workflow chose for an earlier stage.
+     *
+     * @param  array{id: string, name: string, category: string}  $status
+     */
+    private function expects(JiraProjectLink $link, string $stage, array $status): bool
+    {
+        $stages = $link->stages();
+        $earlier = array_slice($stages, 0, (int) array_search($stage, $stages, true));
+
+        return $status['category'] === 'new' || in_array($status['id'], array_map(fn (string $before) => $link->statusFor($before), $earlier), true);
     }
 
     private function failed(Task $task, ?User $user, string $stage, string $reason): void
@@ -1093,6 +1170,7 @@ class JiraFollowThrough
             return null;
         }
 
-        return $task->project->jiraLinks()->where('jira_project_key', strstr($task->external_id, '-', true))->first();
+        return $task->project->jiraLinks()->where('jira_project_key', strstr($task->external_id, '-', true))->first()
+            ?->following($this->workflows->settingsFor($task));
     }
 }

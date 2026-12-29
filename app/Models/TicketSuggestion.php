@@ -5,12 +5,13 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Arr;
 
 /**
  * An update Pilot would make to a task's ticket: a status move, comments, or both. Nothing reaches
  * the ticket until a person accepts it. Reached only through its task, which carries the team boundary.
  */
-#[Fillable(['task_id', 'stage', 'target', 'target_name', 'sent_target', 'comments', 'status', 'decided_by', 'decided_at'])]
+#[Fillable(['task_id', 'stage', 'target', 'target_name', 'sent_target', 'comments', 'assign', 'status', 'decided_by', 'decided_at'])]
 class TicketSuggestion extends Model
 {
     public const STATUS_PENDING = 'pending';
@@ -24,7 +25,7 @@ class TicketSuggestion extends Model
 
     protected function casts(): array
     {
-        return ['comments' => 'boolean', 'decided_at' => 'datetime'];
+        return ['comments' => 'boolean', 'assign' => 'boolean', 'decided_at' => 'datetime'];
     }
 
     /** @return BelongsTo<Task, $this> */
@@ -56,6 +57,8 @@ class TicketSuggestion extends Model
             default => 'add a comment',
         } : null;
 
-        return ucfirst(implode(' and ', array_filter([$move, $comment])));
+        $assign = $this->assign ? 'assign it to '.($this->task->creator?->name ?? 'whoever picked it up') : null;
+
+        return ucfirst(Arr::join(array_values(array_filter([$move, $assign, $comment])), ', ', ' and '));
     }
 }

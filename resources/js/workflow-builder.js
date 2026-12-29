@@ -20,19 +20,44 @@ export function initWorkflowBuilder(root = document) {
     const builds = () => value('build') === '1';
     // A workflow that stops at the plan has no pull request to follow up or test, so those questions are left out.
     // The server turns them off when it saves.
-    const needed = (key) => builds() || !['followups', 'uat', 'scan', 'always'].includes(key);
+    const needed = (key) => builds() || !['followups', 'uat', 'merge', 'scan'].includes(key);
     const path = () => keys.filter(needed);
     const state = () => JSON.stringify([read(), value('name')]);
 
     const asked = location.hash.replace('#step-', '');
     let current = viewOnly ? 'check' : path().includes(asked) ? asked : keys[0];
     let leaving = false;
-    const before = answers(published);
     const clean = state();
+    // Fields that can't be changed just now have only a hidden input, and so no value to compare.
+    const fields = Object.fromEntries(keys.map((key) => [key, Object.keys(published).filter((name) => one(`[data-step-panel="${key}"] [name="${name}"]:not([type="hidden"])`))]));
+    const changed = (key) => needed(key) && fields[key].some((name) => value(name) !== published[name]);
 
-    // The scan's line doesn't spell out the ticket fields, so a change to only those is found here.
-    const ticketFields = () => builds() && Object.keys(published).some((name) => name.startsWith('security_ticket_') && value(name) !== published[name]);
-    const changed = (key, now) => needed(key) && (now[key] !== before[key] || (key === 'scan' && ticketFields()));
+    // The overview is drawn by the server, which knows each Jira project's statuses. It only describes the form as it stands.
+    let shown = clean;
+    let request = 0;
+    const describe = async (extra = {}) => {
+        const mine = ++request;
+        const sent = state();
+        const data = new window.FormData(form);
+        data.delete('_method');
+        Object.entries(extra).forEach(([name, set]) => data.set(name, set));
+        one('[data-summary]').setAttribute('aria-busy', 'true');
+        try {
+            const response = await window.fetch(form.dataset.preview, { method: 'POST', body: data, headers: { Accept: 'text/html', 'X-Requested-With': 'XMLHttpRequest' } });
+            if (!response.ok) throw new Error(response.status);
+            const html = await response.text();
+            if (mine !== request) return;
+            const focused = root.activeElement?.id;
+            one('[data-summary]').innerHTML = html;
+            if (focused && focused === 'workflow-example') root.getElementById(focused)?.focus();
+            shown = sent;
+            one('[data-summary-failed]').hidden = true;
+        } catch {
+            if (mine === request) one('[data-summary-failed]').hidden = false;
+        } finally {
+            if (mine === request) one('[data-summary]').removeAttribute('aria-busy');
+        }
+    };
 
     const update = () => {
         const now = answers(read());
@@ -42,6 +67,8 @@ export function initWorkflowBuilder(root = document) {
 
         one('[data-when-tickets]').hidden = value('security_tickets') === 'none';
         one('[data-fix-limit]').hidden = !value('fix_failed_checks');
+        const testing = one('[data-when-testing]');
+        if (testing) testing.hidden = value('testing') === 'none';
         const dirty = state() !== clean;
 
         all('[data-step-panel]').forEach((panel) => { panel.hidden = panel.dataset.stepPanel !== current; });
@@ -56,15 +83,7 @@ export function initWorkflowBuilder(root = document) {
             bar.toggleAttribute('data-on', steps.indexOf(bar.dataset.segment) <= at);
         });
         all('[data-answer]').forEach((item) => { item.textContent = now[item.dataset.answer] ?? ''; });
-        all('[data-changed]').forEach((item) => { item.hidden = !changed(item.dataset.changed, now); });
-        all('[data-value]').forEach((item) => { item.textContent = now[item.dataset.value]; });
-        all('[data-row]').forEach((row) => { row.hidden = !needed(row.dataset.row); });
-        all('[data-state-group]').forEach((group) => { group.hidden = [...group.querySelectorAll('[data-row]')].every((row) => row.hidden); });
-        all('[data-was]').forEach((item) => {
-            const key = item.dataset.was;
-            item.hidden = viewOnly || !changed(key, now);
-            item.querySelector('[data-was-text]').textContent = now[key] === before[key] ? 'Ticket details changed' : `Changed. Was: ${before[key]}`;
-        });
+        all('[data-changed]').forEach((item) => { item.hidden = !changed(item.dataset.changed); });
 
         if (viewOnly) return false;
 
@@ -85,19 +104,29 @@ export function initWorkflowBuilder(root = document) {
     const go = (key) => {
         current = key;
         update();
+        if (key === 'check' && state() !== shown) describe();
         history.replaceState(null, '', '#step-' + key);
         one(`#question-${key}`).focus({ preventScroll: true });
         if (form.getBoundingClientRect().top < 0) form.scrollIntoView({ block: 'start' });
     };
 
-    one('[data-summary]').hidden = false;
     form.setAttribute('data-ready', '');
     update();
+    one('[data-summary]').addEventListener('change', (event) => { if (event.target.matches('[data-example]')) describe(); });
+    one('[data-summary]').addEventListener('click', (event) => {
+        const check = event.target.closest('[data-check-moves]');
+        const change = event.target.closest('[data-go]');
+        if (check) {
+            check.disabled = true;
+            describe({ check_moves: '1' }).finally(() => { check.disabled = false; });
+        }
+        if (change) go(change.dataset.go);
+    });
     if (viewOnly) return;
 
     one('[data-steps]').hidden = false;
     one('[data-progress]').hidden = false;
-    all('[data-go]').forEach((button) => button.addEventListener('click', () => go(button.dataset.go)));
+    all('[data-go]').filter((button) => !button.closest('[data-summary]')).forEach((button) => button.addEventListener('click', () => go(button.dataset.go)));
     one('[data-next]').addEventListener('click', () => go(path()[path().indexOf(current) + 1]));
     one('[data-back]').addEventListener('click', () => go(path()[path().indexOf(current) - 1]));
     // Enter in a box moves on, as Next does, rather than saving a draft.
@@ -119,7 +148,7 @@ export function initWorkflowBuilder(root = document) {
     window.addEventListener('beforeunload', (event) => { if (update() && !leaving) event.preventDefault(); });
 }
 
-// What each step is set to, in the words the list and the last step use.
+// What each step is set to, in the words the list uses.
 function answers(set) {
     const builds = set.build === '1';
     const may = [
@@ -133,13 +162,11 @@ function answers(set) {
     const unless = (text) => (builds ? text : 'Not needed');
 
     return {
-        'plan-reads': reads,
-        'plan-approvals': people,
         plan: `${reads}. ${people}`,
         build: builds ? 'Pilot writes the change' : 'Stops at the plan',
         followups: unless(may.length ? `Pilot ${may.join(', ').replace(/, ([^,]*)$/, ' and $1')}` : 'Pilot only reports activity'),
         uat: unless({ before: 'Before it\'s merged', after: 'After it\'s merged', none: 'No testing step' }[set.testing]),
-        tickets: set.ticket_updates === 'suggest' ? 'Asks before each comment' : 'Posts comments automatically',
+        merge: unless('A person merges'),
         scan: unless(set.security_scan === 'daily' ? `Every day, ${tickets}` : 'Off'),
     };
 }

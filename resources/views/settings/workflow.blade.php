@@ -1,6 +1,7 @@
 @php
+    use App\Models\JiraProjectLink;
+    use App\Services\Workflows\JiraSteps;
     use App\Services\Workflows\WorkflowSettings;
-    $problems = $settings->problems();
     $bag = $errors->getBag('workflow'.$workflow->id);
     $version = $workflow->latestVersion->version;
     $steps = [
@@ -8,7 +9,7 @@
         'build' => ['Build', 'What happens once a plan is approved?', 'Pilot works on its own branch, never on your main one.'],
         'followups' => ['Pull request', 'What may Pilot do while its pull request is open?', 'Anything you turn off still shows in the task, and you can ask for it in the chat.'],
         'uat' => ['Testing', 'When does someone test the change?', 'One person tests it and signs it off. This is often called UAT.'],
-        'tickets' => ['Jira ticket', 'How should comments reach the Jira ticket?', 'Pilot always asks before it moves a ticket to another status.'],
+        ...($links->isNotEmpty() ? ['merge' => ['Merge', 'What happens to the ticket once it is merged?', 'A person merges. Pilot never merges or deploys.']] : []),
         'scan' => ['Security scan', 'Should Pilot look for vulnerable packages every day?', 'When it finds one, it starts a task to update the package. That task follows this workflow.'],
         'check' => ['Check and publish', $canManage ? 'Check your workflow' : 'What this workflow does', 'This is what happens to every new task, from start to finish.'],
     ];
@@ -16,31 +17,15 @@
     $values = fn (WorkflowSettings $of) => [
         'live_site' => $of->liveSite ? '1' : '0', 'plan_approvals' => (string) $of->planApprovals, 'build' => $of->build ? '1' : '0',
         'answer_reviews' => $of->answerReviews, 'fix_failed_checks' => $of->fixFailedChecks, 'check_fix_limit' => (string) $of->checkFixLimit, 'resolve_conflicts' => $of->resolveConflicts,
-        'testing' => ! $of->uat ? 'none' : ($of->uatBeforeMerge ? 'before' : 'after'), 'ticket_updates' => $of->ticketUpdates,
+        'testing' => ! $of->uat ? 'none' : ($of->uatBeforeMerge ? 'before' : 'after'),
         'security_scan' => $of->securityScan, 'security_tickets' => $of->securityTickets,
         ...collect(['project' => $of->securityTicketProject, 'type' => $of->securityTicketType, 'labels' => $of->securityTicketLabels, 'priority' => $of->securityTicketPriority, 'assignee' => $of->securityTicketAssignee])
             ->mapWithKeys(fn ($value, $field) => ['security_ticket_'.$field => $value])->all(),
     ];
-    // Everything a task goes through, in order. Rows without a step can't be changed.
-    $summary = [
-        'Plan' => [
-            ['scan', 'lucide:shield-check', 'Security scan', ''],
-            ['plan', 'lucide:clipboard-list', 'Plan', 'reads'],
-            ['plan', 'lucide:clipboard-check', 'Plan approval', 'approvals'],
-        ],
-        'Implement' => [
-            ['build', 'lucide:hammer', 'Build', ''],
-            ['followups', 'lucide:message-square-code', 'Pull request', ''],
-        ],
-        'Awaiting feedback' => [
-            [null, 'lucide:eye', 'Code review', 'People review the pull request'],
-            ['uat', 'lucide:flask-conical', 'Testing', ''],
-            [null, 'lucide:git-merge', 'Merge', 'A person merges. Pilot never merges or deploys'],
-        ],
-        'Done' => [
-            ['tickets', 'lucide:ticket', 'Jira ticket', ''],
-        ],
-    ];
+    $jiraValues = collect($publishedJira)->flatMap(fn (array $step, string $event) => [
+        "jira[{$event}][moves]" => $step['moves'], "jira[{$event}][comments]" => $step['comments'], "jira[{$event}][assign]" => $step['assign'],
+        ...collect($step['projects'])->flatMap(fn (array $choice, string $key) => ["jira[{$event}][projects][{$key}][status]" => $choice['status'], "jira[{$event}][projects][{$key}][comment]" => $choice['comment']])->all(),
+    ])->all();
 @endphp
 <x-layouts.app :title="$workflow->name.' workflow'" width="max-w-5xl" settings="workflows">
     <x-lifna::page-header :title="$workflow->name" icon="lucide:workflow"
@@ -73,7 +58,7 @@
         </x-lifna::alert>
     @endif
 
-    <form method="POST" action="{{ route('settings.workflows.update', $workflow) }}" id="workflow-form" data-workflow-builder data-busy-on-submit data-draft="{{ $isDraft ? 'true' : 'false' }}" data-published="{{ json_encode($values($published)) }}" @unless ($canManage) data-view-only @endunless>
+    <form method="POST" action="{{ route('settings.workflows.update', $workflow) }}" id="workflow-form" data-workflow-builder data-busy-on-submit data-preview="{{ route('settings.workflows.preview', $workflow) }}" data-draft="{{ $isDraft ? 'true' : 'false' }}" data-published="{{ json_encode([...$values($published), ...$jiraValues]) }}" @unless ($canManage) data-view-only @endunless>
         @csrf
         @method('PUT')
         <input type="hidden" name="step" value="">
@@ -110,12 +95,13 @@
                     </div>
                 </div>
 
-                <fieldset @disabled(! $canManage) class="rounded-card border border-line bg-surface shadow-surface">
+                <div class="rounded-card border border-line bg-surface shadow-surface">
                     @foreach ($steps as $key => [$title, $question, $help])
                         <section data-step-panel="{{ $key }}" id="step-{{ $key }}" aria-labelledby="question-{{ $key }}" class="p-5 sm:p-7">
                             <h2 id="question-{{ $key }}" tabindex="-1" class="text-lg font-semibold text-fg outline-none">{{ $question }}</h2>
                             <p class="mt-1 text-sm text-fg-muted">{{ $help }}</p>
-                            <div class="mt-5">
+                            {{-- The example on the last step can be changed by people who can only look. --}}
+                            <fieldset class="mt-5 min-w-0" @disabled(! $canManage && $key !== 'check')>
                             @switch($key)
                                 @case('plan')
                                     <fieldset>
@@ -134,6 +120,14 @@
                                         </div>
                                         <p class="mt-2 text-xs text-fg-muted">Pilot writes no code until a plan is approved. That can't be turned off.</p>
                                     </fieldset>
+                                    @if ($links->isNotEmpty())
+                                        <div class="mt-6 space-y-6">
+                                            @include('settings.partials.workflow-jira', ['event' => JiraProjectLink::STAGE_PICKED_UP, 'title' => 'When a ticket is picked up', 'step' => $jira[JiraProjectLink::STAGE_PICKED_UP]])
+                                            @include('settings.partials.workflow-jira', ['event' => JiraProjectLink::STAGE_PLAN_APPROVED, 'title' => 'Once the plan is approved', 'step' => $jira[JiraProjectLink::STAGE_PLAN_APPROVED]])
+                                        </div>
+                                    @elseif ($canManage)
+                                        <p class="mt-6 border-t border-line pt-5 text-sm text-fg-muted"><a href="{{ route('settings.jira') }}" class="font-medium text-fg underline underline-offset-4 hover:no-underline">Link a Jira project</a> to choose what happens to its tickets at each step.</p>
+                                    @endif
                                     @break
                                 @case('build')
                                     <div class="grid gap-2" role="radiogroup" aria-labelledby="question-build">
@@ -142,7 +136,7 @@
                                     </div>
                                     @break
                                 @case('followups')
-                                    <div class="divide-y divide-line border-y border-line">
+                                    <div @class(['divide-y divide-line border-line', 'border-t' => $links->isNotEmpty(), 'border-y' => $links->isEmpty()])>
                                         @foreach ([
                                             ['answer_reviews', $settings->answerReviews, 'Answer reviews and comments', 'If a reply needs a code change, Pilot writes a new plan for approval first.'],
                                             ['fix_failed_checks', $settings->fixFailedChecks, 'Fix failed checks', 'Without waiting for approval.'],
@@ -170,6 +164,11 @@
                                             </div>
                                         @endforeach
                                     </div>
+                                    @if ($links->isNotEmpty())
+                                        <div>
+                                            @include('settings.partials.workflow-jira', ['event' => JiraProjectLink::STAGE_PR_OPENED, 'title' => 'When the pull request opens', 'step' => $jira[JiraProjectLink::STAGE_PR_OPENED]])
+                                        </div>
+                                    @endif
                                     @break
                                 @case('uat')
                                     <div class="grid gap-2" role="radiogroup" aria-labelledby="question-uat">
@@ -177,12 +176,15 @@
                                         <x-lifna::choice-card name="testing" value="after" label="After it's merged" description="For teams that test on a shared test site." :checked="$values($settings)['testing'] === 'after'" />
                                         <x-lifna::choice-card name="testing" value="none" label="No testing step" description="Code review is the last check before merging." :checked="$values($settings)['testing'] === 'none'" />
                                     </div>
+                                    @if ($links->isNotEmpty())
+                                        <div class="mt-6 space-y-6" data-when-testing>
+                                            @include('settings.partials.workflow-jira', ['event' => JiraProjectLink::STAGE_UAT, 'title' => 'When someone presses Move to UAT', 'step' => $jira[JiraProjectLink::STAGE_UAT]])
+                                            @include('settings.partials.workflow-jira', ['event' => JiraProjectLink::STAGE_TESTED, 'title' => 'When testing passes', 'step' => $jira[JiraProjectLink::STAGE_TESTED]])
+                                        </div>
+                                    @endif
                                     @break
-                                @case('tickets')
-                                    <div class="grid gap-2" role="radiogroup" aria-labelledby="question-tickets">
-                                        <x-lifna::choice-card name="ticket_updates" value="suggest" label="Ask me first" description="Accept, change or decline each comment. Approved plans are posted straight away if plan comments are on for the Jira project." :checked="$settings->ticketUpdates === 'suggest'" />
-                                        <x-lifna::choice-card name="ticket_updates" value="automatic" label="Post them automatically" description="Pilot posts the comments chosen for each Jira project in the repository defaults." :checked="$settings->ticketUpdates === 'automatic'" />
-                                    </div>
+                                @case('merge')
+                                    @include('settings.partials.workflow-jira', ['event' => JiraProjectLink::STAGE_MERGED, 'title' => 'When it is merged', 'step' => $jira[JiraProjectLink::STAGE_MERGED]])
                                     @break
                                 @case('scan')
                                     <div class="grid gap-2" role="radiogroup" aria-labelledby="question-scan">
@@ -224,33 +226,10 @@
                                         <x-lifna::field-error :messages="$bag->get('name')" />
                                     </div>
                                     @endif
-                                    <div class="space-y-5" data-summary hidden>
-                                        @foreach ($summary as $state => $rows)
-                                            <div data-state-group>
-                                                <h3 class="text-xs font-medium text-fg-muted">{{ $state }}</h3>
-                                                <ul class="mt-1.5 divide-y divide-line border-y border-line">
-                                                    @foreach ($rows as [$step, $icon, $label, $text])
-                                                        @php $id = $step ? $step.($text ? '-'.$text : '') : null; @endphp
-                                                        <li class="flex items-start gap-3 py-2.5" data-row="{{ $id ?? 'always' }}">
-                                                            <iconify-icon icon="{{ $icon }}" class="mt-0.5 text-base text-fg-muted" aria-hidden="true"></iconify-icon>
-                                                            <div class="min-w-0 flex-1 text-sm sm:flex sm:gap-4">
-                                                                <p class="font-medium text-fg sm:w-28 sm:flex-shrink-0">{{ $label }}</p>
-                                                                <div class="min-w-0 text-fg-muted">
-                                                                    <p @if ($id) data-value="{{ $id }}" @endif>{{ $step ? '' : $text }}</p>
-                                                                    @if ($id)<p class="mt-0.5 flex items-center gap-1.5 text-xs text-fg" data-was="{{ $id }}" hidden><x-lifna::status-dot tone="warning" aria-hidden="true" /><span data-was-text></span></p>@endif
-                                                                </div>
-                                                            </div>
-                                                            @if ($step && $canManage)
-                                                                <button type="button" data-go="{{ $step }}" class="-my-1 min-h-8 flex-shrink-0 text-sm font-medium text-fg underline underline-offset-4 hover:no-underline">Change<span class="sr-only"> {{ $label }}</span></button>
-                                                            @elseif (! $step)
-                                                                <span class="flex-shrink-0 text-xs leading-5 text-fg-muted">Always</span>
-                                                            @endif
-                                                        </li>
-                                                    @endforeach
-                                                </ul>
-                                            </div>
-                                        @endforeach
+                                    <div data-summary aria-live="polite">
+                                        @include('settings.partials.workflow-overview')
                                     </div>
+                                    <p class="mt-3 text-sm text-danger-fg" data-summary-failed hidden>The overview couldn't be updated, so it may not show your latest changes. Try again in a minute.</p>
                                     <p class="mt-5 text-sm text-fg-muted">
                                         @if ($repositories->isEmpty())
                                             No repositories follow it yet. Choose it in a repository's settings.
@@ -275,7 +254,7 @@
                                     </details>
                                     @break
                             @endswitch
-                            </div>
+                            </fieldset>
                         </section>
                     @endforeach
 
@@ -290,7 +269,7 @@
                         <x-lifna::button :href="route('settings.workflows')" class="max-sm:h-11" data-finish hidden>Done</x-lifna::button>
                     </div>
                     @endif
-                </fieldset>
+                </div>
                 @unless ($canManage)
                     <p class="mt-4 text-sm text-fg-muted">Owners and admins can change workflows.</p>
                 @endunless

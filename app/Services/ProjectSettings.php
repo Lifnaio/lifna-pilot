@@ -83,6 +83,8 @@ class ProjectSettings
             'connection' => $connection,
             'jiraProjects' => $jiraProjects,
             'linkStatuses' => $linkStatuses,
+            // Where each one's tickets go, so its settings can point at the workflow that decides what happens to them.
+            'jiraWorkflows' => $project->jiraLinks->mapWithKeys(fn ($link) => [$link->id => ($repository = $link->repositoryForTickets()) ? $this->workflows->workflowFor($repository) : $this->workflows->defaultFor($organisation)]),
             'pickupBlockers' => $project->jiraLinks->mapWithKeys(fn ($link) => [$link->id => $this->pickup->blocker($link)]),
             'planAheadBlockers' => $project->jiraLinks->mapWithKeys(fn ($link) => [$link->id => $this->planAhead->blocker($link)]),
             'pickupLabel' => config('pilot.jira.pickup_label'),

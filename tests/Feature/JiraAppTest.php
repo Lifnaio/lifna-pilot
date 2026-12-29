@@ -257,7 +257,7 @@ test('status moves and pull request comments run as the Pilot app, and the audit
         APP_API.'/issue/SHOP-12*' => Http::response(['key' => 'SHOP-12', 'fields' => ['status' => ['id' => '10001', 'name' => 'To do']]]),
     ]);
 
-    app(JiraFollowThrough::class)->move($task, JiraProjectLink::STAGE_PR_OPENED);
+    acceptTicketUpdate($task, JiraProjectLink::STAGE_PR_OPENED);
     app(JiraFollowThrough::class)->moveToUat($task, $picker);
 
     Http::assertSentCount(4);
@@ -274,7 +274,7 @@ test('when the app stops checking in, Pilot never falls back to the person and t
     $task = appTask($project, $picker);
     Http::fake();
 
-    app(JiraFollowThrough::class)->move($task, JiraProjectLink::STAGE_PICKED_UP);
+    acceptTicketUpdate($task, JiraProjectLink::STAGE_PICKED_UP);
 
     Http::assertNothingSent();
     expect($task->messages()->latest('id')->first()->body)->toContain('The Pilot app hasn\'t checked in from Acme')

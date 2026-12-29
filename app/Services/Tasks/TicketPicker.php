@@ -18,6 +18,7 @@ use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraNeedsReconnect;
 use App\Services\Repositories\RepositoryAccess;
 use App\Services\Repositories\RepositoryUnavailable;
+use App\Services\Workflows\WorkflowService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -47,6 +48,7 @@ class TicketPicker
         private readonly GitLabClient $gitlab,
         private readonly GitLabProvider $gitlabRepositories,
         private readonly GitLabIssueImporter $gitlabIssues,
+        private readonly WorkflowService $workflows,
     ) {}
 
     /** Where a team's repositories, tickets and tasks are kept, or null before its first repository. */
@@ -173,10 +175,11 @@ class TicketPicker
     }
 
     /** What the team has set Jira to do when a ticket is picked up: the status it moves to, or null when it stays put. */
-    public function jiraMove(Project $project, User $user, string $key): ?string
+    public function jiraMove(Project $project, User $user, string $key, ?ProjectRepository $repository = null): ?string
     {
         $prefix = Str::before($key, '-');
-        $target = $project->jiraLinks()->where('jira_project_key', $prefix)->first()?->statusFor(JiraProjectLink::STAGE_PICKED_UP);
+        $link = $project->jiraLinks()->where('jira_project_key', $prefix)->first();
+        $target = ($repository ? $link?->following($this->workflows->currentVersionFor($repository)->settings()) : $link)?->statusFor(JiraProjectLink::STAGE_PICKED_UP);
         $connection = $target !== null ? $this->connection($project, $user) : null;
 
         if (! $connection) {

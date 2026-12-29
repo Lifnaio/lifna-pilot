@@ -52,10 +52,11 @@ class JiraProjectLinks
                     'hidden_status_ids' => $this->statusIds($link['hidden_statuses'] ?? []) ?: null,
                     'pickup_trigger' => in_array($link['trigger'] ?? '', JiraProjectLink::TRIGGERS, true) ? $link['trigger'] : JiraProjectLink::TRIGGER_LABEL,
                     'pickup_status_ids' => $this->statusIds($link['pickup_statuses'] ?? []) ?: null,
-                    'status_moves' => $this->moves($link['moves'] ?? []) ?: null,
-                    'comment_on_pull_request' => ! empty($link['comment_on_pr']),
-                    'comment_on_plan_approved' => ! empty($link['comment_on_plan']),
-                    'comment_test_steps' => ! empty($link['comment_test_steps']),
+                    // Workflows hold these for changes now (A99). A form without them keeps what older workflows still go by.
+                    'status_moves' => $this->moves($link['moves'] ?? [], $current?->statusMoves() ?? []) ?: null,
+                    'comment_on_pull_request' => (bool) ($link['comment_on_pr'] ?? $current?->comment_on_pull_request ?? false),
+                    'comment_on_plan_approved' => (bool) ($link['comment_on_plan'] ?? $current?->comment_on_plan_approved ?? $purpose === JiraProjectLink::PURPOSE_WORK),
+                    'comment_test_steps' => (bool) ($link['comment_test_steps'] ?? $current?->comment_test_steps ?? $purpose === JiraProjectLink::PURPOSE_WORK),
                     'plan_ahead_by' => ! empty($link['plan_ahead']) && $purpose !== JiraProjectLink::PURPOSE_SUPPORT ? ($current?->plan_ahead_by ?? $actor->id) : null,
                     'plan_ahead_per_night' => max(1, min(JiraProjectLink::MAX_PLAN_AHEAD_PER_NIGHT, (int) ($link['plan_ahead_per_night'] ?? 10))),
                     'plan_ahead_comment' => ! empty($link['plan_ahead_comment']),
@@ -131,17 +132,18 @@ class JiraProjectLinks
     }
 
     /**
-     * Only known stages and real status ids are kept; a blank choice means "leave the ticket alone".
+     * Only known stages and real status ids are kept; a blank choice means "leave the ticket alone", and a stage that wasn't sent keeps its status.
      *
      * @param  array<mixed, mixed>  $moves
+     * @param  array<string, string>  $current
      * @return array<string, string>
      */
-    private function moves(array $moves): array
+    private function moves(array $moves, array $current): array
     {
         $clean = [];
 
         foreach (JiraProjectLink::MOVE_STAGES as $stage) {
-            $id = (string) ($moves[$stage] ?? '');
+            $id = (string) (array_key_exists($stage, $moves) ? $moves[$stage] : ($current[$stage] ?? ''));
 
             if (preg_match(JiraIssueImporter::STATUS_NUMBER_PATTERN, $id) === 1) {
                 $clean[$stage] = $id;

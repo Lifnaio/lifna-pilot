@@ -16,6 +16,7 @@ use App\Services\Billing\Billing;
 use App\Services\Hosting\PreviewFinder;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Jira\JiraTicketStatus;
+use App\Services\Search\RecentTasks;
 use App\Services\Tasks\CheckFix;
 use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\DesignChanges;
@@ -94,6 +95,8 @@ class TaskController extends Controller
     public function show(Request $request, Project $project, Task $task): View
     {
         $this->authorize('view', $project);
+
+        app(RecentTasks::class)->remember($request, $task);
 
         // Only on the full page: the chat partial is polled and shouldn't call the hosting platform.
         $data = $this->viewData($request, $project, $task);

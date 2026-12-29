@@ -117,9 +117,7 @@ class TaskWorkspace
 
         $tasks = $this->query($user, $projects->pluck('id')->all(), $scope, filled($search))
             ->when($repositoryId, fn (Builder $query) => $query->onRepository($repositoryId))
-            ->when(filled($search), fn (Builder $query) => $query->where(fn (Builder $match) => $match
-                ->where('title', 'like', '%'.addcslashes((string) $search, '%_\\').'%')
-                ->orWhere('external_id', 'like', '%'.addcslashes((string) $search, '%_\\').'%')))
+            ->when(filled($search), fn (Builder $query) => $this->search($query, (string) $search))
             ->with('latestMessage:id,task_id,role,status,error,questions', 'planReviewer:id,name', 'tester:id,name', 'creator:id,name', 'repository:id,project_id,full_name,provider', 'repositories:project_repositories.id,project_repositories.full_name')
             ->withSharedCount()
             ->latest('updated_at')
@@ -136,6 +134,41 @@ class TaskWorkspace
     public function openOn(User $user, ProjectRepository $repository): int
     {
         return $this->query($user, [$repository->project_id], self::ALL)->onRepository($repository->id)->count();
+    }
+
+    /**
+     * Every word has to match something about the task: its title, its ticket, or who is testing it or reviewing its plan.
+     * The task the text names exactly comes first, so a limit never leaves it out.
+     *
+     * @param  Builder<Task>  $query
+     */
+    private function search(Builder $query, string $search): void
+    {
+        foreach (preg_split('/\s+/u', trim($search), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
+            $like = '%'.addcslashes($word, '%_\\').'%';
+            $query->where(fn (Builder $match) => $match
+                ->where('title', 'like', $like)
+                ->orWhere('external_id', 'like', $like)
+                ->orWhereHas('tester', fn (Builder $person) => $person->where('name', 'like', $like))
+                ->orWhereHas('planReviewer', fn (Builder $person) => $person->where('name', 'like', $like)));
+        }
+
+        $exact = mb_strtolower(trim($search));
+        $number = TicketReference::number($search);
+        $query->orderByRaw(
+            'case when lower(external_id) = ? or external_id like ? or external_id like ? then 0 when lower(title) = ? then 1 else 2 end',
+            [$exact, $number ? "%#{$number}" : $exact, $number ? "%-{$number}" : $exact, $exact],
+        );
+    }
+
+    /** Whether the text names this task: its ticket, its ticket's number, or its whole title. */
+    public function named(Task $task, string $search): bool
+    {
+        $number = TicketReference::number($search);
+        $ticket = mb_strtolower((string) $task->external_id);
+
+        return in_array(mb_strtolower(trim($search)), array_filter([$ticket, mb_strtolower($task->title)]), true)
+            || ($number && preg_match('/[#-]'.$number.'$/', $ticket) === 1);
     }
 
     /**

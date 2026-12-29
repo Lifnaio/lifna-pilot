@@ -9,6 +9,7 @@ use App\Services\Billing\Billing;
 use App\Services\CurrentOrganisation;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Notifications\EmailLinks;
+use App\Services\Search\RecentTasks;
 use App\Services\Tasks\TaskWorkspace;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
@@ -84,6 +85,7 @@ class AppServiceProvider extends ServiceProvider
                 'ticketsProject' => $repositories->isNotEmpty() && $organisation->roleOf($user)?->canCreateTasks() ? $organisation->projects()->orderBy('id')->first() : null,
                 // The task list is the sidebar: what this person is working on, whatever repository it is in.
                 'sidebar' => $user && $organisation ? $workspace->sidebar($user, $organisation, $scope, $repository?->id) : ['groups' => [], 'more' => 0, 'needsYou' => 0, 'waiting' => collect()],
+                'recentTasks' => $user && $organisation ? app(RecentTasks::class)->for(request(), $user, $organisation) : collect(),
                 'needsYouElsewhere' => $user ? $workspace->waitingElsewhere($user, $organisation) : collect(),
             ]);
         });

@@ -8,6 +8,7 @@ use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\User;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 function mergeSetup(): array
 {
@@ -59,9 +60,9 @@ test('a merged pull request marks its task done and takes it off the sidebar', f
     $this->get(route('tasks.index', ['scope' => 'archived']))->assertSee('Docs')->assertSee('data-task-tab="archived"', false);
 
     $open = Task::factory()->for($project)->create(['title' => 'Still going', 'created_by' => $user->id]);
-    $this->get(route('projects.tasks.show', [$project, $open]))
-        ->assertSee('Still going')
-        ->assertDontSee(route('projects.tasks.show', [$project, $task]), false);
+    $page = $this->get(route('projects.tasks.show', [$project, $open]))->assertSee('Still going')->getContent();
+    // The search still offers it as recently viewed, so only the sidebar is looked at.
+    expect(Str::between($page, 'data-sidebar-tasks', '</aside>'))->toContain('Still going')->not->toContain(route('projects.tasks.show', [$project, $task]).'"');
 });
 
 test('a pull request closed without merging is shown as closed, not done', function () {

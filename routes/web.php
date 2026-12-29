@@ -53,6 +53,7 @@ use App\Http\Controllers\RepositoryNotesController;
 use App\Http\Controllers\RepositorySecurityController;
 use App\Http\Controllers\RepositorySettingsController;
 use App\Http\Controllers\RepositoryWorkspaceController;
+use App\Http\Controllers\SearchController;
 use App\Http\Controllers\ServiceWorkerController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SiteWatchController;
@@ -204,6 +205,9 @@ Route::middleware('auth')->group(function () {
     Route::delete('/settings/invitations/{invitation}', [InvitationController::class, 'destroy'])->name('member-invitations.destroy');
 
     // Tasks and repositories are the two things people work from; neither sits under a project in the interface.
+    // The search at the top of every page. Tickets come separately, because Jira, GitHub and GitLab take longer to answer.
+    Route::get('/search', [SearchController::class, 'show'])->middleware('throttle:120,1')->name('search');
+    Route::get('/search/tickets', [SearchController::class, 'tickets'])->middleware('throttle:40,1')->name('search.tickets');
     Route::get('/tasks', TaskIndexController::class)->name('tasks.index');
     // New task opens here: pick up a ticket, or go on to /tasks/create to describe the work.
     Route::get('/tasks/new', [TaskPickUpController::class, 'show'])->middleware('throttle:60,1')->name('tasks.new');

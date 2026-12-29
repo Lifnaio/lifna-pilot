@@ -38,7 +38,7 @@
     $outstanding = $current && (in_array($current['state'], ['waiting', 'failed'], true) || $attention['mine']) && ! $holder;
 @endphp
 <div id="task-progress">
-    <x-task.details-card title="Pilot state" data-task-state="{{ $lifecycleState }}">
+    <x-task.details-card title="Stage" data-task-state="{{ $lifecycleState }}">
         {{-- The steps below already name the state, so a badge appears only for a failure or a test result, which they can't show. --}}
         @if ($tone === 'danger')
             <x-slot:verdict><x-lifna::badge tone="danger">{{ $task->hasFailingChecks() ? 'Checks failing' : 'Step failed' }}</x-lifna::badge></x-slot:verdict>
@@ -50,7 +50,7 @@
         <div class="px-3.5 py-3">
             {{-- Pilot's four states, on lifna-ui's steps: each state has its own shape, and the position is spoken. --}}
             @php($at = collect($lifecycle)->search(fn ($stage) => $stage['state'] === 'current'))
-            <x-lifna::steps label="Pilot state" data-lifecycle
+            <x-lifna::steps label="Stage" data-lifecycle
                 :steps="collect($lifecycle)->pluck('label')->all()"
                 :current="$at === false ? count($lifecycle) : $at" />
         </div>

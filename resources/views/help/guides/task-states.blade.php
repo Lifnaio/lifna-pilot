@@ -28,7 +28,7 @@
 </ul>
 
 <h2>Progress steps</h2>
-<p><strong>Pilot state</strong> in Task details shows where the task is: Plan, Implement, Awaiting feedback or Done. Open the workflow's name to see each step, who did it and when. When a step is waiting on you, <strong>Open</strong> takes you straight to what needs doing.</p>
+<p><strong>Stage</strong>, at the top of Task details, shows where the task is: Plan, Implement, Awaiting feedback or Done. Open the workflow's name to see each step, who did it and when. When a step is waiting on you, <strong>Open</strong> takes you straight to what needs doing.</p>
 <p>Testing comes before or after the merge, or is left out, depending on the workflow the repository follows. A task keeps the workflow it started with, even if someone changes it later. See <a href="{{ route('help.show', 'testing') }}">Testing a change</a>.</p>
 <p>For a Jira ticket, Pilot checks the ticket's status and assignee every few minutes and whenever you open the task. When the ticket is in UAT, the testing step shows its Jira status and who it is assigned to. When it is assigned to someone else and its pull request is open, the sidebar shows <strong>With</strong> and their name and lists it under <strong>With someone else</strong> instead of asking you to review or merge it. Questions, plans and failed steps still need the team.</p>
 

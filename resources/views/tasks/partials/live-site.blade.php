@@ -11,8 +11,8 @@
             $repository->watch_site ? 'read what site watching has seen' : null,
         ]));
     @endphp
-    <x-lifna::card :title="$liveSiteLabel" data-live-site="{{ $liveSite ? 'on' : 'off' }}">
-        <div class="space-y-3 text-sm">
+    <x-task.details-card :title="$liveSiteLabel" data-live-site="{{ $liveSite ? 'on' : 'off' }}" collapsible :open="false" :summary="$liveSite ? 'On' : 'Off'">
+        <div class="space-y-3 px-3.5 py-3 text-sm">
             <p class="flex items-center gap-2 text-fg">
                 <x-lifna::status-dot :tone="$liveSite ? 'success' : 'neutral'" /> {{ $liveSite ? 'On for this task' : 'Off for this task' }}
             </p>
@@ -30,14 +30,14 @@
                 <p class="text-xs text-fg-muted">{{ $liveSite ? 'Turned on by the task\'s workflow.' : 'Off by default.' }}</p>
             @endif
         </div>
-    </x-lifna::card>
+    </x-task.details-card>
 @elseif ($logsHint !== null)
-    <x-lifna::card title="Live server logs" data-live-site="not-set-up">
-        <div class="space-y-3 text-sm">
+    <x-task.details-card title="Live server logs" data-live-site="not-set-up" collapsible :open="false" summary="Not set up">
+        <div class="space-y-3 px-3.5 py-3 text-sm">
             <p class="flex items-center gap-2 text-fg">
                 <x-lifna::status-dot tone="neutral" /> Not set up for this repository
             </p>
             @include('tasks.partials.live-site-logs-hint')
         </div>
-    </x-lifna::card>
+    </x-task.details-card>
 @endif

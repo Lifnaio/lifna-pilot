@@ -21,7 +21,7 @@
             $settings->fixFailedChecks => 'Pilot tries to fix failing checks by itself, up to '.$settings->checkFixLimit.' times in a row, then stops and asks. You can also ask it now, or fix it yourself and push.',
             default => 'This workflow leaves failing checks to people. Ask Pilot to fix it, or fix it yourself and push.',
         }"
-        data-check-failing="{{ $repository->id }}">
+        :id="$loop->first ? 'check-failing' : null" data-check-failing="{{ $repository->id }}">
         <x-slot:actions>
             <div class="flex flex-wrap items-center gap-2" data-plan-buttons>
                 @if ($canFixAndPush)

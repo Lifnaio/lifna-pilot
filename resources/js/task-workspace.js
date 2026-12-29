@@ -1,6 +1,7 @@
 // The task page: a conversation that scrolls inside the viewport and a details panel that people can close on
 // wide screens. The message box grows by itself (lifna-ui's composer).
 import { initKeyboard, keepPlaceOnResize } from './keyboard';
+import { initThreadEnd } from './thread-end';
 
 const DETAILS_KEY = 'pilot-task-details';
 
@@ -14,14 +15,19 @@ export function initTaskWorkspace() {
     initMentionButton();
     initKeyboard();
 
-    // Open on what needs a decision; otherwise on the newest message, as a chat does.
+    // Open on what this person has to act on, as the header names it, or on a decision someone else has to make; otherwise on
+    // the newest message, as a chat does. So every list, notification and email that links to a task leads to the right place.
     if (!location.hash) {
+        const next = document.querySelector('[data-next-action] a[href^="#"]');
+        const action = next && document.getElementById(next.hash.slice(1));
         const decision = thread.querySelector('#questions[data-question-card], [data-plan-status="proposed"] [data-plan-actions], [data-jira-comment="proposed"]');
         // Scrolls the conversation only: scrollIntoView would also scroll the page and hide the task header.
-        if (decision) thread.scrollTop += (decision.closest('[data-plan]') ?? decision).getBoundingClientRect().top - thread.getBoundingClientRect().top - 16;
+        const target = action ?? decision?.closest('[data-plan]') ?? decision;
+        if (target) thread.scrollTop += target.getBoundingClientRect().top - thread.getBoundingClientRect().top - 16;
         else thread.scrollTop = thread.scrollHeight;
     }
     keepPlaceOnResize(thread);
+    initThreadEnd(thread);
 }
 
 function initDetails() {

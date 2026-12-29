@@ -26,7 +26,12 @@
         default => $attention['state']['label'],
     };
 @endphp
-<p id="task-status" class="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-fg-muted lg:text-sm" data-task-status-line="{{ $reason }}" role="status">
+<div id="task-status" class="mt-0.5 text-xs text-fg-muted lg:text-sm" data-task-status-line="{{ $reason }}" role="status">
+<p class="flex min-w-0 items-center gap-2">
     <x-lifna::status-dot :tone="$tone" :pulse="$tone === 'running'" aria-hidden="true" />
     <span class="min-w-0 truncate"><span class="font-medium text-fg">{{ $holder }}</span>@if (filled($label) && $label !== $holder) · {{ str_starts_with($label, 'Jira') ? $label : \Illuminate\Support\Str::lcfirst($label) }}@endif</span>
 </p>
+@if ($nextAction['after'] ?? null)
+    <p class="mt-0.5" data-what-happens-next>{{ $nextAction['after'] }}</p>
+@endif
+</div>

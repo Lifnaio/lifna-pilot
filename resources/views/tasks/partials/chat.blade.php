@@ -235,6 +235,7 @@
         {{-- The poller swaps these in so the header and the details keep up with the chat. --}}
         <template data-progress>@include('tasks.partials.progress')</template>
         <template data-task-status>@include('tasks.partials.status')</template>
+        <template data-next>@include('tasks.partials.next-action')</template>
         @unless ($task->isTriage())
             <template data-repositories>@include('tasks.partials.repositories')</template>
         @endunless

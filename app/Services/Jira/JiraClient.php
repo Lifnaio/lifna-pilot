@@ -6,6 +6,8 @@ use App\Models\JiraAppInstallation;
 use App\Models\JiraConnection;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -188,6 +190,40 @@ class JiraClient
     {
         $response = $this->site($connection, $cloudId)->get('/rest/api/3/project/'.rawurlencode($projectKey).'/statuses');
 
+        return $this->readStatuses($response);
+    }
+
+    /**
+     * The same for many Jira projects, asked at once so a page about fifty of them doesn't wait for one after another.
+     * One that can't be read is left out.
+     *
+     * @param  list<string>  $projectKeys
+     * @return array<string, list<array{id: string, name: string, category: string}>>
+     */
+    public function statusesOfEach(JiraConnection|JiraAppInstallation $connection, string $cloudId, array $projectKeys): array
+    {
+        $statuses = [];
+        $token = $this->token($connection);
+
+        // Ten at a time, well inside what Jira allows.
+        foreach (array_chunk($projectKeys, 10) as $keys) {
+            $responses = Http::pool(fn (Pool $pool) => array_map(fn (string $key) => $pool->as($key)
+                ->baseUrl(rtrim(config('services.atlassian.api_url'), '/').'/ex/jira/'.rawurlencode($cloudId))
+                ->withToken($token)->acceptJson()->timeout(20)->get('/rest/api/3/project/'.rawurlencode($key).'/statuses'), $keys));
+
+            foreach ($responses as $key => $response) {
+                if ($response instanceof Response && ($response->successful() || $response->status() === 404)) {
+                    $statuses[$key] = $this->readStatuses($response);
+                }
+            }
+        }
+
+        return $statuses;
+    }
+
+    /** @return list<array{id: string, name: string, category: string}> to do first, done last */
+    private function readStatuses(Response $response): array
+    {
         if ($response->status() === 404) {
             return [];
         }

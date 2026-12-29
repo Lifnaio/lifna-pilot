@@ -23,7 +23,7 @@ use InvalidArgumentException;
 class WorkflowController extends Controller
 {
     /** The wizard's steps, so saving a draft comes back to the one that was open. */
-    private const STEPS = ['plan', 'build', 'followups', 'uat', 'merge', 'scan', 'check'];
+    private const STEPS = ['plan', 'build', 'followups', 'uat', 'scan', 'jira', 'check'];
 
     public function __construct(
         private readonly CurrentOrganisation $current,

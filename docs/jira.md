@@ -25,16 +25,16 @@ Until both are set, the Jira page in Pilot says it isn't set up.
 
 1. An owner or admin opens **Settings**, then **Jira**, and chooses **Connect Jira**. If their account can open several Jira sites, they pick the team's site.
 2. Everyone else opens the same page and chooses **Link my Atlassian account**.
-3. In **Settings → Repository defaults → Jira**, owners and admins link one or more Jira projects with **Add a Jira project**, and choose what Pilot does with each one's tickets: **Build changes** or **Triage support**. A team might link its development project to build changes and its service desk to triage support.
+3. On the same page (**Settings → Integrations → Jira**), owners and admins choose **Connect a Jira project**, search for it by name or key, and say which repository its tickets go to. A project already connected can't be added again. Under **Advanced** on the project's own page, choose what Pilot does with its tickets: **Build changes** or **Triage support**. A team might link its development project to build changes and its service desk to triage support.
 4. On a project, **Import → Jira ticket** lists tickets assigned to you that aren't done, starting in the project's first Jira project set to build changes. Filter by Jira project, status, current sprint or text. Once a Jira project is chosen, the status list includes that project's own workflow statuses. Owners and admins can also show everyone's tickets.
 
 Imported tasks keep the ticket key and link. Use `{jira}` in a repository's branch pattern or pull request title format, such as `feature/{jira}-{slug}`, and the pull request description links back to the ticket.
 
-Each linked Jira project shows one line per setting saying what is saved. Opening a line changes nothing until **Save Jira settings**; a changed line says **Not saved**.
+The list of connected projects says which repository and workflow each one's tickets end up with, and whether that was chosen or is the team's default. Each project opens on its own page and is saved on its own, so changing one never touches another. Its settings are one line each, saying what is saved; a changed line says **Not saved**. A team can connect up to 50.
 
 ## Choose the repository
 
-A ticket's repository is decided in this order, under **Which repository tickets go to**: a label rule, then a rule for its Jira project, then **Everything else goes to**. Rules apply to tickets picked up by hand and automatically, and are listed by repository name. If a ticket's labels match two repositories, the first one listed wins.
+A ticket's repository is decided in this order: a label rule, then the repository chosen on its Jira project's page, then the team's default. Label rules and the default are under **Advanced routing rules** on the Jira page. Rules apply to tickets picked up by hand and automatically, and are listed by repository name. If a ticket's labels match two repositories, the first one listed wins.
 
 ## Hand tickets to Pilot with a label
 
@@ -58,7 +58,7 @@ The first workflow automation. Under **Overnight planning**, an owner or admin c
 
 ## Update Jira as tasks move on
 
-A workflow decides what happens to a ticket at each step. Open **Settings → Workflows**, choose the workflow and set the Jira choices beside each step. Every linked Jira project set to **Build changes** has its own row, because its statuses are its own (A99).
+A workflow decides what happens to a ticket at each step. Open **Settings → Workflows**, choose the workflow, then **Edit** beside **Jira tickets**. Every moment is one line in that step. One choice covers every connected Jira project set to **Build changes**, and a project whose statuses differ can have its own (A99).
 
 | Step | Move the ticket | Comment | Also |
 | --- | --- | --- | --- |
@@ -85,7 +85,7 @@ The **Jira** settings page lists each Jira project with the repository and workf
   - **The approved plan** posts each plan a person approves, with the approver's name. It goes as soon as the plan is approved unless the step asks first, because approving is already a person's go-ahead. While this is off, the task's details say the plan wasn't posted. Follow-up plans Pilot approves itself to fix failing checks are not posted.
   - **The test steps** posts the approved plan's steps for testers when someone presses **Move to UAT**, or **Reviewed** on the pull request in the task. The review card has a box for it, ticked when this setting is on. With the setting off the box starts unticked, so a repository that publishes its own testing comment doesn't get a second one. The agent writes these steps as part of every plan, in plain English with no code or file paths, and they are approved with the plan. Each plan's steps are posted once, from the latest approved plan that has them. Neither button posts steps the ticket already has. If a later plan changes them, the new steps are posted and say they replace the earlier ones. If a review's steps don't reach Jira, the task offers **Retry posting to Jira**, which doesn't need another review.
   - **When someone is asked to test.** Under **Delegate testing**, people who can approve plans also get **Post the testing notes to the ticket** and **Assign the ticket to the tester in Jira**. Both start ticked, whatever this Jira project's other settings are. With **Move to UAT** ticked too, the ticket is moved, then the notes are posted, then it is assigned. Notes already on the ticket aren't posted again. If the notes don't reach Jira, the ticket isn't assigned, and **Retry posting to Jira** then does both. Whoever Pilot acts as needs Jira's **Assign issues** permission. Pilot finds the tester's Jira account from their own linked Atlassian account, provided a ticket is assigned to them or reported by them. Otherwise it looks at the people on the Jira project's 100 most recently updated tickets, by the email they confirmed in Pilot. It never goes by name. When Jira hides the email or it can't be certain, it assigns nobody and lists those people, so someone who approves plans can say which account is the tester's (audited as `jira.account_confirmed`). Pilot remembers that for the team until it is removed on the Jira page, the person leaves the team or the site is disconnected. Whenever a ticket isn't assigned, the conversation says why, and **Retry assigning in Jira** tries again without posting the notes again. **I'll test it myself** doesn't change the ticket.
-- Triage support doesn't go through a workflow's steps. Its two moves, **When it is picked up, suggest** and **When a reply is posted, suggest**, are under **Updates to Jira** in the repository defaults, and always ask first.
+- Triage support doesn't go through a workflow's steps. Its two moves, **When it is picked up, suggest** and **When a reply is posted, suggest**, are under **Advanced**, **Updates to Jira** on the Jira project's page, and always ask first.
 
 The list shows that Jira project's own statuses. Pilot moves a ticket through Jira's workflow, so Jira's own rules apply: if the workflow has no move from where the ticket is to the chosen status, nothing changes. A ticket already in the chosen status, or in a status chosen for a later stage, is left where it is, so a late or repeated event never moves it backwards. Neither does accepting an old suggestion: a ticket that is done, or in progress with a pull request, isn't put back, and nor is the ticket of a merged or archived task. Choosing a status by name, or pressing **Move to UAT**, is taken as meant.
 

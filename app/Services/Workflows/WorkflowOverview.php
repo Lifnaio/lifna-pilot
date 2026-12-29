@@ -27,19 +27,14 @@ final class WorkflowOverview
 
     public const MODES = [self::AUTOMATIC => 'Automatic', self::ASKS => 'Asks someone first', self::DECIDES => 'A person does this'];
 
-    private const TRIGGERS = [
+    /** The moments a workflow can act on a ticket at, in words. */
+    public const TRIGGERS = [
         JiraProjectLink::STAGE_PICKED_UP => 'When it is picked up',
         JiraProjectLink::STAGE_PLAN_APPROVED => 'Once the plan is approved',
         JiraProjectLink::STAGE_PR_OPENED => 'When the pull request opens',
         JiraProjectLink::STAGE_UAT => 'When someone presses Move to UAT',
         JiraProjectLink::STAGE_TESTED => 'When testing passes',
         JiraProjectLink::STAGE_MERGED => 'When it is merged',
-    ];
-
-    /** Which question in the wizard sets each Jira step. */
-    public const STEPS = [
-        JiraProjectLink::STAGE_PICKED_UP => 'plan', JiraProjectLink::STAGE_PLAN_APPROVED => 'plan', JiraProjectLink::STAGE_PR_OPENED => 'followups',
-        JiraProjectLink::STAGE_UAT => 'uat', JiraProjectLink::STAGE_TESTED => 'uat', JiraProjectLink::STAGE_MERGED => 'merge',
     ];
 
     /**
@@ -106,26 +101,31 @@ final class WorkflowOverview
 
     /**
      * The rules people ask about first: who approves, what is tested, what a merge waits for and when a task counts as done.
+     * "step" is the stage in the wizard that sets it, where one does.
      *
-     * @return list<array{title: string, icon: string, text: string}>
+     * @return list<array{title: string, icon: string, text: string, step: ?string}>
      */
     public static function glance(WorkflowSettings $settings): array
     {
         $approvals = [1 => 'One person approves', 2 => 'Two different people approve', 3 => 'Three different people approve'][$settings->planApprovals];
         $tickets = ['suggest' => 'asks before making a Jira ticket', 'create' => 'makes a Jira ticket by itself', 'none' => 'makes no Jira ticket'][$settings->securityTickets];
 
+        $follows = array_keys(array_filter(['answers reviews' => $settings->answerReviews, 'fixes failed checks' => $settings->fixFailedChecks, 'resolves conflicts' => $settings->resolveConflicts]));
+
         return [
-            ['title' => 'Plan approval', 'icon' => 'lucide:clipboard-check', 'text' => "{$approvals} every plan. Pilot writes no code before that."],
+            ['title' => 'Plan approval', 'step' => 'plan', 'icon' => 'lucide:clipboard-check', 'text' => "{$approvals} every plan. Pilot writes no code before that."],
+            ['title' => 'Build', 'step' => 'build', 'icon' => 'lucide:hammer', 'text' => $settings->build ? 'Pilot writes the change and opens a pull request.' : 'Stops at the plan. No code is written.'],
             ...($settings->build ? [
-                ['title' => 'Testing', 'icon' => 'lucide:flask-conical', 'text' => match (true) {
+                ['title' => 'Pull request', 'step' => 'followups', 'icon' => 'lucide:message-square-code', 'text' => $follows === [] ? 'Pilot only reports activity on it.' : 'While it is open, Pilot '.collect($follows)->join(', ', ' and ').'.'],
+                ['title' => 'Testing', 'step' => 'uat', 'icon' => 'lucide:flask-conical', 'text' => match (true) {
                     ! $settings->uat => 'No testing step.',
                     $settings->uatBeforeMerge => 'A person tests a preview and records a pass before the merge. A new commit needs a new test.',
                     default => 'A person tests after the merge and records a pass or a fail.',
                 }],
-                ['title' => 'Merging', 'icon' => 'lucide:git-merge', 'text' => 'Ready once checks aren\'t failing, there are no conflicts and every pull request is approved'.($settings->uat && $settings->uatBeforeMerge ? ', with testing passed' : '').'. A person merges.'],
-                ['title' => 'Security checks', 'icon' => 'lucide:shield-check', 'text' => $settings->securityScan === 'daily' ? "Every day. Starts a task for what it finds and {$tickets}." : 'Only when someone starts one.'],
+                ['title' => 'Merging', 'step' => null, 'icon' => 'lucide:git-merge', 'text' => 'Ready once checks aren\'t failing, there are no conflicts and every pull request is approved'.($settings->uat && $settings->uatBeforeMerge ? ', with testing passed' : '').'. A person merges.'],
+                ['title' => 'Security checks', 'step' => 'scan', 'icon' => 'lucide:shield-check', 'text' => $settings->securityScan === 'daily' ? "Every day. Starts a task for what it finds and {$tickets}." : 'Only when someone starts one.'],
             ] : []),
-            ['title' => 'Done when', 'icon' => 'lucide:circle-check', 'text' => match (true) {
+            ['title' => 'Done when', 'step' => null, 'icon' => 'lucide:circle-check', 'text' => match (true) {
                 ! $settings->build => 'The plan is approved. No code is written.',
                 $settings->uat && ! $settings->uatBeforeMerge => 'Every pull request is merged and someone has recorded a pass.',
                 default => 'Every pull request is merged.',
@@ -194,12 +194,12 @@ final class WorkflowOverview
 
         if ($move !== null || $rules?->assignsAt($event)) {
             $does = array_filter([$move !== null ? "moves the ticket to {$move}" : null, $rules->assignsAt($event) ? 'assigns it to whoever picked it up' : null]);
-            $rows[] = self::row("jira-{$event}-move", self::JIRA, 'lucide:ticket', self::TRIGGERS[$event].', '.implode(' and ', $does), self::STEPS[$event],
+            $rows[] = self::row("jira-{$event}-move", self::JIRA, 'lucide:ticket', self::TRIGGERS[$event].', '.implode(' and ', $does), 'jira',
                 how: $gone ? 'Choose another status' : ($asks || $event === JiraProjectLink::STAGE_UAT ? null : 'Asks first if the ticket was moved somewhere unexpected'), problem: $gone, mode: $asks ? self::ASKS : self::AUTOMATIC);
         }
 
         if ($rules?->commentsAt($event)) {
-            $rows[] = self::row("jira-{$event}-comment", self::JIRA, 'lucide:message-square', self::TRIGGERS[$event].', comments with '.JiraSteps::COMMENTS[$event], self::STEPS[$event],
+            $rows[] = self::row("jira-{$event}-comment", self::JIRA, 'lucide:message-square', self::TRIGGERS[$event].', comments with '.JiraSteps::COMMENTS[$event], 'jira',
                 mode: $event === JiraProjectLink::STAGE_UAT || $rules->commentsAutomatically($event) ? self::AUTOMATIC : self::ASKS);
         }
 

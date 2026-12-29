@@ -30,7 +30,7 @@ test('every main page opens from the sidebar, marks itself there and fits the wi
 });
 
 test('the task list is beside a task and nowhere else', async ({ page }) => {
-    for (const [path, listed] of [['/', false], ['/tasks?scope=all', false], ['/repositories', false], ['/radar', false], [task, true]]) {
+    for (const [path, listed] of [['/', false], ['/tasks?scope=all', false], ['/projects/1/tickets', false], ['/repositories', false], ['/radar', false], [task, true]]) {
         await page.goto(path);
         await openSidebar(page);
         await expect(sidebar(page).getByRole('heading', { name: 'Active tasks' })).toHaveCount(listed ? 1 : 0);

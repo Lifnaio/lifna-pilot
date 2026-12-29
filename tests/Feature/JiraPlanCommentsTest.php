@@ -74,7 +74,7 @@ test('owners can turn on plan and test step comments for a Jira project, and the
 
     $this->actingAs($owner)->put(route('projects.jira', $project), ['links' => [$project->id => [[
         'key' => 'SHOP', 'purpose' => 'work', 'comment_on_plan' => '1', 'comment_test_steps' => '1',
-    ]]]])->assertRedirect(route('projects.settings', $project).'#jira');
+    ]]]])->assertRedirect(route('settings.jira.project', $project->jiraLinks()->sole()));
 
     $link = $project->jiraLinks()->sole();
     expect($link->commentsOnPlanApproved())->toBeTrue()
@@ -340,7 +340,7 @@ test('the task page says when Pilot won\'t change the ticket, and points owners 
 
     $this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('data-jira-update="unlinked"', false)
-        ->assertSee('the SHOP Jira project isn\'t linked in your team\'s repository defaults', false);
+        ->assertSee('the SHOP Jira project isn\'t connected in your team\'s Jira settings', false);
 });
 
 test('the task page shows the last Jira update, or why it failed', function () {
@@ -549,7 +549,7 @@ test('send to Jira reports the plan and test steps, and posts both once the sett
 
     $this->actingAs($owner)->followingRedirects()->post($url)
         ->assertSee('Not posted: the plan, the test steps and the testing result, because those comments are turned off for SHOP.')
-        ->assertSee(route('projects.settings', $project).'#jira', false)->assertDontSee('Sent to Jira.');
+        ->assertSee(route('settings.jira'), false)->assertDontSee('Sent to Jira.');
     expect(jiraCommentsSent())->toBe([]);
 
     $link->update(['comment_on_plan_approved' => true, 'comment_test_steps' => true]);

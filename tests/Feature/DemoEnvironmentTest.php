@@ -312,6 +312,15 @@ it('lists only accounts and scenarios that exist in this database in the guide',
         ->assertDontSee('Closed without merging');
 });
 
+it('says which commit is running, so a preview can be matched with its pull request', function () {
+    seedDemo();
+    config(['app.commit' => str_repeat('abc1234', 5).'abcde']);
+    $this->actingAs(demoUser('chris'))->get(route('demo.guide'))->assertOk()->assertSee('Running commit')->assertSee('abc1234');
+
+    config(['app.commit' => null]);
+    $this->get(route('demo.guide'))->assertOk()->assertSee('can\'t tell which commit', false);
+});
+
 it('refuses to seed without a configured password, and never prints one', function () {
     enableDemo(['pilot.demo.password' => '']);
 

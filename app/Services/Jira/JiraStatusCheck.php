@@ -56,18 +56,14 @@ class JiraStatusCheck
     public function statuses(Organisation $organisation, User $user, Collection $links): array
     {
         $connection = $links->isEmpty() ? null : $this->connections->connectionFor($organisation, $user);
-        $statuses = [];
 
-        foreach ($connection ? $links : [] as $link) {
-            try {
-                // A project with no statuses at all is one this account can't see, which says nothing about the choices.
-                $statuses[$link->jira_project_key] = $this->importer->jiraStatuses($link->project, $connection, $link->jira_project_key) ?: null;
-            } catch (JiraNeedsReconnect|RequestException|ConnectionException) {
-                // The choices are kept as they are, and the page says why they can't be changed.
-            }
+        try {
+            // A project with no statuses at all is one this account can't see, which says nothing about the choices.
+            return $connection ? array_filter($this->importer->jiraStatusesOfEach($organisation, $connection, $links->pluck('jira_project_key')->unique()->values()->all())) : [];
+        } catch (JiraNeedsReconnect|RequestException|ConnectionException) {
+            // The choices are kept as they are, and the page says why they can't be changed.
+            return [];
         }
-
-        return array_filter($statuses);
     }
 
     /**

@@ -405,17 +405,15 @@ test('status and label filters cannot inject JQL', function () {
         ->and(fn () => JiraIssueImporter::jql(['label' => 'x" OR project = SECRET']))->toThrow(InvalidArgumentException::class);
 });
 
-test('owners link several Jira projects to a Pilot project, with a purpose and pickup, and it is audited', function () {
+test('owners connect Jira projects one at a time, with a purpose and pickup, and it is audited', function () {
     [$owner, , $project] = jiraTeam();
     fakeAtlassian();
+    $save = fn (array ...$links) => $this->actingAs($owner)->put(route('projects.jira', $project), ['links' => [$project->id => $links]]);
 
-    $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()->assertSee('Jira projects')->assertSee('No Jira projects linked yet.')->assertSee('Add a Jira project');
+    $this->actingAs($owner)->get(route('settings.jira'))->assertOk()->assertSee('Connected Jira projects')->assertSee('Search by name or key');
 
-    $this->actingAs($owner)->put(route('projects.jira', $project), ['links' => [$project->id => [
-        ['key' => 'shop', 'purpose' => 'work'],
-        ['key' => 'WEB', 'purpose' => 'support', 'pickup' => '1', 'overnight' => '1'],
-        ['key' => '', 'purpose' => 'work'],
-    ]]])->assertRedirect(route('projects.settings', $project).'#jira');
+    $save(['key' => 'shop', 'new' => '1'])->assertRedirect(route('settings.jira.project', $project->jiraLinks()->sole()));
+    $save(['key' => 'WEB', 'new' => '1', 'purpose' => 'support', 'pickup' => '1', 'overnight' => '1']);
 
     $links = $project->jiraLinks()->get();
     expect($links->pluck('jira_project_key')->all())->toBe(['SHOP', 'WEB'])
@@ -423,20 +421,14 @@ test('owners link several Jira projects to a Pilot project, with a purpose and p
         ->and($links[1]->pickup_by)->toBe($owner->id)
         ->and($links[1]->pickup_overnight)->toBeTrue()
         ->and($links[0]->picksUp())->toBeFalse()
-        ->and(AuditEvent::where('action', 'project.jira_links_changed')->sole()->metadata)->toEqual(['from' => [], 'to' => ['SHOP work comment-plan comment-test-steps', 'WEB support pickup overnight']]);
+        ->and(AuditEvent::where('action', 'project.jira_links_changed')->latest('id')->first()->metadata)
+        ->toEqual(['from' => ['SHOP work comment-plan comment-test-steps'], 'to' => ['SHOP work comment-plan comment-test-steps', 'WEB support pickup overnight']]);
 
-    $this->actingAs($owner)->get(route('projects.settings', $project))->assertSee('Checks every 5 minutes as '.$owner->name)
-        ->assertSee('Build changes')->assertSee('Triage support')->assertSee('What Pilot does with its tickets')->assertDontSee('No Jira projects linked yet.');
+    $this->get(route('settings.jira.project', $links[1]))->assertSee('Checks every 5 minutes as '.$owner->name)
+        ->assertSee('Build changes')->assertSee('Triage support')->assertSee('What Pilot does with its tickets');
 
-    $this->actingAs($owner)->put(route('projects.jira', $project), ['links' => [$project->id => [
-        ['key' => 'SHOP', 'purpose' => 'work', 'remove' => '1'],
-        ['key' => 'WEB', 'purpose' => 'support', 'pickup' => '1', 'overnight' => '1'],
-        ['key' => '', 'purpose' => 'work'],
-    ]]])->assertRedirect(route('projects.settings', $project).'#jira');
+    $save(['key' => 'SHOP', 'remove' => '1'])->assertRedirect(route('settings.jira'))->assertSessionHas('status', 'SHOP is no longer connected. Tasks already started stay.');
     expect($project->jiraLinks()->pluck('jira_project_key')->all())->toBe(['WEB']);
-
-    $this->actingAs($owner)->put(route('projects.jira', $project), ['links' => [$project->id => [['key' => '', 'purpose' => 'work']]]]);
-    expect($project->jiraLinks()->count())->toBe(0);
 });
 
 test('links can only be set within the team, by people who manage projects', function () {
@@ -678,13 +670,13 @@ test('owners save filters for a linked Jira project from its own workflow, and i
     linkJira($project, 'SHOP');
     fakeAtlassian();
 
-    $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()
+    $this->actingAs($owner)->get(route('settings.jira.project', $project->jiraLinks()->sole()))->assertOk()
         ->assertSee('Which tickets')->assertSee('Only tickets labelled')
         ->assertSeeInOrder(['Hide tickets that are in', 'Backlog', 'Code review', 'Released']);
 
     $this->put(route('projects.jira', $project), ['links' => [$project->id => [
         ['key' => 'SHOP', 'purpose' => 'work', 'filter_label' => 'AUC', 'hidden_statuses' => ['10003', '10002', '10003']],
-    ]]])->assertRedirect(route('projects.settings', $project).'#jira');
+    ]]])->assertRedirect(route('settings.jira.project', $project->jiraLinks()->sole()));
 
     $link = $project->jiraLinks()->sole();
     expect($link->filter_label)->toBe('AUC')
@@ -701,7 +693,7 @@ test('saved filters keep their statuses when Jira cannot list the workflow', fun
     linkJira($project, 'SHOP', ['hidden_status_ids' => ['10003']]);
     fakeAtlassian();
 
-    $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()
+    $this->actingAs($owner)->get(route('settings.jira.project', $project->jiraLinks()->sole()))->assertOk()
         ->assertSee('1 status hidden.')
         ->assertSee('name="links['.$project->id.'][0][hidden_statuses][]" value="10003"', false);
 });
@@ -763,12 +755,12 @@ test('owners choose to pick up tickets when they reach a status, and it is audit
     fakeAtlassian();
     linkJira($project, 'SHOP');
 
-    $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()
+    $this->actingAs($owner)->get(route('settings.jira.project', $project->jiraLinks()->sole()))->assertOk()
         ->assertSee('Pick up tickets automatically')->assertSee('Reaches a status you choose')->assertSee('Statuses that start a task');
 
     $this->put(route('projects.jira', $project), ['links' => [$project->id => [
         ['key' => 'SHOP', 'purpose' => 'work', 'pickup' => '1', 'overnight' => '1', 'trigger' => 'status', 'pickup_statuses' => ['10002']],
-    ]]])->assertRedirect(route('projects.settings', $project).'#jira');
+    ]]])->assertRedirect(route('settings.jira.project', $project->jiraLinks()->sole()));
 
     $link = $project->jiraLinks()->sole();
     expect($link->pickupTrigger())->toBe('status')
@@ -810,7 +802,7 @@ test('pickup by status pauses until a status is chosen', function () {
     expect(app(JiraPickup::class)->run())->toBe(0)
         ->and(app(JiraPickup::class)->blocker($link))->toBe('Choose at least one status to pick up from.');
     Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql'));
-    $this->actingAs($owner)->get(route('projects.settings', $project))->assertSee('Pickup is paused. Choose at least one status to pick up from.');
+    $this->actingAs($owner)->get(route('settings.jira.project', $project->jiraLinks()->sole()))->assertSee('Pickup is paused. Choose at least one status to pick up from.');
 });
 
 test('owners send tickets to a repository by label, and it is audited', function () {
@@ -820,13 +812,12 @@ test('owners send tickets to a repository by label, and it is audited', function
     linkJira($project, 'SHOP');
     fakeAtlassian();
 
-    $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()->assertSee('Which repository tickets go to');
+    $this->actingAs($owner)->get(route('settings.jira'))->assertOk()->assertSee('Advanced routing rules');
 
     $this->put(route('projects.jira', $project), [
-        'links' => [$project->id => [['key' => 'SHOP', 'purpose' => 'work']]],
         'routes' => [$project->id => [$auctions->id => 'AUC, auc ,', $shop->id => 'BS']],
         'default_repository' => [$project->id => $shop->id],
-    ])->assertRedirect(route('projects.settings', $project).'#jira');
+    ])->assertRedirect(route('settings.jira'));
 
     expect($auctions->fresh()->jiraLabels())->toBe(['AUC'])
         ->and($shop->fresh()->jiraLabels())->toBe(['BS'])
@@ -838,6 +829,8 @@ test('owners send tickets to a repository by label, and it is audited', function
         'links' => [$project->id => [['key' => 'SHOP']]],
         'routes' => [$project->id => [$auctions->id => 'AUC OR 1=1"']],
     ])->assertSessionHasErrors();
+    // Rules are saved on their own, so the Jira projects stay as they are.
+    expect($project->jiraLinks()->pluck('jira_project_key')->all())->toBe(['SHOP']);
 });
 
 test('a project with one repository has no label routing', function () {

@@ -71,7 +71,7 @@ export function initWorkflowBuilder(root = document) {
     const builds = () => value('build') === '1';
     // A workflow that stops at the plan has no pull request to follow up or test, so those questions are left out.
     // The server turns them off when it saves.
-    const needed = (key) => builds() || !['followups', 'uat', 'merge', 'scan'].includes(key);
+    const needed = (key) => builds() || !['followups', 'uat', 'scan'].includes(key);
     const path = () => keys.filter(needed);
     const state = () => JSON.stringify([read(), value('name')]);
 
@@ -86,15 +86,20 @@ export function initWorkflowBuilder(root = document) {
     const overview = example(form, form.dataset.preview, state);
 
     const update = () => {
+        // A ticket only reaches the moments its task does.
+        all('[data-jira-event]').forEach((moment) => {
+            const event = moment.dataset.jiraEvent;
+            moment.hidden = !['picked_up', 'plan_approved'].includes(event) && (!builds() || (['uat', 'tested'].includes(event) && value('testing') === 'none'));
+            moment.querySelector('[data-jira-answer]').textContent = momentAnswer(moment);
+        });
         const now = answers(read());
+        now.jira = jiraAnswer(all('[data-jira-event]').filter((moment) => !moment.hidden));
         const steps = path();
         const at = steps.indexOf(current);
         const last = current === 'check';
 
         one('[data-when-tickets]').hidden = value('security_tickets') === 'none';
         one('[data-fix-limit]').hidden = !value('fix_failed_checks');
-        const testing = one('[data-when-testing]');
-        if (testing) testing.hidden = value('testing') === 'none';
         const dirty = state() !== clean;
 
         all('[data-step-panel]').forEach((panel) => { panel.hidden = panel.dataset.stepPanel !== current; });
@@ -119,6 +124,8 @@ export function initWorkflowBuilder(root = document) {
         one('[data-next-label]').textContent = last ? '' : `: ${one(`[data-rail="${steps[at + 1]}"] .block`).textContent}`;
         const ready = dirty || form.dataset.draft === 'true';
         one('[data-workflow-save]').hidden = !dirty;
+        // Not beside a Next that already goes there.
+        one('[data-review]').hidden = last || steps[at + 1] === 'check' || !ready;
         one('[data-workflow-publish]').hidden = !last || !ready;
         one('[data-finish]').hidden = !last || ready;
         one('[data-clean-note]').hidden = !last || ready;
@@ -145,6 +152,7 @@ export function initWorkflowBuilder(root = document) {
     one('[data-progress]').hidden = false;
     all('[data-go]').filter((button) => !button.closest('[data-summary]')).forEach((button) => button.addEventListener('click', () => go(button.dataset.go)));
     one('[data-next]').addEventListener('click', () => go(path()[path().indexOf(current) + 1]));
+    one('[data-review]').addEventListener('click', () => go('check'));
     one('[data-back]').addEventListener('click', () => go(path()[path().indexOf(current) - 1]));
     // Enter in a box moves on, as Next does, rather than saving a draft.
     form.addEventListener('keydown', (event) => {
@@ -165,6 +173,35 @@ export function initWorkflowBuilder(root = document) {
     window.addEventListener('beforeunload', (event) => { if (update() && !leaving) event.preventDefault(); });
 }
 
+// What happens at one moment, read from every Jira project's own field.
+function momentAnswer(moment) {
+    const rows = [...moment.querySelectorAll('[data-jira-project]')].map((row) => {
+        const field = row.querySelector('select');
+        const saved = row.querySelector('input[type="hidden"][name$="[status]"]');
+        return {
+            to: field ? (field.value && (field.selectedOptions[0].dataset.name ?? 'a status Jira no longer has')) : (saved?.value && 'the status you chose'),
+            comments: row.querySelector('input[type="checkbox"]')?.checked ?? false,
+        };
+    });
+    const moved = rows.filter((row) => row.to);
+    const comments = rows.filter((row) => row.comments).length;
+    const names = [...new Set(moved.map((row) => row.to))];
+    const some = (count) => (count === rows.length || rows.length === 1 ? '' : ` for ${count} of ${rows.length} projects`);
+    const does = [
+        names.length === 1 && `moves to ${names[0]}${some(moved.length)}`,
+        names.length > 1 && `moves to different statuses${some(moved.length)}`,
+        moment.querySelector('input[type="checkbox"][name$="[assign]"]')?.checked && 'assigns it',
+        comments > 0 && `comments${some(comments)}`,
+    ].filter(Boolean).join(', ');
+
+    return does ? does[0].toUpperCase() + does.slice(1) : 'Nothing happens';
+}
+
+function jiraAnswer(moments) {
+    const used = moments.filter((moment) => momentAnswer(moment) !== 'Nothing happens').length;
+    return used ? `Changes the ticket at ${used} of ${moments.length} moments` : 'Tickets are left alone';
+}
+
 // What each step is set to, in the words the list uses.
 function answers(set) {
     const builds = set.build === '1';
@@ -183,7 +220,6 @@ function answers(set) {
         build: builds ? 'Pilot writes the change' : 'Stops at the plan',
         followups: unless(may.length ? `Pilot ${may.join(', ').replace(/, ([^,]*)$/, ' and $1')}` : 'Pilot only reports activity'),
         uat: unless({ before: 'Before it\'s merged', after: 'After it\'s merged', none: 'No testing step' }[set.testing]),
-        merge: unless('A person merges'),
         scan: unless(set.security_scan === 'daily' ? `Every day, ${tickets}` : 'Off'),
     };
 }

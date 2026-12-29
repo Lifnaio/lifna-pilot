@@ -54,3 +54,42 @@ test('files, screenshots, mentions, people and the model are in the message box 
         await expect(more).toBeFocused();
     }
 });
+
+test('every message box action works on a phone', async ({ page }) => {
+    test.skip(page.viewportSize().width >= 640, 'The menu is only for phones.');
+    await page.goto(task);
+    const panel = page.locator('[data-composer-panel]');
+    const open = async () => { if (await panel.isHidden()) await page.locator('[data-composer-more]').click(); };
+
+    await open();
+    let chooser = page.waitForEvent('filechooser');
+    await panel.getByText('Attach a file').click();
+    await (await chooser).setFiles({ name: 'server.log', mimeType: 'text/plain', buffer: Buffer.from('all quiet') });
+    await expect(page.getByText('server.log').locator('visible=true').first()).toBeVisible();
+
+    await open();
+    chooser = page.waitForEvent('filechooser');
+    await panel.getByText('Add a screenshot').click();
+    const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    await (await chooser).setFiles({ name: 'screen.png', mimeType: 'image/png', buffer: picture });
+    await expect(page.locator('[data-composer] img, [data-chat-image-list] img, form img').locator('visible=true').first()).toBeVisible();
+
+    await open();
+    await panel.getByText('Mention someone').click();
+    await expect(page.locator('textarea[name="body"]')).toHaveValue(/@$/);
+    await page.locator('textarea[name="body"]').fill('');
+
+    await open();
+    await panel.getByText('Add person').first().click();
+    const people = panel.locator('[data-add-person] button').first();
+    await expect(people).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+
+    await open();
+    await page.locator('#chat-model-button').click();
+    const models = page.locator('#chat-model-menu');
+    await expect(models).toBeInViewport({ ratio: 1 });
+    await models.getByRole('menuitemradio').nth(1).click();
+    await expect(page.locator('[data-chat-model]')).not.toHaveValue('');
+    await noSidewaysScroll(page);
+});

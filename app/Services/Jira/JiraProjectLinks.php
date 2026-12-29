@@ -9,40 +9,66 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Tasks\JiraIssueImporter;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class JiraProjectLinks
 {
-    public const MAX_LINKS = 20;
+    /** As many as one workflow can hold choices for. */
+    public const MAX_LINKS = 50;
 
     public const MAX_ROUTE_LABELS = 20;
 
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
-     * Replaces a project's Jira links with the given list. Pickup and planning ahead keep running as whoever first turned each on for a link.
+     * Saves the Jira projects given and leaves the others as they are. "new" connects one, "was" is the key it had before, and "remove"
+     * disconnects it. Pickup and planning ahead keep running as whoever first turned each on for a link.
      *
-     * @param  list<array{key: string, purpose?: string, pickup?: bool, overnight?: bool, filter_label?: string, hidden_statuses?: list<string>, trigger?: string, pickup_statuses?: list<string>, moves?: array<string, ?string>, comment_on_pr?: bool, comment_on_plan?: bool, comment_test_steps?: bool, plan_ahead?: bool, plan_ahead_per_night?: int, plan_ahead_comment?: bool}>  $links
+     * @param  list<array{key: string, was?: string, new?: bool, remove?: bool, purpose?: string, pickup?: bool, overnight?: bool, filter_label?: string, hidden_statuses?: list<string>, trigger?: string, pickup_statuses?: list<string>, moves?: array<string, ?string>, comment_on_pr?: bool, comment_on_plan?: bool, comment_test_steps?: bool, plan_ahead?: bool, plan_ahead_per_night?: int, plan_ahead_comment?: bool}>  $links
      */
     public function sync(Project $project, User $actor, array $links): void
     {
         DB::transaction(function () use ($project, $actor, $links) {
-            $existing = $project->jiraLinks()->lockForUpdate()->get()->keyBy('jira_project_key');
+            // Two people connecting the same Jira project at once wait for each other here, so the second is told it is there.
+            Project::query()->whereKey($project->id)->lockForUpdate()->first();
+            $existing = $project->jiraLinks()->get()->keyBy('jira_project_key');
             // Only the team's own repositories, so a form can't point tickets across teams.
             $repositoryIds = $project->repositories()->pluck('id')->all();
             $before = $this->describe($existing->values()->all());
-            $keep = [];
 
-            foreach ($links as $link) {
+            foreach ($links as $index => $link) {
                 $key = strtoupper(trim($link['key']));
+                $was = strtoupper(trim($link['was'] ?? '')) ?: $key;
+                $refuse = fn (string $message) => throw ValidationException::withMessages(["links.{$project->id}.{$index}.key" => $message]);
 
-                if ($key === '' || isset($keep[$key]) || count($keep) >= self::MAX_LINKS) {
+                if (! empty($link['remove'])) {
+                    $existing->pull($was)?->delete();
+
                     continue;
+                }
+
+                if ($key === '') {
+                    ! empty($link['new']) ? $refuse('Choose a Jira project to connect.') : null;
+
+                    continue;
+                }
+
+                if ($existing->has($key) && (! empty($link['new']) || $was !== $key)) {
+                    $refuse("{$key} is already connected. Open it in the list to change what it does.");
+                }
+
+                if ($was !== $key) {
+                    $existing->pull($was)?->delete();
+                }
+
+                if (! $existing->has($key) && $existing->count() >= self::MAX_LINKS) {
+                    $refuse('A team can connect up to '.self::MAX_LINKS.' Jira projects. Remove one first.');
                 }
 
                 $purpose = array_key_exists($link['purpose'] ?? '', JiraProjectLink::PURPOSES) ? $link['purpose'] : JiraProjectLink::PURPOSE_WORK;
                 $current = $existing->get($key);
 
-                $keep[$key] = JiraProjectLink::updateOrCreate(['project_id' => $project->id, 'jira_project_key' => $key], [
+                $existing[$key] = JiraProjectLink::updateOrCreate(['project_id' => $project->id, 'jira_project_key' => $key], [
                     'purpose' => $purpose,
                     'default_repository_id' => in_array($link['repository'] ?? null, $repositoryIds, true) ? $link['repository'] : null,
                     'pickup_by' => ! empty($link['pickup']) ? ($current?->pickup_by ?? $actor->id) : null,
@@ -63,8 +89,7 @@ class JiraProjectLinks
                 ]);
             }
 
-            JiraProjectLink::where('project_id', $project->id)->whereNotIn('jira_project_key', array_keys($keep) ?: [''])->delete();
-            $after = $this->describe(array_values($keep));
+            $after = $this->describe($existing->values()->all());
 
             if ($before !== $after) {
                 $this->audit->record($project->organisation, $actor, 'project.jira_links_changed', $project, ['from' => $before, 'to' => $after]);

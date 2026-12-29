@@ -104,7 +104,7 @@
                         <span @class(['[overflow-wrap:anywhere]', 'text-fg' => $fact['value'] !== null, 'text-fg-muted' => $fact['value'] === null])>{{ $fact['value'] ?? 'Not configured' }}</span>
                         @if ($fact['source'])<span class="text-xs text-fg-muted">· {{ $fact['source'] }}</span>@endif
                     </dd>
-                    <dd><x-lifna::link :href="route('projects.settings', $project).'#'.$fact['section']">{{ $fact['value'] === null ? 'Set up' : 'Change' }}<span class="sr-only"> {{ $fact['label'] }}</span></x-lifna::link></dd>
+                    <dd><x-lifna::link :href="$fact['section'] === 'jira' ? route('settings.jira') : route('projects.settings', $project).'#'.$fact['section']">{{ $fact['value'] === null ? 'Set up' : 'Change' }}<span class="sr-only"> {{ $fact['label'] }}</span></x-lifna::link></dd>
                 </div>
             @endforeach
         </dl>

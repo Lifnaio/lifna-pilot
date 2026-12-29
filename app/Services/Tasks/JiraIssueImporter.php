@@ -220,7 +220,33 @@ class JiraIssueImporter
         }
         $cloudId = $project->organisation->jira_cloud_id;
 
-        return Cache::remember("pilot:jira-statuses:{$connection->id}:{$cloudId}:{$jiraProject}", 600, fn () => $this->jira->statuses($connection, $cloudId, $jiraProject));
+        return Cache::remember($this->statusesKey($connection, $cloudId, $jiraProject), 600, fn () => $this->jira->statuses($connection, $cloudId, $jiraProject));
+    }
+
+    /**
+     * The same for many Jira projects at once, kept as long. One that can't be read just now is left out.
+     *
+     * @param  list<string>  $jiraProjects
+     * @return array<string, list<array{id: string, name: string, category: string}>>
+     */
+    public function jiraStatusesOfEach(Organisation $organisation, JiraConnection $connection, array $jiraProjects): array
+    {
+        $cloudId = $organisation->jira_cloud_id;
+        $jiraProjects = array_values(array_filter($jiraProjects, fn (string $key) => preg_match(self::PROJECT_PATTERN, $key) === 1));
+        $kept = array_filter(array_combine($jiraProjects, array_map(fn (string $key) => Cache::get($this->statusesKey($connection, $cloudId, $key)), $jiraProjects)), is_array(...));
+        $missing = array_values(array_diff($jiraProjects, array_keys($kept)));
+        $read = $missing === [] ? [] : $this->jira->statusesOfEach($connection, $cloudId, $missing);
+
+        foreach ($read as $key => $statuses) {
+            Cache::put($this->statusesKey($connection, $cloudId, $key), $statuses, 600);
+        }
+
+        return [...$kept, ...$read];
+    }
+
+    private function statusesKey(JiraConnection $connection, string $cloudId, string $jiraProject): string
+    {
+        return "pilot:jira-statuses:{$connection->id}:{$cloudId}:{$jiraProject}";
     }
 
     /**

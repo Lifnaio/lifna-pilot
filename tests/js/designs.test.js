@@ -128,7 +128,7 @@ test('a picture whose file is gone says so, in the page and in the viewer', () =
 test('on a phone one button opens the tools, and using one closes them', () => {
     composer({ ok: true, json: async () => ({}) });
     const form = $('form');
-    form.insertAdjacentHTML('beforeend', '<button type="button" data-composer-more aria-expanded="false"></button><div data-composer-panel><button type="button" data-insert-mention></button><input type="file" data-tool><button type="button" aria-haspopup="menu" aria-expanded="false" data-model></button></div>');
+    form.insertAdjacentHTML('beforeend', '<button type="button" data-composer-more aria-expanded="false"></button><div data-composer-panel><button type="button" data-insert-mention></button><label data-attach></label><input type="file" data-tool><button type="button" aria-haspopup="menu" aria-expanded="false" data-model></button></div>');
     const fresh = form.cloneNode(true);
     form.replaceWith(fresh);
     initChatComposer();
@@ -139,6 +139,10 @@ test('on a phone one button opens the tools, and using one closes them', () => {
     more.click();
     assert.equal(more.getAttribute('aria-expanded'), 'true');
     assert.equal(fresh.hasAttribute('data-idle'), false, 'the box opens first, so nothing moves under the finger');
+
+    const pressed = (target) => !target.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    assert.equal(pressed($('[data-attach]')), true, 'focus stays, so the panel is still open when the tap ends');
+    assert.equal(pressed($('[data-model]')), false);
 
     $('[data-model]').setAttribute('aria-expanded', 'true');
     press($('[data-model]'));

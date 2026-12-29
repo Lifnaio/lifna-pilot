@@ -1,36 +1,41 @@
-// The Jira projects form in Repository defaults. Every value lives in a named field that is always in the form; this only
-// shows, hides and fills those fields, so what is saved never depends on what happens to be open.
+// Jira settings. Every value lives in a named field that is always in its form; this only shows, hides and fills those fields,
+// so what is saved never depends on what happens to be open.
 export function initJiraSettings(root = document) {
-    const form = root.querySelector('form[data-project-jira]');
-    if (!form) return;
+    initProjects(root);
+    root.querySelectorAll('form[data-project-jira]').forEach(initForm);
+}
 
+/** The list of connected Jira projects: search it, and connect another. */
+function initProjects(root) {
+    const list = root.querySelector('[data-jira-project-list]');
+    if (!list) return;
+
+    const form = list.querySelector('[data-new-link]');
+    const add = list.querySelector('[data-link-add]');
+    const open = (visible) => {
+        form.hidden = !visible;
+        add.hidden = visible;
+        add.setAttribute('aria-expanded', String(visible));
+        (visible ? form.querySelector('input:not([type="hidden"])') : add).focus();
+    };
+    add.addEventListener('click', () => open(true));
+    form.querySelector('[data-link-cancel]')?.addEventListener('click', () => open(false));
+
+    const search = list.querySelector('[data-link-search]');
+    search?.addEventListener('input', () => {
+        const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+        const rows = [...list.querySelectorAll('[data-search]')];
+        rows.forEach((row) => { row.hidden = !words.every((word) => row.dataset.search.includes(word)); });
+        const found = rows.filter((row) => !row.hidden).length;
+        list.querySelector('[data-link-none]').hidden = found > 0;
+        list.querySelector('[data-link-count]').textContent = words.length ? `${found} of ${rows.length} projects` : '';
+    });
+}
+
+function initForm(form) {
     const show = (element, visible) => { if (element) element.hidden = !visible; };
     const labels = (text) => text.split(',').map((label) => label.trim()).filter(Boolean);
     const chipClass = 'rounded-control border border-line bg-subtle px-1.5 py-0.5 font-mono text-xs text-fg [overflow-wrap:anywhere]';
-
-    // --- Jira projects ---------------------------------------------------------------------------------------------
-
-    const setRemoved = (card, removed) => {
-        card.querySelector('[data-remove]').checked = removed;
-        show(card.querySelector('[data-link-removed]'), removed);
-        show(card.querySelector('[data-link-body]'), !removed);
-        show(card.querySelector('[data-link-menu]'), !removed);
-        // Its own repository goes with it, so its rule does too.
-        const rule = form.querySelector(`[data-project-rule="${card.dataset.jiraLink}"]`);
-        show(rule, !removed && !!rule?.querySelector('select').value);
-        (removed ? card.querySelector('[data-link-removed]') : card.querySelector('[data-lifna-menu-button]'))?.focus();
-    };
-
-    const newLink = form.querySelector('#jira-new-link');
-    const addLink = form.querySelector('[data-link-add]');
-    const showNewLink = (visible) => {
-        show(newLink, visible);
-        show(addLink, !visible);
-        addLink.setAttribute('aria-expanded', String(visible));
-        const key = newLink.querySelector('[data-link-key] select, [data-link-key] input');
-        if (!visible) key.value = ''; // A project without a key is not saved.
-        (visible ? key : addLink).focus();
-    };
 
     // --- Repository rules ------------------------------------------------------------------------------------------
 
@@ -53,20 +58,12 @@ export function initJiraSettings(root = document) {
         show(panel, visible);
         openRule.setAttribute('aria-expanded', String(visible));
         if (!visible) field('label').value = '';
-        (visible ? field('kind') : openRule).focus();
+        (visible ? field('label') : openRule).focus();
     };
 
     /** Puts the rule being written into its own row. False when there is nothing to add yet. */
     const addRule = () => {
         const repository = field('repository').value;
-
-        if (field('kind').value === 'project') {
-            const row = form.querySelector(`[data-project-rule="${field('project').value}"]`);
-            row.querySelector('select').value = repository;
-            show(row, true);
-
-            return true;
-        }
 
         const typed = labels(field('label').value);
         if (typed.length === 0) return false;
@@ -90,19 +87,9 @@ export function initJiraSettings(root = document) {
 
     form.addEventListener('click', (event) => {
         const on = (selector) => event.target.closest(selector);
-        const card = on('[data-jira-link]');
-        const rule = on('[data-label-rule], [data-project-rule]');
+        const rule = on('[data-label-rule]');
 
-        if (on('[data-link-remove]')) setRemoved(card, true);
-        else if (on('[data-link-undo]')) setRemoved(card, false);
-        else if (on('[data-link-change]')) {
-            const body = card.querySelector('[data-link-body]');
-            if (body.tagName === 'DETAILS') body.open = true;
-            show(card.querySelector('[data-link-key]'), true);
-            card.querySelector('[data-link-key] select, [data-link-key] input').focus();
-        } else if (on('[data-link-add]')) showNewLink(true);
-        else if (on('[data-link-cancel]')) showNewLink(false);
-        else if (on('[data-rule-open]')) showPanel(panel.hidden);
+        if (on('[data-rule-open]')) showPanel(panel.hidden);
         else if (on('[data-rule-cancel]')) showPanel(false);
         else if (on('[data-rule-add]')) finishRule();
         else if (on('[data-rule-change]')) {
@@ -110,17 +97,19 @@ export function initJiraSettings(root = document) {
             show(rule.querySelector('[data-rule-edit]'), true);
             rule.querySelector('input').focus();
         } else if (on('[data-rule-remove]')) {
-            rule.querySelector('input, select').value = '';
+            rule.querySelector('input').value = '';
             show(rule, false);
             openRule.focus();
         }
     });
 
     form.addEventListener('change', (event) => {
-        if (event.target.id === 'new-rule-kind') {
-            const byProject = event.target.value === 'project';
-            show(panel.querySelector('[data-new-rule-project]'), byProject);
-            show(panel.querySelector('[data-new-rule-label]'), !byProject);
+        if (event.target.matches('[data-link-repository]')) {
+            const now = JSON.parse(form.querySelector('[data-followed]').textContent)[event.target.value];
+            const link = form.querySelector('[data-workflow-name]');
+            link.textContent = now.workflow;
+            link.href = now.url;
+            form.querySelector('[data-workflow-why]').textContent = now.own ? 'chosen for that repository' : 'the team default';
         }
 
         const row = event.target.closest('[data-summary-row]');
@@ -140,7 +129,7 @@ export function initJiraSettings(root = document) {
 
     // A rule written but not added is still meant, so saving takes it along.
     form.addEventListener('submit', () => {
-        if (panel && !panel.hidden && field('kind').value === 'label') addRule();
+        if (panel && !panel.hidden) addRule();
     });
 
     // A browser can't point at a refused field inside a folded row, and would then refuse to save without saying why.

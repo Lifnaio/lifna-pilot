@@ -606,7 +606,7 @@ class JiraFollowThrough
         $link = $task && ! $task->isWaitingForPickup() ? $this->linkFor($task) : null;
 
         if (! $link) {
-            return ['text' => 'Nothing was sent: this ticket\'s Jira project isn\'t linked in your team\'s repository defaults.', 'complete' => false, 'off' => false];
+            return ['text' => 'Nothing was sent: this ticket\'s Jira project isn\'t connected in your team\'s Jira settings.', 'complete' => false, 'off' => false];
         }
 
         $reached = array_values(array_filter($link->stages(), fn (string $stage) => match ($stage) {

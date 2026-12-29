@@ -361,6 +361,7 @@ Route::middleware('auth')->group(function () {
     Route::delete('/settings/logs/{provider}', [LogSettingsController::class, 'destroy'])->name('settings.logs.destroy');
 
     Route::get('/settings/jira', [JiraConnectionController::class, 'show'])->name('settings.jira');
+    Route::get('/settings/jira/projects/{link}', [ProjectJiraController::class, 'show'])->name('settings.jira.project');
     Route::post('/settings/jira/site', [JiraConnectionController::class, 'chooseSite'])->name('settings.jira.site');
     Route::delete('/settings/jira/site', [JiraConnectionController::class, 'disconnectSite'])->name('settings.jira.site.destroy');
     Route::delete('/settings/jira/link', [JiraConnectionController::class, 'unlink'])->name('settings.jira.unlink');

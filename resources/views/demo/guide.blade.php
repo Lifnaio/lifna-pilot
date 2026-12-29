@@ -50,5 +50,14 @@
                 <li>Claude replies and code changes are scripted, so no AI provider is called and nothing is charged.</li>
             </ul>
         </x-lifna::card>
+
+        {{-- So a tester can tell whether the latest push is what they are looking at. --}}
+        <p class="text-sm text-fg-muted" data-running-commit>
+            @if ($commit)
+                Running commit <span class="font-mono text-fg">{{ $commit }}</span>. Compare it with the latest commit on the pull request.
+            @else
+                This copy of Pilot can't tell which commit it was built from.
+            @endif
+        </p>
     </div>
 </x-layouts.app>

@@ -53,7 +53,10 @@ Right (fixed, ~380 px): conversation with the agent, execution progress (stage s
 - **Preview**: URL, status, source commit, health, last deploy, testing instructions, record feedback, approve acceptance.
 
 ### Workflow wizard
-A workflow opens on a read-only summary of its published version: the rules, what happens to tickets in each Jira project, and an example from start to finish. Edit workflow opens the steps. One question per step (Plan, Build, Pull request, Testing, Jira ticket, Security scan), then Check and publish: what happens to every task in the four states, what changed since the published version, and the fixed parts people always do. Wide screens list every step with its answer and open any of them; phones show progress and Skip to the end. A workflow that stops at the plan leaves out the questions about pull requests, testing and scans.
+A workflow opens on a read-only summary of its published version: the rules, what happens to tickets in each Jira project, and an example from start to finish. Edit workflow opens the steps. One question per step (Plan, Build, Pull request, Testing, Security scan), then Jira tickets as a step of its own when Jira projects are connected, then Check and publish. Each stage in the summary links to its own step, and a changed step can go straight to the check: what happens to every task in the four states, what changed since the published version, and the fixed parts people always do. Wide screens list every step with its answer and open any of them; phones show progress and Skip to the end. A workflow that stops at the plan leaves out the questions about pull requests, testing and scans.
+
+### Jira settings
+One page for the connection, the connected projects (searchable, each with the repository and workflow it ends up with) and, folded, the routing rules. Each project opens on its own page and is saved on its own. Repository defaults only links there.
 
 ### Tickets
 One list from every connected source. The status filter keeps the statuses every source has apart from Jira's own, which are listed once by name however many projects share them; choosing a Jira project leaves only its statuses. Whether a ticket already has a task is decided by its source and reference. An open task with no ticket and a similar title is only pointed out before pickup.

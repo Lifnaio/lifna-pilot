@@ -333,3 +333,50 @@ test('the Jira page walks a new admin through setting up, then shows where each 
     publishSteps($workflow, $user, $task, ['picked_up' => ['projects' => ['SHOP' => ['status' => '101'], 'WEB' => ['status' => '201']]]]);
     $this->get(route('settings.jira'))->assertDontSee('data-jira-set-up', false);
 });
+
+test('Jira has a step of its own, and every stage in the summary opens its own step', function () {
+    [$user, , $workflow] = stepsTeam();
+    fakeStepsJira();
+    $edit = route('settings.workflows.edit', $workflow);
+
+    $summary = $this->actingAs($user)->get(route('settings.workflows.show', $workflow))->assertOk();
+    foreach (['plan', 'build', 'followups', 'uat', 'scan', 'jira'] as $step) {
+        $summary->assertSee("{$edit}#step-{$step}", false);
+    }
+
+    $document = new DOMDocument;
+    @$document->loadHTML($this->get($edit)->assertOk()->getContent());
+    $xpath = new DOMXPath($document);
+    $steps = collect($xpath->query('//*[@data-step-panel]'))->map(fn ($panel) => $panel->getAttribute('data-step-panel'))->all();
+    expect($steps)->toBe(['plan', 'build', 'followups', 'uat', 'scan', 'jira', 'check'])
+        ->and($xpath->query('//*[@data-step-panel="jira"]//*[@data-jira-event]')->length)->toBe(count(JiraSteps::EVENTS))
+        ->and($xpath->query('//*[@data-step-panel!="jira"]//*[starts-with(@name, "jira[")]')->length)->toBe(0);
+});
+
+test('a team without Jira projects isn\'t asked about Jira', function () {
+    [$user, $organisation, $workflow] = stepsTeam();
+    fakeStepsJira();
+    JiraProjectLink::query()->whereIn('project_id', $organisation->projects()->select('id'))->delete();
+
+    $this->actingAs($user)->get(route('settings.workflows.edit', $workflow))->assertOk()->assertDontSee('data-step-panel="jira"', false);
+});
+
+test('with twenty-seven Jira projects each one\'s statuses are read once, and one that fails doesn\'t spoil the rest', function () {
+    [$user, , $workflow, $task] = stepsTeam();
+    foreach (range(1, 25) as $number) {
+        $task->project->jiraLinks()->create(['jira_project_key' => "SITE{$number}", 'purpose' => 'work', 'status_moves' => ['picked_up' => '301']]);
+    }
+    Http::fake([
+        STEPS_API.'/project/SITE7/statuses' => Http::response([], 500),
+        STEPS_API.'/project/*/statuses' => Http::response([['name' => 'Bug', 'statuses' => [['id' => '301', 'name' => 'Working', 'statusCategory' => ['key' => 'indeterminate']]]]]),
+        'api.atlassian.com/*' => Http::response(['values' => [], 'isLast' => true]),
+    ]);
+    $asked = fn () => Http::recorded(fn (Request $request) => str_ends_with($request->url(), '/statuses'))->count();
+
+    $this->actingAs($user)->get(route('settings.workflows.edit', $workflow))->assertOk()->assertSee('Move it to Working')->assertSee('name="jira[picked_up][projects][SITE7][status]"', false);
+    expect($asked())->toBe(27);
+
+    // Kept for a while, so only the one that failed is asked again.
+    $this->get(route('settings.workflows.edit', $workflow))->assertOk();
+    expect($asked())->toBe(28);
+});

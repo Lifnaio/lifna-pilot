@@ -12,13 +12,13 @@
         @else
             @can('manageIntegrations', $organisation)
                 @php
-                    $work = $jiraRoutes->reject(fn ($route) => $route['support']);
+                    $work = $rows->reject(fn ($row) => $row['support']);
                     $unset = $work->firstWhere('set', false) ?? $work->first();
                     $setUp = [
                         ['Connect your team\'s Jira site', $organisation->hasJiraSite(), null, null],
                         ['Link your Atlassian account', $connection !== null, null, null],
-                        ['Choose Jira projects and where their tickets go', $jiraRoutes->isNotEmpty(), route('settings.defaults').'#jira', 'Choose projects'],
-                        ['Choose what happens to a ticket at each step', $jiraRoutes->isNotEmpty() && $work->every('set'), $unset ? route(auth()->user()->can('manageWorkflows', $organisation) ? 'settings.workflows.edit' : 'settings.workflows.show', $unset['workflow']) : route('settings.workflows'), 'Open the workflow'],
+                        ['Connect Jira projects and choose where their tickets go', $rows->isNotEmpty(), '#projects', 'Connect a project'],
+                        ['Choose what happens to a ticket at each step', $rows->isNotEmpty() && $work->every('set'), $unset ? route(auth()->user()->can('manageWorkflows', $organisation) ? 'settings.workflows.edit' : 'settings.workflows.show', $unset['workflow']) : route('settings.workflows'), 'Open the workflow'],
                     ];
                     $next = collect($setUp)->search(fn ($step) => ! $step[1]);
                 @endphp
@@ -38,7 +38,17 @@
                     </x-lifna::card>
                 @endif
             @endcan
-            <x-lifna::card :level="2" title="Team Jira site" subtitle="Tickets are picked up from one Jira site per team.">
+            @php
+                $ready = $organisation->hasJiraSite() && $connection !== null;
+                $connectionSummary = ! $organisation->hasJiraSite() ? 'Not connected' : collect([
+                    $organisation->jira_site_name, $connection ? 'your account is linked' : 'your account isn\'t linked',
+                    $organisation->usesJiraApp() ? ($appInstallation?->isWorking() ? 'works as the Pilot app' : 'the Pilot app needs attention') : null,
+                ])->filter()->join(' · ');
+            @endphp
+            {{-- Folded once it works, because people come back for the projects. --}}
+            <x-lifna::disclosure id="connection" :level="2" title="Connection and sign-in" :summary="$connectionSummary" :open="! $ready || $project === null || $error || ($organisation->usesJiraApp() && ! $appInstallation?->isWorking())">
+                <div class="space-y-4 bg-canvas/60 p-4 sm:p-5">
+            <x-lifna::card :level="3" title="Team Jira site" subtitle="Tickets are picked up from one Jira site per team.">
                 <x-slot:actions><x-lifna::brand-logo :brand="'jira'" size="lg" /></x-slot:actions>
                 @if ($organisation->hasJiraSite())
                     <div class="flex items-center gap-3 rounded-control border border-success-line bg-success-soft px-4 py-3">
@@ -82,7 +92,7 @@
             </x-lifna::card>
 
             @if ($organisation->hasJiraSite() && $appConfigured)
-                <x-lifna::card :level="2" title="Pilot in Jira" subtitle="Let comments, status moves and picked-up tickets show as Pilot in Jira, not as a person.">
+                <x-lifna::card :level="3" title="Pilot in Jira" subtitle="Let comments, status moves and picked-up tickets show as Pilot in Jira, not as a person.">
                     @if ($organisation->usesJiraApp())
                         @if ($appInstallation?->isWorking())
                             <div class="flex items-center gap-3">
@@ -122,7 +132,7 @@
             @endif
 
             @if ($organisation->hasJiraSite())
-                <x-lifna::card :level="2" title="Your Atlassian account" subtitle="Each person links their own account, so Pilot only shows the tickets you can see in Jira.">
+                <x-lifna::card :level="3" title="Your Atlassian account" subtitle="Each person links their own account, so Pilot only shows the tickets you can see in Jira.">
                     <x-slot:actions><x-lifna::brand-logo :brand="'atlassian'" size="lg" /></x-slot:actions>
                     @if ($connection)
                         <div class="flex items-center gap-3">
@@ -144,7 +154,7 @@
             @endif
 
             @if ($accountMatches->isNotEmpty())
-                <x-lifna::card :level="2" title="Jira accounts confirmed by hand" subtitle="Used when a ticket is assigned to someone whose account Pilot can't find by itself." data-jira-accounts>
+                <x-lifna::card :level="3" title="Jira accounts confirmed by hand" subtitle="Used when a ticket is assigned to someone whose account Pilot can't find by itself." data-jira-accounts>
                     <ul class="divide-y divide-line">
                         @foreach ($accountMatches as $match)
                             <li class="flex items-center justify-between gap-3 py-3 text-sm first:pt-0 last:pb-0">
@@ -164,31 +174,21 @@
                     </ul>
                 </x-lifna::card>
             @endif
+                </div>
+            </x-lifna::disclosure>
 
-            @if ($organisation->hasJiraSite() && $projects->isNotEmpty())
-                <x-lifna::card :level="2" title="Jira projects" subtitle="Where each one's tickets go, and the workflow that decides what happens to them." data-jira-project-list>
-                    @if ($jiraRoutes->isEmpty())
-                        <p class="text-sm text-fg-muted">No Jira projects linked yet.</p>
-                    @else
-                        <ul class="divide-y divide-line border-y border-line">
-                            @foreach ($jiraRoutes as $route)
-                                <li class="flex flex-wrap items-center gap-x-4 gap-y-1 py-3 text-sm" data-jira-route="{{ $route['link']->jira_project_key }}">
-                                    <span class="w-20 flex-shrink-0 font-mono text-xs text-fg">{{ $route['link']->jira_project_key }}</span>
-                                    <span class="min-w-0 flex-1 basis-48">
-                                        <span class="block truncate text-fg">{{ $route['repository']?->full_name ?? 'No repository yet' }}</span>
-                                        <span class="block text-xs text-fg-muted">{{ $route['link']->default_repository_id ? 'Chosen for this Jira project' : 'Team default' }}. Labels can send a ticket elsewhere.</span>
-                                    </span>
-                                    @if ($route['support'])
-                                        <span class="text-fg-muted">Triages support</span>
-                                    @else
-                                        <a href="{{ route('settings.workflows.show', $route['workflow']) }}" class="font-medium text-fg underline underline-offset-4 hover:no-underline max-sm:py-2">{{ $route['workflow']->name }}<span class="sr-only"> workflow, used for {{ $route['link']->jira_project_key }}</span></a>
-                                    @endif
-                                </li>
-                            @endforeach
-                        </ul>
-                    @endif
-                    <x-lifna::button variant="secondary" size="sm" icon="lucide:settings" class="mt-4 max-sm:h-11" :href="route('settings.defaults').'#jira'">Choose Jira projects</x-lifna::button>
-                </x-lifna::card>
+            @if ($organisation->hasJiraSite() && $project)
+                @include('settings.partials.jira-projects')
+                @if ($repositories->count() > 1)
+                    @php($ruled = $repositories->filter(fn ($repository) => $repository->jiraLabels() !== [])->count())
+                    <x-lifna::disclosure id="routing" :level="2" title="Advanced routing rules" :summary="($ruled === 0 ? 'No label rules' : 'Labels send tickets to '.$ruled.' '.\Illuminate\Support\Str::plural('repository', $ruled)).' · everything else to '.$defaultRepository->full_name" :open="$errors->has('routes.*')">
+                        <div class="bg-canvas/60 p-4 sm:p-5">
+                            @include('settings.partials.jira-routes')
+                        </div>
+                    </x-lifna::disclosure>
+                @endif
+            @elseif ($organisation->hasJiraSite() && auth()->user()->can('manageIntegrations', $organisation))
+                <p class="text-sm text-fg-muted"><a href="{{ route('repositories.index') }}" class="font-medium text-fg underline underline-offset-4">Add a repository</a> first, then connect Jira projects here.</p>
             @endif
         @endunless
     </div>

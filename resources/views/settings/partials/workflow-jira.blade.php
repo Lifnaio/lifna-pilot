@@ -6,9 +6,17 @@
     $comment = JiraSteps::COMMENTS[$event] ?? null;
     $pressed = in_array($event, JiraSteps::PRESSED, true);
 @endphp
-<fieldset class="border-t border-line pt-5" data-jira-event="{{ $event }}">
-    <legend class="float-left mb-3 flex w-full items-center gap-2 text-sm font-medium text-fg"><x-lifna::brand-logo brand="jira" size="sm" /> {{ $title }}</legend>
-    <div class="clear-both space-y-4">
+<details class="group/moment border-t border-line" data-jira-event="{{ $event }}">
+    <summary class="flex min-h-11 cursor-pointer list-none items-start gap-3 px-4 py-3 outline-none hover:bg-subtle/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/40 [&::-webkit-details-marker]:hidden">
+        <iconify-icon icon="lucide:chevron-right" class="-ml-0.5 mt-0.5 flex-shrink-0 text-base text-fg-muted transition-transform group-open/moment:rotate-90 motion-reduce:transition-none" aria-hidden="true"></iconify-icon>
+        <span class="min-w-0 flex-1 sm:flex sm:gap-4">
+            <span class="block text-sm font-medium text-fg sm:w-60 sm:flex-shrink-0">{{ $title }}</span>
+            <span class="block min-w-0 text-sm text-fg-muted" data-jira-answer></span>
+        </span>
+    </summary>
+    <fieldset class="px-4 pb-5 pt-1 sm:pl-10">
+    <legend class="sr-only">{{ $title }}</legend>
+    <div class="space-y-4">
         {{-- Projects that usually follow another workflow are folded, because only a label can send their tickets here. --}}
         @foreach ($usualLinks->isEmpty() ? [$links, collect()] : [$usualLinks, $links->diff($usualLinks)] as $group)
         @continue ($group->isEmpty())
@@ -127,4 +135,5 @@
             </div>
         @endif
     </div>
-</fieldset>
+    </fieldset>
+</details>

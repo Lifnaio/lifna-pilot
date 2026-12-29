@@ -1,6 +1,6 @@
 @php
-    use App\Models\JiraProjectLink;
     use App\Services\Workflows\JiraSteps;
+    use App\Services\Workflows\WorkflowOverview;
     use App\Services\Workflows\WorkflowSettings;
     $bag = $errors->getBag('workflow'.$workflow->id);
     $version = $workflow->latestVersion->version;
@@ -9,8 +9,8 @@
         'build' => ['Build', 'What happens once a plan is approved?', 'Pilot works on its own branch, never on your main one.'],
         'followups' => ['Pull request', 'What may Pilot do while its pull request is open?', 'Anything you turn off still shows in the task, and you can ask for it in the chat.'],
         'uat' => ['Testing', 'When does someone test the change?', 'One person tests it and signs it off. This is often called UAT.'],
-        ...($links->isNotEmpty() ? ['merge' => ['Merge', 'What happens to the ticket once it is merged?', 'A person merges. Pilot never merges or deploys.']] : []),
         'scan' => ['Security scan', 'Should Pilot look for vulnerable packages every day?', 'When it finds one, it starts a task to update the package. That task follows this workflow.'],
+        ...($links->isNotEmpty() ? ['jira' => ['Jira tickets', 'What happens to a Jira ticket along the way?', 'Open a moment to move the ticket, comment on it or assign it. Everything here is optional, and none of it changes the stages before.']] : []),
         'check' => ['Check and publish', 'Check your workflow', 'This is what happens to every new task, from start to finish.'],
     ];
     // What the version in use says, so the last step can show what a draft or an unsaved change does to it.
@@ -119,14 +119,6 @@
                                         </div>
                                         <p class="mt-2 text-xs text-fg-muted">Pilot writes no code until a plan is approved. That can't be turned off.</p>
                                     </fieldset>
-                                    @if ($links->isNotEmpty())
-                                        <div class="mt-6 space-y-6">
-                                            @include('settings.partials.workflow-jira', ['event' => JiraProjectLink::STAGE_PICKED_UP, 'title' => 'When a ticket is picked up', 'step' => $jira[JiraProjectLink::STAGE_PICKED_UP]])
-                                            @include('settings.partials.workflow-jira', ['event' => JiraProjectLink::STAGE_PLAN_APPROVED, 'title' => 'Once the plan is approved', 'step' => $jira[JiraProjectLink::STAGE_PLAN_APPROVED]])
-                                        </div>
-                                    @else
-                                        <p class="mt-6 border-t border-line pt-5 text-sm text-fg-muted"><a href="{{ route('settings.jira') }}" class="font-medium text-fg underline underline-offset-4 hover:no-underline">Link a Jira project</a> to choose what happens to its tickets at each step.</p>
-                                    @endif
                                     @break
                                 @case('build')
                                     <div class="grid gap-2" role="radiogroup" aria-labelledby="question-build">
@@ -135,7 +127,7 @@
                                     </div>
                                     @break
                                 @case('followups')
-                                    <div @class(['divide-y divide-line border-line', 'border-t' => $links->isNotEmpty(), 'border-y' => $links->isEmpty()])>
+                                    <div class="divide-y divide-line border-y border-line">
                                         @foreach ([
                                             ['answer_reviews', $settings->answerReviews, 'Answer reviews and comments', 'If a reply needs a code change, Pilot writes a new plan for approval first.'],
                                             ['fix_failed_checks', $settings->fixFailedChecks, 'Fix failed checks', 'Without waiting for approval.'],
@@ -163,11 +155,6 @@
                                             </div>
                                         @endforeach
                                     </div>
-                                    @if ($links->isNotEmpty())
-                                        <div>
-                                            @include('settings.partials.workflow-jira', ['event' => JiraProjectLink::STAGE_PR_OPENED, 'title' => 'When the pull request opens', 'step' => $jira[JiraProjectLink::STAGE_PR_OPENED]])
-                                        </div>
-                                    @endif
                                     @break
                                 @case('uat')
                                     <div class="grid gap-2" role="radiogroup" aria-labelledby="question-uat">
@@ -175,15 +162,6 @@
                                         <x-lifna::choice-card name="testing" value="after" label="After it's merged" description="For teams that test on a shared test site." :checked="$values($settings)['testing'] === 'after'" />
                                         <x-lifna::choice-card name="testing" value="none" label="No testing step" description="Code review is the last check before merging." :checked="$values($settings)['testing'] === 'none'" />
                                     </div>
-                                    @if ($links->isNotEmpty())
-                                        <div class="mt-6 space-y-6" data-when-testing>
-                                            @include('settings.partials.workflow-jira', ['event' => JiraProjectLink::STAGE_UAT, 'title' => 'When someone presses Move to UAT', 'step' => $jira[JiraProjectLink::STAGE_UAT]])
-                                            @include('settings.partials.workflow-jira', ['event' => JiraProjectLink::STAGE_TESTED, 'title' => 'When testing passes', 'step' => $jira[JiraProjectLink::STAGE_TESTED]])
-                                        </div>
-                                    @endif
-                                    @break
-                                @case('merge')
-                                    @include('settings.partials.workflow-jira', ['event' => JiraProjectLink::STAGE_MERGED, 'title' => 'When it is merged', 'step' => $jira[JiraProjectLink::STAGE_MERGED]])
                                     @break
                                 @case('scan')
                                     <div class="grid gap-2" role="radiogroup" aria-labelledby="question-scan">
@@ -217,6 +195,14 @@
                                         </div>
                                     </details>
                                     @break
+                                @case('jira')
+                                    <div class="overflow-hidden rounded-card border border-line [&>details:first-child]:border-t-0" data-jira-moments>
+                                        @foreach (JiraSteps::EVENTS as $event)
+                                            @include('settings.partials.workflow-jira', ['title' => WorkflowOverview::TRIGGERS[$event], 'step' => $jira[$event]])
+                                        @endforeach
+                                    </div>
+                                    <p class="mt-3 text-sm text-fg-muted">Which Jira projects the team uses and where their tickets go is in <a href="{{ route('settings.jira') }}" class="font-medium text-fg underline underline-offset-4 hover:no-underline">Jira settings</a>.</p>
+                                    @break
                                 @case('check')
                                     <div class="mb-6 max-w-sm">
                                         <x-lifna::label for="workflow-name">Name</x-lifna::label>
@@ -246,6 +232,8 @@
                         <x-lifna::button name="action" value="draft" variant="ghost" class="max-sm:h-11" data-workflow-save>Save draft</x-lifna::button>
                         <span class="flex-1"></span>
                         <p class="text-sm text-fg-muted max-sm:order-first max-sm:basis-full" data-clean-note hidden>Nothing has changed.</p>
+                        {{-- One stage can be changed on its own: this goes from it straight to the check. --}}
+                        <x-lifna::button type="button" variant="secondary" class="max-sm:h-11" data-review hidden>Review and publish</x-lifna::button>
                         <x-lifna::button type="button" iconRight="lucide:arrow-right" class="max-sm:h-11" data-next hidden><span>Next<span class="max-sm:sr-only" data-next-label></span></span></x-lifna::button>
                         <x-lifna::button name="action" value="publish" icon="lucide:check" class="max-sm:h-11" data-workflow-publish>Publish</x-lifna::button>
                         <x-lifna::button :href="route('settings.workflows.show', $workflow)" class="max-sm:h-11" data-finish hidden>Done</x-lifna::button>

@@ -39,12 +39,15 @@
         @endif
 
         <section aria-labelledby="glance-heading">
-            <h2 id="glance-heading" class="text-sm font-semibold text-fg">The rules</h2>
-            <dl class="mt-2 grid gap-px overflow-hidden rounded-card border border-line bg-line shadow-surface sm:grid-cols-2 lg:grid-cols-6" data-workflow-glance>
+            <h2 id="glance-heading" class="text-sm font-semibold text-fg">Stages and rules</h2>
+            <dl class="mt-2 divide-y divide-line rounded-card border border-line bg-surface shadow-surface" data-workflow-glance>
                 @foreach ($glance as $rule)
-                    <div @class(['bg-surface p-4', 'lg:col-span-2' => $loop->iteration <= 3, 'lg:col-span-3' => $loop->iteration > 3, 'sm:col-span-2' => $loop->last && $loop->odd])>
+                    <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 px-4 py-3 sm:grid-cols-[11rem_minmax(0,1fr)_auto] sm:px-5">
                         <dt class="flex items-center gap-2 text-sm font-medium text-fg"><iconify-icon icon="{{ $rule['icon'] }}" class="text-base text-fg-muted" aria-hidden="true"></iconify-icon>{{ $rule['title'] }}</dt>
-                        <dd class="mt-1 text-sm text-fg-muted">{{ $rule['text'] }}</dd>
+                        <dd class="text-sm text-fg-muted max-sm:order-last max-sm:col-span-2 max-sm:mt-1">{{ $rule['text'] }}</dd>
+                        @if ($canManage && $rule['step'])
+                            <dd class="-my-1.5"><a href="{{ route('settings.workflows.edit', $workflow) }}#step-{{ $rule['step'] }}" class="inline-flex min-h-8 items-center text-sm font-medium text-fg underline underline-offset-4 hover:no-underline max-sm:min-h-11">Edit<span class="sr-only"> {{ $rule['title'] }}</span></a></dd>
+                        @endif
                     </div>
                 @endforeach
             </dl>
@@ -52,7 +55,12 @@
 
         @if ($jiraProjects)
             <section aria-labelledby="jira-heading" data-workflow-jira>
-                <h2 id="jira-heading" class="flex items-center gap-2 text-sm font-semibold text-fg"><x-lifna::brand-logo brand="jira" size="sm" /> Jira tickets</h2>
+                <div class="flex items-center justify-between gap-3">
+                    <h2 id="jira-heading" class="flex items-center gap-2 text-sm font-semibold text-fg"><x-lifna::brand-logo brand="jira" size="sm" /> Jira tickets</h2>
+                    @if ($canManage)
+                        <a href="{{ route('settings.workflows.edit', $workflow) }}#step-jira" class="inline-flex min-h-8 items-center px-4 text-sm font-medium text-fg underline underline-offset-4 hover:no-underline max-sm:min-h-11 sm:px-5">Edit<span class="sr-only"> what happens to Jira tickets</span></a>
+                    @endif
+                </div>
                 <ul class="mt-2 divide-y divide-line rounded-card border border-line bg-surface shadow-surface">
                     @foreach ($jiraProjects as $group)
                         <li class="grid gap-x-6 gap-y-2 p-4 sm:grid-cols-[12rem_minmax(0,1fr)]">

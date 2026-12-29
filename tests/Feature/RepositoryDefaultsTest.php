@@ -113,7 +113,7 @@ test('a Jira project\'s tickets can go to one repository, but never to another t
     expect(JiraProjectLink::sole()->default_repository_id)->toBeNull()
         ->and(AuditEvent::where('action', 'project.jira_links_changed')->count())->toBe(2);
 
-    $this->get(route('settings.defaults'))->assertOk()->assertSee('Its tickets go to')->assertSee('Repository defaults');
+    $this->get(route('settings.jira.project', JiraProjectLink::sole()))->assertOk()->assertSee('Its tickets go to')->assertDontSee($foreign->full_name);
 });
 
 test('Repository defaults waits for the first repository', function () {

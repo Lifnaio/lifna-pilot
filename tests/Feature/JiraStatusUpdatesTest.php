@@ -72,9 +72,8 @@ test('a Jira project points to its workflow for updates, and a save without them
         ]]]),
     ]);
 
-    $this->actingAs($owner)->get(route('projects.settings', $project))
-        ->assertSee('Updates to Jira')
-        ->assertSee('Open the Standard workflow')
+    $this->actingAs($owner)->get(route('settings.jira.project', $project->jiraLinks()->sole()))
+        ->assertSeeInOrder(['Follows the', 'Standard', 'the team default'])
         ->assertDontSee('When someone presses Move to UAT')
         ->assertDontSee('The pull request link');
 
@@ -82,7 +81,7 @@ test('a Jira project points to its workflow for updates, and a save without them
         'key' => 'SHOP', 'purpose' => 'work',
         'moves' => ['picked_up' => '10002', 'uat' => '10003'],
         'comment_on_pr' => '1',
-    ]]]])->assertRedirect(route('projects.settings', $project).'#jira');
+    ]]]])->assertRedirect(route('settings.jira.project', $project->jiraLinks()->sole()));
 
     $link = $project->jiraLinks()->sole();
     expect($link->statusMoves())->toBe(['picked_up' => '10002', 'uat' => '10003'])

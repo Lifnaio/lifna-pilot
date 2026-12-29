@@ -38,6 +38,9 @@ function initTools(form) {
     };
 
     more.addEventListener('mousedown', (event) => event.preventDefault());
+    // Pressing anything that can't take focus itself, such as "Attach a file", moves focus to the page behind. That would close
+    // the panel before the tap finished, and the file picker would never open.
+    panel.addEventListener('mousedown', (event) => { if (!event.target.closest('button, summary, a, input')) event.preventDefault(); });
     more.addEventListener('click', () => toggle(!panel.hasAttribute('data-open')));
     panel.querySelector('[data-insert-mention]')?.addEventListener('click', () => toggle(false));
     panel.addEventListener('change', (event) => { if (event.target.type === 'file') toggle(false); });

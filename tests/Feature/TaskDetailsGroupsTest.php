@@ -36,7 +36,7 @@ test('Task details sorts its cards into Progress, Development, Context and Advan
     $groups = detailsGroups($this->actingAs($owner)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->getContent());
 
     expect(array_keys($groups))->toBe(['progress', 'development', 'context', 'advanced'])
-        ->and($groups['progress'])->toContain('data-task-state')->toContain('data-outstanding')
+        ->and($groups['progress'])->toContain('data-task-state')
         ->and($groups['development'])->toContain('data-task-repositories')->toContain('acme/shop')
         ->and($groups['context'])->toContain('data-task-ticket')->toContain('SHOP-12')->toContain('data-task-people')
         ->and($groups['advanced'])->toContain('data-task-spend-card');

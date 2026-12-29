@@ -1149,7 +1149,7 @@ test('the progress panel shows a plan waiting for review, then the revision', fu
     $this->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('Waiting on you')
         ->assertSee('Pilot has questions. Reply to carry on.')
-        ->assertSee('Questions to answer');
+        ->assertSee('Reply from Pilot to read');
 });
 
 test('after the pull request opens, the steps show who approved and the pull request', function () {

@@ -376,7 +376,7 @@ test('a question is pushed once to each device, saying what is needed and not wh
     app(TaskPushes::class)->run();
 
     expect($messages)->toHaveCount(2)
-        ->and($messages[0])->toMatchArray(['title' => 'Questions to answer', 'body' => 'Open Pilot to see the task in Acme.', 'tag' => "task-{$task->id}", 'url' => "/projects/{$project->id}/tasks/{$task->id}"])
+        ->and($messages[0])->toMatchArray(['title' => 'Reply from Pilot to read', 'body' => 'Open Pilot to see the task in Acme.', 'tag' => "task-{$task->id}", 'url' => "/projects/{$project->id}/tasks/{$task->id}"])
         ->and($messages[0]['badge']['count'])->toBe(1)
         ->and(json_encode($messages->getArrayCopy()))->not->toContain('Secret');
     // The address it opens is the task.
@@ -670,7 +670,7 @@ test('an older attempt that ends late can\'t change what newer news recorded', f
     });
     app(TaskPushes::class)->run();
 
-    expect(array_column($messages->getArrayCopy(), 'title'))->toBe(['Plan to review', 'Questions to answer'])
+    expect(array_column($messages->getArrayCopy(), 'title'))->toBe(['Plan to review', 'Reply from Pilot to read'])
         ->and(PushDelivery::sole()->getAttributes())->toBe($newer);
     $this->travel(10)->minutes();
     app(TaskPushes::class)->run();
@@ -850,7 +850,7 @@ test('a page left open can ask for its bell again, and gets what the number coun
 
     // Pilot asks something while the page stays open.
     pushQuestion($task);
-    $this->get(route('needs-you', $acme))->assertSee('1 task needs you')->assertSee('Secret basket fix')->assertSee('Questions to answer');
+    $this->get(route('needs-you', $acme))->assertSee('1 task needs you')->assertSee('Secret basket fix')->assertSee('Reply from Pilot to read');
     expect(app(NotificationBadge::class)->current($sam)['count'])->toBe(1);
     $this->get(route('settings.notifications'))->assertSee('data-bell="'.route('needs-you', $acme, absolute: false).'"', false);
 });
@@ -874,7 +874,7 @@ test('the bell lists what waits in every team, under its name, and matches the n
     // The page itself and what it asks for later say the same.
     foreach ([route('settings.notifications'), route('needs-you', $acme)] as $url) {
         $this->actingAs($sam)->withSession(['current_organisation_id' => $acme->id])->get($url)->assertOk()
-            ->assertSee('1 task needs you')->assertSeeInOrder(['Acme', 'Nothing is waiting on you.', 'data-needs-you-team="'.$other->id.'"', 'Westbrook', 'Contact form', 'Questions to answer'], false);
+            ->assertSee('1 task needs you')->assertSeeInOrder(['Acme', 'Nothing is waiting on you.', 'data-needs-you-team="'.$other->id.'"', 'Westbrook', 'Contact form', 'Reply from Pilot to read'], false);
     }
 
     pushQuestion(pushTask($project, $sam));

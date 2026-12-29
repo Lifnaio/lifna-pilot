@@ -90,7 +90,7 @@ test('Needs you leads the Overview, with my own tasks first and tasks with someo
     ]);
 
     $html = $this->actingAs($sam)->get(route('dashboard'))->assertOk()
-        ->assertSeeInOrder(['data-summary', 'data-needs-you-total', 'Sam questions', 'Questions to answer', 'Alex plan', 'started by Alex', 'Tickets to pick up', 'data-working-total', 'data-with-others-total', 'Sam in UAT', 'In UAT with Tess Tester', 'Recent activity', 'Team merges this month'], false)
+        ->assertSeeInOrder(['data-summary', 'data-needs-you-total', 'Sam questions', 'Reply from Pilot to read', 'Alex plan', 'started by Alex', 'Tickets to pick up', 'data-working-total', 'data-with-others-total', 'Sam in UAT', 'In UAT with Tess Tester', 'Recent activity', 'Team merges this month'], false)
         ->assertSee(route('projects.tickets', $project))
         ->getContent();
 

@@ -21,7 +21,7 @@
 
 <h2>Who has the task</h2>
 <ul>
-    <li><strong>Needs you</strong> (amber dot): questions to answer, a plan or Jira comment to approve, a failed step to try again, or a pull request approved and ready to merge. Plans and comments only count for people who can approve them.</li>
+    <li><strong>Needs you</strong> (amber dot): questions to answer, a reply from Pilot that needs yours, a plan or Jira comment to approve, a failed step to try again, or a pull request approved and ready to merge. Plans and comments only count for people who can approve them.</li>
     <li><strong>Pilot is working</strong> (pulsing purple dot): the agent is planning or writing the change.</li>
     <li><strong>With someone else</strong>: a pull request waiting for reviewers, testing or a ticket a teammate has, or a plan only an approver can approve.</li>
     <li><strong>Done</strong> (green dot): merged, closed or answered. Nothing is left for anyone to do.</li>
@@ -33,7 +33,7 @@
 <p>For a Jira ticket, Pilot checks the ticket's status and assignee every few minutes and whenever you open the task. When the ticket is in UAT, the testing step shows its Jira status and who it is assigned to. When it is assigned to someone else and its pull request is open, the sidebar shows <strong>With</strong> and their name and lists it under <strong>With someone else</strong> instead of asking you to review or merge it. Questions, plans and failed steps still need the team.</p>
 
 <h2>What's waiting on me?</h2>
-<p><strong>Needs you</strong> on the Overview, the bell in the header and the <strong>Needs you</strong> tab on All tasks show every task with questions to answer, plans to approve, Jira comments to post, failed steps or pull requests ready to merge, across all your repositories. If you're in more than one team, the bell also lists the other teams' tasks under each team's name. Under it, the Overview shows what Pilot is working on and what is with someone else. On <strong>All tasks</strong>, <strong>Waiting on</strong> names who has to act next, which may not be the person who started the task.</p>
+<p><strong>Needs you</strong> on the Overview, the bell in the header and the <strong>Needs you</strong> tab on All tasks show every task with questions to answer, replies from Pilot, plans to approve, Jira comments to post, failed steps or pull requests ready to merge, across all your repositories. If you're in more than one team, the bell also lists the other teams' tasks under each team's name. Under it, the Overview shows what Pilot is working on and what is with someone else. On <strong>All tasks</strong>, <strong>Waiting on</strong> names who has to act next, which may not be the person who started the task.</p>
 <p>If a task you picked up or were added to has needed you for 10 minutes, Pilot emails you once about it, so nothing is sent if you've already dealt with it. Approved pull requests aren't emailed, because GitHub already tells you. Choose which emails you get under <strong>Settings</strong>, <strong>Notifications</strong>.</p>
 <p>You can also get push notifications on your phone, tablet or computer, and see the number of tasks waiting on you on Pilot's icon. Turn them on under <strong>Settings</strong>, <strong>Notifications</strong>, on each device you want them on. On an iPhone or iPad, add Pilot to the Home Screen first: in Safari, choose <strong>Share</strong>, then <strong>Add to Home Screen</strong>, and open Pilot from its new icon.</p>
 

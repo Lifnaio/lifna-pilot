@@ -6,5 +6,5 @@
         <x-lifna::label for="search" class="sr-only">{{ $label }}</x-lifna::label>
         <x-lifna::input id="search" name="search" type="search" :value="$search" :placeholder="$label" maxlength="100" />
     </div>
-    <x-lifna::button size="sm" variant="secondary" icon="lucide:search">Search</x-lifna::button>
+    <x-lifna::button variant="secondary" icon="lucide:search">Search</x-lifna::button>
 </form>

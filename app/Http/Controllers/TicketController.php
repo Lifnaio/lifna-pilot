@@ -3,7 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Project;
+use App\Services\CurrentOrganisation;
 use App\Services\Tasks\TicketBacklog;
+use App\Services\Tasks\TicketPicker;
+use App\Services\Tasks\TicketReference;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -12,12 +15,29 @@ use Illuminate\View\View;
 
 class TicketController extends Controller
 {
-    public function __construct(private readonly TicketBacklog $backlog) {}
+    public function __construct(
+        private readonly TicketBacklog $backlog,
+        private readonly TicketPicker $picker,
+        private readonly CurrentOrganisation $current,
+    ) {}
 
-    public function index(Request $request, Project $project): View
+    public function index(Request $request, Project $project): View|RedirectResponse
     {
         $this->authorize('view', $project);
         $this->authorize('createTask', $project);
+
+        // Picking up happens in the current team, so someone in several teams who opens another team's tickets moves to it.
+        if ($this->current->for($request->user())?->isNot($project->organisation)) {
+            $this->current->switch($request->user(), $project->organisation);
+        }
+
+        $typed = Str::limit(Str::squish((string) $request->query('text')), 500, '');
+
+        // A link or a reference such as acme/shop#7 names one ticket, which New task opens, or explains why it can't.
+        // A Jira key stays here: the list finds it whatever the filters say.
+        if (TicketReference::isUrl($typed) || (($reference = TicketReference::parse($typed)) && $reference->source !== 'jira')) {
+            return redirect()->route('tasks.new', ['q' => $typed]);
+        }
 
         $canSeeAll = $request->user()->can('manageMembers', $project->organisation);
         $sources = $this->backlog->connectedSources($project);
@@ -28,7 +48,7 @@ class TicketController extends Controller
             'scope' => $canSeeAll && $request->query('scope') === 'all' ? 'all' : 'mine',
             'status' => (string) $request->query('status'),
             'label' => Str::limit(trim((string) $request->query('label')), 100, ''),
-            'text' => Str::limit(Str::squish((string) $request->query('text')), 100, ''),
+            'text' => Str::limit($typed, 100, ''),
             'hide_imported' => $request->boolean('hide_imported'),
             'use_saved' => ! $request->query->has('use_saved') || $request->boolean('use_saved'),
             'can_see_all' => $canSeeAll,
@@ -41,6 +61,8 @@ class TicketController extends Controller
             $filters['status'] = 'open';
         }
 
+        $repository = $repositories->firstWhere('id', (int) $request->query('repository'));
+
         return view('projects.tickets', [
             'project' => $project,
             'filters' => $filters,
@@ -50,10 +72,9 @@ class TicketController extends Controller
             'canSeeAll' => $canSeeAll,
             'jiraStatuses' => $jiraStatuses,
             'repositories' => $repositories,
-            'repository' => $repositories->firstWhere('id', (int) $request->query('repository')) ?? $repositories->firstWhere('jira_default', true) ?? $repositories->first(),
-            'canCreateTask' => true,
+            'repository' => $repository,
             'savedLinks' => $project->jiraLinks()->get()->filter->hasSavedFilters()->values(),
-            ...($repositories->isEmpty() ? ['tickets' => [], 'errors' => [], 'more' => [], 'jira' => null, 'github' => null, 'gitlab' => null] : $this->backlog->list($project, $request->user(), $filters)),
+            ...($repositories->isEmpty() ? ['tickets' => [], 'errors' => [], 'more' => [], 'jira' => null, 'github' => null, 'gitlab' => null] : $this->picker->browse($project, $request->user(), $filters, $repository)),
         ]);
     }
 

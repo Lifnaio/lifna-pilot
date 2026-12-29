@@ -22,7 +22,7 @@
     @endif
 
     @forelse ($tickets as $ticket)
-        @include('projects.partials.ticket-row', ['project' => $ticket['project'], 'repository' => $ticket['repository']])
+        <div class="border-t border-line first:border-t-0">@include('projects.partials.ticket-row', ['project' => $ticket['project'], 'repository' => null])</div>
     @empty
         @if ($errors === [] && ! $setup)
             <p class="px-4 py-3 text-sm text-fg-muted">

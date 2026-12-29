@@ -405,7 +405,7 @@ test('the tickets tab lists a GitLab repository\'s open issues, read with the li
         ->assertSee('Aliases break on save')
         ->assertSee('Add Drupal 11 support')
         ->assertSee('data-brand-logo="gitlab"', false)
-        ->assertSee(route('projects.gitlab-issues.store', $project), false)
+        ->assertSee('href="'.e(route('tasks.new', ['source' => 'gitlab', 'q' => 'project/pathauto_extra#5'])).'"', false)
         ->assertDontSee('Your GitHub username');
 
     Http::assertSent(fn (Request $r) => str_starts_with($r->url(), GITLAB_API.'/projects/77/issues?') && $r['state'] === 'opened'
@@ -496,7 +496,7 @@ test('picking up a GitLab issue starts a task with the issue as untrusted text, 
     $this->post(route('projects.gitlab-issues.store', $project), ['repository_id' => $repository->id, 'number' => 5]);
     expect(Task::count())->toBe(1);
 
-    $this->get(route('projects.tickets', [$project, 'scope' => 'all']))->assertSee('Task ·');
+    $this->get(route('projects.tickets', [$project, 'scope' => 'all']))->assertSee('Open task');
 
     $this->post(route('projects.gitlab-issues.store', $project), ['repository_id' => $repository->id, 'number' => 99])->assertSessionHas('error');
 });

@@ -117,7 +117,7 @@ test('Pick up next on the Overview gathers my tickets from every project, newest
         ->assertDontSee('<html', false)
         ->assertSeeInOrder(['Add an RSS feed', 'Fix VAT rounding', 'Gift wrap option'])
         ->assertDontSee('Already picked up')
-        ->assertSee(route('projects.jira.store', $blog), false)
+        ->assertSee('href="'.e(route('tasks.new', ['source' => 'jira', 'q' => 'BLOG-3'])).'"', false)
         ->getContent();
 
     expect(substr_count($html, 'data-ticket="SHOP-12"'))->toBe(1);

@@ -116,7 +116,7 @@
 
                 @unless ($waiting)
                     <x-lifna::disclosure title="Advanced options" summary="Workflow, overnight planning" :level="3" :framed="false" class="border-t border-line"
-                        :open="filled(old('workflow_id')) || (bool) old('overnight') || $errors->has('workflow_id')">
+                        :open="filled(old('workflow_id')) || $overnight || $errors->has('workflow_id')">
                         <div class="space-y-4 px-4 py-4 sm:px-5">
                             @if ($workflows->count() > 1)
                                 <div>
@@ -129,7 +129,7 @@
                                     </x-lifna::select>
                                 </div>
                             @endif
-                            <x-lifna::checkbox id="overnight" name="overnight" value="1" :checked="(bool) old('overnight')" label="Plan overnight at half price"
+                            <x-lifna::checkbox id="overnight" name="overnight" value="1" :checked="$overnight" label="Plan overnight at half price"
                                 description="The first reply goes through Anthropic's batch service. It costs half as much and is usually ready within a few hours, always within a day. You can switch to an instant reply at any time." />
                         </div>
                     </x-lifna::disclosure>

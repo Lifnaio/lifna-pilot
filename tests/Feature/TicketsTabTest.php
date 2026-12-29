@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\User;
+use App\Services\CurrentOrganisation;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -82,7 +83,7 @@ test('the tickets tab lists Jira and GitHub tickets together, newest first, sear
         ->assertSeeInOrder(['Fix VAT rounding', 'Gift wrap option', 'Customer cannot log in'])
         ->assertDontSee('A pull request')
         ->assertSee('Pick up')
-        ->assertSee('Overnight')
+        ->assertSee('Plan overnight at half price')
         ->assertSee('More Jira tickets');
 
     Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
@@ -98,7 +99,7 @@ test('tickets that are already tasks link to the task instead of offering pick u
     $html = $response->getContent();
     preg_match('/data-ticket="SHOP-12".*?(?=data-ticket=|<\/main>)/s', $html, $row);
 
-    expect($row[0])->toContain(route('projects.tasks.show', [$project, $task]))->not->toContain('name="key"');
+    expect($row[0])->toContain(route('projects.tasks.show', [$project, $task]))->toContain('Open task')->not->toContain('Pick up');
 
     $this->actingAs($user)->get(route('projects.tickets', [$project, 'hide_imported' => 1]))
         ->assertOk()
@@ -122,7 +123,7 @@ test('the status filter offers each linked Jira project\'s own workflow', functi
 
     $this->actingAs($user)->get(route('projects.tickets', [$project, 'status' => 'status:10010']))
         ->assertOk()
-        ->assertSeeInOrder(['General', 'Not done', 'SHOP workflow', 'Ready to Release', 'HELP workflow'])
+        ->assertSeeInOrder(['Any source', 'Not done', 'SHOP in Jira', 'Ready to Release', 'HELP in Jira'])
         ->assertDontSee('Gift wrap option');
 
     Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
@@ -295,7 +296,7 @@ test('the old per-project New task link lands on New task, and the tickets tab o
     $this->actingAs($user)->get(route('projects.tasks.create', $project))->assertRedirect(route('tasks.create'));
     $this->get(route('projects.tickets', $project))
         ->assertOk()
-        ->assertSee('Write a task instead')
+        ->assertSee('Describe a task instead')
         ->assertSee('href="'.route('tasks.create').'"', false);
 });
 
@@ -403,4 +404,83 @@ test('GitLab leaves the source filter when its token is removed', function () {
     $connection->delete();
 
     expect(ticketSourceOptions($this->actingAs($user)->get($url)->assertOk()->getContent()))->toBe(['all', 'jira', 'github']);
+});
+
+/** Starts from a fresh fake, because the one above answers a single issue's address with the whole list. */
+function ticketsOneIssue(): void
+{
+    $issue = ticketsGitHubIssue(7, 'Gift wrap option', '2026-12-13T09:00:00Z', ['state' => 'open']);
+    Http::swap(new HttpFactory);
+    Http::fake([
+        'api.github.com/app/installations/*/access_tokens' => Http::response(['token' => 'ghs_test'], 201),
+        'api.github.com/repos/acme/shop/issues/7' => Http::response($issue),
+        'api.github.com/repos/acme/shop/issues*' => Http::response([$issue]),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/project/*/statuses' => Http::response([]),
+        'api.atlassian.com/ex/jira/cloud-1/rest/api/3/search/jql' => Http::response(['issues' => [], 'isLast' => true]),
+    ]);
+}
+
+test('Pick up opens the check that shows the repository, and starts nothing by itself', function () {
+    [$user, $project] = ticketsTeam(OrganisationRole::Owner);
+    ticketsOneIssue();
+    $pickUp = ['source' => 'github', 'q' => 'acme/shop#7'];
+
+    $this->actingAs($user)->get(route('projects.tickets', $project))->assertOk()
+        ->assertSee('href="'.e(route('tasks.new', $pickUp)).'"', false)
+        ->assertSee('href="'.e(route('tasks.new', [...$pickUp, 'overnight' => 1])).'"', false)
+        ->assertDontSee('action="'.route('projects.issues.store', $project).'"', false);
+
+    $checkbox = fn (array $query) => preg_match('/<input[^>]*id="overnight"[^>]*>/', $this->get(route('tasks.new', $query))->assertOk()->assertSee('data-start-repositories', false)->getContent(), $match) ? $match[0] : '';
+    expect($checkbox($pickUp))->not->toBe('')->not->toContain('checked')
+        ->and($checkbox([...$pickUp, 'overnight' => 1]))->toContain('checked')
+        ->and(Task::count())->toBe(0);
+});
+
+test('choosing a repository keeps its issues and the Jira tickets that go to it, or could', function () {
+    [$user, $project, $shop] = ticketsTeam();
+    $blog = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/blog']);
+    Http::fake(['api.github.com/repos/acme/blog/issues*' => Http::response([])]);
+    $project->jiraLinks()->where('jira_project_key', 'SHOP')->update(['default_repository_id' => $shop->id]);
+
+    // SHOP tickets go to acme/shop. Nothing says where HELP tickets go, so they could be for either.
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'repository' => $blog->id]))->assertOk()
+        ->assertSee('Customer cannot log in')->assertDontSee('Fix VAT rounding')->assertDontSee('Gift wrap option');
+    $this->get(route('projects.tickets', [$project, 'repository' => $shop->id]))->assertOk()
+        ->assertSee('Customer cannot log in')->assertSee('Fix VAT rounding')->assertSee('Gift wrap option');
+    $this->get(route('projects.tickets', $project))->assertOk()->assertSee('every repository')->assertSee('Fix VAT rounding');
+});
+
+test('another team\'s repository is ignored as a filter', function () {
+    [$user, $project] = ticketsTeam();
+    [, , $theirs] = ticketsTeam();
+    $theirs->update(['full_name' => 'rival/secret']);
+
+    $this->actingAs($user)->get(route('projects.tickets', [$project, 'repository' => $theirs->id]))->assertOk()
+        ->assertSee('every repository')->assertSee('Gift wrap option')->assertDontSee('rival/secret');
+});
+
+test('a link or an issue reference in the search opens that ticket, and a bare number looks everywhere', function () {
+    [$user, $project] = ticketsTeam();
+    ticketsOneIssue();
+    $this->actingAs($user);
+
+    foreach (['https://github.com/acme/shop/issues/7', 'https://acme.atlassian.net/browse/SHOP-12', 'https://example.com/nothing', 'acme/shop#7'] as $text) {
+        $this->get(route('projects.tickets', [$project, 'text' => $text]))->assertRedirect(route('tasks.new', ['q' => $text]));
+    }
+
+    $this->get(route('projects.tickets', [$project, 'text' => '#7']))->assertOk()->assertSee('data-ticket="acme/shop#7"', false);
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql') && $r['jql'] === 'key = "SHOP-7" AND assignee = currentUser()');
+});
+
+test('opening the tickets of another of my teams moves me to it, so picking up happens there', function () {
+    [$user, $project] = ticketsTeam(jira: false);
+    [, $other] = ticketsTeam(jira: false);
+    $other->organisation->members()->attach($user->id, ['role' => OrganisationRole::Developer]);
+    $current = fn () => app(CurrentOrganisation::class)->for($user)->id;
+
+    $this->actingAs($user)->get(route('projects.tickets', $project))->assertOk();
+    expect($current())->toBe($project->organisation_id);
+
+    $this->get(route('projects.tickets', $other))->assertOk();
+    expect($current())->toBe($other->organisation_id);
 });

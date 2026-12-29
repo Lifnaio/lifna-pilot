@@ -124,3 +124,33 @@ test('a picture whose file is gone says so, in the page and in the viewer', () =
     after.closest('a').click();
     assert.equal($('[data-design-picture-missing]').hidden, true, 'the next picture starts afresh');
 });
+
+test('on a phone one button opens the tools, and using one closes them', () => {
+    composer({ ok: true, json: async () => ({}) });
+    const form = $('form');
+    form.insertAdjacentHTML('beforeend', '<button type="button" data-composer-more aria-expanded="false"></button><div data-composer-panel><button type="button" data-insert-mention></button><input type="file" data-tool><button type="button" aria-haspopup="menu" aria-expanded="false" data-model></button></div>');
+    const fresh = form.cloneNode(true);
+    form.replaceWith(fresh);
+    initChatComposer();
+    const [more, panel] = [$('[data-composer-more]'), $('[data-composer-panel]')];
+    const press = (target) => target.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+    assert.equal(fresh.hasAttribute('data-idle'), true);
+    more.click();
+    assert.equal(more.getAttribute('aria-expanded'), 'true');
+    assert.equal(fresh.hasAttribute('data-idle'), false, 'the box opens first, so nothing moves under the finger');
+
+    $('[data-model]').setAttribute('aria-expanded', 'true');
+    press($('[data-model]'));
+    assert.equal(panel.hasAttribute('data-open'), true, 'Escape closes the model menu first');
+    $('[data-model]').setAttribute('aria-expanded', 'false');
+    press($('[data-model]'));
+    assert.equal(panel.hasAttribute('data-open'), false);
+    assert.equal(document.activeElement, more);
+
+    for (const use of [() => $('[data-insert-mention]').click(), () => $('[data-tool]').dispatchEvent(new window.Event('change', { bubbles: true })), () => document.body.click()]) {
+        more.click();
+        use();
+        assert.equal(panel.hasAttribute('data-open'), false);
+    }
+});

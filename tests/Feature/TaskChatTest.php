@@ -33,6 +33,7 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
@@ -1235,6 +1236,23 @@ test('the pull request follows the repository settings for branch, base and draf
 
     expect($task->fresh()->branch)->toBe("feature/{$task->id}-docs");
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/pulls') && $r['base'] === 'develop' && $r['draft'] === false && $r['title'] === 'Pilot: Add CLAUDE.md');
+});
+
+test('a branch GitHub refuses to create is named, with what usually stops it', function () {
+    [$user, $project, $task] = taskWithPlan();
+    Http::fake(['api.github.com/repos/acme/shop/git/refs' => Http::response(['message' => 'Reference update failed', 'status' => '422'], 422)]);
+    fakeGitHubWrites();
+    fakeClaude(...implementationReplies());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($last->error)->toContain("GitHub refused to create the branch pilot/task-{$task->id}-docs in acme/shop")
+        ->and($last->body)->toContain('ruleset')->toContain('A branch called `pilot` already exists')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/pulls'));
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee('GitHub refused to create the branch');
 });
 
 test('an existing branch gets a numbered name instead of failing', function () {
@@ -3328,6 +3346,47 @@ test('a build asks again when the answer doesn\'t match its schema, and pushes n
         Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/git/refs'));
     }
 })->with(['recovers' => true, 'fails twice' => false]);
+
+test('when a build stops on something unexpected, owners and admins see the reason and developers see only the summary', function (string $case, string $reason) {
+    [$admin, $project, $task] = taskWithPlan();
+    $project->organisation->members()->updateExistingPivot($admin->id, ['role' => OrganisationRole::Admin]);
+    $developer = User::factory()->create();
+    $project->organisation->members()->attach($developer->id, ['role' => OrganisationRole::Developer]);
+    // Registered first, so it answers before the writes that would succeed.
+    match ($case) {
+        'github' => Http::fake(['api.github.com/repos/acme/shop/git/trees' => Http::response(['message' => 'Server Error'], 502)]),
+        'offline' => Http::fake(['api.github.com/repos/acme/shop/git/ref/heads/main' => fn () => throw new ConnectionException('cURL error 28 for https://api.github.com/internal-path')]),
+        default => null,
+    };
+    fakeGitHubWrites();
+    [$choose, $write] = implementationReplies();
+    fakeClaude(...match ($case) {
+        'claude' => [new Response(400, ['Content-Type' => 'application/json', 'request-id' => 'req_build'], json_encode([
+            'type' => 'error', 'error' => ['type' => 'invalid_request_error', 'message' => 'Your credit balance is too low'],
+        ]))],
+        'unreadable' => [$choose, claudeReply('{"files": [', ['stop_reason' => 'server_timeout'])],
+        'other' => [new Response(200, ['Content-Type' => 'application/json'], 'not json')],
+        default => [$choose, $write],
+    });
+
+    $this->actingAs($admin)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]))->assertRedirect();
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($last->error)->toBe('Pilot could not finish the change. Try again in a moment.')
+        ->and($last->error_detail)->toContain($reason)->not->toContain('internal-path')->not->toContain(base_path())
+        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
+
+    $this->actingAs($admin)->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee($reason);
+    $this->actingAs($developer)->get(route('projects.tasks.show', [$project, $task]))->assertOk()
+        ->assertSee('Pilot could not finish the change.')->assertDontSee($reason);
+})->with([
+    'Anthropic refuses the request' => ['claude', 'Anthropic returned 400 (invalid_request_error): Your credit balance is too low. Request ID req_build.'],
+    'GitHub fails' => ['github', 'api.github.com returned 502: Server Error.'],
+    'GitHub cannot be reached' => ['offline', 'Pilot could not reach a service the build needs'],
+    'the answer is cut off' => ['unreadable', 'stop reason: server_timeout'],
+    'anything else' => ['other', 'The server log has the details'],
+]);
 
 test('files named in a call that broke its schema are not used', function () {
     [$user, $project, $task] = taskWithPlan();

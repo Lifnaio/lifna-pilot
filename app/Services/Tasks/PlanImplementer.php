@@ -19,6 +19,7 @@ use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
 use App\Services\GitLab\GitLabProvider;
 use App\Services\Jira\JiraFollowThrough;
+use App\Services\Logs\LogRedactor;
 use App\Services\Reports\BudgetGuard;
 use App\Services\Repositories\BranchNamer;
 use App\Services\Repositories\ComposerLockFailed;
@@ -35,7 +36,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -197,8 +197,9 @@ class PlanImplementer
             $progress->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => $e->getMessage(), 'body' => $e->explanation, ...$usage])->save();
             $task->update(['status' => Task::STATUS_APPROVED]);
         } catch (Throwable $e) {
-            Log::warning('Plan implementation failed', ['task_id' => $task->id, 'error' => $e->getMessage()]);
-            $progress->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => 'Pilot could not finish the change. Try again in a moment.', 'body' => null, ...$usage])->save();
+            Log::warning('Plan implementation failed', ['task_id' => $task->id, 'exception' => $e::class, 'error' => $e->getMessage(), 'at' => $e->getFile().':'.$e->getLine()]);
+            $progress->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => 'Pilot could not finish the change. Try again in a moment.',
+                'error_detail' => app(LogRedactor::class)->redactSecrets(BuildFailure::describe($e, $task)), 'body' => null, ...$usage])->save();
             $task->update(['status' => Task::STATUS_APPROVED]);
         }
 
@@ -1809,7 +1810,7 @@ class PlanImplementer
         $data = json_decode($text, true);
 
         if (! is_array($data)) {
-            throw new RuntimeException('Structured output was not valid JSON.');
+            throw new UnreadableAnswer((string) $response->stopReason);
         }
 
         return $data;
@@ -1892,6 +1893,13 @@ class PlanImplementer
 
                 return $candidate;
             } catch (RequestException $e) {
+                // GitHub says only this much when a ruleset forbids the branch, or a branch named "a" stands in the way of "a/b".
+                if ($e->response->status() === 422 && str_contains($e->response->body(), 'Reference update failed')) {
+                    throw new PlanImplementationFailed("GitHub refused to create the branch {$candidate} in {$repository->full_name}, so nothing was pushed. Trying again won't help until this is sorted out.",
+                        "GitHub doesn't say why. It is usually one of these:\n\n"
+                        ."- A ruleset on the repository or its organisation limits branch names, or who may create branches. Allow this name or the Pilot GitHub App there, or change the branch name pattern in Pilot's repository settings.\n"
+                        .(str_contains($candidate, '/') ? '- A branch called `'.Str::beforeLast($candidate, '/').'` already exists, and Git can\'t keep both. Rename or delete it, or change the pattern.' : "- Branches whose names start with `{$candidate}/` already exist, and Git can't keep both. Change the pattern."));
+                }
                 if (! ($e->response->status() === 422 && str_contains($e->response->body(), 'Reference already exists'))) {
                     throw $e;
                 }

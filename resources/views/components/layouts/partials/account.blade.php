@@ -1,6 +1,6 @@
-{{-- The account menu and theme switch at the foot of both sidebars, tasks and settings. --}}
-<section aria-label="Account and theme" class="flex items-center gap-2 border-t border-line px-3 py-2.5" data-sidebar-account>
-    <x-lifna::dropdown id="account-menu" width="lg" class="min-w-0 flex-1">
+{{-- The account menu, with the theme switch in it, at the foot of every sidebar. --}}
+<section aria-label="Account" class="flex items-center gap-2 border-t border-line px-3 py-2.5" data-sidebar-account>
+    <x-lifna::dropdown id="account-menu" width="lg" class="min-w-0 flex-1 [&_[role=menu]]:max-h-[calc(100dvh-5rem)]">
         <x-slot:trigger>
             <button type="button" id="account-menu-button" data-lifna-menu-button aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu-menu"
                 class="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-control px-1.5 text-left transition-colors hover:bg-subtle">
@@ -26,6 +26,19 @@
             @include('components.layouts.partials.teams', ['prefix' => 'account'])
         @endif
         <x-lifna::dropdown-separator />
+        {{-- lifna-ui's theme-toggle holds plain buttons, which a menu's arrow keys skip, so these are menu items (theme-menu.js). --}}
+        <div role="group" aria-label="Theme" class="flex items-center justify-between gap-3 py-1 pl-2.5 pr-1 text-sm text-fg" data-theme-menu>
+            <span aria-hidden="true">Theme</span>
+            <span class="inline-flex items-center gap-px rounded-control border border-line bg-subtle p-0.5" role="none">
+                @foreach (['light' => ['lucide:sun', 'Light'], 'dark' => ['lucide:moon', 'Dark'], 'system' => ['lucide:monitor', 'System']] as $mode => [$icon, $label])
+                    <button type="button" role="menuitemradio" tabindex="-1" data-theme-option="{{ $mode }}" title="{{ $label }}" aria-label="{{ $label }} theme" aria-checked="false"
+                        class="flex h-7 w-8 items-center justify-center rounded-[4px] text-fg-muted transition-colors hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent aria-checked:bg-surface aria-checked:text-fg aria-checked:shadow-surface forced-colors:aria-checked:outline forced-colors:aria-checked:outline-1 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-11">
+                        <iconify-icon icon="{{ $icon }}" class="text-sm" aria-hidden="true"></iconify-icon>
+                    </button>
+                @endforeach
+            </span>
+        </div>
+        <x-lifna::dropdown-separator />
         <form method="POST" action="{{ route('logout') }}">
             @csrf
             <button type="submit" role="menuitem" data-lifna-item tabindex="-1" class="flex min-h-9 w-full items-center gap-2.5 rounded-control px-2.5 py-1.5 text-left text-sm text-danger-fg outline-none transition-colors hover:bg-danger-soft focus:bg-danger-soft [@media(pointer:coarse)]:min-h-11">
@@ -38,5 +51,4 @@
             </x-slot:footer>
         @endif
     </x-lifna::dropdown>
-    <x-lifna::theme-toggle data-sidebar-hide />
 </section>

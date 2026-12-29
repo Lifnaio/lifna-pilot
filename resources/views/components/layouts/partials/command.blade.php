@@ -15,7 +15,9 @@
     foreach ([
         // These belong to a team, and answer 404 to someone who is in none.
         ...($currentOrganisation ? [
+            ['Needs you', route('tasks.index', ['scope' => 'feedback']), 'lucide:inbox'],
             ['All tasks', route('tasks.index', ['scope' => 'all']), 'lucide:list-checks'],
+            ...($ticketsProject ? [['Tickets', route('projects.tickets', $ticketsProject), 'lucide:ticket']] : []),
             ['Radar', route('radar'), 'lucide:radar'],
             ['Workflows', route('settings.workflows'), 'lucide:workflow'],
             ['Repositories', route('repositories.index'), 'lucide:folder-git-2'],

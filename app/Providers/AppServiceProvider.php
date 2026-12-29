@@ -80,6 +80,8 @@ class AppServiceProvider extends ServiceProvider
                 'taskScope' => $scope,
                 'sidebarRepositories' => $repositories,
                 'sidebarRepository' => $repository,
+                // Every ticket the team can pick up is listed from its first project, as the repository defaults are.
+                'ticketsProject' => $repositories->isNotEmpty() && $organisation->roleOf($user)?->canCreateTasks() ? $organisation->projects()->orderBy('id')->first() : null,
                 // The task list is the sidebar: what this person is working on, whatever repository it is in.
                 'sidebar' => $user && $organisation ? $workspace->sidebar($user, $organisation, $scope, $repository?->id) : ['groups' => [], 'more' => 0, 'needsYou' => 0, 'waiting' => collect()],
                 'needsYouElsewhere' => $user ? $workspace->waitingElsewhere($user, $organisation) : collect(),

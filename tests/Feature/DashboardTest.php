@@ -45,8 +45,10 @@ test('the dashboard shows what is waiting on me, work in progress, merges and sp
 
     $this->actingAs($owner)->get(route('dashboard'))
         ->assertOk()
-        ->assertSeeInOrder(['Needs you', 'Add gift wrapping', 'Plan to review', 'With someone else', 'Show stock levels', 'Recent activity', 'Merged #55', 'Fix VAT rounding', 'data-usage', 'Usage and spend', 'data-stat="active"'], false)
-        ->assertSee('data-stat="active">2<', false)
+        ->assertSeeInOrder(['data-summary', 'data-needs-you', 'Add gift wrapping', 'Plan to review', 'data-with-others', 'Show stock levels', 'Recent activity', 'Merged #55', 'Fix VAT rounding', 'data-usage', 'Usage and spend', 'data-stat="merged"'], false)
+        ->assertSee('data-stat="needs-you">1<', false)
+        ->assertSee('data-stat="working">0<', false)
+        ->assertSee('data-stat="with-others">1<', false)
         ->assertSee('data-stat="pull-requests">1<', false)
         ->assertSee('data-stat="merged">1<', false)
         ->assertSee('data-stat="spend">$4.00<', false)
@@ -171,8 +173,8 @@ test('with no tasks open the Overview offers the next one instead of empty lists
         ->assertSee('What should Pilot work on next?')
         ->assertSee(route('tasks.create'), false)
         ->assertSee('Fix VAT rounding')
-        ->assertDontSee('id="ov-needs"', false)->assertDontSee('id="ov-working"', false)->assertDontSee('id="ov-others"', false)
-        ->assertDontSee('data-stat="active"', false)->assertDontSee('data-stat="pull-requests"', false)
+        ->assertDontSee('data-needs-you-total', false)->assertDontSee('Pilot is working')->assertDontSee('data-with-others', false)
+        ->assertDontSee('data-summary', false)
         ->assertSee('data-stat="merged">1<', false)
         // Setup carries on, each step with its own action.
         ->assertSee('Finish setting up Pilot')->assertSee('3 steps left')->assertSee('Keep '.Workflow::DEFAULT_NAME);
@@ -184,7 +186,7 @@ test('with no tasks open the Overview offers the next one instead of empty lists
     dashboardTask($project, $teammate, 'Show stock levels', Task::STATUS_PLANNING);
 
     $this->actingAs($owner)->get(route('dashboard'))->assertOk()
-        ->assertSeeInOrder(['Needs you', 'Pilot is working', 'Show stock levels', 'With someone else'])
+        ->assertSeeInOrder(['data-needs-you-total', 'data-working-total', 'Show stock levels', 'data-with-others-total'], false)
         ->assertDontSee('What should Pilot work on next?');
 });
 

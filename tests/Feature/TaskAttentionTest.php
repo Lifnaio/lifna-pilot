@@ -199,7 +199,7 @@ test('the Overview lists everything that needs me and groups the rest', function
 
     $this->actingAs($user)->get(route('dashboard'))
         ->assertOk()
-        ->assertSeeInOrder(['Needs you', 'Questions to answer', 'Pilot is working'])
+        ->assertSeeInOrder(['data-needs-you-total', 'Questions to answer', 'Pilot is working'])
         ->assertSee('Build failed, try again')
         ->assertSee('Approved, ready to merge')
         ->assertSeeInOrder(['Pilot is working', 'Speed up search', 'With someone else', 'Tidy footer']);

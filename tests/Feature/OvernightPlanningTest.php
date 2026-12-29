@@ -97,6 +97,7 @@ test('a task planned overnight is sent to the batch API instead of answered stra
     $task = Task::sole();
     $this->get(route('projects.tasks.show', [$project, $task]))
         ->assertSee('Planning overnight')->assertSee('Reply now');
+    $this->get(route('dashboard'))->assertSee('1 planning overnight');
 
     $this->post(route('projects.tasks.messages.store', [$project, $task]), ['body' => 'hello'])
         ->assertSessionHas('composer_error', fn ($m) => str_contains($m, 'planning this overnight'));

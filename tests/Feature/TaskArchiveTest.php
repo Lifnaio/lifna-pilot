@@ -135,7 +135,7 @@ test('archived tasks leave the sidebar and the Overview', function () {
     $this->actingAs($user)->get(route('dashboard'))
         ->assertSee('Add VAT')
         ->assertDontSee('Archived plan')
-        ->assertSee('data-stat="active">1<', false)
+        ->assertSeeInOrder(['data-stat="needs-you">1<', 'data-stat="working">0<', 'data-stat="with-others">0<'], false)
         // Merged tasks archive themselves, so recent activity still lists them.
         ->assertSeeInOrder(['Recent activity', 'Archived merge']);
 });

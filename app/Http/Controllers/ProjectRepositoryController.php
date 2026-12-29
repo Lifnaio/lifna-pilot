@@ -20,16 +20,15 @@ class ProjectRepositoryController extends Controller
 {
     public function __construct(private readonly ProjectRepositoryService $repositories) {}
 
-    public function index(Request $request, Project $project): View
+    /** The old Site and health page. Each repository's Health tab replaced it, so saved links to it still arrive somewhere useful. */
+    public function index(Request $request, Project $project): RedirectResponse
     {
         $this->authorize('view', $project);
+        $repository = $project->repositories()->find($request->integer('repository'));
 
-        return view('projects.repositories.index', [
-            'project' => $project,
-            'repositories' => $project->repositories()->orderBy('full_name')->with(['siteFindings' => fn ($query) => $query->open()->latest('opened_at'), 'vulnerabilities' => fn ($query) => $query->open()->with('task:id,project_id,title,status'), 'workflow'])->get(),
-            'canUpdate' => $request->user()->can('update', $project),
-            'canCreateTask' => $request->user()->can('createTask', $project),
-        ]);
+        return $repository
+            ? redirect()->route('projects.repositories.health', [$project, $repository])
+            : redirect()->route('repositories.index');
     }
 
     public function create(Request $request, Project $project, GitHubApp $github, GitLabClient $gitlab, GitLabConnectionService $connections): View
@@ -107,7 +106,7 @@ class ProjectRepositoryController extends Controller
             return redirect()->route('dashboard')->with('status', "Added {$repository->full_name}.");
         }
 
-        return redirect()->route('projects.repositories.index', $project)->with('status', "Added {$repository->full_name}.");
+        return redirect()->route('projects.repositories.show', [$project, $repository])->with('status', "Added {$repository->full_name}.");
     }
 
     public function destroy(Request $request, Project $project, ProjectRepository $repository): RedirectResponse
@@ -116,6 +115,6 @@ class ProjectRepositoryController extends Controller
 
         $this->repositories->remove($repository, $request->user());
 
-        return redirect()->route('projects.repositories.index', $project)->with('status', "Removed {$repository->full_name}.");
+        return redirect()->route('repositories.index')->with('status', "Removed {$repository->full_name}.");
     }
 }

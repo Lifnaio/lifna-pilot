@@ -85,7 +85,7 @@ test('a scan records each vulnerability once, however often it is reported, and 
     expect($repository->vulnerabilities()->count())->toBe(2)
         ->and(AuditEvent::where('action', 'security.repository_scanned')->count())->toBe(2);
 
-    $this->get(route('projects.repositories.index', $project))
+    $this->get(route('projects.repositories.health', [$project, $repository]))
         ->assertSee('data-security-updates', false)
         ->assertSee('drupal/core')->assertSee('CVE-2026-1111')->assertSee('Fixed in 11.3.2.')
         ->assertSee('GHSA-bbbb')->assertSee('Start the update');
@@ -162,7 +162,7 @@ test('a scan that GitHub refuses says what to change and keeps what was known', 
         ->assertSessionHas('error', fn (string $error) => str_contains($error, 'Dependabot alerts'));
 
     expect($repository->vulnerabilities()->open()->count())->toBe(1);
-    $this->get(route('projects.repositories.index', $project))->assertSee('data-security-scan-error', false);
+    $this->get(route('projects.repositories.health', [$project, $repository]))->assertSee('data-security-scan-error', false);
 });
 
 test('starting the update makes one task for the vulnerability, and a second press opens the same task', function () {
@@ -289,7 +289,7 @@ test('by default a ticket is only suggested, and a person creates or declines it
     expect(config('testing.tickets'))->toBe(0)
         ->and($core->fresh()->ticket_state)->toBe(RepositoryVulnerability::TICKET_SUGGESTED);
 
-    $this->actingAs($user)->get(route('projects.repositories.index', $project))->assertSee('data-ticket-suggestion', false)->assertSee('Create a ticket for this vulnerability?');
+    $this->actingAs($user)->get(route('projects.repositories.health', [$project, $repository]))->assertSee('data-ticket-suggestion', false)->assertSee('Create a ticket for this vulnerability?');
 
     $this->post(route('projects.repositories.security.ticket', [$project, $repository, $core]), ['decision' => 'create'])->assertSessionHas('status', 'Ticket SEC-1 created.');
     $this->post(route('projects.repositories.security.ticket', [$project, $repository, $twig]), ['decision' => 'decline'])->assertSessionHas('status');
@@ -314,7 +314,7 @@ test('the security workflow runs with no ticket provider and with tickets turned
         ->and(config('testing.tickets'))->toBe(0)
         ->and($vulnerability->fresh()->ticket_key)->toBeNull();
 
-    $this->actingAs($user)->get(route('projects.repositories.index', $project))->assertOk()->assertDontSee('data-vulnerability-ticket', false);
+    $this->actingAs($user)->get(route('projects.repositories.health', [$project, $repository]))->assertOk()->assertDontSee('data-vulnerability-ticket', false);
 })->with([
     'no destination named' => [['tickets' => 'suggest'], true],
     'tickets off' => [['tickets' => 'none', 'ticket_project' => 'SEC'], true],
@@ -345,7 +345,7 @@ test('viewers and reviewers can\'t scan, start an update or make a ticket', func
     $this->actingAs($user)->post(route('projects.repositories.security.scan', [$project, $repository]))->assertForbidden();
     $this->post(route('projects.repositories.security.task', [$project, $repository, $vulnerability]))->assertForbidden();
     $this->post(route('projects.repositories.security.ticket', [$project, $repository, $vulnerability]))->assertForbidden();
-    $this->get(route('projects.repositories.index', $project))->assertOk()->assertDontSee('Start the update');
+    $this->get(route('projects.repositories.health', [$project, $repository]))->assertOk()->assertDontSee('Start the update');
 
     expect(Task::count())->toBe(0);
 })->with([OrganisationRole::Reviewer, OrganisationRole::Viewer]);
@@ -357,13 +357,13 @@ test('another team can\'t read, scan or act on a repository\'s vulnerabilities',
     $vulnerability = $repository->vulnerabilities()->sole();
     [$outsider, , $theirProject, $theirRepository] = securityTeam(OrganisationRole::Owner);
 
-    $this->actingAs($outsider)->get(route('projects.repositories.index', $project))->assertNotFound();
+    $this->actingAs($outsider)->get(route('projects.repositories.health', [$project, $repository]))->assertNotFound();
     $this->post(route('projects.repositories.security.scan', [$project, $repository]))->assertNotFound();
     $this->post(route('projects.repositories.security.task', [$project, $repository, $vulnerability]))->assertNotFound();
     // Their own project and repository in the address don't reach another team's finding.
     $this->post(route('projects.repositories.security.task', [$theirProject, $theirRepository, $vulnerability]))->assertNotFound();
     $this->post(route('projects.repositories.security.ticket', [$theirProject, $theirRepository, $vulnerability]), ['decision' => 'create'])->assertNotFound();
-    $this->get(route('projects.repositories.index', $theirProject))->assertOk()->assertDontSee('drupal/core');
+    $this->get(route('projects.repositories.health', [$theirProject, $theirRepository]))->assertOk()->assertDontSee('drupal/core');
 
     expect(Task::count())->toBe(0)
         ->and($vulnerability->fresh()->ticket_key)->toBeNull();

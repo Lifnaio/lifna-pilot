@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import { initSidebarGroups } from '../../resources/js/sidebar-search.js';
+import { initSidebarGroups } from '../../resources/js/sidebar-groups.js';
 import { initThemeMenu } from '../../resources/js/theme-menu.js';
 
-const sidebar = (query = '') => {
+const sidebar = () => {
     const { window } = new JSDOM(`<div data-sidebar-tasks>
-        <form data-sidebar-search><input type="search" value="${query}"></form>
         <details data-task-group="you" open><summary>Needs you</summary></details>
         <details data-task-group="others" open><summary>With someone else</summary></details>
     </div>`, { url: 'https://pilot.test' });
@@ -35,13 +34,7 @@ test('a folded group stays folded on the next page, and opens again once opened'
     assert.equal(page.group('others').open, true);
 });
 
-test('folding a group during a search is not remembered, and storage that is broken or refused changes nothing', () => {
-    const storage = memory();
-    const page = sidebar('basket');
-    initSidebarGroups(storage);
-    page.group('you').querySelector('summary').click();
-    assert.equal(storage.getItem('pilot-task-groups'), null);
-
+test('storage that is broken or refused changes nothing', () => {
     for (const broken of [{ getItem: () => 'not json', setItem: () => { throw new Error('full'); } }, { getItem: () => { throw new Error('refused'); }, setItem: () => {} }]) {
         const next = sidebar();
         initSidebarGroups(broken);

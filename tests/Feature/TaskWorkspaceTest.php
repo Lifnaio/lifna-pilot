@@ -146,7 +146,7 @@ test('the sidebar leads with the pages, and leaves the task list off the two pag
         ->toContain(e(route('projects.tickets', $project)));
 
     foreach ([route('dashboard'), route('tasks.index', ['scope' => 'all'])] as $url) {
-        expect($sidebar($url))->toContain('data-sidebar-pages')->not->toContain('data-sidebar-tasks')->not->toContain('data-sidebar-search');
+        expect($sidebar($url))->toContain('data-sidebar-pages')->not->toContain('data-sidebar-tasks');
     }
 
     // Each of the two task links marks itself as the current page, never both.
@@ -205,22 +205,18 @@ test('the task lists never show another team\'s tasks or repositories', function
         ->and(Task::query()->accessibleTo($sam)->pluck('title')->all())->toBe(['Our work']);
 });
 
-test('the sidebar search has what it needs to filter its list, and searching every task leaves that list as chosen', function () {
+test('the sidebar lists tasks without a search of its own, and All tasks still searches every task', function () {
     [$sam, $organisation, $project, $shop] = workspaceTeam();
     $alex = User::factory()->create();
     $organisation->members()->attach($alex->id, ['role' => OrganisationRole::Developer]);
-    workspaceTask($project, $shop, $sam, 'Fix "VAT" rounding')->update(['source' => Task::SOURCE_JIRA, 'external_id' => 'SHOP-12']);
-    workspaceTask($project, $shop, $alex, 'Alex is building');
+    workspaceTask($project, $shop, $sam, 'Fix VAT rounding');
     workspaceTask($project, $shop, $alex, 'Alex shipped VAT', Task::STATUS_MERGED);
 
     $html = $this->actingAs($sam)->get(route('repositories.index'))->assertOk()->getContent();
-    expect($html)->toMatch('/data-search="Fix &quot;VAT&quot; rounding [^"]*SHOP-12"/')
-        ->toContain('data-sidebar-search-status')->toContain('data-sidebar-search-all')->toContain('data-sidebar-search-clear')
-        ->toMatch('/data-sidebar-search>.*?name="scope" value="all"/s');
+    preg_match('/data-sidebar-tasks.*?data-sidebar-secondary/s', $html, $sidebar);
+    expect($sidebar[0])->toContain('Fix VAT rounding')->not->toContain('type="search"');
 
-    // Beyond the sidebar: someone else's finished task, though the sidebar is on My tasks.
     $this->get(route('tasks.index', ['scope' => 'all', 'q' => 'vat']))->assertOk()->assertSee('Alex shipped VAT');
-    $this->get(route('repositories.index'))->assertSee('data-search="Fix', false)->assertDontSee('data-search="Alex', false);
 });
 
 test('all tasks can be searched by title or ticket and narrowed to one repository', function () {

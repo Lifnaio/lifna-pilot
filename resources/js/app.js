@@ -14,7 +14,7 @@ import { initAttachmentPreview } from './attachment-preview';
 import { initFormErrors } from './form-errors';
 import { initNeedsYou } from './needs-you';
 import { initNavigation, initSubmitOnChange } from './navigation';
-import { initSidebarGroups, initSidebarSearch } from './sidebar-search';
+import { initSidebarGroups } from './sidebar-groups';
 import { initThemeMenu } from './theme-menu';
 import { initGlobalSearch } from './global-search';
 import { initLazyFragments } from './lazy-fragment';
@@ -37,9 +37,7 @@ initDesigns();
 initDeployLogs();
 initNavigation();
 initSubmitOnChange();
-// Before the search, which remembers how the groups were.
 initSidebarGroups();
-initSidebarSearch();
 initThemeMenu();
 initGlobalSearch();
 initTaskChat();

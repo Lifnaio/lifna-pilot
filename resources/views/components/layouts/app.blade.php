@@ -106,18 +106,9 @@
                 @if ($listsTasks)
                 <div data-sidebar-tasks data-sidebar-hide class="mt-3 space-y-2 border-t border-line pt-3">
                     <h2 class="px-2.5 text-xs font-semibold text-fg">Active tasks</h2>
-                    <form method="GET" action="{{ route('tasks.index') }}" role="search" aria-label="Search tasks" class="relative" data-sidebar-hide data-sidebar-search>
-                        {{-- Typing narrows the list below (sidebar-search.js). Enter, or no scripts, searches every task instead. --}}
-                        <input type="hidden" name="scope" value="{{ \App\Services\Tasks\TaskWorkspace::ALL }}">
-                        <x-lifna::search-input name="q" label="Search tasks" autocomplete="off" />
-                        <button type="button" hidden data-sidebar-search-clear class="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-control text-fg-muted hover:text-fg lg:w-9">
-                            <iconify-icon icon="lucide:x" class="text-base" aria-hidden="true"></iconify-icon>
-                            <span class="sr-only">Clear search</span>
-                        </button>
-                    </form>
                     {{-- The list and the repository filter share one row; a chosen repository adds a line that says so and clears it. --}}
                     <div class="flex items-center gap-2" data-sidebar-hide data-sidebar-filters>
-                        {{-- Both are lifna-ui's field-trigger, so they share one box with each other and with Search in the header. --}}
+                        {{-- Both are lifna-ui's field-trigger, so they share one box with each other. --}}
                         <x-lifna::dropdown id="task-scope" class="min-w-0 flex-1" data-task-scope>
                             <x-slot:trigger>
                                 <x-lifna::field-trigger id="task-scope-button" data-lifna-menu-button aria-haspopup="menu" aria-expanded="false" aria-controls="task-scope-menu">
@@ -155,7 +146,6 @@
                         </p>
                     @endif
                     <div>
-                    <p role="status" class="sr-only px-2.5 py-3 text-sm text-fg-muted" data-sidebar-search-status></p>
                     @forelse ($sidebar['groups'] as $group)
                         <x-lifna::task-group :title="$group['title']" :count="$group['items']->count()" :open="true"
                             data-task-group="{{ $group['key'] }}">
@@ -164,7 +154,7 @@
                             @endforeach
                         </x-lifna::task-group>
                     @empty
-                        <p class="px-2.5 py-3 text-sm text-fg-muted" data-sidebar-label data-sidebar-empty>
+                        <p class="px-2.5 py-3 text-sm text-fg-muted" data-sidebar-label>
                             @if ($sidebarRepository)
                                 Nothing in this list on {{ $sidebarRepository->full_name }}.
                             @else
@@ -178,9 +168,8 @@
                         </p>
                     @endforelse
                     @if ($sidebar['more'])
-                        <a href="{{ route('tasks.index', array_filter(['scope' => $taskScope, 'repository' => $sidebarRepository?->id])) }}" data-sidebar-hide data-sidebar-more class="mt-1 block rounded-control px-2.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-subtle hover:text-fg">{{ $sidebar['more'] }} more</a>
+                        <a href="{{ route('tasks.index', array_filter(['scope' => $taskScope, 'repository' => $sidebarRepository?->id])) }}" data-sidebar-hide class="mt-1 block rounded-control px-2.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-subtle hover:text-fg">{{ $sidebar['more'] }} more</a>
                     @endif
-                    <a href="{{ route('tasks.index', ['scope' => \App\Services\Tasks\TaskWorkspace::ALL]) }}" hidden data-sidebar-search-all class="mt-1 flex min-h-11 items-center break-words rounded-control px-2.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-subtle hover:text-fg lg:min-h-9"><span class="min-w-0">Search all tasks for “<span data-query></span>”</span></a>
                     </div>
                 </div>
                 @endif

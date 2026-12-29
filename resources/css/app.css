@@ -295,22 +295,6 @@ form[data-chat-composer] #chat-model-button { min-width: 4.75rem; }
     @apply sr-only;
 }
 
-/* The task search is typed into, so it can't be lifna-ui's field-trigger like the controls around it, and lifna-ui's own
-   input has a darker border and a shadow. This gives it field-trigger's box; a quiet search-input there would replace it. */
-[data-sidebar-search] input {
-    @apply h-9 border-line-strong pl-9 shadow-none placeholder:text-fg-muted hover:border-line-control focus:border-accent;
-}
-
-[data-sidebar-search] iconify-icon[icon='lucide:search'] {
-    left: 0.6875rem;
-}
-
-@media not all and (min-width: 64em) {
-    [data-sidebar-search] input {
-        height: 2.75rem;
-    }
-}
-
 @media (min-width: 64em) {
     /* The header's two buttons share a row, so lifna-ui's rail stacking doesn't reach them. */
     #sidebar[data-collapsed='true'] [data-sidebar-tools] {

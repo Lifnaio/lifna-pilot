@@ -7,10 +7,11 @@
         // Past the first task but with nothing open, three empty lists say nothing: one panel offers the next task instead.
         $quiet = $organisation && ! $welcome && $dashboard['waitingCount'] + $dashboard['workingCount'] + $dashboard['withOthersCount'] === 0;
     @endphp
-    <x-lifna::page-header :title="$welcome ? 'Welcome to Pilot, '.\Illuminate\Support\Str::before(auth()->user()->name, ' ') : 'Overview'" :subtitle="$organisation ? ($welcome ? ($organisation->personal ? 'Your personal workspace' : $organisation->name) : ($quiet && $organisation->personal ? 'Your personal workspace' : $organisation->name).($quiet ? '' : ' · what needs your attention, what Pilot is doing, and what to pick up next')) : null">
+    <x-lifna::page-header :title="$welcome ? 'Welcome to Pilot, '.\Illuminate\Support\Str::before(auth()->user()->name, ' ') : 'Overview'" :subtitle="$organisation ? ($welcome ? ($organisation->personal ? 'Your personal workspace' : $organisation->name) : ($quiet && $organisation->personal ? 'Your personal workspace' : $organisation->name)) : null">
         @if ($canStart && ! $welcome && ! $quiet)
             <x-slot:actions>
-                <x-lifna::button :href="route('tasks.new')" icon="lucide:plus" size="sm">New task</x-lifna::button>
+                {{-- From 1024px up the sidebar's own New task is always in view, so a second one would only compete with it. --}}
+                <x-lifna::button :href="route('tasks.new')" icon="lucide:plus" size="sm" class="lg:hidden">New task</x-lifna::button>
             </x-slot:actions>
         @endif
     </x-lifna::page-header>
@@ -177,6 +178,10 @@
                     </ul>
                 </section>
             @endif
+            @unless ($quiet)
+                @include('dashboard.cards.summary')
+            @endunless
+
             @if ($quiet)
                 <section aria-labelledby="ov-start" class="rounded-card border border-line bg-surface px-4 py-5 shadow-surface" data-quiet>
                     <h2 id="ov-start" class="text-base font-semibold text-fg">{{ $canStart ? 'What should Pilot work on next?' : 'Nothing is in progress' }}</h2>
@@ -189,10 +194,10 @@
                     @endif
                 </section>
             @else
-                <section aria-labelledby="ov-needs" data-needs-you>
+                <section id="needs-you" class="scroll-mt-20" aria-labelledby="ov-needs" data-needs-you>
                     <div class="mb-2 flex items-baseline justify-between gap-3">
-                        <h2 id="ov-needs" class="text-sm font-semibold text-fg">Needs your attention <span class="sr-only">(yours)</span><span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-needs-you-total>{{ $dashboard['waitingCount'] }}</span></h2>
-                        {{-- The same list as All tasks' "Awaiting my feedback" tab and the bell, so the three numbers always agree. --}}
+                        <h2 id="ov-needs" class="text-sm font-semibold text-fg">Needs you <span class="sr-only">(yours)</span><span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-needs-you-total>{{ $dashboard['waitingCount'] }}</span></h2>
+                        {{-- The same list as All tasks' "Needs you" tab and the bell, so the three numbers always agree. --}}
                         <a href="{{ route('tasks.index', ['scope' => 'feedback']) }}" class="whitespace-nowrap text-sm font-medium text-accent-fg hover:text-fg" data-needs-you-all>{{ $dashboard['waitingCount'] > $dashboard['waiting']->count() ? 'See all '.$dashboard['waitingCount'] : 'Open as a list' }}</a>
                     </div>
                     @if ($dashboard['waiting']->isEmpty())
@@ -210,23 +215,39 @@
                                         <a href="{{ route('projects.tasks.show', [$task->project_id, $task]) }}" class="text-sm font-medium text-fg hover:underline">{{ $task->title }}</a>
                                         <p class="mt-0.5 text-xs text-fg-muted"><span @class(['text-danger-fg' => $failed, 'text-fg' => ! $failed])>{{ $item['state']['label'] }}</span>@if ($task->ticketRef()) · <span @class(['font-mono' => $task->source !== \App\Models\Task::SOURCE_SECURITY])>{{ $task->ticketRef() }}</span>@endif · {{ $task->repository?->shortName() }}@unless ($item['yours']) · started by {{ $task->creator?->name ?? 'someone else' }}@endunless @if ($task->shared_with_count) · shared with {{ trans_choice('{1} 1 other|[2,*] :count others', $task->shared_with_count) }}@endif · {{ $task->updated_at->diffForHumans(short: true) }}</p>
                                     </div>
-                                    <x-lifna::button :href="route('projects.tasks.show', [$task->project_id, $task])" size="sm" variant="secondary">{{ $actions[$item['state']['reason']] ?? 'Open' }}</x-lifna::button>
+                                    <x-lifna::button :href="route('projects.tasks.show', [$task->project_id, $task])" size="sm" variant="secondary" class="max-sm:ml-6">{{ $actions[$item['state']['reason']] ?? 'Open' }}</x-lifna::button>
                                 </li>
                             @endforeach
                         </ul>
                     @endif
                 </section>
+            @endif
 
-                <section aria-labelledby="ov-working" data-working>
+            @if ($dashboard['pickUp'])
+                <section aria-labelledby="ov-next" data-pick-up-next>
                     <div class="mb-2 flex items-baseline justify-between gap-3">
-                        <h2 id="ov-working" class="text-sm font-semibold text-fg">Pilot is working <span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-working-total>{{ $dashboard['workingCount'] }}</span> <span class="ml-1 text-xs font-normal text-fg-muted">across the team</span></h2>
+                        <h2 id="ov-next" class="text-sm font-semibold text-fg">Tickets to pick up <span class="ml-1 text-xs font-normal text-fg-muted">assigned to you</span></h2>
+                        @if ($dashboard['ticketsProject'])
+                            <a href="{{ route('projects.tickets', $dashboard['ticketsProject']) }}" class="whitespace-nowrap text-sm font-medium text-accent-fg hover:text-fg" data-all-tickets>All tickets</a>
+                        @endif
+                    </div>
+                    <div class="overflow-hidden rounded-card border border-line bg-surface shadow-surface" data-lazy-fragment="{{ route('dashboard.tickets') }}" data-lazy-error="Your tickets could not be loaded. Try New task instead.">
+                        <p class="flex items-center gap-2 px-4 py-3 text-sm text-fg-muted" data-lazy-loading>
+                            <iconify-icon icon="lucide:loader-circle" class="animate-spin" aria-hidden="true"></iconify-icon> Looking for your tickets…
+                        </p>
+                    </div>
+                </section>
+            @endif
+
+            @unless ($quiet)
+                <section id="working" class="scroll-mt-20" aria-labelledby="ov-working" data-working>
+                    <div class="mb-2 flex items-baseline justify-between gap-3">
+                        <h2 id="ov-working" class="text-sm font-semibold text-fg">Pilot is working <span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-working-total>{{ $dashboard['workingCount'] }}</span> <span class="ml-1 text-xs font-normal text-fg-muted">across the team</span>@if ($dashboard['working']->isEmpty())<span class="ml-2 text-xs font-normal text-fg-muted">Nothing right now</span>@endif</h2>
                         @if ($dashboard['workingCount'] > $dashboard['working']->count())
                             <a href="{{ route('tasks.index', ['scope' => 'all', 'state' => \App\Services\Tasks\TaskAttention::WORKING]) }}" class="whitespace-nowrap text-sm font-medium text-accent-fg hover:text-fg">See all {{ $dashboard['workingCount'] }}</a>
                         @endif
                     </div>
-                    @if ($dashboard['working']->isEmpty())
-                        <p class="rounded-card border border-line bg-surface px-4 py-3 text-sm text-fg-muted shadow-surface">Pilot isn't working on anything right now.</p>
-                    @else
+                    @if ($dashboard['working']->isNotEmpty())
                         <ul class="{{ $list }}">
                             @foreach ($dashboard['working'] as $item)
                                 @php $task = $item['task']; @endphp
@@ -243,16 +264,14 @@
                     @endif
                 </section>
 
-                <section aria-labelledby="ov-others" data-with-others>
+                <section id="with-others" class="scroll-mt-20" aria-labelledby="ov-others" data-with-others>
                     <div class="mb-2 flex items-baseline justify-between gap-3">
-                        <h2 id="ov-others" class="text-sm font-semibold text-fg">Waiting on someone else <span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-with-others-total>{{ $dashboard['withOthersCount'] }}</span> <span class="ml-1 text-xs font-normal text-fg-muted">across the team</span></h2>
+                        <h2 id="ov-others" class="text-sm font-semibold text-fg">With someone else <span class="ml-1 font-mono text-xs font-normal text-fg-muted" data-with-others-total>{{ $dashboard['withOthersCount'] }}</span> <span class="ml-1 text-xs font-normal text-fg-muted">across the team</span>@if ($dashboard['withOthers']->isEmpty())<span class="ml-2 text-xs font-normal text-fg-muted">Nothing right now</span>@endif</h2>
                         @if ($dashboard['withOthersCount'] > $dashboard['withOthers']->count())
                             <a href="{{ route('tasks.index', ['scope' => 'all']) }}" class="whitespace-nowrap text-sm font-medium text-accent-fg hover:text-fg">See all {{ $dashboard['withOthersCount'] }}</a>
                         @endif
                     </div>
-                    @if ($dashboard['withOthers']->isEmpty())
-                        <p class="rounded-card border border-line bg-surface px-4 py-3 text-sm text-fg-muted shadow-surface">Nothing is waiting on a teammate or a review.</p>
-                    @else
+                    @if ($dashboard['withOthers']->isNotEmpty())
                         <ul class="{{ $list }}">
                             @foreach ($dashboard['withOthers'] as $item)
                                 @php $task = $item['task']; @endphp
@@ -268,21 +287,7 @@
                         </ul>
                     @endif
                 </section>
-
-            @endif
-
-            @if ($dashboard['pickUp'])
-                <section aria-labelledby="ov-next" data-pick-up-next>
-                    <div class="mb-2 flex items-baseline justify-between gap-3">
-                        <h2 id="ov-next" class="text-sm font-semibold text-fg">Tickets to pick up</h2>
-                    </div>
-                    <div class="overflow-hidden rounded-card border border-line bg-surface shadow-surface" data-lazy-fragment="{{ route('dashboard.tickets') }}" data-lazy-error="Your tickets could not be loaded. Try New task instead.">
-                        <p class="flex items-center gap-2 px-4 py-3 text-sm text-fg-muted" data-lazy-loading>
-                            <iconify-icon icon="lucide:loader-circle" class="animate-spin" aria-hidden="true"></iconify-icon> Looking for your tickets…
-                        </p>
-                    </div>
-                </section>
-            @endif
+            @endunless
 
             <section aria-labelledby="ov-recent" data-recent>
                 <h2 id="ov-recent" class="mb-2 text-sm font-semibold text-fg">Recent activity</h2>
@@ -306,7 +311,7 @@
                         <a href="{{ route('reports.spend') }}" class="text-sm font-medium text-accent-fg hover:text-fg">Usage and spend</a>
                     @endif
                 </div>
-                @include('dashboard.cards.stats', ['stats' => $dashboard['stats'], 'quiet' => $quiet, 'spend' => $dashboard['spend']])
+                @include('dashboard.cards.stats', ['stats' => $dashboard['stats'], 'spend' => $dashboard['spend']])
             </section>
         </div>
 

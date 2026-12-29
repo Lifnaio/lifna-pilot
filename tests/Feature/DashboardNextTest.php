@@ -90,7 +90,8 @@ test('Needs you leads the Overview, with my own tasks first and tasks with someo
     ]);
 
     $html = $this->actingAs($sam)->get(route('dashboard'))->assertOk()
-        ->assertSeeInOrder(['Needs your attention', 'Sam questions', 'Questions to answer', 'Alex plan', 'started by Alex', 'Waiting on someone else', 'Sam in UAT', 'In UAT with Tess Tester', 'Tickets to pick up', 'Recent activity', 'Team tasks in progress'])
+        ->assertSeeInOrder(['data-summary', 'data-needs-you-total', 'Sam questions', 'Questions to answer', 'Alex plan', 'started by Alex', 'Tickets to pick up', 'data-working-total', 'data-with-others-total', 'Sam in UAT', 'In UAT with Tess Tester', 'Recent activity', 'Team merges this month'], false)
+        ->assertSee(route('projects.tickets', $project))
         ->getContent();
 
     expect($html)->toMatch('/data-needs-you-total[^>]*>\s*2\s*</');
@@ -129,7 +130,7 @@ test('only people who can start tasks get tickets to pick up on the Overview', f
     $viewer = User::factory()->create();
     $organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
 
-    $this->actingAs($viewer)->get(route('dashboard'))->assertOk()->assertDontSee('Tickets to pick up');
+    $this->actingAs($viewer)->get(route('dashboard'))->assertOk()->assertDontSee('Tickets to pick up')->assertDontSee('data-all-tickets', false);
     $this->actingAs($viewer)->get(route('dashboard.tickets'))->assertOk()->assertDontSee('Fix VAT rounding');
 
     Http::assertNothingSent();
@@ -148,7 +149,7 @@ test('Pick up next on the Overview never searches another team\'s projects', fun
     Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'cloud-2') || str_contains($r->url(), 'rival/secret') || str_contains((string) ($r['jql'] ?? ''), 'SECRET'));
 });
 
-test('Overview counts every task in a section, not just the eight shown, and links to the rest', function () {
+test('Overview counts every task in a section, not just the few shown, and links to the rest', function () {
     [$sam, $organisation] = nextTeam(OrganisationRole::Owner);
     $project = nextProject($organisation, 'Shop', 'acme/shop', 'SHOP');
     $alex = User::factory()->create(['name' => 'Alex']);
@@ -161,12 +162,20 @@ test('Overview counts every task in a section, not just the eight shown, and lin
     $html = $this->actingAs($sam)->get(route('dashboard'))->assertOk()
         ->assertSee('See all 10')
         ->assertSee('across the team')
-        ->assertSee('Team tasks in progress')
+        // The summary carries the same totals and jumps to each list.
+        ->assertSee('data-stat="needs-you">10<', false)->assertSee('data-stat="working">10<', false)
+        ->assertSee('href="#needs-you"', false)->assertSee('id="needs-you"', false)
+        ->assertSee('href="#working"', false)->assertSee('id="working"', false)
+        ->assertSee('href="#with-others"', false)->assertSee('id="with-others"', false)
         ->getContent();
+    preg_match('/data-summary.*?<\/ul>/s', $html, $summary);
+    preg_match('/id="needs-you".*?<\/section>/s', $html, $needsYou);
 
     expect($html)->toMatch('/data-needs-you-total[^>]*>\s*10\s*</')
         ->toMatch('/data-working-total[^>]*>\s*10\s*</')
-        ->and(substr_count($html, 'Alex building'))->toBe(8);
+        ->and(substr_count($summary[0], '<li'))->toBe(4)
+        ->and(substr_count($needsYou[0], '>Plan to review '))->toBe(5)
+        ->and(substr_count($html, 'Alex building'))->toBe(3);
 });
 
 test('a missing GitHub username is asked for on its own, without also saying nothing is assigned', function () {

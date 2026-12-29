@@ -235,5 +235,5 @@ test('the page says who rejected the plan and why, and offers the draft to post 
         ->assertDontSee('data-reject-plan', false)->assertDontSee('Replaced by v1');
 
     app(PlanService::class)->finishWithoutComment($plan, $owner);
-    $page()->assertSee('Not posted')->assertSee('No change needed')->assertSee('Finished without a change.')->assertDontSee('Finish without posting');
+    $page()->assertSee('Not posted')->assertSee('No change needed')->assertSee('Finished without a change or a comment')->assertDontSee('Finish without posting');
 });

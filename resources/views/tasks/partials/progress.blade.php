@@ -18,24 +18,6 @@
         $lifecycleState === 'implement' => 'accent',
         default => 'neutral',
     };
-    // The one thing outstanding, and where in the conversation to deal with it.
-    $anchor = match (true) {
-        (bool) $openQuestions => '#questions',
-        $task->status === \App\Models\Task::STATUS_PLAN_READY => '#plan-v'.($task->latestPlan()?->version ?? 1),
-        (bool) ($jiraCommentId ?? null) => '#jira-comment',
-        $attention['state']['reason'] === 'jira_unreadable' => '#jira-unreadable',
-        $ticketSuggestions->isNotEmpty() => '#ticket-suggestions',
-        ($openTest ?? null) || ($testingReady ?? null) => '#testing',
-        default => '#latest',
-    };
-    $mark = fn (string $state) => match ($state) {
-        'failed' => ['bg-danger-solid text-danger-on', 'lucide:x'],
-        'waiting' => ['bg-warning-solid text-warning-on', null],
-        default => ['bg-accent-solid text-accent-on', 'lucide:loader-circle'],
-    };
-    $holder = $attention['state']['reason'] === 'someone_else' ? $attention['state']['label'] : null;
-    // The outstanding row names the current step when it needs someone, so the workflow line then names only the workflow.
-    $outstanding = $current && (in_array($current['state'], ['waiting', 'failed'], true) || $attention['mine']) && ! $holder;
 @endphp
 <div id="task-progress">
     <x-task.details-card title="Stage" data-task-state="{{ $lifecycleState }}">
@@ -60,9 +42,7 @@
                 <iconify-icon icon="lucide:chevron-right" class="text-sm text-fg-muted transition-transform group-open/steps:rotate-90" aria-hidden="true"></iconify-icon>
                 <span class="min-w-0 flex-1">
                     <span class="block truncate text-sm text-fg">{{ $workflowName ?? 'Workflow steps' }}{{ $task->workflowVersion ? ' v'.$task->workflowVersion->version : '' }}</span>
-                    @unless ($outstanding)
-                        <span class="block truncate text-xs text-fg-muted">{{ $current['label'] ?? 'Complete' }}</span>
-                    @endunless
+                    <span class="block truncate text-xs text-fg-muted">{{ $current['label'] ?? 'Complete' }}</span>
                 </span>
                 <span class="flex-shrink-0 font-mono text-xs tabular-nums text-fg-muted">{{ $position === false ? count($steps) : $position + 1 }} of {{ count($steps) }}</span>
             </summary>
@@ -85,39 +65,12 @@
             </ol>
         </details>
 
-        <div class="flex items-center gap-2.5 border-t border-line px-3.5 py-2.5" data-outstanding="{{ $current['state'] ?? 'none' }}">
-            @if ($outstanding)
-                @php([$markClass, $markIcon] = $mark($current['state'] === 'failed' ? 'failed' : 'waiting'))
-                <span class="relative flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full {{ $markClass }}" aria-hidden="true">
-                    @if ($markIcon)<iconify-icon icon="{{ $markIcon }}" class="text-xs"></iconify-icon>@else<span class="text-xs font-bold leading-none">!</span>@endif
-                </span>
-                <div class="min-w-0 flex-1">
-                    <p class="text-sm font-medium text-fg">{{ $current['label'] }}</p>
-                    @if ($current['detail'])
-                        <p class="break-words text-xs text-fg-muted">{{ $current['detail'] }}</p>
-                    @endif
-                </div>
-                @if (($current['state'] === 'failed' || $attention['state']['reason'] === 'stopped') && $canChat)
-                    <form method="POST" action="{{ route('projects.tasks.retry', [$project, $task]) }}">
-                        @csrf
-                        <x-lifna::button size="sm" variant="secondary" icon="lucide:rotate-ccw" class="max-sm:h-10">Try again</x-lifna::button>
-                    </form>
-                @else
-                    <x-lifna::button size="sm" variant="secondary" :href="$anchor" data-lifna-drawer-close class="max-sm:h-10">Open</x-lifna::button>
-                @endif
-            @else
-                <p class="min-w-0 flex-1 text-xs text-fg-muted">
-                    @if ($holder)
-                        {{ \Illuminate\Support\Str::before($holder, ' · ') }}{{ \Illuminate\Support\Str::contains($holder, ' · ') ? ', '.\Illuminate\Support\Str::after($holder, ' · ') : '' }}. Nothing needs you.
-                    @elseif ($lifecycleState === 'done')
-                        {{ $task->status === \App\Models\Task::STATUS_NOT_NEEDED ? 'Finished without a change.' : 'Delivered.' }} {{ ($jiraCommentId ?? null) ? 'A Jira comment to read.' : 'Nothing is outstanding.' }}
-                    @elseif ($attention['state']['group'] === \App\Services\Tasks\TaskAttention::WORKING)
-                        Pilot is working. Nothing needs you.
-                    @else
-                        {{ $current['label'] ?? 'Nothing needs you right now.' }}{{ ($current['detail'] ?? null) ? ': '.lcfirst($current['detail']) : '' }}
-                    @endif
-                </p>
-            @endif
-        </div>
+        {{-- The failed reply offers this too, but only while it is the last message. --}}
+        @if (in_array($attention['state']['reason'], ['failed', 'stopped'], true) && $canChat)
+            <form method="POST" action="{{ route('projects.tasks.retry', [$project, $task]) }}" class="border-t border-line px-3.5 py-2.5" data-retry-step>
+                @csrf
+                <x-lifna::button size="sm" variant="secondary" icon="lucide:rotate-ccw" class="max-sm:h-10">Try again</x-lifna::button>
+            </form>
+        @endif
     </x-task.details-card>
 </div>

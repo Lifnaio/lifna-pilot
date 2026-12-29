@@ -3,14 +3,15 @@
     <script nonce="{{ Vite::cspNonce() }}">try { if (localStorage.getItem('pilot-task-details') === 'closed') document.documentElement.setAttribute('data-details-closed', ''); } catch (e) {}</script>
     {{-- Which task, what is happening and whether it needs you: the only things above the conversation. --}}
     <header class="flex-shrink-0 border-b border-line px-4 py-2 md:px-8" data-task-header>
-        <div class="mx-auto flex max-w-3xl items-center gap-3">
+        <div class="mx-auto flex max-w-3xl items-center gap-x-3 gap-y-2" data-task-header-row>
         <div class="min-w-0 flex-1">
             <h1 class="line-clamp-2 break-words text-[0.9375rem] font-semibold leading-5 text-fg lg:truncate lg:text-base lg:leading-6">{{ $task->title }}</h1>
             @include('tasks.partials.status')
         </div>
+        @include('tasks.partials.next-action')
         {{-- A drawer below 64em, a column beside the conversation above it: one labelled control for each. --}}
         <x-lifna::nav-toggle for="task-details" icon="lucide:panel-right" data-details-open>
-            Task details
+            <span class="max-sm:sr-only"><span class="sr-only">Task </span>Details</span>
             @if ($task->hasFailingChecks())
                 <span class="h-2 w-2 rounded-full bg-danger" aria-hidden="true"></span><span class="sr-only">, a check is failing</span>
             @endif
@@ -18,7 +19,7 @@
         <button type="button" data-details-toggle aria-controls="task-details" aria-expanded="true"
             class="hidden h-8 flex-shrink-0 items-center gap-1.5 rounded-control border border-line-strong bg-surface px-3 text-sm font-medium text-fg shadow-surface transition-colors hover:bg-subtle lg:flex">
             <iconify-icon icon="lucide:panel-right" class="text-base" aria-hidden="true"></iconify-icon>
-            Task details
+            <span class="max-sm:sr-only"><span class="sr-only">Task </span>Details</span>
             @if ($task->hasFailingChecks())
                 <span class="h-2 w-2 rounded-full bg-danger" aria-hidden="true"></span><span class="sr-only">, a check is failing</span>
             @endif
@@ -75,6 +76,10 @@
         <div class="pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center data-[docked]:static">
             <div class="pointer-events-auto rounded-control bg-canvas shadow-overlay [[data-docked]>&]:mt-2 [[data-docked]>&]:shadow-none" data-new-message hidden>
                 <x-lifna::button type="button" variant="secondary" icon="lucide:arrow-down" class="max-sm:h-10">New message</x-lifna::button>
+            </div>
+            {{-- The way back down after reading further up (thread-end.js). --}}
+            <div class="pointer-events-auto rounded-control bg-canvas shadow-overlay" data-to-latest hidden>
+                <x-lifna::button type="button" variant="secondary" icon="lucide:arrow-down" class="max-sm:h-10">Latest message</x-lifna::button>
             </div>
         </div>
     </div>

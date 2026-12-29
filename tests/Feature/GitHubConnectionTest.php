@@ -252,7 +252,7 @@ test('removing a repository is audited', function () {
     $installation = GitHubInstallation::factory()->for($organisation)->create();
     $repo = ProjectRepository::factory()->for($project)->create(['github_installation_id' => $installation->id]);
 
-    $this->actingAs($user)->delete(route('projects.repositories.destroy', [$project, $repo]))->assertRedirect(route('projects.repositories.index', $project));
+    $this->actingAs($user)->delete(route('projects.repositories.destroy', [$project, $repo]))->assertRedirect(route('repositories.index'));
 
     expect(ProjectRepository::count())->toBe(0)
         ->and(AuditEvent::where('action', 'project.repository.removed')->exists())->toBeTrue();

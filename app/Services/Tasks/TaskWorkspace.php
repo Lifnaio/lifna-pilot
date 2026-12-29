@@ -132,6 +132,12 @@ class TaskWorkspace
         return $scope === self::FEEDBACK ? $items->where('mine', true)->values() : $items;
     }
 
+    /** How many open tasks on a repository this person can see. */
+    public function openOn(User $user, ProjectRepository $repository): int
+    {
+        return $this->query($user, [$repository->project_id], self::ALL)->onRepository($repository->id)->count();
+    }
+
     /**
      * What waits on this person in the teams they don't have open, for the bell. A muted team is left out, as it is from the
      * number on the app icon, so the two agree.

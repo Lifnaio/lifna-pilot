@@ -52,6 +52,7 @@ use App\Http\Controllers\RepositoryLogsController;
 use App\Http\Controllers\RepositoryNotesController;
 use App\Http\Controllers\RepositorySecurityController;
 use App\Http\Controllers\RepositorySettingsController;
+use App\Http\Controllers\RepositoryWorkspaceController;
 use App\Http\Controllers\ServiceWorkerController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SiteWatchController;
@@ -294,6 +295,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/repositories/{repository}/security/{vulnerability}/ticket', [RepositorySecurityController::class, 'ticket'])->scopeBindings()->name('projects.repositories.security.ticket');
     Route::post('/projects/{project}/repositories/{repository}/scan', [RepositoryHealthController::class, 'scan'])->scopeBindings()->name('projects.repositories.scan');
     Route::post('/projects/{project}/repositories/{repository}/suggestions/{check}', [RepositoryHealthController::class, 'createTask'])->scopeBindings()->name('projects.repositories.suggestions.task');
+    Route::get('/projects/{project}/repositories/{repository}/tasks', [RepositoryWorkspaceController::class, 'tasks'])->scopeBindings()->name('projects.repositories.tasks');
+    Route::get('/projects/{project}/repositories/{repository}/health', [RepositoryWorkspaceController::class, 'health'])->scopeBindings()->name('projects.repositories.health');
     Route::get('/projects/{project}/repositories/{repository}/notes', [RepositoryNotesController::class, 'show'])->scopeBindings()->name('projects.repositories.notes');
     Route::put('/projects/{project}/repositories/{repository}/notes', [RepositoryNotesController::class, 'update'])->scopeBindings()->name('projects.repositories.notes.update');
     Route::delete('/projects/{project}/repositories/{repository}/notes', [RepositoryNotesController::class, 'destroy'])->scopeBindings()->name('projects.repositories.notes.clear');
@@ -301,6 +304,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/repositories/{repository}/notes/{note}/restore', [RepositoryNotesController::class, 'restore'])->scopeBindings()->name('projects.repositories.notes.restore');
     Route::get('/projects/{project}/repositories/{repository}/settings', [RepositorySettingsController::class, 'edit'])->scopeBindings()->name('projects.repositories.settings');
     Route::put('/projects/{project}/repositories/{repository}/settings', [RepositorySettingsController::class, 'update'])->scopeBindings()->name('projects.repositories.settings.update');
+    Route::delete('/projects/{project}/repositories/{repository}/settings/{setting}', [RepositorySettingsController::class, 'restore'])->scopeBindings()->name('projects.repositories.settings.restore');
     Route::put('/projects/{project}/repositories/{repository}/hosting', [RepositoryHostingController::class, 'update'])->scopeBindings()->name('projects.repositories.hosting');
     Route::put('/projects/{project}/repositories/{repository}/watch', [SiteWatchController::class, 'update'])->scopeBindings()->name('projects.repositories.watch');
     Route::post('/projects/{project}/repositories/{repository}/watch/check', [SiteWatchController::class, 'check'])->scopeBindings()->name('projects.repositories.watch.check');
@@ -310,6 +314,7 @@ Route::middleware('auth')->group(function () {
     Route::put('/projects/{project}/gitlab/token', [ProjectGitLabController::class, 'connect'])->middleware(['verified', 'throttle:10,1'])->name('projects.gitlab.connect');
     Route::delete('/projects/{project}/gitlab/token', [ProjectGitLabController::class, 'disconnect'])->name('projects.gitlab.disconnect');
     Route::resource('projects.repositories', ProjectRepositoryController::class)->only(['index', 'create', 'store', 'destroy'])->scoped();
+    Route::get('/projects/{project}/repositories/{repository}', [RepositoryWorkspaceController::class, 'show'])->scopeBindings()->name('projects.repositories.show');
 
     Route::get('/help', [HelpController::class, 'index'])->name('help.index');
     Route::get('/help/{guide}', [HelpController::class, 'show'])->where('guide', '[a-z-]+')->name('help.show');

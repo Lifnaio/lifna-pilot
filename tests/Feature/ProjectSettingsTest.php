@@ -105,8 +105,8 @@ test('repository settings keep branches and point to the repository defaults for
     $this->actingAs($user)->get(route('projects.repositories.settings', [$project, $shop]))
         ->assertOk()
         ->assertSee('Branch name pattern')
-        ->assertSee('data-integrations-moved', false)
-        ->assertSee(route('settings.defaults'))
+        ->assertSee('data-shared-settings', false)
+        ->assertSee(route('projects.settings', $project).'#jira')
         ->assertDontSee('Watch the live site')
         ->assertDontSee('name="issue_labels"', false);
 });

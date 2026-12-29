@@ -97,11 +97,11 @@ test('the project page shows the report, and a developer can rescan', function (
     [$dev, $project, $repository] = healthTeam();
     fakeTree(['README.md']);
 
-    $this->actingAs($dev)->get(route('projects.repositories.index', $project))->assertSee('Not scanned yet')->assertSee('Scan now');
+    $this->actingAs($dev)->get(route('projects.repositories.health', [$project, $repository]))->assertSee('Not scanned yet')->assertSee('Scan now');
 
     $this->post(route('projects.repositories.scan', [$project, $repository]))->assertRedirect();
 
-    $this->get(route('projects.repositories.index', $project))
+    $this->get(route('projects.repositories.health', [$project, $repository]))
         ->assertSee('Missing: Agent instructions (CLAUDE.md or AGENTS.md)')
         ->assertSee('In place: README')
         ->assertSee('Rescan')

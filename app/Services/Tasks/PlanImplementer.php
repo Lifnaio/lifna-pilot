@@ -19,6 +19,7 @@ use App\Services\GitHub\GitHubApp;
 use App\Services\GitLab\GitLabClient;
 use App\Services\GitLab\GitLabProvider;
 use App\Services\Jira\JiraFollowThrough;
+use App\Services\Logs\LogRedactor;
 use App\Services\Reports\BudgetGuard;
 use App\Services\Repositories\BranchNamer;
 use App\Services\Repositories\ComposerLockFailed;
@@ -35,7 +36,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -197,8 +197,9 @@ class PlanImplementer
             $progress->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => $e->getMessage(), 'body' => $e->explanation, ...$usage])->save();
             $task->update(['status' => Task::STATUS_APPROVED]);
         } catch (Throwable $e) {
-            Log::warning('Plan implementation failed', ['task_id' => $task->id, 'error' => $e->getMessage()]);
-            $progress->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => 'Pilot could not finish the change. Try again in a moment.', 'body' => null, ...$usage])->save();
+            Log::warning('Plan implementation failed', ['task_id' => $task->id, 'exception' => $e::class, 'error' => $e->getMessage(), 'at' => $e->getFile().':'.$e->getLine()]);
+            $progress->fill(['status' => TaskMessage::STATUS_FAILED, 'error' => 'Pilot could not finish the change. Try again in a moment.',
+                'error_detail' => app(LogRedactor::class)->redactSecrets(BuildFailure::describe($e, $task)), 'body' => null, ...$usage])->save();
             $task->update(['status' => Task::STATUS_APPROVED]);
         }
 
@@ -1809,7 +1810,7 @@ class PlanImplementer
         $data = json_decode($text, true);
 
         if (! is_array($data)) {
-            throw new RuntimeException('Structured output was not valid JSON.');
+            throw new UnreadableAnswer((string) $response->stopReason);
         }
 
         return $data;

@@ -56,6 +56,7 @@
                 <p class="mt-1 text-sm text-fg-muted" data-plan-summary>
                     {{ $subscription->quantity }} {{ \Illuminate\Support\Str::plural('seat', $subscription->quantity) }}, paid {{ $interval }}: {{ $money($total) }} a {{ $yearly ? 'year' : 'month' }}{{ $organisation->hasDiscount() && ! $hasLaunchPrice ? ' before your discount' : '' }}, plus VAT where it applies.
                 </p>
+                <p class="mt-1 text-sm text-fg-muted" data-ai-separate>AI usage isn't included. Anthropic bills your team for it directly.</p>
                 @if ($organisation->hasDiscount() && ! $hasLaunchPrice)
                     <p class="mt-3 text-sm text-fg-muted" data-discount>Includes {{ $organisation->discount_percent }}% off{{ $organisation->discount_months ? ' for your first '.trans_choice(':count month|:count months', $organisation->discount_months) : '' }}. Your invoices show the discount.</p>
                 @endif

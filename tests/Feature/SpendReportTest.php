@@ -90,7 +90,7 @@ test('spend is totalled by model price and broken down by project, member, model
         ->assertSee('$8.20')
         ->assertSee('Checkout')
         ->assertSee('Robin')
-        ->assertSee('claude-sonnet-5-5')
+        ->assertSee('Claude Sonnet 5.5')
         ->assertSee(route('projects.tasks.show', [$project, $checkout]), false);
 });
 

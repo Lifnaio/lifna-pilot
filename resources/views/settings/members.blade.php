@@ -30,7 +30,7 @@
                                 @endforeach
                             </x-lifna::select>
                         </div>
-                        <x-lifna::button size="sm" class="h-10 sm:h-8">Send invite</x-lifna::button>
+                        <x-lifna::button class="max-sm:!h-10">Send invite</x-lifna::button>
                     </form>
 
                     @if ($invitations->isNotEmpty())
@@ -39,9 +39,9 @@
                             @foreach ($invitations as $invitation)
                                 @php $canTouch = $myRole === \App\Enums\OrganisationRole::Owner || $invitation->role !== \App\Enums\OrganisationRole::Owner; @endphp
                                 <li class="flex flex-wrap items-center gap-2 py-2.5">
-                                    <div class="min-w-0 flex-1">
-                                        <p class="flex min-w-0 items-center gap-2 text-sm font-medium text-fg"><span class="truncate">{{ $invitation->email }}</span>@if ($invitation->expires_at->isPast())<x-lifna::badge tone="warning">Expired</x-lifna::badge>@endif</p>
-                                        <p class="truncate text-xs text-fg-muted">{{ $invitation->role->label() }} · invited by {{ $invitation->inviter?->name ?? 'a former member' }} · {{ $invitation->expires_at->isPast() ? 'expired' : 'expires' }} {{ $invitation->expires_at->diffForHumans() }}</p>
+                                    <div class="min-w-0 flex-[1_1_16rem]">
+                                        <p class="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium text-fg"><span class="[overflow-wrap:anywhere]">{{ $invitation->email }}</span>@if ($invitation->expires_at->isPast())<x-lifna::badge tone="warning">Expired</x-lifna::badge>@endif</p>
+                                        <p class="text-xs text-fg-muted">{{ $invitation->role->label() }} · invited by {{ $invitation->inviter?->name ?? 'a former member' }} · {{ $invitation->expires_at->isPast() ? 'expired' : 'expires' }} {{ $invitation->expires_at->diffForHumans() }}</p>
                                     </div>
                                     @if ($canTouch)
                                         <form method="POST" action="{{ route('member-invitations.resend', $invitation) }}">
@@ -83,7 +83,7 @@
                         <th scope="col" class="px-4 py-2.5 font-medium">Approves plans</th>
                         <th scope="col" class="px-4 py-2.5 font-medium">Signs off testing</th>
                         @if ($canManage)
-                            <th scope="col" class="px-4 py-2.5 font-medium">Two-factor</th>
+                            <th scope="col" class="whitespace-nowrap px-4 py-2.5 font-medium">Two-factor</th>
                         @endif
                         <th scope="col" class="px-4 py-2.5 font-medium"><span class="sr-only">Actions</span></th>
                     </tr>
@@ -132,9 +132,9 @@
                             </td>
                             <td data-label="Approves plans" class="px-4 py-3">
                                 @if ($role->canManageMembers())
-                                    <span class="text-fg-muted" data-always-approves>Always</span>
+                                    <span class="text-fg-muted" data-always-approves>Always ({{ lcfirst($role->label()) }})</span>
                                 @elseif (! $role->canReview())
-                                    <span class="text-fg-muted">No</span>
+                                    <span class="text-fg-muted">No ({{ lcfirst($role->label()) }})</span>
                                 @elseif ($canManage && ! $organisation->personal)
                                     <x-lifna::toggle form="approvers-form" name="approvers[]" :value="$member->id" :checked="(bool) $member->membership->approves_plans" data-auto-submit :label="'Approves plans: '.$member->name" />
                                 @else
@@ -143,9 +143,9 @@
                             </td>
                             <td data-label="Signs off testing" class="px-4 py-3">
                                 @if ($role->canManageMembers())
-                                    <span class="text-fg-muted">Always</span>
+                                    <span class="text-fg-muted">Always ({{ lcfirst($role->label()) }})</span>
                                 @elseif (! $role->canReview())
-                                    <span class="text-fg-muted">No</span>
+                                    <span class="text-fg-muted">No ({{ lcfirst($role->label()) }})</span>
                                 @elseif ($member->membership->approves_plans)
                                     <span class="text-fg-muted" data-tests-as-approver>Yes, as an approver</span>
                                 @elseif ($canManage && ! $organisation->personal)
@@ -165,7 +165,7 @@
                             @endif
                             <td data-label="" class="px-4 py-3 text-right">
                                 @if ($canEdit)
-                                    <form method="POST" action="{{ route('members.destroy', $member) }}" data-confirm="{{ $isMe ? 'Leave this team? You will lose access to its repositories and tasks.' : 'Remove this member from the team?' }}">
+                                    <form method="POST" action="{{ route('members.destroy', $member) }}" data-confirm="{{ $isMe ? 'Leave this team? You will lose access to its repositories and tasks.' : 'Remove '.$member->name.' from '.$organisation->name.'? They lose access to its repositories and tasks. Their past work stays.' }}">
                                         @csrf
                                         @method('DELETE')
                                         @if ($isMe)

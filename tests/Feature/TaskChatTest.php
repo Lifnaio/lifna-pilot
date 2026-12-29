@@ -1238,6 +1238,23 @@ test('the pull request follows the repository settings for branch, base and draf
     Http::assertSent(fn ($r) => str_ends_with($r->url(), '/pulls') && $r['base'] === 'develop' && $r['draft'] === false && $r['title'] === 'Pilot: Add CLAUDE.md');
 });
 
+test('a branch GitHub refuses to create is named, with what usually stops it', function () {
+    [$user, $project, $task] = taskWithPlan();
+    Http::fake(['api.github.com/repos/acme/shop/git/refs' => Http::response(['message' => 'Reference update failed', 'status' => '422'], 422)]);
+    fakeGitHubWrites();
+    fakeClaude(...implementationReplies());
+
+    $this->actingAs($user)->post(route('projects.tasks.plans.approve', [$project, $task, $task->plans()->sole()]));
+
+    $last = $task->messages()->reorder('id', 'desc')->first();
+    expect($last->status)->toBe(TaskMessage::STATUS_FAILED)
+        ->and($last->error)->toContain("GitHub refused to create the branch pilot/task-{$task->id}-docs in acme/shop")
+        ->and($last->body)->toContain('ruleset')->toContain('A branch called `pilot` already exists')
+        ->and($task->fresh()->status)->toBe(Task::STATUS_APPROVED);
+    Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/pulls'));
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee('GitHub refused to create the branch');
+});
+
 test('an existing branch gets a numbered name instead of failing', function () {
     [$user, $project, $task] = taskWithPlan();
     Http::fake(['api.github.com/repos/acme/shop/git/refs' => Http::sequence()

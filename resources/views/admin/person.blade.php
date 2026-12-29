@@ -12,7 +12,7 @@
         <x-lifna::alert tone="warning" class="mb-6">Blocked on {{ $person->blocked_at->format('j M Y \a\t H:i') }}. They can't sign in with a password or GitHub until you unblock them.</x-lifna::alert>
     @endif
 
-    <div class="grid gap-6 lg:grid-cols-2">
+    <div class="grid items-start gap-6 lg:grid-cols-2">
         <x-lifna::card :level="2" padding="p-0" :title="$teams->count().' '.str('team')->plural($teams->count())">
             @if ($teams->isEmpty())
                 <p class="px-5 pb-5 text-sm text-fg-muted">Not in any team.</p>
@@ -66,7 +66,7 @@
                             <p class="truncate text-fg-muted">{{ $person->hasEnabledTwoFactorAuthentication() ? 'On. Turn it off only once you are sure the request is really from them.' : 'Off.' }}</p>
                         </div>
                         @if ($person->hasEnabledTwoFactorAuthentication())
-                            <form method="POST" action="{{ route('admin.users.two-factor.destroy', $person) }}">
+                            <form method="POST" action="{{ route('admin.users.two-factor.destroy', $person) }}" data-confirm="Turn off two-factor for {{ $person->name }}? Their password alone will then sign them in.">
                                 @csrf
                                 @method('DELETE')
                                 <x-lifna::button size="sm" variant="secondary" icon="lucide:shield-off">Turn off</x-lifna::button>

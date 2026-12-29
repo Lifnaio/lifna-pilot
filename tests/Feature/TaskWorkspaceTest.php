@@ -60,7 +60,8 @@ test('the sidebar opens on my tasks and remembers the list I choose', function (
     [$sam, $organisation, $project, $repository] = workspaceTeam();
     $alex = User::factory()->create();
     $organisation->members()->attach($alex->id, ['role' => OrganisationRole::Developer]);
-    workspaceTask($project, $repository, $sam, 'Mine to build');
+    $open = workspaceTask($project, $repository, $sam, 'Mine to build');
+    $next = workspaceTask($project, $repository, $sam, 'My other one');
     workspaceTask($project, $repository, $alex, 'Alex is building');
     workspaceTask($project, $repository, $sam, 'Shipped last week', Task::STATUS_MERGED);
     $shared = workspaceTask($project, $repository, $alex, 'Shared with me');
@@ -68,35 +69,35 @@ test('the sidebar opens on my tasks and remembers the list I choose', function (
 
     $tasks = fn (string $html) => substr($html, strpos($html, 'data-sidebar-tasks'), strpos($html, 'data-sidebar-secondary') - strpos($html, 'data-sidebar-tasks'));
 
-    $mine = $tasks($this->actingAs($sam)->get(route('repositories.index'))->assertOk()->getContent());
+    $mine = $tasks($this->actingAs($sam)->get(route('projects.tasks.show', [$project, $open]))->assertOk()->getContent());
     expect($mine)->toContain('Mine to build')->toContain('Shared with me')
         ->not->toContain('Alex is building')->not->toContain('Shipped last week');
 
-    $all = $tasks($this->get(route('repositories.index', ['scope' => TaskWorkspace::ALL]))->getContent());
+    $all = $tasks($this->get(route('projects.tasks.show', [$project, $open, 'scope' => TaskWorkspace::ALL]))->getContent());
     expect($all)->toContain('Mine to build')->toContain('Alex is building')->not->toContain('Shipped last week');
 
-    // The choice sticks without the query string, so moving between pages doesn't reset it.
-    expect($tasks($this->get(route('radar'))->getContent()))->toContain('Alex is building');
+    // The choice sticks without the query string, so moving between tasks doesn't reset it.
+    expect($tasks($this->get(route('projects.tasks.show', [$project, $next]))->getContent()))->toContain('Alex is building');
 
-    $done = $tasks($this->get(route('repositories.index', ['scope' => TaskWorkspace::COMPLETED]))->getContent());
+    $done = $tasks($this->get(route('projects.tasks.show', [$project, $open, 'scope' => TaskWorkspace::COMPLETED]))->getContent());
     expect($done)->toContain('Shipped last week')->not->toContain('Mine to build');
 
     // Anything else in the query string is ignored and the last real choice stays.
-    expect($tasks($this->get(route('repositories.index', ['scope' => 'everything']))->getContent()))->toContain('Shipped last week');
+    expect($tasks($this->get(route('projects.tasks.show', [$project, $open, 'scope' => 'everything']))->getContent()))->toContain('Shipped last week');
 });
 
 test('the sidebar\'s list picker and repository button are the shared control, and each list is a link that keeps you on the page', function () {
     [$sam, , $project, $shop] = workspaceTeam();
     ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/docs']);
-    workspaceTask($project, $shop, $sam, 'Fix VAT rounding');
+    $task = workspaceTask($project, $shop, $sam, 'Fix VAT rounding');
 
-    $html = $this->actingAs($sam)->get(route('repositories.index', ['scope' => 'feedback']))->assertOk()->getContent();
+    $html = $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $task, 'scope' => 'feedback']))->assertOk()->getContent();
 
     foreach (['task-scope-button', 'task-repository-button'] as $id) {
         expect($html)->toMatch('/<button[^>]*data-lifna-field-trigger[^>]*id="'.$id.'"/');
     }
     foreach (TaskWorkspace::SCOPES as $key => $label) {
-        expect($html)->toContain('href="'.route('repositories.index', ['scope' => $key]).'"');
+        expect($html)->toContain('href="'.route('projects.tasks.show', [$project, $task, 'scope' => $key]).'"');
     }
     expect($html)->toContain('<span class="sr-only">, choose which tasks to show</span>');
 });
@@ -106,31 +107,33 @@ test('the sidebar narrows to one repository, remembers it, and never offers anot
     $docs = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/docs']);
     [, , $otherProject, $secret] = workspaceTeam(OrganisationRole::Owner, 'rival/secret');
     workspaceTask($project, $shop, $sam, 'Fix VAT rounding');
+    $open = workspaceTask($project, $docs, $sam, 'Read the old guide');
+    $next = workspaceTask($project, $docs, $sam, 'Print the guide');
     workspaceTask($project, $docs, $sam, 'Write the guide', Task::STATUS_PLAN_READY);
 
     $tasks = fn (string $html) => substr($html, strpos($html, 'data-sidebar-tasks'), strpos($html, 'data-sidebar-secondary') - strpos($html, 'data-sidebar-tasks'));
 
-    $page = $this->actingAs($sam)->get(route('repositories.index'))->assertOk()
+    $page = $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $open]))->assertOk()
         ->assertSee('data-task-repository', false)->assertSee('acme/docs')->assertDontSee('rival/secret');
     expect($tasks($page->getContent()))->toContain('Fix VAT rounding')->toContain('Write the guide');
 
     $page->assertDontSee('data-repository-filtered', false)->assertSee('aria-label="Repository: every repository"', false);
 
-    $narrowed = $this->get(route('repositories.index', ['repo' => $docs->id]))
+    $narrowed = $this->get(route('projects.tasks.show', [$project, $open, 'repo' => $docs->id]))
         ->assertSee('data-repository-filtered', false)->assertSee('aria-label="Repository: acme/docs"', false);
     expect($tasks($narrowed->getContent()))->toContain('Write the guide')->not->toContain('Fix VAT rounding');
-    // It stays chosen between pages, and the bell still counts everything that needs me.
-    expect($tasks($this->get(route('radar'))->getContent()))->not->toContain('Fix VAT rounding');
+    // It stays chosen between tasks, and the bell still counts everything that needs me.
+    expect($tasks($this->get(route('projects.tasks.show', [$project, $next]))->getContent()))->not->toContain('Fix VAT rounding');
 
     // Another team's repository narrows nothing; "Every repository" clears the choice.
-    expect($tasks($this->get(route('repositories.index', ['repo' => $secret->id]))->getContent()))->toContain('Fix VAT rounding');
-    $this->get(route('repositories.index', ['repo' => $docs->id]));
-    expect($tasks($this->get(route('repositories.index', ['repo' => '']))->getContent()))->toContain('Fix VAT rounding')->toContain('Write the guide');
+    expect($tasks($this->get(route('projects.tasks.show', [$project, $open, 'repo' => $secret->id]))->getContent()))->toContain('Fix VAT rounding');
+    $this->get(route('projects.tasks.show', [$project, $open, 'repo' => $docs->id]));
+    expect($tasks($this->get(route('projects.tasks.show', [$project, $open, 'repo' => '']))->getContent()))->toContain('Fix VAT rounding')->toContain('Write the guide');
 });
 
-test('the sidebar leads with the pages, and leaves the task list off the two pages that show it', function () {
+test('the sidebar leads with the pages, and lists tasks only beside a task', function () {
     [$sam, , $project, $repository] = workspaceTeam(OrganisationRole::Owner);
-    workspaceTask($project, $repository, $sam, 'Plan to look at', Task::STATUS_PLAN_READY);
+    $task = workspaceTask($project, $repository, $sam, 'Plan to look at', Task::STATUS_PLAN_READY);
     $sidebar = function (string $url) {
         $html = $this->get($url)->assertOk()->getContent();
 
@@ -138,15 +141,15 @@ test('the sidebar leads with the pages, and leaves the task list off the two pag
     };
 
     $this->actingAs($sam);
-    $page = $sidebar(route('repositories.index'));
+    $page = $sidebar(route('projects.tasks.show', [$project, $task]));
     expect(strip_tags($page))->toMatch('/New task.*Overview.*Needs you.*All tasks.*Tickets.*Repositories.*Radar.*Active tasks.*Plan to look at.*Settings/s')
         ->not->toContain('Workflows')->not->toContain('Super admin');
     // The rail drops the count, so the same link carries the mark.
     expect($page)->toContain('data-rail-alert="true"')->toContain('data-sidebar-tasks data-sidebar-hide')
         ->toContain(e(route('projects.tickets', $project)));
 
-    foreach ([route('dashboard'), route('tasks.index', ['scope' => 'all'])] as $url) {
-        expect($sidebar($url))->toContain('data-sidebar-pages')->not->toContain('data-sidebar-tasks');
+    foreach ([route('dashboard'), route('tasks.index', ['scope' => 'all']), route('repositories.index'), route('radar'), route('projects.tickets', $project), route('tasks.new')] as $url) {
+        expect($sidebar($url))->toContain('data-sidebar-pages')->toContain('data-rail-alert="true"')->not->toContain('data-sidebar-tasks');
     }
 
     // Each of the two task links marks itself as the current page, never both.
@@ -209,10 +212,10 @@ test('the sidebar lists tasks without a search of its own, and All tasks still s
     [$sam, $organisation, $project, $shop] = workspaceTeam();
     $alex = User::factory()->create();
     $organisation->members()->attach($alex->id, ['role' => OrganisationRole::Developer]);
-    workspaceTask($project, $shop, $sam, 'Fix VAT rounding');
+    $open = workspaceTask($project, $shop, $sam, 'Fix VAT rounding');
     workspaceTask($project, $shop, $alex, 'Alex shipped VAT', Task::STATUS_MERGED);
 
-    $html = $this->actingAs($sam)->get(route('repositories.index'))->assertOk()->getContent();
+    $html = $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $open]))->assertOk()->getContent();
     preg_match('/data-sidebar-tasks.*?data-sidebar-secondary/s', $html, $sidebar);
     expect($sidebar[0])->toContain('Fix VAT rounding')->not->toContain('type="search"');
 

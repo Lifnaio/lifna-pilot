@@ -407,7 +407,7 @@ test('people added to a task see it under Needs you and are emailed too, but not
     $other = attentionTask($project, $owner, 'Not shared', Task::STATUS_PLANNING);
     attentionReply($other);
 
-    $this->actingAs($client)->get(route('repositories.index', ['scope' => 'all']))
+    $this->actingAs($client)->get(route('projects.tasks.show', [$project, $other, 'scope' => 'all']))
         ->assertSee('aria-label="1 task needs you"', false)
         ->assertSeeInOrder(['data-task-group="you"', 'Fix the basket', 'Reply from Pilot to read', 'data-task-group="others"', 'Not shared'], false)
         ->assertSee('data-shared-task', false);

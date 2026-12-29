@@ -7,11 +7,13 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\Task;
+use App\Models\Workflow;
 use App\Services\Billing\Billing;
 use App\Services\Billing\PlanLimitReached;
 use App\Services\CurrentOrganisation;
 use App\Services\GitHub\GitHubApp;
 use App\Services\Jira\JiraClient;
+use App\Services\Tasks\SimilarTasks;
 use App\Services\Tasks\TaskRepositories;
 use App\Services\Tasks\TicketPicker;
 use App\Services\Tasks\TicketReference;
@@ -39,6 +41,7 @@ class TaskPickUpController extends Controller
         private readonly Billing $billing,
         private readonly JiraClient $jira,
         private readonly GitHubApp $github,
+        private readonly SimilarTasks $similar,
     ) {}
 
     public function show(Request $request): View|RedirectResponse
@@ -182,12 +185,19 @@ class TaskPickUpController extends Controller
         $main = $ticket['repository_model'];
         $repositories = $project->repositories()->with(['project.organisation', 'workflow'])->orderBy('full_name')->get();
         $suggested = $main ?? $ticket['suggested']['repository'] ?? $preferred;
+        // A team that has never opened its workflows gets its default one here, so the page can say what it does.
+        $this->workflows->defaultFor($organisation);
         $workflows = $organisation->workflows()->with('latestVersion')->orderByDesc('is_default')->orderBy('name')->get();
         $chosen = $request->session()->hasOldInput('ticket')
             ? collect([$main?->id, old('repository_id'), ...(array) old('also', [])])
             : collect([$suggested?->id]);
         $chosen = $chosen->filter()->map(fn ($id) => $repositories->firstWhere('id', (int) $id))->filter()->unique('id')->values();
-        $move = $ticket['source'] === 'jira' ? $this->picker->jiraMove($project, $request->user(), $ticket['reference'], $chosen->first()) : null;
+        $policies = $this->workflows->policies($repositories, $workflows);
+        $waiting = $ticket['task']?->isWaitingForPickup() ? $ticket['task'] : null;
+        // A plan made ahead keeps the workflow it was planned with; anything else follows the repository or a choice made here.
+        $effects = $ticket['source'] !== 'jira' ? [] : $this->picker->pickupEffects($project, $request->user(), $ticket, $waiting
+            ? ['task' => $this->workflows->settingsFor($waiting)]
+            : $workflows->filter->latestVersion->mapWithKeys(fn (Workflow $workflow) => [$workflow->id => $workflow->latestVersion->settings()])->all());
 
         return view('tasks.pick-up-ticket', [
             'organisation' => $organisation,
@@ -198,9 +208,10 @@ class TaskPickUpController extends Controller
             'chosen' => $chosen,
             'reason' => $ticket['suggested']['repository'] ? $ticket['suggested']['reason'] : null,
             'workflows' => $workflows,
-            'policies' => $this->workflows->policies($repositories, $workflows),
-            // A ticket that already has the status it would move to stays where it is.
-            'move' => $move !== null && strcasecmp($move, $ticket['status']) !== 0 ? $move : null,
+            'policies' => [...$policies, 'pickup' => $effects],
+            'effect' => $effects === [] ? null : ($effects['task'] ?? $effects[$policies['repositories'][$chosen->first()?->id]['workflow_id'] ?? 0] ?? null),
+            // Shown beside the form, never in its way: only the ticket's own reference says whether it is already a task.
+            'similar' => $ticket['task'] === null && ! $ticket['pickup_blocked'] ? $this->similar->to($project, $ticket['title']) : collect(),
             'planLimit' => $this->billing->taskBlockReason($organisation),
             'hasKey' => $organisation->aiCredentials()->exists(),
             // Ticked for someone who chose "Plan overnight" in a ticket list. Only pressing Pick up starts anything.

@@ -809,11 +809,11 @@ test('a failing check shows in the conversation as a decision, with Fix with Pil
 
 test('an error page never lists tasks the person can\'t see', function (string $address) {
     [$alex, $sam, , , $project, $shop, $payments] = accessTeam(follow: true);
-    accessTask($project, $shop, $alex, 'Open to Sam');
+    $open = accessTask($project, $shop, $alex, 'Open to Sam');
     $hidden = accessTask($project, $payments, $alex, 'Rotate the payment keys');
 
     // Everyone's tasks in the sidebar, which is where a missing viewer would show.
-    $this->actingAs($sam)->get(route('repositories.index', ['scope' => 'all']))->assertOk()->assertSee('Open to Sam')->assertDontSee('Rotate the payment keys');
+    $this->actingAs($sam)->get(route('projects.tasks.show', [$project, $open, 'scope' => 'all']))->assertOk()->assertSee('Open to Sam')->assertDontSee('Rotate the payment keys');
     $this->get(str_replace('{hidden}', "/projects/{$project->id}/tasks/{$hidden->id}", $address))->assertNotFound()
         ->assertSee('Open to Sam')
         ->assertDontSee('Rotate the payment keys');

@@ -59,6 +59,18 @@
                 <div class="mt-4"><x-lifna::button variant="secondary" :href="route('tasks.new')">Choose another ticket</x-lifna::button></div>
             </div>
         @else
+            @if ($similar->isNotEmpty())
+                <div class="border-t border-line p-4 sm:p-5" data-similar-tasks>
+                    <x-lifna::alert tone="info" :live="false" :title="$similar->count() === 1 ? 'A task with a similar title is already open' : 'Tasks with similar titles are already open'">
+                        <p>This ticket has no task yet. Check it isn't the same work before you pick it up.</p>
+                        <ul class="mt-2 space-y-1">
+                            @foreach ($similar as $other)
+                                <li><a href="{{ route('projects.tasks.show', [$project, $other]) }}" class="font-medium text-fg underline underline-offset-2 [overflow-wrap:anywhere]">{{ $other->title }}</a> · {{ lcfirst($other->statusLabel()) }}, started {{ $other->created_at->diffForHumans() }}</li>
+                            @endforeach
+                        </ul>
+                    </x-lifna::alert>
+                </div>
+            @endif
             <form method="POST" action="{{ route('tasks.new.store') }}" class="border-t border-line" data-start-task data-busy-on-submit>
                 <input type="hidden" name="ticket" value="{{ $ticket['reference'] }}">
                 <input type="hidden" name="source" value="{{ $ticket['source'] }}">
@@ -105,8 +117,9 @@
                         @endunless
                         <li class="flex items-start gap-2">
                             <iconify-icon icon="lucide:arrow-right-left" class="mt-0.5 flex-shrink-0" aria-hidden="true"></iconify-icon>
-                            @if ($move)
-                                <p>Pilot suggests moving {{ $ticket['reference'] }} to <span class="text-fg">{{ $move }}</span> in Jira, and waits for you to accept. Its assignee doesn't change.</p>
+                            @if ($ticket['source'] === 'jira')
+                                {{-- start-task.js keeps this to the workflow the chosen repository brings. --}}
+                                <p @unless ($waiting) data-pickup-effect aria-live="polite" @endunless>{{ $effect ?? 'Choose a repository to see what happens to the ticket in Jira.' }}</p>
                             @else
                                 <p>Its status and assignee in {{ $host }} stay as they are.</p>
                             @endif

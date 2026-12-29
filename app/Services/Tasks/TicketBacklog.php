@@ -91,7 +91,35 @@ class TicketBacklog
     }
 
     /**
-     * @param  array{source: string, scope: string, status: string, label: string, text?: string, hide_imported: bool, use_saved?: bool, can_see_all?: bool, repository?: ?int}  $filters
+     * The Jira projects' statuses as one list by name, however many projects there are. Each keeps the ids it has and the
+     * projects that have it, since two projects' "In Review" can be different statuses in Jira.
+     *
+     * @param  array<string, list<array{id: string, name: string, category: string}>>  $byProject
+     * @return list<array{value: string, name: string, projects: array<string, list<string>>}>
+     */
+    public static function statusChoices(array $byProject): array
+    {
+        $choices = [];
+
+        foreach ($byProject as $key => $statuses) {
+            foreach ($statuses as $status) {
+                $name = mb_strtolower(trim($status['name']));
+                $choices[$name] ??= ['name' => $status['name'], 'projects' => []];
+                $choices[$name]['projects'][$key][] = $status['id'];
+            }
+        }
+
+        return array_values(array_map(fn (array $choice) => ['value' => self::statusFilter(array_merge(...array_values($choice['projects']))), ...$choice], $choices));
+    }
+
+    /** @param  list<string>  $ids */
+    public static function statusFilter(array $ids): string
+    {
+        return 'status:'.implode(',', array_unique($ids));
+    }
+
+    /**
+     * @param  array{source: string, scope: string, status: string, label: string, text?: string, hide_imported: bool, use_saved?: bool, can_see_all?: bool, repository?: ?int, jira_project?: ?string}  $filters
      * @return array{tickets: list<array<string, mixed>>, errors: array<string, string>, more: array<string, bool>, jira: ?string, github: ?string, gitlab: ?string}
      */
     public function list(Project $project, User $user, array $filters): array
@@ -164,6 +192,7 @@ class TicketBacklog
                     'status' => $filters['status'],
                     'label' => $filters['label'],
                     'text' => $filters['text'] ?? '',
+                    'jira_project' => $filters['jira_project'] ?? null,
                     'jira_projects' => $linked,
                     'saved' => ($filters['use_saved'] ?? true) ? JiraIssueImporter::savedFilters($project) : [],
                 ]));

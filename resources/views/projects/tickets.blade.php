@@ -13,15 +13,15 @@
     @else
         <div class="space-y-4">
             @php
-                $statusNames = collect($jiraStatuses)->flatten(1)->pluck('name', 'id');
                 $active = array_filter([
-                    \App\Services\Tasks\TicketBacklog::STATUSES[$filters['status']] ?? $statusNames[\Illuminate\Support\Str::after($filters['status'], 'status:')] ?? null,
+                    \App\Services\Tasks\TicketBacklog::STATUSES[$filters['status']] ?? collect($statusChoices)->firstWhere('value', $filters['status'])['name'] ?? null,
+                    $filters['jira_project'] ? $filters['jira_project'].' in Jira' : null,
                     $filters['label'] !== '' ? 'labelled '.$filters['label'] : null,
                     $repository?->full_name ?? 'every repository',
                     $savedLinks->isNotEmpty() ? ($filters['use_saved'] ? 'saved filters on' : 'saved filters off') : null,
                     $filters['hide_imported'] ? 'not picked up yet' : null,
                 ]);
-                $narrowed = $filters['status'] !== 'open' || $filters['label'] !== '' || $repository || $filters['hide_imported'] || ! $filters['use_saved'];
+                $narrowed = $filters['status'] !== 'open' || $filters['jira_project'] || $filters['label'] !== '' || $repository || $filters['hide_imported'] || ! $filters['use_saved'];
             @endphp
             <form method="GET" action="{{ route('projects.tickets', $project) }}" role="search" aria-label="Find a ticket" class="space-y-2" data-ticket-filters data-ticket-search>
                 <div class="flex flex-wrap items-center gap-2">
@@ -51,7 +51,18 @@
                     <noscript><x-lifna::button variant="secondary">Search</x-lifna::button></noscript>
                 </div>
                 <x-lifna::disclosure id="ticket-more-filters" title="Filters" :level="2" :summary="implode(' · ', $active)" :open="isset($errors['label'])">
-                    <div class="grid gap-4 p-4 sm:grid-cols-3 sm:px-5">
+                    <div class="grid gap-4 p-4 sm:grid-cols-2 sm:px-5 lg:grid-cols-4">
+                        @if ($jiraProjects->count() > 1)
+                            <div>
+                                <x-lifna::label for="jira_project">Jira project</x-lifna::label>
+                                <x-lifna::select id="jira_project" name="jira_project" data-jira-project-filter>
+                                    <option value="">Every Jira project</option>
+                                    @foreach ($jiraProjects as $key)
+                                        <option value="{{ $key }}" @selected($filters['jira_project'] === $key)>{{ $key }}</option>
+                                    @endforeach
+                                </x-lifna::select>
+                            </div>
+                        @endif
                         <div>
                             <x-lifna::label for="status">Status</x-lifna::label>
                             <x-lifna::select id="status" name="status">
@@ -60,13 +71,15 @@
                                         <option value="{{ $value }}" @selected($filters['status'] === $value)>{{ $label }}</option>
                                     @endforeach
                                 </optgroup>
-                                @foreach ($jiraStatuses as $key => $statuses)
-                                    <optgroup label="{{ $key }} in Jira">
-                                        @foreach ($statuses as $status)
-                                            <option value="status:{{ $status['id'] }}" @selected($filters['status'] === 'status:'.$status['id'])>{{ $status['name'] }}</option>
+                                {{-- Each name once, however many projects have it. Choosing a Jira project leaves only its own (ticket-search.js). --}}
+                                @if ($statusChoices)
+                                    <optgroup label="Jira statuses">
+                                        @foreach ($statusChoices as $choice)
+                                            @php($in = array_keys($choice['projects']))
+                                            <option value="{{ $choice['value'] }}" data-jira-projects="{{ implode(' ', $in) }}" @selected($filters['status'] === $choice['value'])>{{ $choice['name'] }}{{ count($in) === $jiraProjects->count() ? '' : (count($in) <= 3 ? ' ('.implode(', ', $in).')' : ' ('.count($in).' projects)') }}</option>
                                         @endforeach
                                     </optgroup>
-                                @endforeach
+                                @endif
                             </x-lifna::select>
                         </div>
                         <div>
@@ -84,11 +97,11 @@
                                 </x-lifna::select>
                             </div>
                         @endif
-                        <div class="space-y-2 sm:col-span-3">
+                        <div class="space-y-2 sm:col-span-full">
                             @include('jira.partials.saved-filters', ['statusNames' => $statusNames->all(), 'on' => $filters['use_saved']])
                             <x-lifna::checkbox name="hide_imported" value="1" :checked="$filters['hide_imported']" label="Hide tickets already picked up" />
                         </div>
-                        <div class="flex flex-wrap items-center gap-2 sm:col-span-3">
+                        <div class="flex flex-wrap items-center gap-2 sm:col-span-full">
                             <x-lifna::button variant="secondary">Apply filters</x-lifna::button>
                             @if ($narrowed)
                                 <x-lifna::button variant="ghost" :href="route('projects.tickets', array_filter([$project, 'text' => $filters['text'], 'source' => $filters['source'] === 'all' ? null : $filters['source'], 'scope' => $filters['scope'] === 'all' ? 'all' : null]))">Clear filters</x-lifna::button>

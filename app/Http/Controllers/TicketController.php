@@ -55,11 +55,23 @@ class TicketController extends Controller
         ];
         $repositories = $project->repositories()->orderBy('full_name')->get();
         $jiraStatuses = $repositories->isEmpty() ? [] : $this->backlog->jiraStatuses($project, $request->user());
-        $workflowIds = collect($jiraStatuses)->flatten(1)->pluck('id')->map(fn ($id) => "status:{$id}")->all();
+        $links = $project->jiraLinks()->orderBy('jira_project_key')->get();
+        $jiraProjects = isset($sources['jira']) ? $links->pluck('jira_project_key') : collect();
+        // Only a Jira ticket is in a Jira project, so choosing one leaves the other sources out.
+        $filters['jira_project'] = in_array($filters['source'], ['all', 'jira'], true) && $jiraProjects->contains($request->query('jira_project')) ? (string) $request->query('jira_project') : null;
+        $filters['source'] = $filters['jira_project'] !== null ? 'jira' : $filters['source'];
 
-        if (! array_key_exists($filters['status'], TicketBacklog::STATUSES) && ! in_array($filters['status'], $workflowIds, true)) {
-            $filters['status'] = 'open';
+        $statusChoices = TicketBacklog::statusChoices($jiraStatuses);
+        // An older link names one project's status by its id; it means the choice that status is part of.
+        $chosen = collect($statusChoices)->first(fn (array $choice) => $choice['value'] === $filters['status']
+            || in_array($filters['status'], array_map(fn (string $id) => "status:{$id}", array_merge(...array_values($choice['projects']))), true));
+        $filters['status'] = $chosen['value'] ?? (array_key_exists($filters['status'], TicketBacklog::STATUSES) ? $filters['status'] : 'open');
+
+        // The chosen Jira project may not have that status. Then nothing narrows by it, and the page says which one is used.
+        if ($chosen && $filters['jira_project'] !== null && ! isset($chosen['projects'][$filters['jira_project']])) {
+            [$chosen, $filters['status']] = [null, 'open'];
         }
+        $asked = $chosen && $filters['jira_project'] !== null ? [...$filters, 'status' => TicketBacklog::statusFilter($chosen['projects'][$filters['jira_project']])] : $filters;
 
         $repository = $repositories->firstWhere('id', (int) $request->query('repository'));
 
@@ -70,11 +82,13 @@ class TicketController extends Controller
             // An old link or bookmark can name a source that was never connected, or has been removed since.
             'missingSource' => array_key_exists($source, $sources) ? null : (TicketBacklog::SOURCES[$source] ?? null),
             'canSeeAll' => $canSeeAll,
-            'jiraStatuses' => $jiraStatuses,
+            'jiraProjects' => $jiraProjects,
+            'statusChoices' => $statusChoices,
+            'statusNames' => collect($jiraStatuses)->flatten(1)->pluck('name', 'id'),
             'repositories' => $repositories,
             'repository' => $repository,
-            'savedLinks' => $project->jiraLinks()->get()->filter->hasSavedFilters()->values(),
-            ...($repositories->isEmpty() ? ['tickets' => [], 'errors' => [], 'more' => [], 'jira' => null, 'github' => null, 'gitlab' => null] : $this->picker->browse($project, $request->user(), $filters, $repository)),
+            'savedLinks' => $links->filter->hasSavedFilters()->values(),
+            ...($repositories->isEmpty() ? ['tickets' => [], 'errors' => [], 'more' => [], 'jira' => null, 'github' => null, 'gitlab' => null] : $this->picker->browse($project, $request->user(), $asked, $repository)),
         ]);
     }
 

@@ -118,12 +118,12 @@ test('the source filter limits the list to one system', function () {
         ->assertOk()->assertSee('Fix VAT rounding')->assertDontSee('Gift wrap option');
 });
 
-test('the status filter offers each linked Jira project\'s own workflow', function () {
+test('the status filter lists each Jira status once, apart from the ones every source has', function () {
     [$user, $project] = ticketsTeam();
 
     $this->actingAs($user)->get(route('projects.tickets', [$project, 'status' => 'status:10010']))
         ->assertOk()
-        ->assertSeeInOrder(['Any source', 'Not done', 'SHOP in Jira', 'Ready to Release', 'HELP in Jira'])
+        ->assertSeeInOrder(['Any source', 'Not done', 'Jira statuses', 'Ready to Release'])
         ->assertDontSee('Gift wrap option');
 
     Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql')
@@ -132,6 +132,35 @@ test('the status filter offers each linked Jira project\'s own workflow', functi
     // A status id from no linked workflow falls back to Not done rather than reaching Jira.
     $this->actingAs($user)->get(route('projects.tickets', [$project, 'status' => 'status:999']))->assertOk();
     Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql') && str_contains($r['jql'], 'status = 999'));
+});
+
+test('a status several Jira projects share is one choice, and choosing a Jira project asks for its own', function () {
+    [$user, $project] = ticketsTeam();
+    $own = new HttpFactory;
+    $statuses = fn (string $id) => HttpFactory::response([['name' => 'Task', 'statuses' => [
+        ['id' => $id, 'name' => 'In Review', 'statusCategory' => ['key' => 'indeterminate']],
+        ...($id === '20' ? [['id' => '21', 'name' => 'Waiting', 'statusCategory' => ['key' => 'new']]] : []),
+    ]]]);
+    $own->fake(['*/project/SHOP/statuses' => $statuses('10'), '*/project/HELP/statuses' => $statuses('20'), '*/search/jql' => HttpFactory::response(['issues' => [], 'isLast' => true])]);
+    Http::swap($own);
+    $asked = fn (string $jql) => $own->assertSent(fn (Request $r) => str_ends_with($r->url(), '/search/jql') && str_contains($r['jql'], $jql));
+
+    $html = $this->actingAs($user)->get(route('projects.tickets', [$project, 'source' => 'jira', 'status' => 'status:10,20']))->assertOk()
+        ->assertSee('Waiting (HELP)')->getContent();
+    expect(substr_count($html, '>In Review</option>'))->toBe(1);
+    $asked('status in (10,20) AND project in ("SHOP", "HELP")');
+
+    $this->get(route('projects.tickets', [$project, 'jira_project' => 'HELP', 'status' => 'status:10,20']))->assertOk()->assertSee('HELP in Jira');
+    $asked('status = 20 AND project = "HELP"');
+
+    // A link from before, to one project's status, still finds the tickets with that name.
+    $this->get(route('projects.tickets', [$project, 'source' => 'jira', 'status' => 'status:10']))->assertOk()->assertSee('<option value="status:10,20"', false);
+
+    // SHOP has no Waiting, and OTHER isn't linked here, so neither narrows anything.
+    $this->get(route('projects.tickets', [$project, 'jira_project' => 'SHOP', 'status' => 'status:21']))->assertOk();
+    $asked('statusCategory != Done AND project = "SHOP"');
+    $this->get(route('projects.tickets', [$project, 'jira_project' => 'OTHER']))->assertOk();
+    $own->assertNotSent(fn (Request $r) => str_contains((string) ($r->data()['jql'] ?? ''), 'OTHER'));
 });
 
 test('without a GitHub username, the tab asks for one and only shows Jira tickets as mine', function () {

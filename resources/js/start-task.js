@@ -11,6 +11,7 @@ export function initStartTask() {
     const fields = root.querySelector('[data-repository-fields]');
     const summary = form.querySelector('[data-workflow-summary]');
     const checks = form.querySelector('[data-workflow-checks]');
+    const effect = form.querySelector('[data-pickup-effect]');
     const workflowSelect = form.querySelector('#workflow_id');
     const submit = form.querySelector('[data-start-submit]');
     const limit = Number(root.dataset.limit || 5);
@@ -67,6 +68,7 @@ export function initStartTask() {
         checks.replaceChildren();
         if (order.length === 0) {
             summary.textContent = 'Choose a repository to see which workflow the task follows.';
+            if (effect) effect.textContent = 'Choose a repository to see what happens to the ticket in Jira.';
             if (submit) submit.disabled = false;
             return;
         }
@@ -74,7 +76,7 @@ export function initStartTask() {
         const repos = order.map((id) => policies.repositories?.[id]).filter(Boolean);
         if (repos.length === 0) return;
         const required = Math.max(1, ...repos.map((r) => r.approvals));
-        const chosen = workflowSelect?.value ? policies.workflows?.[workflowSelect.value] : null;
+        const chosen = workflowSelect?.value ? { id: workflowSelect.value, ...policies.workflows?.[workflowSelect.value] } : null;
         let follows;
         if (chosen) {
             follows = chosen;
@@ -83,9 +85,11 @@ export function initStartTask() {
             // The main repository's workflow, unless another repository asks for more approvals.
             const fromMain = repos[0].approvals >= required;
             const source = fromMain ? repos[0] : repos.find((r) => r.approvals === required);
-            follows = { name: source.workflow, version: source.version, approvals: source.approvals };
+            follows = { id: source.workflow_id, name: source.workflow, version: source.version, approvals: source.approvals };
             summary.textContent = `${follows.name}, version ${follows.version}. ${fromMain ? 'Suggested from the main repository.' : `Suggested because ${source.name} asks for more plan approvals.`}`;
         }
+
+        if (effect) effect.textContent = policies.pickup?.[follows.id] ?? '';
 
         let blocked = false;
         repos.forEach((repo) => {

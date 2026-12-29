@@ -2,6 +2,7 @@
 
 use App\Enums\OrganisationRole;
 use App\Models\GitHubInstallation;
+use App\Models\JiraProjectLink;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
@@ -15,9 +16,11 @@ use App\Services\Tasks\TicketReference;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 /** A team on Jira, GitHub and gitlab.com, with Sam signed in to each. */
 function pickerTeam(OrganisationRole $role = OrganisationRole::Developer): array
@@ -404,6 +407,57 @@ test('the page says what will happen to the Jira ticket before it is picked up',
         changeWorkflow($shop, $sam, ['tickets' => ['updates' => $updates]]);
         $this->actingAs($sam)->get(route('tasks.new', ['q' => 'SHOP-12']))->assertOk()->assertSee('Pilot suggests moving SHOP-12 to')->assertSee('Doing')->assertSee('waits for you to accept');
     }
+});
+
+test('what happens in Jira follows the workflow each repository brings', function () {
+    [$sam, $project, $shop, $api] = pickerTeam();
+    $project->jiraLinks()->update(['default_repository_id' => $shop->id]);
+    Http::fake(['api.atlassian.com/ex/jira/cloud-1/rest/api/3/project/SHOP/statuses' => Http::response([['name' => 'Bug', 'statuses' => [['id' => '3', 'name' => 'Doing', 'statusCategory' => ['key' => 'indeterminate']]]]])]);
+    pickerServices();
+    $service = app(WorkflowService::class);
+    $own = $service->create($project->organisation, $sam, 'By itself');
+    $api->update(['workflow_id' => $own->id]);
+    $step = fn (string $moves) => ['jira' => [...array_fill_keys(JiraProjectLink::STAGES, ['moves' => 'ask', 'comments' => 'ask', 'assign' => false, 'projects' => []]),
+        'picked_up' => ['moves' => $moves, 'comments' => 'ask', 'assign' => $moves === 'automatic', 'projects' => ['SHOP' => ['status' => '3', 'comment' => false]]]]];
+    changeWorkflow($shop, $sam, $step('ask'));
+    changeWorkflow($api->fresh(), $sam, $step('automatic'));
+
+    $asks = 'Pilot suggests moving SHOP-12 to Doing in Jira, and waits for you to accept.';
+    $page = $this->actingAs($sam)->get(route('tasks.new', ['q' => 'SHOP-12']))->assertOk()->assertSee($asks);
+    preg_match('/data-workflow-policies>(.*?)<\/script>/s', $page->getContent(), $json);
+    $pickup = json_decode(trim($json[1]), true)['pickup'];
+
+    expect($pickup[$service->workflowFor($shop->fresh())->id])->toStartWith($asks)
+        ->and($pickup[$own->id])->toBe('Pilot moves SHOP-12 to Doing and assigns it to you in Jira by itself, and asks you first if the ticket is somewhere unexpected.');
+    // Reading the page changes nothing in Jira.
+    Http::assertNotSent(fn (Request $request) => str_contains($request->url(), '/issue/') && $request->method() !== 'GET');
+});
+
+test('an open task with a similar title is pointed out, without standing in the way of picking the ticket up', function () {
+    [$sam, $project, $shop, $api] = pickerTeam();
+    $project->jiraLinks()->update(['default_repository_id' => $shop->id]);
+    pickerServices();
+    $title = pickerJira('SHOP-12')['fields']['summary'];
+    $task = fn (string $name, array $extra = []) => Task::factory()->for($extra['project'] ?? $project)->create(['title' => $name, 'project_repository_id' => $shop->id, 'created_by' => $sam->id, ...Arr::except($extra, 'project')]);
+    $similar = $task("The {$title}!");
+    $quiet = [
+        $task('Rounding'),
+        $task($title, ['source' => Task::SOURCE_JIRA, 'external_id' => 'SHOP-99']),
+        $task($title, ['status' => Task::STATUS_MERGED]),
+        $task($title, ['project' => Project::factory()->create(), 'project_repository_id' => null]),
+    ];
+
+    $html = $this->actingAs($sam)->get(route('tasks.new', ['q' => 'SHOP-12']))->assertOk()
+        ->assertSee('A task with a similar title is already open')->assertSee('Pick up and start planning')->getContent();
+    $notice = Str::between($html, 'data-similar-tasks', '<form');
+    expect($notice)->toContain(route('projects.tasks.show', [$project, $similar]));
+    foreach ($quiet as $other) {
+        expect($notice)->not->toContain("/tasks/{$other->id}\"");
+    }
+
+    // The same title never makes it the same ticket.
+    $this->post(route('tasks.new.store'), ['ticket' => 'SHOP-12', 'source' => 'jira', 'repository_id' => $shop->id])->assertSessionHasNoErrors();
+    expect(Task::where('external_id', 'SHOP-12')->count())->toBe(1);
 });
 
 test('a ticket that is already a task is offered as that task, and posting again makes no second one', function () {

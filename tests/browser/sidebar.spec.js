@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 const narrow = (page) => page.viewportSize().width < 1024;
 const sidebar = (page) => page.locator('#sidebar');
+const task = '/projects/1/tasks/21';
 
 // Below 1024px the sidebar is a menu that opens over the page.
 async function openSidebar(page) {
@@ -28,23 +29,23 @@ test('every main page opens from the sidebar, marks itself there and fits the wi
     expect(errors).toEqual([]);
 });
 
-test('the task list is beside every page except the two that show it', async ({ page }) => {
-    for (const [path, listed] of [['/', false], ['/tasks?scope=all', false], ['/repositories', true], ['/radar', true]]) {
+test('the task list is beside a task and nowhere else', async ({ page }) => {
+    for (const [path, listed] of [['/', false], ['/tasks?scope=all', false], ['/repositories', false], ['/radar', false], ['/settings', false], [task, true]]) {
         await page.goto(path);
         await openSidebar(page);
         await expect(sidebar(page).getByRole('heading', { name: 'Active tasks' })).toHaveCount(listed ? 1 : 0);
     }
 });
 
-test('a folded task group stays folded on the next page', async ({ page }) => {
-    await page.goto('/repositories');
+test('a folded task group stays folded on the next task', async ({ page }) => {
+    await page.goto(task);
     await openSidebar(page);
     const group = sidebar(page).locator('[data-task-group="you"]');
     await expect(group).toHaveAttribute('open', '');
     await group.locator('summary').click();
     await expect(group).not.toHaveAttribute('open');
 
-    await page.goto('/radar');
+    await page.goto('/projects/1/tasks/20');
     await openSidebar(page);
     await expect(sidebar(page).locator('[data-task-group="you"]')).not.toHaveAttribute('open');
 });
@@ -70,7 +71,7 @@ test('the theme changes from the account menu, by keyboard alone', async ({ page
 
 test('the collapsed sidebar keeps every page, and marks that something needs you', async ({ page }) => {
     test.skip(narrow(page), 'The sidebar only collapses at 1024px and wider.');
-    await page.goto('/repositories');
+    await page.goto(task);
     await sidebar(page).locator('[data-sidebar-tools] button').click();
     await expect(sidebar(page)).toHaveAttribute('data-collapsed', 'true');
     await expect(sidebar(page).getByRole('heading', { name: 'Active tasks' })).toBeHidden();

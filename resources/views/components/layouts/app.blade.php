@@ -78,8 +78,8 @@
                     $needsYou = $sidebar['needsYou'];
                     $onTasks = request()->routeIs('tasks.index');
                     $onNeedsYou = $onTasks && $taskScope === \App\Services\Tasks\TaskWorkspace::FEEDBACK;
-                    // Overview and All tasks show these same tasks in the page, so the list would only repeat them.
-                    $listsTasks = ! $onTasks && ! request()->routeIs('dashboard');
+                    // Only beside a task, to move to the next one. Every other page has the Needs you count and All tasks above.
+                    $listsTasks = request()->routeIs('projects.tasks.*');
                 @endphp
                 <x-slot:header>
                     <div class="flex items-center gap-2" data-sidebar-tools>

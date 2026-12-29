@@ -28,8 +28,8 @@ class JiraIssueImporter
 
     public const PROJECT_PATTERN = '/^[A-Z][A-Z0-9_]{0,49}$/';
 
-    /** A single Jira status, chosen from the project's own workflow, is passed as "status:<id>". */
-    public const STATUS_ID_PATTERN = '/^status:([1-9][0-9]{0,17})$/';
+    /** A Jira status, chosen from the projects' own, is passed as "status:<id>", or with every id it has where several projects share its name. */
+    public const STATUS_ID_PATTERN = '/^status:([1-9][0-9]{0,17}(?:,[1-9][0-9]{0,17}){0,99})$/';
 
     public const LABEL_PATTERN = '/^[A-Za-z0-9_.-]{1,100}$/';
 
@@ -59,7 +59,7 @@ class JiraIssueImporter
         }
 
         $status = (string) ($filters['status'] ?? 'open');
-        $clauses[] = preg_match(self::STATUS_ID_PATTERN, $status, $match) ? "status = {$match[1]}" : match ($status) {
+        $clauses[] = preg_match(self::STATUS_ID_PATTERN, $status, $match) ? (str_contains($match[1], ',') ? "status in ({$match[1]})" : "status = {$match[1]}") : match ($status) {
             'todo' => 'statusCategory = "To Do"',
             'in_progress' => 'statusCategory = "In Progress"',
             'any' => null,

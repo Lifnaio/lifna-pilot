@@ -10,7 +10,7 @@ use App\Models\Task;
 use App\Models\User;
 use App\Services\Repositories\RepositoryStatus;
 
-function workspaceTeam(OrganisationRole $role = OrganisationRole::Admin, array $repository = []): array
+function repositoryWorkspaceTeam(OrganisationRole $role = OrganisationRole::Admin, array $repository = []): array
 {
     $user = User::factory()->create();
     $organisation = Organisation::factory()->create();
@@ -22,7 +22,7 @@ function workspaceTeam(OrganisationRole $role = OrganisationRole::Admin, array $
 }
 
 test('the repositories list opens a repository, and its tabs reach every part of it', function () {
-    [$user, $project, $repository] = workspaceTeam();
+    [$user, $project, $repository] = repositoryWorkspaceTeam();
 
     $this->actingAs($user)->get(route('repositories.index'))
         ->assertOk()
@@ -37,7 +37,7 @@ test('the repositories list opens a repository, and its tabs reach every part of
 });
 
 test('viewers can read a repository but see no settings or way to change it', function () {
-    [$user, $project, $repository] = workspaceTeam(OrganisationRole::Viewer);
+    [$user, $project, $repository] = repositoryWorkspaceTeam(OrganisationRole::Viewer);
 
     foreach (['show', 'tasks', 'health', 'notes'] as $page) {
         $this->actingAs($user)->get(route('projects.repositories.'.$page, [$project, $repository]))
@@ -50,8 +50,8 @@ test('viewers can read a repository but see no settings or way to change it', fu
 });
 
 test('another team can open none of a repository\'s pages, by its own address or through theirs', function () {
-    [, $project, $repository] = workspaceTeam(repository: ['branch_pattern' => 'feature/{slug}']);
-    [$outsider, $theirProject] = workspaceTeam();
+    [, $project, $repository] = repositoryWorkspaceTeam(repository: ['branch_pattern' => 'feature/{slug}']);
+    [$outsider, $theirProject] = repositoryWorkspaceTeam();
 
     foreach (['show', 'tasks', 'health', 'notes', 'settings'] as $page) {
         $this->actingAs($outsider)->get(route('projects.repositories.'.$page, [$project, $repository]))->assertNotFound();
@@ -65,7 +65,7 @@ test('another team can open none of a repository\'s pages, by its own address or
 });
 
 test('the tasks tab lists this repository\'s open tasks only', function () {
-    [$user, $project, $repository] = workspaceTeam();
+    [$user, $project, $repository] = repositoryWorkspaceTeam();
     $other = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/blog']);
     Task::factory()->for($project)->create(['project_repository_id' => $repository->id, 'title' => 'Fix the basket total', 'created_by' => $user->id]);
     Task::factory()->for($project)->create(['project_repository_id' => $other->id, 'title' => 'Add an archive page', 'created_by' => $user->id]);
@@ -77,8 +77,8 @@ test('the tasks tab lists this repository\'s open tasks only', function () {
 });
 
 test('the old Site and health address opens the repository\'s health, or the list', function () {
-    [$user, $project, $repository] = workspaceTeam();
-    [, , $foreign] = workspaceTeam();
+    [$user, $project, $repository] = repositoryWorkspaceTeam();
+    [, , $foreign] = repositoryWorkspaceTeam();
 
     $this->actingAs($user)->get(route('projects.repositories.index', [$project, 'repository' => $repository->id]))
         ->assertRedirect(route('projects.repositories.health', [$project, $repository]));
@@ -87,7 +87,7 @@ test('the old Site and health address opens the repository\'s health, or the lis
 });
 
 test('only a finished check that found nothing is called healthy', function (array $repository, string $check, string $state, string $summary) {
-    [, , $repository] = workspaceTeam(repository: $repository);
+    [, , $repository] = repositoryWorkspaceTeam(repository: $repository);
     $status = app(RepositoryStatus::class);
 
     expect($status->of($repository)[$check]['state'])->toBe($state)
@@ -104,21 +104,21 @@ test('only a finished check that found nothing is called healthy', function (arr
 ]);
 
 test('a failed or missing site check never says the site has no problems', function (array $watch) {
-    [$user, $project, $repository] = workspaceTeam(repository: ['watch_site' => true, ...$watch]);
+    [$user, $project, $repository] = repositoryWorkspaceTeam(repository: ['watch_site' => true, ...$watch]);
 
     $this->actingAs($user)->get(route('projects.repositories.health', [$project, $repository]))
         ->assertOk()->assertDontSee('No problems on the live site right now');
 })->with([[['watch_error' => 'No answer.', 'watch_checked_at' => '2026-12-01 10:00:00']], [[]]]);
 
 test('the list names the most serious problem', function () {
-    [$user, , $repository] = workspaceTeam(repository: ['watch_site' => true, 'watch_checked_at' => now(), 'security_scanned_at' => now()]);
+    [$user, , $repository] = repositoryWorkspaceTeam(repository: ['watch_site' => true, 'watch_checked_at' => now(), 'security_scanned_at' => now()]);
     SiteFinding::factory()->for($repository, 'repository')->create();
 
     $this->actingAs($user)->get(route('repositories.index'))->assertSee('Live site: needs attention');
 });
 
 test('health keeps a committed secret apart from good practice suggestions', function () {
-    [$user, $project, $repository] = workspaceTeam(repository: ['scanned_at' => now(), 'health_report' => ['checks' => [
+    [$user, $project, $repository] = repositoryWorkspaceTeam(repository: ['scanned_at' => now(), 'health_report' => ['checks' => [
         ['key' => 'committed_env', 'label' => 'No committed .env', 'status' => 'risk'],
         ['key' => 'licence', 'label' => 'Licence', 'status' => 'missing'],
     ]]]);
@@ -128,7 +128,7 @@ test('health keeps a committed secret apart from good practice suggestions', fun
 });
 
 test('settings say whose value is in force, and an admin can go back to the default', function () {
-    [$user, $project, $repository] = workspaceTeam(repository: ['branch_pattern' => 'feature/{slug}', 'pr_title_format' => '[Pilot] {title}']);
+    [$user, $project, $repository] = repositoryWorkspaceTeam(repository: ['branch_pattern' => 'feature/{slug}', 'pr_title_format' => '[Pilot] {title}']);
     $restore = route('projects.repositories.settings.restore', [$project, $repository, 'branch_pattern']);
 
     $this->actingAs($user)->get(route('projects.repositories.settings', [$project, $repository]))
@@ -148,7 +148,7 @@ test('settings say whose value is in force, and an admin can go back to the defa
 });
 
 test('only settings with a default can be handed back, and only by owners and admins', function () {
-    [$user, $project, $repository] = workspaceTeam(repository: ['branch_pattern' => 'feature/{slug}']);
+    [$user, $project, $repository] = repositoryWorkspaceTeam(repository: ['branch_pattern' => 'feature/{slug}']);
     $this->actingAs($user)->delete(route('projects.repositories.settings.restore', [$project, $repository, 'full_name']))->assertNotFound();
 
     $developer = User::factory()->create();

@@ -2,6 +2,11 @@
 <x-lifna::dialog id="design-view" title="Design" description="Design" class="!max-w-5xl">
     <div class="mb-3 flex max-w-full flex-wrap gap-px rounded-control border border-line bg-subtle p-0.5" role="group" aria-label="Design" data-design-switch hidden></div>
     <img src="" alt="" class="mx-auto max-w-full rounded-control border border-line" data-design-picture>
+    <div class="rounded-control border border-line bg-subtle px-4 py-10 text-center text-sm" data-design-picture-missing hidden>
+        <iconify-icon icon="lucide:image-off" class="text-2xl text-fg-muted" aria-hidden="true"></iconify-icon>
+        <p class="mt-2 font-medium text-fg">This saved picture isn't available</p>
+        <p class="mt-1 text-fg-muted">Pilot can no longer find the file it kept for this version. The design in Figma may have changed since.</p>
+    </div>
     <x-slot:footer>
         <form method="POST" action="" class="mr-auto" data-design-remove data-confirm="Take this design off the task? It stays in Figma." hidden>
             @csrf

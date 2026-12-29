@@ -197,5 +197,5 @@ It sets every test account's password to the new secret and changes nothing else
 
 - Simulated work runs after the response in the web process. A long chain (a multi-repository change followed by several failed-check fixes) takes up to a minute or two of one PHP worker.
 - The task page shows background progress as it polls; Task details catch up when the page is reloaded.
-- Chat screenshots need the preview bucket; without it they are lost on the next deployment.
+- Chat screenshots need the preview bucket; without it they are lost on the next deployment. The Figma pictures don't: they ship with Pilot, so each saved version is still shown after a deployment.
 - Lifna Cloud's own demo data lives in lifna-core and isn't part of this.

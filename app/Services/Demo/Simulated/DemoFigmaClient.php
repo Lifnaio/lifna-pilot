@@ -3,6 +3,7 @@
 namespace App\Services\Demo\Simulated;
 
 use App\Models\FigmaConnection;
+use App\Models\TaskDesignSnapshot;
 use App\Services\Demo\DemoClock;
 use App\Services\Demo\DemoWorld;
 use App\Services\Figma\FigmaClient;
@@ -58,6 +59,19 @@ class DemoFigmaClient extends FigmaClient
     public function download(string $url): ?string
     {
         return File::get(resource_path('demo/figma/'.basename($url).'.webp'));
+    }
+
+    /** The bundled picture of the version a saved copy was made from, found by its frame and size. Null for any other. */
+    public function pictureOf(TaskDesignSnapshot $snapshot): ?string
+    {
+        $name = match ([$snapshot->design->node_id === DemoWorld::FIGMA_PHONE, $snapshot->width, $snapshot->height]) {
+            [true, 390, 740] => 'phone',
+            [false, 1280, 720] => 'desktop',
+            [false, 1280, 820] => 'desktop-v2',
+            default => null,
+        };
+
+        return $name ? $this->download($name) : null;
     }
 
     /** While the demo data is made the design is as it was; anyone looking afterwards sees the later one. */

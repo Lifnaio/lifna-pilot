@@ -106,3 +106,21 @@ test('news of a changed design is put in place, but never under someone\'s hands
     assert.equal($('[data-design-changed]').textContent, 'after');
     assert.equal($('[data-task-designs]').textContent, 'before');
 });
+
+test('a picture whose file is gone says so, in the page and in the viewer', () => {
+    page(`${viewer.replace('<img data-design-picture>', '<div><img data-design-picture><p data-design-picture-missing hidden></p></div>')}<div data-design-changed>${[1, 2].map((id) => frame(id, 'UAT').replace('<img>', '<img src="/p" data-design-thumb><span data-design-missing hidden></span>')).join('')}</div>`);
+    window.lifnaOpenDialog = () => {};
+    initDesigns();
+    const [before, after] = document.querySelectorAll('[data-design-thumb]');
+
+    before.dispatchEvent(new window.Event('error'));
+    assert.equal(before.hidden, true);
+    assert.equal(before.nextElementSibling.hidden, false);
+    assert.equal(after.hidden, false, 'the other version is untouched');
+
+    before.closest('a').click();
+    $('[data-design-picture]').dispatchEvent(new window.Event('error'));
+    assert.equal($('[data-design-picture-missing]').hidden, false);
+    after.closest('a').click();
+    assert.equal($('[data-design-picture-missing]').hidden, true, 'the next picture starts afresh');
+});

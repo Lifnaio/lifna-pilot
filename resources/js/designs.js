@@ -12,12 +12,27 @@ export function initDesigns() {
         window.lifnaOpenDialog('design-view', link);
     });
 
+    // An image's error doesn't bubble, so it is caught on the way down.
+    document.addEventListener('error', (event) => missing(event.target, true), true);
+    document.addEventListener('load', (event) => missing(event.target, false), true);
+    // Those that failed before this script ran.
+    document.querySelectorAll('img[data-design-thumb]').forEach((image) => image.complete && image.naturalWidth === 0 && missing(image, true));
+
     const form = document.querySelector('form[data-designs-check]');
     if (form) check(form);
 }
 
+function missing(image, isMissing) {
+    if (!image.matches?.('img[data-design-thumb], img[data-design-picture]')) return;
+    const note = image.parentElement.querySelector('[data-design-missing], [data-design-picture-missing]');
+    if (!note) return;
+    image.hidden = isMissing;
+    note.hidden = !isMissing;
+}
+
 function show(dialog, link) {
     const picture = dialog.querySelector('[data-design-picture]');
+    missing(picture, false);
     picture.src = link.href;
     picture.alt = link.dataset.name;
     // The copy is sharper than the frame is wide, so a phone's frame isn't blown up to fill the viewer.

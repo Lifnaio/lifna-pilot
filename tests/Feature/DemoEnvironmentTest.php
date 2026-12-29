@@ -37,6 +37,7 @@ use App\Services\Tasks\TaskTesting;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Features;
 
@@ -366,6 +367,27 @@ it('has a Figma design that changed after its plan, and a new version follows it
     // Connecting is simulated too, start to finish.
     $this->delete(route('settings.figma.destroy'));
     $this->followingRedirects()->post(route('figma.connect'))->assertOk()->assertSee('Chris Archer');
+});
+
+it('still shows each version of a design after a deployment has wiped the disk', function () {
+    Storage::fake('local');
+    seedDemo();
+    $task = demoTask('journey');
+    $this->actingAs(demoUser('chris'))->post(route('projects.tasks.designs.check', [$task->project, $task]))->assertOk();
+    $desktop = $task->designs()->with('snapshots')->get()->firstWhere('node_id', '!=', DemoWorld::FIGMA_PHONE);
+    $phone = $task->designs()->with('snapshots')->get()->firstWhere('node_id', DemoWorld::FIGMA_PHONE);
+    [$before, $after] = $desktop->snapshots->sortBy('id')->values()->all();
+    Storage::disk('local')->deleteDirectory('designs');
+
+    $picture = fn ($design, $snapshot) => $this->get(route('projects.tasks.designs.image', [$task->project, $task, $design, $snapshot]))->assertOk()->getContent();
+    $bundled = fn (string $name) => file_get_contents(resource_path("demo/figma/{$name}.webp"));
+    expect($picture($desktop, $before))->toBe($bundled('desktop'))
+        ->and($picture($desktop, $after))->toBe($bundled('desktop-v2'))
+        ->and($picture($phone, $phone->snapshots->sole()))->toBe($bundled('phone'));
+
+    // A copy that is neither bundled version has no picture, rather than the wrong one.
+    $before->update(['height' => 700]);
+    $this->get(route('projects.tasks.designs.image', [$task->project, $task, $desktop, $before]))->assertNotFound();
 });
 
 it('labels every page as a demonstration, signed in or not', function () {

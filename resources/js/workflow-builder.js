@@ -1,3 +1,55 @@
+// The example task a workflow is followed with, on its page and on the wizard's last step. The server draws it, because it knows
+// each Jira project's statuses. It only describes: nothing is saved and Jira is only read.
+function example(form, url, state = () => '') {
+    const root = form.ownerDocument;
+    const window = root.defaultView;
+    const summary = form.querySelector('[data-summary]');
+    const failed = form.querySelector('[data-summary-failed]');
+    let shown = state();
+    let request = 0;
+
+    const describe = async (extra = {}) => {
+        const mine = ++request;
+        const sent = state();
+        const data = new window.FormData(form);
+        data.delete('_method');
+        Object.entries(extra).forEach(([name, set]) => data.set(name, set));
+        summary.setAttribute('aria-busy', 'true');
+        try {
+            const response = await window.fetch(url, { method: 'POST', body: data, headers: { Accept: 'text/html', 'X-Requested-With': 'XMLHttpRequest' } });
+            if (!response.ok) throw new Error(response.status);
+            const html = await response.text();
+            if (mine !== request) return;
+            const focused = root.activeElement?.id;
+            summary.innerHTML = html;
+            if (focused && focused === 'workflow-example') root.getElementById(focused)?.focus();
+            shown = sent;
+            failed.hidden = true;
+        } catch {
+            if (mine === request) failed.hidden = false;
+        } finally {
+            if (mine === request) summary.removeAttribute('aria-busy');
+        }
+    };
+
+    summary.addEventListener('change', (event) => { if (event.target.matches('[data-example]')) describe(); });
+    summary.addEventListener('click', (event) => {
+        const check = event.target.closest('[data-check-moves]');
+        if (!check) return;
+        check.disabled = true;
+        describe({ check_moves: '1' }).finally(() => { check.disabled = false; });
+    });
+
+    return { refresh: () => { if (state() !== shown) describe(); } };
+}
+
+export function initWorkflowSummary(root = document) {
+    const form = root.querySelector('[data-workflow-preview]');
+    if (!form) return;
+    form.addEventListener('submit', (event) => event.preventDefault());
+    example(form, form.dataset.workflowPreview);
+}
+
 // The workflow wizard: one question at a time, with every answer in the list beside it, then a check before
 // publishing. Without this script every question is on the page in order, so nothing here is needed to edit.
 export function initWorkflowBuilder(root = document) {
@@ -14,7 +66,6 @@ export function initWorkflowBuilder(root = document) {
         return inputs[0]?.type === 'checkbox' ? inputs[0].checked : inputs[0]?.value;
     };
     const published = JSON.parse(form.dataset.published);
-    const viewOnly = form.hasAttribute('data-view-only');
     const keys = all('[data-step-panel]').map((panel) => panel.dataset.stepPanel);
     const read = () => Object.fromEntries(Object.keys(published).map((name) => [name, value(name)]));
     const builds = () => value('build') === '1';
@@ -25,39 +76,14 @@ export function initWorkflowBuilder(root = document) {
     const state = () => JSON.stringify([read(), value('name')]);
 
     const asked = location.hash.replace('#step-', '');
-    let current = viewOnly ? 'check' : path().includes(asked) ? asked : keys[0];
+    let current = path().includes(asked) ? asked : keys[0];
     let leaving = false;
     const clean = state();
     // Fields that can't be changed just now have only a hidden input, and so no value to compare.
     const fields = Object.fromEntries(keys.map((key) => [key, Object.keys(published).filter((name) => one(`[data-step-panel="${key}"] [name="${name}"]:not([type="hidden"])`))]));
     const changed = (key) => needed(key) && fields[key].some((name) => value(name) !== published[name]);
 
-    // The overview is drawn by the server, which knows each Jira project's statuses. It only describes the form as it stands.
-    let shown = clean;
-    let request = 0;
-    const describe = async (extra = {}) => {
-        const mine = ++request;
-        const sent = state();
-        const data = new window.FormData(form);
-        data.delete('_method');
-        Object.entries(extra).forEach(([name, set]) => data.set(name, set));
-        one('[data-summary]').setAttribute('aria-busy', 'true');
-        try {
-            const response = await window.fetch(form.dataset.preview, { method: 'POST', body: data, headers: { Accept: 'text/html', 'X-Requested-With': 'XMLHttpRequest' } });
-            if (!response.ok) throw new Error(response.status);
-            const html = await response.text();
-            if (mine !== request) return;
-            const focused = root.activeElement?.id;
-            one('[data-summary]').innerHTML = html;
-            if (focused && focused === 'workflow-example') root.getElementById(focused)?.focus();
-            shown = sent;
-            one('[data-summary-failed]').hidden = true;
-        } catch {
-            if (mine === request) one('[data-summary-failed]').hidden = false;
-        } finally {
-            if (mine === request) one('[data-summary]').removeAttribute('aria-busy');
-        }
-    };
+    const overview = example(form, form.dataset.preview, state);
 
     const update = () => {
         const now = answers(read());
@@ -85,8 +111,6 @@ export function initWorkflowBuilder(root = document) {
         all('[data-answer]').forEach((item) => { item.textContent = now[item.dataset.answer] ?? ''; });
         all('[data-changed]').forEach((item) => { item.hidden = !changed(item.dataset.changed); });
 
-        if (viewOnly) return false;
-
         one('[name="step"]').value = current;
         one('[data-position]').textContent = `Step ${at + 1} of ${steps.length}`;
         one('[data-skip]').hidden = last;
@@ -104,7 +128,7 @@ export function initWorkflowBuilder(root = document) {
     const go = (key) => {
         current = key;
         update();
-        if (key === 'check' && state() !== shown) describe();
+        if (key === 'check') overview.refresh();
         history.replaceState(null, '', '#step-' + key);
         one(`#question-${key}`).focus({ preventScroll: true });
         if (form.getBoundingClientRect().top < 0) form.scrollIntoView({ block: 'start' });
@@ -112,17 +136,10 @@ export function initWorkflowBuilder(root = document) {
 
     form.setAttribute('data-ready', '');
     update();
-    one('[data-summary]').addEventListener('change', (event) => { if (event.target.matches('[data-example]')) describe(); });
     one('[data-summary]').addEventListener('click', (event) => {
-        const check = event.target.closest('[data-check-moves]');
         const change = event.target.closest('[data-go]');
-        if (check) {
-            check.disabled = true;
-            describe({ check_moves: '1' }).finally(() => { check.disabled = false; });
-        }
         if (change) go(change.dataset.go);
     });
-    if (viewOnly) return;
 
     one('[data-steps]').hidden = false;
     one('[data-progress]').hidden = false;

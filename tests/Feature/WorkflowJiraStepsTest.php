@@ -15,6 +15,7 @@ use App\Services\Workflows\JiraSteps;
 use App\Services\Workflows\WorkflowOverview;
 use App\Services\Workflows\WorkflowService;
 use App\Services\Workflows\WorkflowSettings;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 
@@ -82,8 +83,8 @@ test('a workflow from before steps held Jira choices shows what it already does,
     [$user, , $workflow] = stepsTeam(['comment_on_plan_approved' => true]);
     fakeStepsJira();
 
-    $this->actingAs($user)->get(route('settings.workflows.show', $workflow))->assertOk()
-        ->assertSee('<option value="101" selected>Move it to Doing</option>', false)
+    $this->actingAs($user)->get(route('settings.workflows.edit', $workflow))->assertOk()
+        ->assertSee('<option value="101" data-name="Doing" selected>Move it to Doing</option>', false)
         ->assertSee('Move it to Peer review')
         ->assertSee('When it is picked up, moves the ticket to Doing');
 
@@ -188,14 +189,14 @@ test('a status the Jira project doesn\'t have can be drafted but not published',
         ->assertSessionHas('error', fn ($error) => str_contains($error, 'SHOP no longer has the status chosen for "pull request merged"'));
 
     expect($workflow->fresh()->versions()->count())->toBe(1)->and($workflow->fresh()->draft()->jira['merged']['projects']['SHOP']['status'])->toBe('202');
-    $this->get(route('settings.workflows.show', $workflow))->assertSee('A status Jira no longer has')->assertSee('Fix these before publishing');
+    $this->get(route('settings.workflows.edit', $workflow))->assertSee('A status Jira no longer has')->assertSee('Fix these before publishing');
 });
 
 test('statuses that can\'t be read are kept, not lost or blamed', function () {
     [$user, , $workflow] = stepsTeam();
     Http::fake(['api.atlassian.com/*' => Http::response(null, 503)]);
 
-    $this->actingAs($user)->get(route('settings.workflows.show', $workflow))->assertOk()->assertSee("read this project's statuses", false)->assertDontSee('Fix these before publishing');
+    $this->actingAs($user)->get(route('settings.workflows.edit', $workflow))->assertOk()->assertSee("read this project's statuses", false)->assertDontSee('Fix these before publishing');
     $this->put(route('settings.workflows.update', $workflow), stepsForm(['picked_up' => ['moves' => 'automatic', 'projects' => ['SHOP' => ['status' => '101']]]]))->assertSessionMissing('error');
 
     expect($workflow->fresh()->latestVersion->settings()->jira['picked_up'])->toMatchArray(['moves' => 'automatic'])
@@ -213,13 +214,66 @@ test('the preview follows an example through the unsaved form and changes nothin
         'merged' => ['projects' => ['SHOP' => ['status' => '103']]],
     ], ['example' => 'SHOP', 'check_moves' => '1']))->assertOk()
         ->assertSeeInOrder(['Picks up a SHOP ticket', 'moves the ticket to Doing', 'Jira allows this move. Checked on SHOP-9', 'One person approves the plan', 'opens a pull request',
-            'When the pull request opens, moves the ticket to Checking', 'Automatic, unless', 'Jira has no move from a ticket in Doing straight to Checking', 'Added',
+            'When the pull request opens, moves the ticket to Checking', 'Asks first if the ticket was moved somewhere unexpected', 'Jira has no move from a ticket in Doing straight to Checking', 'Added',
             'comments with the pull request link', 'Merges it. Pilot never merges or deploys', 'moves the ticket to Done', 'Asks someone first', 'The task is done once'])
         ->assertDontSee('<html', false);
 
     expect(stepsWrites())->toBe([])->and($counts())->toBe($before);
 
     $this->post(route('settings.workflows.preview', $workflow), stepsForm(overrides: ['example' => 'none']))->assertOk()->assertDontSee('moves the ticket');
+});
+
+test('a move is checked for each issue type found, and says what the answer covers', function () {
+    [$user, , $workflow] = stepsTeam();
+    fakeStepsJira();
+    $issue = fn (string $key, string $type) => ['key' => $key, 'fields' => ['summary' => 'Old', 'status' => ['name' => 'x'], 'issuetype' => ['name' => $type]]];
+    $goes = fn (string $to) => Http::response(['transitions' => [['id' => 't1', 'name' => 'Go', 'to' => ['id' => $to, 'name' => 'S']]]]);
+    Http::swap(new Factory);
+    Http::fake([
+        STEPS_API.'/search/jql' => Http::response(['issues' => [$issue('SHOP-9', 'Bug'), $issue('SHOP-8', 'Bug'), $issue('SHOP-7', 'Epic')], 'isLast' => true]),
+        STEPS_API.'/issue/SHOP-9/transitions' => $goes('101'),
+        STEPS_API.'/issue/SHOP-7/transitions' => $goes('103'),
+        STEPS_API.'/project/SHOP/statuses' => Http::response([['name' => 'Bug', 'statuses' => [['id' => '101', 'name' => 'Doing', 'statusCategory' => ['key' => 'indeterminate']]]]]),
+        '*' => Http::response(['values' => [], 'isLast' => true]),
+    ]);
+
+    $this->actingAs($user)->post(route('settings.workflows.preview', $workflow), ['published' => '1', 'example' => 'SHOP', 'check_moves' => '1'])->assertOk()
+        ->assertSee('Jira allows this move for SHOP-9 (Bug), but not for SHOP-7 (Epic).')
+        ->assertSee('A move it allows here can still be missing for another issue type, or for a ticket in another status.')
+        ->assertDontSee('data-go', false);
+
+    expect(stepsWrites())->toBe([]);
+});
+
+test('a workflow opens on everything the published version does, whatever a draft says', function () {
+    [$user, $organisation, $workflow] = stepsTeam();
+    fakeStepsJira();
+    $this->actingAs($user)->put(route('settings.workflows.update', $workflow), stepsForm(overrides: ['plan_approvals' => '2', 'testing' => 'none', 'action' => 'draft']));
+    $show = route('settings.workflows.show', $workflow);
+
+    $this->get($show)->assertOk()
+        ->assertSeeInOrder(['Edit workflow', 'A draft is waiting to be published', 'One person approves every plan', 'records a pass before the merge', 'Ready once checks aren', 'Only when someone starts one', 'Every pull request is merged',
+            'SHOP', 'Moves the ticket to Doing', 'Asks someone first', 'WEB', 'Tickets stay where they are', 'Picks up a SHOP ticket', 'Merges it. Pilot never merges or deploys', 'Published versions'])
+        ->assertDontSee('Two people approve')->assertDontSee('data-step-panel', false)->assertDontSee('data-go', false);
+    $this->post(route('settings.workflows.preview', $workflow), ['published' => '1', 'example' => 'none'])->assertOk()->assertSee('One person approves the plan')->assertSee('answers reviews');
+
+    $member = User::factory()->create();
+    $organisation->members()->attach($member->id, ['role' => OrganisationRole::Reviewer]);
+    $this->actingAs($member)->get($show)->assertOk()->assertSee('Owners and admins can change workflows.')->assertDontSee('Edit workflow');
+    $this->get(route('settings.workflows.edit', $workflow))->assertForbidden();
+});
+
+test('Jira projects treated the same are told about together', function () {
+    [, , , $task] = stepsTeam(['status_moves' => []]);
+    $links = $task->project->jiraLinks;
+    $steps = JiraSteps::clean(['merged' => ['moves' => 'automatic', 'projects' => ['SHOP' => ['status' => '103'], 'WEB' => ['status' => '203']]]]);
+    $names = ['SHOP' => [['id' => '103', 'name' => 'Done']], 'WEB' => [['id' => '203', 'name' => 'Done']]];
+
+    expect(WorkflowOverview::projects(new WorkflowSettings(jira: $steps), $links, $names))
+        ->toBe([['keys' => ['SHOP', 'WEB'], 'steps' => [['when' => 'When it is merged', 'does' => 'Moves the ticket to Done', 'mode' => 'automatic']]]]);
+
+    $names['WEB'][0]['name'] = 'Released';
+    expect(array_column(WorkflowOverview::projects(new WorkflowSettings(jira: $steps), $links, $names), 'keys'))->toBe([['SHOP'], ['WEB']]);
 });
 
 test('people who can only look preview the saved workflow, whatever they send', function () {
@@ -253,8 +307,8 @@ test('Jira projects that usually follow another workflow are folded away, and st
     $elsewhere = ProjectRepository::factory()->for($task->project)->create(['full_name' => 'acme/web', 'workflow_id' => $other->id]);
     $task->project->jiraLinks()->where('jira_project_key', 'WEB')->update(['default_repository_id' => $elsewhere->id]);
 
-    $this->actingAs($user)->get(route('settings.workflows.show', $workflow))->assertSeeInOrder(['data-jira-project="SHOP"', 'WEB, usually on another workflow', 'data-jira-project="WEB"'], false);
-    $this->get(route('settings.workflows.show', $other))->assertSee('Picks up a WEB ticket');
+    $this->actingAs($user)->get(route('settings.workflows.edit', $workflow))->assertSeeInOrder(['data-jira-project="SHOP"', 'WEB, usually on another workflow', 'data-jira-project="WEB"'], false);
+    $this->get(route('settings.workflows.edit', $other))->assertSee('Picks up a WEB ticket');
 });
 
 test('moving tickets by itself never touches the approvals or adds a way to merge', function () {

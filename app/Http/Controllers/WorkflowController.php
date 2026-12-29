@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\JiraProjectLink;
 use App\Models\Organisation;
+use App\Models\ProjectRepository;
 use App\Models\Workflow;
 use App\Services\CurrentOrganisation;
 use App\Services\Jira\JiraStatusCheck;
@@ -59,15 +60,39 @@ class WorkflowController extends Controller
 
         $workflow = $this->workflows->createFromTemplate($organisation, $request->user(), trim($data['name']), $data['template'] ?? WorkflowTemplates::CUSTOM);
 
-        return redirect()->route('settings.workflows.show', $workflow)->with('status', isset($data['template']) && $data['template'] !== WorkflowTemplates::CUSTOM
+        return redirect()->route('settings.workflows.edit', $workflow)->with('status', isset($data['template']) && $data['template'] !== WorkflowTemplates::CUSTOM
             ? "{$workflow->name} added from the ".WorkflowTemplates::all()[$data['template']]['name'].' template. Change any step, then point repositories at it.'
             : "{$workflow->name} added. It starts as a copy of the team default.");
     }
 
-    /** The wizard. Everyone in the team can read a workflow; only owners and admins can change it. */
+    /** Everything the published workflow does, for everyone in the team. Changing it is a separate page. */
     public function show(Request $request, Workflow $workflow): View
     {
         $organisation = $this->owned($request, $workflow);
+        $workflow->load(['latestVersion', 'repositories', 'draftAuthor']);
+        $settings = $workflow->latestVersion->settings();
+        $links = $this->jira->links($organisation);
+        $statuses = $this->jira->statuses($organisation, $request->user(), $links);
+        $usual = $this->usual($workflow, $links);
+
+        return view('settings.workflow-summary', [
+            ...$this->overview($request, $workflow, $settings, $links, $statuses),
+            'workflow' => $workflow,
+            'settings' => $settings,
+            'glance' => WorkflowOverview::glance($settings),
+            'jiraProjects' => WorkflowOverview::projects($settings, $usual, $statuses),
+            'otherLinks' => $links->diff($usual)->values(),
+            'problems' => $this->jira->problems($settings, $usual, $statuses),
+            'versions' => $workflow->versions()->with('creator:id,name')->orderByDesc('version')->limit(10)->get(),
+            'repositories' => $this->repositories($organisation, $workflow),
+        ]);
+    }
+
+    /** The wizard, for owners and admins. */
+    public function edit(Request $request, Workflow $workflow): View
+    {
+        $organisation = $this->owned($request, $workflow);
+        $this->authorize('manageWorkflows', $organisation);
         $workflow->load(['latestVersion', 'repositories', 'draftAuthor']);
         $published = $workflow->latestVersion->settings();
         $settings = $workflow->draft() ?? $published;
@@ -76,6 +101,7 @@ class WorkflowController extends Controller
 
         return view('settings.workflow', [
             ...$this->overview($request, $workflow, $settings, $links, $statuses),
+            'editing' => true,
             'statuses' => $statuses,
             'usualLinks' => $this->usual($workflow, $links),
             'jira' => JiraSteps::effective($settings, $links),
@@ -86,12 +112,16 @@ class WorkflowController extends Controller
             'published' => $published,
             'settings' => $settings,
             'isDraft' => $workflow->draft() !== null,
-            'canManage' => $request->user()->can('manageWorkflows', $organisation),
-            'versions' => $workflow->versions()->with('creator:id,name')->orderByDesc('version')->limit(10)->get(),
-            'repositories' => $workflow->is_default
-                ? $organisation->projects()->with('repositories')->get()->flatMap->repositories->filter(fn ($repository) => $repository->workflow_id === null || $repository->workflow_id === $workflow->id)->values()
-                : $workflow->repositories,
+            'repositories' => $this->repositories($organisation, $workflow),
         ]);
+    }
+
+    /** @return Collection<int, ProjectRepository> */
+    private function repositories(Organisation $organisation, Workflow $workflow): Collection
+    {
+        return $workflow->is_default
+            ? $organisation->projects()->with('repositories')->get()->flatMap->repositories->filter(fn ($repository) => $repository->workflow_id === null || $repository->workflow_id === $workflow->id)->values()
+            : $workflow->repositories;
     }
 
     public function update(Request $request, Workflow $workflow): RedirectResponse
@@ -108,7 +138,7 @@ class WorkflowController extends Controller
         $links = $this->jira->links($organisation);
         $settings = $this->settingsFrom($request, $workflow, $data, $links);
         $name = trim($data['name']);
-        $back = redirect()->route('settings.workflows.show', $workflow);
+        $back = redirect()->route('settings.workflows.edit', $workflow);
 
         // Pressed with nothing changed: say so, rather than claim something was saved or published.
         if (isset($data['action']) && $workflow->draft() === null && $name === $workflow->name && $settings->equals($workflow->latestVersion->settings())) {
@@ -147,17 +177,17 @@ class WorkflowController extends Controller
     public function preview(Request $request, Workflow $workflow): View
     {
         $organisation = $this->owned($request, $workflow);
-        $canManage = $request->user()->can('manageWorkflows', $organisation);
-        $data = $request->validate([...($canManage ? $this->settingRules() : []), 'example' => ['nullable', 'string', 'max:50'], 'check_moves' => ['sometimes', 'boolean']]);
+        // The summary shows the version in use and sends no form; only people who can change the workflow have one to send.
+        $asSaved = $request->boolean('published') || ! $request->user()->can('manageWorkflows', $organisation);
+        $data = $request->validate([...($asSaved ? [] : $this->settingRules()), 'example' => ['nullable', 'string', 'max:50'], 'check_moves' => ['sometimes', 'boolean']]);
         $links = $this->jira->links($organisation);
 
-        // Only people who can change the workflow have a form to send; everyone else sees it as it is saved.
-        $settings = $canManage
-            ? $this->settingsFrom($request, $workflow, $data, $links)
-            : $workflow->draft() ?? $workflow->latestVersion->settings();
+        $settings = $asSaved ? $workflow->latestVersion->settings() : $this->settingsFrom($request, $workflow, $data, $links);
 
-        return view('settings.partials.workflow-overview', $this->overview($request, $workflow, $settings, $links,
-            $this->jira->statuses($organisation, $request->user(), $links), checkMoves: $request->boolean('check_moves')));
+        return view('settings.partials.workflow-overview', [
+            ...$this->overview($request, $workflow, $settings, $links, $this->jira->statuses($organisation, $request->user(), $links), checkMoves: $request->boolean('check_moves')),
+            'editing' => ! $asSaved,
+        ]);
     }
 
     /**
@@ -178,6 +208,7 @@ class WorkflowController extends Controller
             'moves' => $checkMoves && $link && $known ? $this->jira->moves($settings, $link, $request->user(), $known) : null,
             'checkable' => $known !== null && collect(JiraSteps::order($settings))->contains(fn (string $event) => $link->following($settings)->statusFor($event) !== null),
             'canManage' => $request->user()->can('manageWorkflows', $workflow->organisation),
+            'editing' => false,
         ];
     }
 

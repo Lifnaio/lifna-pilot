@@ -18,7 +18,7 @@
                         ['Connect your team\'s Jira site', $organisation->hasJiraSite(), null, null],
                         ['Link your Atlassian account', $connection !== null, null, null],
                         ['Choose Jira projects and where their tickets go', $jiraRoutes->isNotEmpty(), route('settings.defaults').'#jira', 'Choose projects'],
-                        ['Choose what happens to a ticket at each step', $jiraRoutes->isNotEmpty() && $work->every('set'), $unset ? route('settings.workflows.show', $unset['workflow']) : route('settings.workflows'), 'Open the workflow'],
+                        ['Choose what happens to a ticket at each step', $jiraRoutes->isNotEmpty() && $work->every('set'), $unset ? route(auth()->user()->can('manageWorkflows', $organisation) ? 'settings.workflows.edit' : 'settings.workflows.show', $unset['workflow']) : route('settings.workflows'), 'Open the workflow'],
                     ];
                     $next = collect($setUp)->search(fn ($step) => ! $step[1]);
                 @endphp

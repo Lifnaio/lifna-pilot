@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { initWorkflowBuilder } from '../../resources/js/workflow-builder.js';
+import { initWorkflowBuilder, initWorkflowSummary } from '../../resources/js/workflow-builder.js';
+import { initWorkflowJira } from '../../resources/js/workflow-jira.js';
 
 const keys = ['plan', 'build', 'followups', 'uat', 'merge', 'scan', 'check'];
 const published = {
@@ -137,11 +138,47 @@ test('Enter in a box moves on instead of saving, and an empty name opens its ste
     assert.deepEqual(page.shown(), ['check']);
 });
 
-test('people who can only look see what the workflow does', () => {
-    const page = open({ attributes: 'data-draft="false" data-view-only' });
-    assert.deepEqual(page.shown(), ['check']);
-    assert.equal(page.hidden('[data-steps]'), true);
-    assert.match(page.text('[data-summary]'), /As published/);
+test('the summary redraws its example and checks moves, as the version in use', async () => {
+    const { window } = new JSDOM(`<form data-workflow-preview="/preview"><input type="hidden" name="published" value="1"><div data-summary>${overview('As published')}</div><p data-summary-failed hidden></p></form>`, { url: 'https://pilot.test/workflows/1' });
+    const { document } = window;
+    const sent = [];
+    window.fetch = async (url, options) => { sent.push(Object.fromEntries(options.body)); return { ok: true, status: 200, text: async () => overview('Drawn') }; };
+    initWorkflowSummary(document);
+
+    document.querySelector('[data-example]').dispatchEvent(new window.Event('change', { bubbles: true }));
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    document.querySelector('[data-check-moves]').click();
+
+    assert.deepEqual(sent, [{ published: '1', example: 'SHOP' }, { published: '1', example: 'SHOP', check_moves: '1' }]);
+});
+
+test('Jira projects that agree are set once, each with its own status, and the exceptions stand alone', () => {
+    const row = (key, statuses, chosen, comment = false) => `<div data-jira-project="${key}"><select name="${key}"><option value="">Leave</option>${Object.entries(statuses).map(([id, name]) => `<option value="${id}" data-name="${name}" ${id === chosen ? 'selected' : ''}>${name}</option>`).join('')}</select>
+        <input type="checkbox" ${comment ? 'checked' : ''}><p data-shared-missing hidden></p><button type="button" data-shared-return hidden></button></div>`;
+    const { window } = new JSDOM(`<div data-jira-group><div data-jira-shared hidden><select data-shared-status><option value=""></option><option value="Doing"></option><option value="Review"></option></select><input type="checkbox" data-shared-comment><p data-shared-with></p><div data-shared-except><select data-shared-pick><option value=""></option></select></div></div>
+        ${row('SHOP', { 11: 'Doing', 12: 'Review' }, '11')}${row('WEB', { 21: 'Doing' }, '21')}${row('OPS', { 31: 'Doing', 32: 'Review' }, '')}</div>`);
+    const { document } = window;
+    const value = (key) => document.querySelector(`[name="${key}"]`).value;
+    const alone = () => [...document.querySelectorAll('[data-jira-project]')].filter((item) => !item.hidden).map((item) => item.dataset.jiraProject);
+    const set = (selector, to) => { const field = document.querySelector(selector); field.value = to; field.dispatchEvent(new window.Event('change', { bubbles: true })); };
+    initWorkflowJira(document);
+
+    assert.equal(document.querySelector('[data-shared-status]').value, 'Doing', 'what most of them do');
+    assert.deepEqual([value('SHOP'), value('WEB'), value('OPS')], ['11', '21', ''], 'opening it changes nothing');
+    assert.deepEqual(alone(), ['OPS']);
+
+    set('[data-shared-status]', 'Review');
+    assert.deepEqual([value('SHOP'), value('WEB'), value('OPS')], ['12', '', ''], 'its own status by name, never another project\'s');
+    assert.deepEqual(alone(), ['WEB', 'OPS']);
+    assert.match(document.querySelector('[data-jira-project="WEB"] [data-shared-missing]').textContent, /WEB has no status called Review/);
+
+    set('[data-shared-status]', 'Doing');
+    assert.deepEqual([value('WEB'), alone()], ['21', ['OPS']], 'asked again once it can follow');
+
+    set('[data-shared-pick]', 'SHOP');
+    assert.deepEqual(alone(), ['SHOP', 'OPS']);
+    document.querySelector('[data-jira-project="OPS"] [data-shared-return]').click();
+    assert.deepEqual([value('OPS'), alone()], ['31', ['SHOP']]);
 });
 
 test('a change to what happens in Jira marks its step, and one that can\'t be read counts as unchanged', () => {

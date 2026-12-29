@@ -18,6 +18,15 @@ final class WorkflowOverview
 
     public const GIT = 'GitHub or GitLab';
 
+    /** What has to happen before a row does. Null where Pilot or a service simply carries on. */
+    public const AUTOMATIC = 'automatic';
+
+    public const ASKS = 'asks';
+
+    public const DECIDES = 'person';
+
+    public const MODES = [self::AUTOMATIC => 'Automatic', self::ASKS => 'Asks someone first', self::DECIDES => 'A person does this'];
+
     private const TRIGGERS = [
         JiraProjectLink::STAGE_PICKED_UP => 'When it is picked up',
         JiraProjectLink::STAGE_PLAN_APPROVED => 'Once the plan is approved',
@@ -36,7 +45,7 @@ final class WorkflowOverview
     /**
      * @param  JiraProjectLink|null  $link  the Jira project the example ticket is from, or null for a task without a ticket
      * @param  list<array{id: string, name: string}>|null  $statuses  that project's own statuses, or null when Jira couldn't be read
-     * @return list<array{title: string, rows: list<array{key: string, who: string, icon: string, text: string, how: ?string, step: ?string, off: bool, problem: bool}>}>
+     * @return list<array{title: string, rows: list<array{key: string, who: string, icon: string, text: string, how: ?string, step: ?string, off: bool, problem: bool, mode: ?string}>}>
      */
     public static function lanes(WorkflowSettings $settings, ?JiraProjectLink $link = null, ?array $statuses = null): array
     {
@@ -96,6 +105,62 @@ final class WorkflowOverview
     }
 
     /**
+     * The rules people ask about first: who approves, what is tested, what a merge waits for and when a task counts as done.
+     *
+     * @return list<array{title: string, icon: string, text: string}>
+     */
+    public static function glance(WorkflowSettings $settings): array
+    {
+        $approvals = [1 => 'One person approves', 2 => 'Two different people approve', 3 => 'Three different people approve'][$settings->planApprovals];
+        $tickets = ['suggest' => 'asks before making a Jira ticket', 'create' => 'makes a Jira ticket by itself', 'none' => 'makes no Jira ticket'][$settings->securityTickets];
+
+        return [
+            ['title' => 'Plan approval', 'icon' => 'lucide:clipboard-check', 'text' => "{$approvals} every plan. Pilot writes no code before that."],
+            ...($settings->build ? [
+                ['title' => 'Testing', 'icon' => 'lucide:flask-conical', 'text' => match (true) {
+                    ! $settings->uat => 'No testing step.',
+                    $settings->uatBeforeMerge => 'A person tests a preview and records a pass before the merge. A new commit needs a new test.',
+                    default => 'A person tests after the merge and records a pass or a fail.',
+                }],
+                ['title' => 'Merging', 'icon' => 'lucide:git-merge', 'text' => 'Ready once checks aren\'t failing, there are no conflicts and every pull request is approved'.($settings->uat && $settings->uatBeforeMerge ? ', with testing passed' : '').'. A person merges.'],
+                ['title' => 'Security checks', 'icon' => 'lucide:shield-check', 'text' => $settings->securityScan === 'daily' ? "Every day. Starts a task for what it finds and {$tickets}." : 'Only when someone starts one.'],
+            ] : []),
+            ['title' => 'Done when', 'icon' => 'lucide:circle-check', 'text' => match (true) {
+                ! $settings->build => 'The plan is approved. No code is written.',
+                $settings->uat && ! $settings->uatBeforeMerge => 'Every pull request is merged and someone has recorded a pass.',
+                default => 'Every pull request is merged.',
+            }],
+        ];
+    }
+
+    /**
+     * What happens to each Jira project's tickets, with projects that are treated the same told about together.
+     *
+     * @param  iterable<JiraProjectLink>  $links
+     * @param  array<string, list<array{id: string, name: string}>>  $statuses
+     * @return list<array{keys: list<string>, steps: list<array{when: string, does: string, mode: string}>}>
+     */
+    public static function projects(WorkflowSettings $settings, iterable $links, array $statuses): array
+    {
+        $groups = [];
+
+        foreach ($links as $link) {
+            $steps = [];
+            foreach (JiraSteps::order($settings) as $event) {
+                foreach (self::jira($settings, $link, $statuses[$link->jira_project_key] ?? null, $event) as $row) {
+                    [$when, $does] = explode(', ', $row['text'], 2);
+                    // Said about several projects at once, so none is named.
+                    $steps[] = ['when' => $when, 'does' => ucfirst(str_replace("a status {$link->jira_project_key} no longer has", 'a status Jira no longer has', $does)), 'mode' => $row['mode']];
+                }
+            }
+            $groups[json_encode($steps)] ??= ['keys' => [], 'steps' => $steps];
+            $groups[json_encode($steps)]['keys'][] = $link->jira_project_key;
+        }
+
+        return collect($groups)->sortByDesc(fn (array $group) => count($group['keys']))->values()->all();
+    }
+
+    /**
      * The same rows with what the published version said, where it differs.
      *
      * @param  list<array{title: string, rows: list<array<string, mixed>>}>  $lanes
@@ -104,7 +169,7 @@ final class WorkflowOverview
      */
     public static function compared(array $lanes, array $published): array
     {
-        $line = fn (array $row) => $row['text'].($row['how'] ? '. '.$row['how'] : '');
+        $line = fn (array $row) => collect([$row['text'], self::MODES[$row['mode']] ?? null, $row['how']])->filter()->join('. ');
         $before = collect($published)->flatMap(fn ($lane) => $lane['rows'])->mapWithKeys(fn ($row) => [$row['key'] => $line($row)]);
 
         return array_map(fn (array $lane) => [...$lane, 'rows' => array_map(fn (array $row) => [
@@ -130,20 +195,23 @@ final class WorkflowOverview
         if ($move !== null || $rules?->assignsAt($event)) {
             $does = array_filter([$move !== null ? "moves the ticket to {$move}" : null, $rules->assignsAt($event) ? 'assigns it to whoever picked it up' : null]);
             $rows[] = self::row("jira-{$event}-move", self::JIRA, 'lucide:ticket', self::TRIGGERS[$event].', '.implode(' and ', $does), self::STEPS[$event],
-                how: $gone ? 'Choose another status' : ($event === JiraProjectLink::STAGE_UAT ? null : ($asks ? 'Asks someone first' : 'Automatic, unless the ticket was moved somewhere unexpected')), problem: $gone);
+                how: $gone ? 'Choose another status' : ($asks || $event === JiraProjectLink::STAGE_UAT ? null : 'Asks first if the ticket was moved somewhere unexpected'), problem: $gone, mode: $asks ? self::ASKS : self::AUTOMATIC);
         }
 
         if ($rules?->commentsAt($event)) {
             $rows[] = self::row("jira-{$event}-comment", self::JIRA, 'lucide:message-square', self::TRIGGERS[$event].', comments with '.JiraSteps::COMMENTS[$event], self::STEPS[$event],
-                how: $event === JiraProjectLink::STAGE_UAT ? null : ($rules->commentsAutomatically($event) ? 'Automatic' : 'Asks someone first'));
+                mode: $event === JiraProjectLink::STAGE_UAT || $rules->commentsAutomatically($event) ? self::AUTOMATIC : self::ASKS);
         }
 
         return $rows;
     }
 
-    /** @return array{key: string, who: string, icon: string, text: string, how: ?string, step: ?string, off: bool, problem: bool} */
-    private static function row(string $key, string $who, string $icon, string $text, ?string $step = null, ?string $how = null, bool $off = false, bool $problem = false): array
+    /** @return array{key: string, who: string, icon: string, text: string, how: ?string, step: ?string, off: bool, problem: bool, mode: ?string} */
+    private static function row(string $key, string $who, string $icon, string $text, ?string $step = null, ?string $how = null, bool $off = false, bool $problem = false, ?string $mode = null): array
     {
-        return compact('key', 'who', 'icon', 'text', 'how', 'step', 'off', 'problem');
+        // A step that is switched off happens to nobody.
+        $mode = $off ? null : $mode ?? ($who === self::PERSON ? self::DECIDES : self::AUTOMATIC);
+
+        return compact('key', 'who', 'icon', 'text', 'how', 'step', 'off', 'problem', 'mode');
     }
 }

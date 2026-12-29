@@ -26,6 +26,8 @@ class JiraStatusCheck
 
     public const UNKNOWN = 'unknown';
 
+    private const SAMPLES = 3;
+
     public function __construct(
         private readonly JiraClient $jira,
         private readonly JiraConnectionService $connections,
@@ -88,8 +90,8 @@ class JiraStatusCheck
     }
 
     /**
-     * Whether Jira lets a ticket make each move, found by asking about a real ticket that is where the workflow would have left it.
-     * Jira only tells for one ticket at a time, so a status with no tickets in it stays unknown.
+     * Whether Jira lets a ticket make each move, found by asking about real tickets that are where the workflow would have left them.
+     * Jira only tells for one ticket at a time, so a status with no tickets in it stays unknown, and a yes is about those tickets only.
      *
      * @param  list<array{id: string, name: string, category: string}>  $statuses
      * @return array<string, array{state: string, text: string}> by step
@@ -129,19 +131,22 @@ class JiraStatusCheck
         $where = $from === null ? 'statusCategory = "To Do"' : "status = {$from}";
 
         try {
-            $sample = Cache::remember("pilot:jira-moves:{$connection->id}:{$organisation->jira_cloud_id}:{$project}:".($from ?? 'new'), 300, function () use ($connection, $organisation, $project, $where): array {
-                $key = $this->jira->search($connection, $organisation->jira_cloud_id, "project = \"{$project}\" AND {$where} ORDER BY updated DESC")['issues'][0]['key'] ?? null;
-
-                return ['key' => $key, 'to' => $key === null ? [] : array_column($this->jira->transitions($connection, $organisation->jira_cloud_id, $key), 'to')];
-            });
+            // Jira can give each issue type its own workflow, so one ticket of each type found is asked, up to a few.
+            $samples = Cache::remember("pilot:jira-moves:v2:{$connection->id}:{$organisation->jira_cloud_id}:{$project}:".($from ?? 'new'), 300, fn (): array => collect($this->jira->search($connection, $organisation->jira_cloud_id, "project = \"{$project}\" AND {$where} ORDER BY updated DESC")['issues'])
+                ->unique('type')->take(self::SAMPLES)
+                ->map(fn (array $issue) => ['name' => $issue['key'].($issue['type'] !== '' ? " ({$issue['type']})" : ''), 'to' => array_column($this->jira->transitions($connection, $organisation->jira_cloud_id, $issue['key']), 'to')])
+                ->values()->all());
         } catch (JiraNeedsReconnect|RequestException|ConnectionException) {
             return ['state' => self::UNKNOWN, 'text' => 'Jira couldn\'t be asked about this move just now.'];
         }
 
+        [$allowed, $refused] = collect($samples)->partition(fn (array $sample) => in_array($to, $sample['to'], true))->map(fn ($part) => $part->pluck('name')->join(', ', ' and '));
+
         return match (true) {
-            $sample['key'] === null => ['state' => self::UNKNOWN, 'text' => "Not checked: Jira has no ticket to try it on ({$start})."],
-            in_array($to, $sample['to'], true) => ['state' => self::ALLOWED, 'text' => "Jira allows this move. Checked on {$sample['key']}, without changing it."],
-            default => ['state' => self::REFUSED, 'text' => "Jira has no move from {$start} straight to {$names[$to]}. Checked on {$sample['key']}. Choose another status, or add the move in Jira."],
+            $samples === [] => ['state' => self::UNKNOWN, 'text' => "Not checked: Jira has no ticket to try it on ({$start})."],
+            $refused === '' => ['state' => self::ALLOWED, 'text' => "Jira allows this move. Checked on {$allowed}, without changing anything."],
+            $allowed !== '' => ['state' => self::REFUSED, 'text' => "Jira allows this move for {$allowed}, but not for {$refused}. Choose another status, or add the move in Jira."],
+            default => ['state' => self::REFUSED, 'text' => "Jira has no move from {$start} straight to {$names[$to]}. Checked on {$refused}. Choose another status, or add the move in Jira."],
         };
     }
 }

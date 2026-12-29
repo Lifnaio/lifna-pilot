@@ -18,6 +18,9 @@
         @endif
     </div>
     <p class="mb-5 text-sm text-fg-muted">This is only an example. Nothing here changes a ticket, posts a comment or starts work.</p>
+    @if ($moves)
+        <x-lifna::alert tone="info" title="Checked on example tickets" class="mb-5" :live="null" data-moves-note>Jira answers for one ticket at a time. A move it allows here can still be missing for another issue type, or for a ticket in another status. When that happens the ticket stays where it is and Pilot says so on the task.</x-lifna::alert>
+    @endif
 
     <ol class="space-y-5">
         @foreach ($lanes as $lane)
@@ -32,6 +35,9 @@
                                 <p class="text-xs leading-5 text-fg-muted sm:w-28 sm:flex-shrink-0">{{ $row['who'] }}</p>
                                 <div class="min-w-0">
                                     <p @class(['text-fg' => ! $row['off'], 'text-fg-muted' => $row['off']])>{{ $row['text'] }}</p>
+                                    @if ($row['mode'] !== null && $row['mode'] !== \App\Services\Workflows\WorkflowOverview::DECIDES)
+                                        <p class="mt-0.5 text-xs text-fg-muted sm:sr-only">{{ \App\Services\Workflows\WorkflowOverview::MODES[$row['mode']] }}</p>
+                                    @endif
                                     @if ($row['how'])
                                         <p @class(['mt-0.5 text-xs', 'text-danger-fg' => $row['problem'], 'text-fg-muted' => ! $row['problem']])>{{ $row['how'] }}</p>
                                     @endif
@@ -46,7 +52,10 @@
                                     @endif
                                 </div>
                             </div>
-                            @if ($row['step'] && $canManage)
+                            @if ($row['mode'] !== null && $row['mode'] !== \App\Services\Workflows\WorkflowOverview::DECIDES)
+                                <x-lifna::badge :tone="$row['mode'] === \App\Services\Workflows\WorkflowOverview::ASKS ? 'info' : 'neutral'" class="flex-shrink-0 max-sm:hidden" aria-hidden="true">{{ \App\Services\Workflows\WorkflowOverview::MODES[$row['mode']] }}</x-lifna::badge>
+                            @endif
+                            @if ($row['step'] && $editing)
                                 <button type="button" data-go="{{ $row['step'] }}" class="-my-1 min-h-8 flex-shrink-0 text-sm font-medium text-fg underline underline-offset-4 hover:no-underline max-sm:min-h-11">Change<span class="sr-only"> what happens: {{ $row['text'] }}</span></button>
                             @endif
                         </li>

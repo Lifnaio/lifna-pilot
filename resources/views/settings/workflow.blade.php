@@ -11,7 +11,7 @@
         'uat' => ['Testing', 'When does someone test the change?', 'One person tests it and signs it off. This is often called UAT.'],
         ...($links->isNotEmpty() ? ['merge' => ['Merge', 'What happens to the ticket once it is merged?', 'A person merges. Pilot never merges or deploys.']] : []),
         'scan' => ['Security scan', 'Should Pilot look for vulnerable packages every day?', 'When it finds one, it starts a task to update the package. That task follows this workflow.'],
-        'check' => ['Check and publish', $canManage ? 'Check your workflow' : 'What this workflow does', 'This is what happens to every new task, from start to finish.'],
+        'check' => ['Check and publish', 'Check your workflow', 'This is what happens to every new task, from start to finish.'],
     ];
     // What the version in use says, so the last step can show what a draft or an unsaved change does to it.
     $values = fn (WorkflowSettings $of) => [
@@ -27,9 +27,9 @@
         ...collect($step['projects'])->flatMap(fn (array $choice, string $key) => ["jira[{$event}][projects][{$key}][status]" => $choice['status'], "jira[{$event}][projects][{$key}][comment]" => $choice['comment']])->all(),
     ])->all();
 @endphp
-<x-layouts.app :title="$workflow->name.' workflow'" width="max-w-5xl" settings="workflows">
-    <x-lifna::page-header :title="$workflow->name" icon="lucide:workflow"
-        :breadcrumbs="[['label' => 'Workflows', 'url' => route('settings.workflows')], ['label' => $workflow->name]]">
+<x-layouts.app :title="'Edit '.$workflow->name.' workflow'" width="max-w-5xl" settings="workflows">
+    <x-lifna::page-header :title="'Edit '.$workflow->name" icon="lucide:workflow"
+        :breadcrumbs="[['label' => 'Workflows', 'url' => route('settings.workflows')], ['label' => $workflow->name, 'url' => route('settings.workflows.show', $workflow)], ['label' => 'Edit']]">
         <x-slot:subtitle>
             <span class="flex flex-wrap items-center gap-2">
                 @if ($workflow->is_default)
@@ -41,7 +41,7 @@
                 <span>Version {{ $version }} is in use</span>
             </span>
         </x-slot:subtitle>
-        @if ($canManage && $isDraft)
+        @if ($isDraft)
             <x-slot:actions>
                 <x-lifna::button type="submit" form="discard-draft" variant="secondary">Discard draft</x-lifna::button>
             </x-slot:actions>
@@ -58,11 +58,11 @@
         </x-lifna::alert>
     @endif
 
-    <form method="POST" action="{{ route('settings.workflows.update', $workflow) }}" id="workflow-form" data-workflow-builder data-busy-on-submit data-preview="{{ route('settings.workflows.preview', $workflow) }}" data-draft="{{ $isDraft ? 'true' : 'false' }}" data-published="{{ json_encode([...$values($published), ...$jiraValues]) }}" @unless ($canManage) data-view-only @endunless>
+    <form method="POST" action="{{ route('settings.workflows.update', $workflow) }}" id="workflow-form" data-workflow-builder data-busy-on-submit data-preview="{{ route('settings.workflows.preview', $workflow) }}" data-draft="{{ $isDraft ? 'true' : 'false' }}" data-published="{{ json_encode([...$values($published), ...$jiraValues]) }}">
         @csrf
         @method('PUT')
         <input type="hidden" name="step" value="">
-        <div @class(['grid gap-4', 'lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8' => $canManage])>
+        <div class="grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
             {{-- Wide screens list every step with its answer, and any of them can be opened. --}}
             <nav aria-label="Workflow steps" class="max-lg:hidden" data-steps hidden>
                 <ol class="space-y-0.5">
@@ -100,8 +100,7 @@
                         <section data-step-panel="{{ $key }}" id="step-{{ $key }}" aria-labelledby="question-{{ $key }}" class="p-5 sm:p-7">
                             <h2 id="question-{{ $key }}" tabindex="-1" class="text-lg font-semibold text-fg outline-none">{{ $question }}</h2>
                             <p class="mt-1 text-sm text-fg-muted">{{ $help }}</p>
-                            {{-- The example on the last step can be changed by people who can only look. --}}
-                            <fieldset class="mt-5 min-w-0" @disabled(! $canManage && $key !== 'check')>
+                            <div class="mt-5 min-w-0">
                             @switch($key)
                                 @case('plan')
                                     <fieldset>
@@ -125,7 +124,7 @@
                                             @include('settings.partials.workflow-jira', ['event' => JiraProjectLink::STAGE_PICKED_UP, 'title' => 'When a ticket is picked up', 'step' => $jira[JiraProjectLink::STAGE_PICKED_UP]])
                                             @include('settings.partials.workflow-jira', ['event' => JiraProjectLink::STAGE_PLAN_APPROVED, 'title' => 'Once the plan is approved', 'step' => $jira[JiraProjectLink::STAGE_PLAN_APPROVED]])
                                         </div>
-                                    @elseif ($canManage)
+                                    @else
                                         <p class="mt-6 border-t border-line pt-5 text-sm text-fg-muted"><a href="{{ route('settings.jira') }}" class="font-medium text-fg underline underline-offset-4 hover:no-underline">Link a Jira project</a> to choose what happens to its tickets at each step.</p>
                                     @endif
                                     @break
@@ -219,13 +218,11 @@
                                     </details>
                                     @break
                                 @case('check')
-                                    @if ($canManage)
                                     <div class="mb-6 max-w-sm">
                                         <x-lifna::label for="workflow-name">Name</x-lifna::label>
                                         <x-lifna::input id="workflow-name" name="name" :value="old('name', $workflow->name)" maxlength="80" required :invalid="$bag->has('name')" />
                                         <x-lifna::field-error :messages="$bag->get('name')" />
                                     </div>
-                                    @endif
                                     <div data-summary aria-live="polite">
                                         @include('settings.partials.workflow-overview')
                                     </div>
@@ -238,27 +235,12 @@
                                         @endif
                                         Tasks already under way keep the version they started with.
                                     </p>
-                                    <details class="group/versions mt-3" data-workflow-versions>
-                                        <summary class="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-fg [&::-webkit-details-marker]:hidden">
-                                            <iconify-icon icon="lucide:chevron-right" class="text-base text-fg-muted transition-transform group-open/versions:rotate-90 motion-reduce:transition-none" aria-hidden="true"></iconify-icon>
-                                            Published versions
-                                        </summary>
-                                        <ul class="divide-y divide-line border-y border-line">
-                                            @foreach ($versions as $item)
-                                                <li class="flex items-center justify-between gap-3 py-2.5 text-sm">
-                                                    <span class="font-medium text-fg">Version {{ $item->version }}@if ($loop->first) <span class="font-normal text-fg-muted">in use</span>@endif</span>
-                                                    <span class="text-xs text-fg-muted">{{ $item->creator?->name ?? 'Pilot' }} · {{ $item->created_at?->diffForHumans() }}</span>
-                                                </li>
-                                            @endforeach
-                                        </ul>
-                                    </details>
                                     @break
                             @endswitch
-                            </fieldset>
+                            </div>
                         </section>
                     @endforeach
 
-                    @if ($canManage)
                     <div class="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-b-card border-t border-line bg-surface px-5 py-3 sm:px-7" data-workflow-actions>
                         <x-lifna::button type="button" variant="secondary" icon="lucide:arrow-left" class="max-sm:h-11" data-back hidden>Back</x-lifna::button>
                         <x-lifna::button name="action" value="draft" variant="ghost" class="max-sm:h-11" data-workflow-save>Save draft</x-lifna::button>
@@ -266,17 +248,13 @@
                         <p class="text-sm text-fg-muted max-sm:order-first max-sm:basis-full" data-clean-note hidden>Nothing has changed.</p>
                         <x-lifna::button type="button" iconRight="lucide:arrow-right" class="max-sm:h-11" data-next hidden><span>Next<span class="max-sm:sr-only" data-next-label></span></span></x-lifna::button>
                         <x-lifna::button name="action" value="publish" icon="lucide:check" class="max-sm:h-11" data-workflow-publish>Publish</x-lifna::button>
-                        <x-lifna::button :href="route('settings.workflows')" class="max-sm:h-11" data-finish hidden>Done</x-lifna::button>
+                        <x-lifna::button :href="route('settings.workflows.show', $workflow)" class="max-sm:h-11" data-finish hidden>Done</x-lifna::button>
                     </div>
-                    @endif
                 </div>
-                @unless ($canManage)
-                    <p class="mt-4 text-sm text-fg-muted">Owners and admins can change workflows.</p>
-                @endunless
             </div>
         </div>
     </form>
-    @if ($canManage && $isDraft)
+    @if ($isDraft)
         <form id="discard-draft" method="POST" action="{{ route('settings.workflows.draft.destroy', $workflow) }}">
             @csrf
             @method('DELETE')

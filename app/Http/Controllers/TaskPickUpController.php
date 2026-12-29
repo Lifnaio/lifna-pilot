@@ -203,6 +203,8 @@ class TaskPickUpController extends Controller
             'move' => $move !== null && strcasecmp($move, $ticket['status']) !== 0 ? $move : null,
             'planLimit' => $this->billing->taskBlockReason($organisation),
             'hasKey' => $organisation->aiCredentials()->exists(),
+            // Ticked for someone who chose "Plan overnight" in a ticket list. Only pressing Pick up starts anything.
+            'overnight' => $request->session()->hasOldInput('ticket') ? (bool) old('overnight') : $request->boolean('overnight'),
         ]);
     }
 

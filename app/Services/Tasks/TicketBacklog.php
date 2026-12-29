@@ -198,7 +198,8 @@ class TicketBacklog
             'tone' => match ($issue['status_category']) {
                 'done' => 'success', 'indeterminate' => 'info', default => 'neutral'
             },
-            'details' => array_values(array_filter([$issue['type'], $issue['assignee'] ?? 'Unassigned', $issue['priority']])),
+            'type' => $issue['type'],
+            'priority' => $issue['priority'],
             'updated' => $this->date($issue['updated']),
             'key' => $issue['key'],
             'assignee' => $issue['assignee'] ?? null,
@@ -263,11 +264,7 @@ class TicketBacklog
                 'url' => $issue['url'],
                 'status' => 'Open',
                 'tone' => 'neutral',
-                'details' => array_values(array_filter([
-                    $repository->full_name,
-                    $issue['assignees'] !== [] ? implode(', ', array_map(fn ($login) => '@'.$login, $issue['assignees'])) : 'Unassigned',
-                    $issue['labels'] !== [] ? implode(', ', array_slice($issue['labels'], 0, 3)) : null,
-                ])),
+                'labels' => $issue['labels'],
                 'updated' => $this->date($issue['updated_at']),
                 'repository_id' => $repository->id,
                 'repository' => $repository->full_name,
@@ -331,11 +328,7 @@ class TicketBacklog
                 'url' => $issue['url'],
                 'status' => 'Open',
                 'tone' => 'neutral',
-                'details' => array_values(array_filter([
-                    $repository->full_name,
-                    $issue['assignees'] !== [] ? implode(', ', array_map(fn ($login) => '@'.$login, $issue['assignees'])) : 'Unassigned',
-                    $issue['labels'] !== [] ? implode(', ', array_slice($issue['labels'], 0, 3)) : null,
-                ])),
+                'labels' => $issue['labels'],
                 'updated' => $this->date($issue['updated_at']),
                 'repository_id' => $repository->id,
                 'repository' => $repository->full_name,

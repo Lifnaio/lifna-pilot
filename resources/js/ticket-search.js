@@ -1,7 +1,7 @@
-// New task's ticket search: a pasted link names one ticket, so it opens without a second press.
+// The ticket searches on New task and the Tickets page: a pasted link names one ticket, so it opens without a second press.
 export function initTicketSearch() {
     const form = document.querySelector('[data-ticket-search]');
-    const input = form?.querySelector('input[name="q"]');
+    const input = form?.querySelector('input[name="q"], input[name="text"]');
     if (!input) return;
 
     input.addEventListener('paste', () => {

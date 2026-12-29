@@ -1,8 +1,6 @@
 {{-- Loaded into New task by resources/js/lazy-fragment.js. --}}
 @php
     $everyone = $result['scope'] === 'all';
-    $me = auth()->user();
-    $names = ['jira' => 'Jira', 'github' => 'GitHub', 'gitlab' => 'GitLab'];
 @endphp
 <div data-pick-up-list>
     @foreach ($result['errors'] as $message)
@@ -20,40 +18,9 @@
 
     @if ($result['tickets'] !== [])
         <h2 class="px-4 pb-1 pt-3 text-xs font-medium text-fg-muted sm:px-5">{{ $text === '' ? 'Assigned to you' : ($everyone || \App\Services\Tasks\TicketReference::number($text) ? 'Matching tickets' : 'Matching tickets assigned to you') }}</h2>
-        <ul class="divide-y divide-line">
+        <ul>
             @foreach ($result['tickets'] as $ticket)
-                @php
-                    $task = $ticket['task']?->isWaitingForPickup() ? null : $ticket['task'];
-                    $assignee = match (true) {
-                        ! $everyone && $text === '' => 'You',
-                        $ticket['source'] === 'jira' => $ticket['assignee'] ?? 'Unassigned',
-                        default => $ticket['assignees'] === [] ? 'Unassigned' : '@'.implode(', @', $ticket['assignees']),
-                    };
-                    $note = match (true) {
-                        $task !== null => 'Task: '.$task->statusLabel(),
-                        $ticket['pickup_blocked'] !== null => $ticket['pickup_blocked']['label'],
-                        $ticket['task'] !== null => $ticket['task']->statusLabel(),
-                        default => null,
-                    };
-                    $href = $task
-                        ? route('projects.tasks.show', [$project, $task])
-                        : route('tasks.new', array_filter(['source' => $ticket['source'], 'q' => $ticket['reference'], 'repository' => $repository?->id]));
-                @endphp
-                <li data-ticket="{{ $ticket['reference'] }}">
-                    <a href="{{ $href }}" class="flex items-start gap-3 px-4 py-3 hover:bg-subtle focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:items-center sm:px-5">
-                        <x-lifna::brand-logo :brand="$ticket['source']" :label="$names[$ticket['source']]" />
-                        <span class="min-w-0 flex-1">
-                            <span class="block text-sm font-medium text-fg [overflow-wrap:anywhere] sm:truncate">{{ $ticket['title'] }}</span>
-                            <span class="mt-0.5 block text-xs text-fg-muted [overflow-wrap:anywhere]"><span class="font-mono">{{ $ticket['source'] === 'jira' ? $ticket['reference'] : '#'.$ticket['number'] }}</span>@if ($ticket['repository']) · {{ $ticket['repository'] }}@endif · {{ $assignee }}@if ($ticket['updated']) · <span class="whitespace-nowrap">{{ $ticket['updated']->diffForHumans() }}</span>@endif</span>
-                            <span class="mt-1.5 flex flex-wrap items-center gap-2 sm:hidden"><x-lifna::badge :tone="$ticket['tone']">{{ $ticket['status'] }}</x-lifna::badge>@if ($note)<span class="text-xs text-fg-muted">{{ $note }}</span>@endif</span>
-                        </span>
-                        <span class="flex flex-shrink-0 items-center gap-3 max-sm:hidden">
-                            @if ($note)<span class="text-xs text-fg-muted">{{ $note }}</span>@endif
-                            <x-lifna::badge :tone="$ticket['tone']">{{ $ticket['status'] }}</x-lifna::badge>
-                        </span>
-                        <iconify-icon icon="{{ $task ? 'lucide:message-square-text' : 'lucide:chevron-right' }}" class="mt-0.5 flex-shrink-0 text-base text-fg-muted sm:mt-0" aria-hidden="true"></iconify-icon>
-                    </a>
-                </li>
+                <li class="border-t border-line first:border-t-0">@include('projects.partials.ticket-row', ['project' => $project, 'repository' => $repository])</li>
             @endforeach
         </ul>
     @elseif ($result['errors'] === [])

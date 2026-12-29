@@ -1,7 +1,9 @@
 <x-layouts.app title="Tickets">
-    <x-lifna::page-header title="Tickets"
-        :breadcrumbs="[['label' => 'Repositories', 'url' => route('repositories.index')], ['label' => 'Tickets']]" />
-
+    <x-lifna::page-header title="Tickets" :subtitle="($sources === [] ? 'Tickets' : \Illuminate\Support\Arr::join($sources, ', ', ' and ').' tickets').' you can start a task from.'">
+        <x-slot:actions>
+            <x-lifna::button variant="secondary" icon="lucide:pencil" :href="route('tasks.create')">Describe a task instead</x-lifna::button>
+        </x-slot:actions>
+    </x-lifna::page-header>
 
     @if ($repositories->isEmpty())
         <x-lifna::card>
@@ -10,69 +12,90 @@
         </x-lifna::card>
     @else
         <div class="space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-3" data-write-task>
-                <p class="text-sm text-fg-muted">Pick up a ticket to start a task, or write one yourself if it isn't in Jira, GitHub or GitLab.</p>
-                <x-lifna::button variant="secondary" size="sm" icon="lucide:pencil" :href="route('tasks.create')">Write a task instead</x-lifna::button>
-            </div>
-            <form method="GET" action="{{ route('projects.tickets', $project) }}" class="flex flex-wrap items-end gap-3" data-ticket-filters>
-                @if (count($sources) > 1)
-                    <div>
-                        <x-lifna::label for="source">Source</x-lifna::label>
-                        <x-lifna::select class="!w-auto" id="source" name="source">
-                            <option value="all">Every source</option>
-                            @foreach ($sources as $value => $label)
-                                <option value="{{ $value }}" @selected($filters['source'] === $value)>{{ $label }}</option>
-                            @endforeach
-                        </x-lifna::select>
+            @php
+                $statusNames = collect($jiraStatuses)->flatten(1)->pluck('name', 'id');
+                $active = array_filter([
+                    \App\Services\Tasks\TicketBacklog::STATUSES[$filters['status']] ?? $statusNames[\Illuminate\Support\Str::after($filters['status'], 'status:')] ?? null,
+                    $filters['label'] !== '' ? 'labelled '.$filters['label'] : null,
+                    $repository?->full_name ?? 'every repository',
+                    $savedLinks->isNotEmpty() ? ($filters['use_saved'] ? 'saved filters on' : 'saved filters off') : null,
+                    $filters['hide_imported'] ? 'not picked up yet' : null,
+                ]);
+                $narrowed = $filters['status'] !== 'open' || $filters['label'] !== '' || $repository || $filters['hide_imported'] || ! $filters['use_saved'];
+            @endphp
+            <form method="GET" action="{{ route('projects.tickets', $project) }}" role="search" aria-label="Find a ticket" class="space-y-2" data-ticket-filters data-ticket-search>
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="min-w-0 flex-[1_1_16rem]">
+                        <x-lifna::search-input name="text" label="Title, number or link" :value="$filters['text']" maxlength="500" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" />
                     </div>
-                @endif
-                @if ($canSeeAll)
-                    <div>
-                        <x-lifna::label for="scope">Show</x-lifna::label>
-                        <x-lifna::select class="!w-auto" id="scope" name="scope">
-                            <option value="mine" @selected($filters['scope'] === 'mine')>Assigned to me</option>
-                            <option value="all" @selected($filters['scope'] === 'all')>Everyone's tickets</option>
-                        </x-lifna::select>
-                    </div>
-                @endif
-                <div>
-                    <x-lifna::label for="status">Status</x-lifna::label>
-                    <x-lifna::select class="!w-auto" id="status" name="status">
-                        <optgroup label="General">
-                            @foreach (\App\Services\Tasks\TicketBacklog::STATUSES as $value => $label)
-                                <option value="{{ $value }}" @selected($filters['status'] === $value)>{{ $label }}</option>
-                            @endforeach
-                        </optgroup>
-                        @foreach ($jiraStatuses as $key => $statuses)
-                            <optgroup label="{{ $key }} workflow">
-                                @foreach ($statuses as $status)
-                                    <option value="status:{{ $status['id'] }}" @selected($filters['status'] === 'status:'.$status['id'])>{{ $status['name'] }}</option>
+                    @if (count($sources) > 1)
+                        <div class="flex-[1_1_9rem] sm:w-40 sm:flex-none">
+                            <label for="source" class="sr-only">Source</label>
+                            <x-lifna::select id="source" name="source" data-submit-on-change>
+                                <option value="all">Every source</option>
+                                @foreach ($sources as $value => $label)
+                                    <option value="{{ $value }}" @selected($filters['source'] === $value)>{{ $label }}</option>
                                 @endforeach
-                            </optgroup>
-                        @endforeach
-                    </x-lifna::select>
+                            </x-lifna::select>
+                        </div>
+                    @endif
+                    @if ($canSeeAll)
+                        <div class="flex-[1_1_9rem] sm:w-44 sm:flex-none">
+                            <label for="scope" class="sr-only">Whose tickets</label>
+                            <x-lifna::select id="scope" name="scope" data-submit-on-change>
+                                <option value="mine" @selected($filters['scope'] === 'mine')>Assigned to me</option>
+                                <option value="all" @selected($filters['scope'] === 'all')>Everyone's tickets</option>
+                            </x-lifna::select>
+                        </div>
+                    @endif
+                    <noscript><x-lifna::button variant="secondary">Search</x-lifna::button></noscript>
                 </div>
-                <div>
-                    <x-lifna::label for="text">Search</x-lifna::label>
-                    <x-lifna::input id="text" name="text" type="search" :value="$filters['text']" placeholder="Words in the ticket" maxlength="100" class="w-56" />
-                </div>
-                <div>
-                    <x-lifna::label for="label">Label</x-lifna::label>
-                    <x-lifna::input id="label" name="label" type="search" :value="$filters['label']" placeholder="For example AUC" maxlength="100" class="w-40" />
-                </div>
-                @if ($repositories->count() > 1)
-                    <div>
-                        <x-lifna::label for="repository">{{ $repositories->contains(fn ($option) => $option->jiraLabels() !== []) ? 'Repository when no label matches' : 'Repository for Jira tickets' }}</x-lifna::label>
-                        <x-lifna::select class="!w-auto" id="repository" name="repository">
-                            @foreach ($repositories as $option)
-                                <option value="{{ $option->id }}" @selected($option->id === $repository->id)>{{ $option->full_name }}</option>
-                            @endforeach
-                        </x-lifna::select>
+                <x-lifna::disclosure id="ticket-more-filters" title="Filters" :level="2" :summary="implode(' · ', $active)" :open="isset($errors['label'])">
+                    <div class="grid gap-4 p-4 sm:grid-cols-3 sm:px-5">
+                        <div>
+                            <x-lifna::label for="status">Status</x-lifna::label>
+                            <x-lifna::select id="status" name="status">
+                                <optgroup label="Any source">
+                                    @foreach (\App\Services\Tasks\TicketBacklog::STATUSES as $value => $label)
+                                        <option value="{{ $value }}" @selected($filters['status'] === $value)>{{ $label }}</option>
+                                    @endforeach
+                                </optgroup>
+                                @foreach ($jiraStatuses as $key => $statuses)
+                                    <optgroup label="{{ $key }} in Jira">
+                                        @foreach ($statuses as $status)
+                                            <option value="status:{{ $status['id'] }}" @selected($filters['status'] === 'status:'.$status['id'])>{{ $status['name'] }}</option>
+                                        @endforeach
+                                    </optgroup>
+                                @endforeach
+                            </x-lifna::select>
+                        </div>
+                        <div>
+                            <x-lifna::label for="label">Label</x-lifna::label>
+                            <x-lifna::input id="label" name="label" :value="$filters['label']" placeholder="For example AUC" maxlength="100" />
+                        </div>
+                        @if ($repositories->count() > 1)
+                            <div>
+                                <x-lifna::label for="repository">Repository</x-lifna::label>
+                                <x-lifna::select id="repository" name="repository">
+                                    <option value="">Every repository</option>
+                                    @foreach ($repositories as $option)
+                                        <option value="{{ $option->id }}" @selected($option->id === $repository?->id)>{{ $option->full_name }}</option>
+                                    @endforeach
+                                </x-lifna::select>
+                            </div>
+                        @endif
+                        <div class="space-y-2 sm:col-span-3">
+                            @include('jira.partials.saved-filters', ['statusNames' => $statusNames->all(), 'on' => $filters['use_saved']])
+                            <x-lifna::checkbox name="hide_imported" value="1" :checked="$filters['hide_imported']" label="Hide tickets already picked up" />
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 sm:col-span-3">
+                            <x-lifna::button variant="secondary">Apply filters</x-lifna::button>
+                            @if ($narrowed)
+                                <x-lifna::button variant="ghost" :href="route('projects.tickets', array_filter([$project, 'text' => $filters['text'], 'source' => $filters['source'] === 'all' ? null : $filters['source'], 'scope' => $filters['scope'] === 'all' ? 'all' : null]))">Clear filters</x-lifna::button>
+                            @endif
+                        </div>
                     </div>
-                @endif
-                @include('jira.partials.saved-filters', ['statusNames' => collect($jiraStatuses)->flatten(1)->pluck('name', 'id')->all(), 'on' => $filters['use_saved']])
-                <x-lifna::checkbox name="hide_imported" value="1" :checked="$filters['hide_imported']" label="Hide tickets already picked up" />
-                <x-lifna::button variant="secondary" icon="lucide:filter">Filter</x-lifna::button>
+                </x-lifna::disclosure>
             </form>
 
             @if ($missingSource && $sources !== [])
@@ -112,15 +135,17 @@
                 </x-lifna::card>
             @endif
 
-            <x-lifna::card :level="2" :title="$filters['scope'] === 'all' ? 'Tickets to pick up' : 'Your tickets to pick up'"
-                :subtitle="'Picking up a ticket starts a task with the ticket as its first message. The agent asks questions and proposes a plan for approval.'.(($github === 'status_unsupported' || $gitlab === 'status_unsupported') && $filters['source'] !== 'jira' && array_diff_key($sources, ['jira' => true]) !== [] ? ' GitHub and GitLab issues are only open or closed, so they show under Not done.' : '')"
-                padding="p-0">
+            <h2 class="sr-only">{{ $filters['scope'] === 'all' ? 'Tickets' : 'Your tickets' }}</h2>
+            @if (($github === 'status_unsupported' || $gitlab === 'status_unsupported') && $filters['source'] !== 'jira' && array_diff_key($sources, ['jira' => true]) !== [])
+                <p class="text-xs text-fg-muted">GitHub and GitLab issues are only open or closed, so they show under Not done.</p>
+            @endif
+            <x-lifna::card padding="p-0">
                 @foreach ($errors as $source => $message)
                     <div class="border-b border-line px-6 py-4"><x-lifna::alert tone="danger">{{ $message }}</x-lifna::alert></div>
                 @endforeach
 
                 @forelse ($tickets as $ticket)
-                    @include('projects.partials.ticket-row')
+                    <div class="border-t border-line first:border-t-0">@include('projects.partials.ticket-row')</div>
                 @empty
                     @if ($errors === [] && $sources === [])
                         <x-lifna::empty-state icon="lucide:ticket" title="No ticket sources set up"
@@ -133,7 +158,7 @@
             </x-lifna::card>
 
             @if ($more['gitlab'] ?? false)
-                <p class="text-right text-xs text-fg-muted">Only the 50 most recently updated GitLab issues of each repository are shown. Search or filter by label to find older ones.</p>
+                <p class="text-right text-xs text-fg-muted">Only the 50 most recently updated GitLab issues of each repository are shown. Search, or filter by label, to find older ones.</p>
             @endif
 
             @if (($more['jira'] ?? false) || ($more['github'] ?? false))

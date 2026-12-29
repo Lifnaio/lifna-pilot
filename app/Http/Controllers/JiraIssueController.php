@@ -130,7 +130,7 @@ class JiraIssueController extends Controller
             $repository ??= $this->importer->repositoryFor($project, $connection, $data['key']);
 
             if (! $repository) {
-                return redirect()->route('projects.tickets', $project)->with('error', "Choose which repository {$data['key']} belongs to under Filter, then pick it up. An owner or admin can set a default in Jira settings.");
+                return redirect()->route('tasks.new', ['source' => 'jira', 'q' => strtoupper($data['key'])])->with('error', "Choose which repository {$data['key']} belongs to, then pick it up. An owner or admin can set a default in Jira settings.");
             }
 
             $task = $this->importer->import($project, $request->user(), $connection, $repository, $data['key'], $request->boolean('overnight'));

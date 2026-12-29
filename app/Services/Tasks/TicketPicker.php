@@ -94,9 +94,45 @@ class TicketPicker
         $searched = $repository || $source === 'jira' ? 0 : $project->repositories()->where('show_issues', true)
             ->selectRaw('provider, count(*) as total')->groupBy('provider')->pluck('total')->max();
 
+        $result['tickets'] = $this->withRepositories($project, $result['tickets']);
+
+        return [...$result, 'scope' => $filters['scope'], 'limited' => $searched > TicketBacklog::MAX_REPOSITORIES];
+    }
+
+    /**
+     * The Tickets page: the backlog with every filter. A bare number names a ticket, so it is looked up in each repository
+     * and Jira project whatever the other filters say, as a typed Jira key already is.
+     *
+     * @param  array{source: string, scope: string, status: string, label: string, text: string, hide_imported: bool, use_saved: bool, can_see_all: bool}  $filters
+     * @return array{tickets: list<array<string, mixed>>, errors: array<string, string>, more: array<string, bool>, jira: ?string, github: ?string, gitlab: ?string}
+     */
+    public function browse(Project $project, User $user, array $filters, ?ProjectRepository $repository = null): array
+    {
+        $number = TicketReference::number($filters['text']);
+        $result = $number === null
+            ? $this->backlog->list($project, $user, [...$filters, 'repository' => $repository?->id])
+            : $this->numbered($project, $user, $filters['source'], $number, null);
+        $tickets = $this->withRepositories($project, $result['tickets']);
+
+        // A Jira ticket that nothing sends anywhere could still belong to the chosen repository, so it stays in the list.
+        $result['tickets'] = array_values(array_filter($tickets, fn (array $ticket) => $number !== null || ! $repository
+            || $ticket['repository'] === null || $ticket['repository'] === $repository->full_name));
+
+        return $result;
+    }
+
+    /**
+     * Adds the repository each Jira ticket would be suggested for. An issue already has its own.
+     *
+     * @param  list<array<string, mixed>>  $tickets
+     * @return list<array<string, mixed>>
+     */
+    public function withRepositories(Project $project, array $tickets): array
+    {
         // Tickets from one Jira project with the same labels go to the same repository, so each combination is worked out once.
         $suggested = [];
-        $result['tickets'] = array_map(function (array $ticket) use ($project, &$suggested) {
+
+        return array_map(function (array $ticket) use ($project, &$suggested) {
             if ($ticket['source'] !== 'jira') {
                 return $ticket;
             }
@@ -105,9 +141,7 @@ class TicketPicker
             $suggested[$key] ??= $this->suggest($project, $ticket);
 
             return [...$ticket, 'repository' => $suggested[$key]['repository']?->full_name];
-        }, $result['tickets']);
-
-        return [...$result, 'scope' => $filters['scope'], 'limited' => $searched > TicketBacklog::MAX_REPOSITORIES];
+        }, $tickets);
     }
 
     /**

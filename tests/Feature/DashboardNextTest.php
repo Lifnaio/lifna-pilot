@@ -90,7 +90,7 @@ test('Needs you leads the Overview, with my own tasks first and tasks with someo
     ]);
 
     $html = $this->actingAs($sam)->get(route('dashboard'))->assertOk()
-        ->assertSeeInOrder(['Needs your attention', 'Sam questions', 'Questions to answer', 'Alex plan', 'started by Alex', 'Waiting on someone else', 'Sam in UAT', 'In UAT with Tess Tester', 'Tickets to pick up', 'Recent activity', 'Team tasks in progress'])
+        ->assertSeeInOrder(['Needs your attention', 'Sam questions', 'Reply from Pilot to read', 'Alex plan', 'started by Alex', 'Waiting on someone else', 'Sam in UAT', 'In UAT with Tess Tester', 'Tickets to pick up', 'Recent activity', 'Team tasks in progress'])
         ->getContent();
 
     expect($html)->toMatch('/data-needs-you-total[^>]*>\s*2\s*</');

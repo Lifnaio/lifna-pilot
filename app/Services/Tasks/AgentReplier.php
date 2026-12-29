@@ -127,6 +127,12 @@ class AgentReplier
 
     private const EMPTY_REPLY_NOTE = 'Pilot: your last turn ended without a reply the team can see. Write your reply now with what you found so far: the plan if you have enough, or your questions with ask_questions.';
 
+    private const ANNOUNCED_NOTE = 'Pilot: your turn ended by saying what you would look into next, but nothing runs after your turn ends, so the team would be left waiting for work nobody is doing. Do that work now, with your tools, in this same turn. Then write your reply: the plan if you have enough, or your findings followed by your questions with ask_questions.';
+
+    private const NO_TOOLS_INSTRUCTIONS = <<<'TXT'
+        You have no tools in this reply, whatever these instructions say about them elsewhere, and nothing runs after it: you can't open files, search the code or read another repository. Work from the repository context below. Never say you will look into, check or investigate something, because nobody will. Write the plan if you have enough; otherwise say what you couldn't check and ask the team your questions in your text.
+        TXT;
+
     // How many more replies a plan too long for one may take. Each has the same token limit, so the most a plan can cost stays known.
     private const MAX_CONTINUATIONS = 2;
 
@@ -265,6 +271,7 @@ class AgentReplier
         $questionsOnly = false;
         $forced = false;
         $corrected = false;
+        $sentBack = false;
 
         try {
             for ($round = 1; ; $round++) {
@@ -285,6 +292,16 @@ class AgentReplier
                         $corrected = true;
                         $messages[] = ['role' => 'assistant', 'content' => AssistantTurn::blocks($response)];
                         $messages[] = ['role' => 'user', 'content' => [['type' => 'text', 'text' => sprintf(self::UNBUILDABLE_NOTE, implode("\n- ", $problems))]]];
+
+                        continue;
+                    }
+
+                    // "I'll look through the repositories" and then nothing: accepted as it is, the task would wait on
+                    // people for an answer to a question nobody asked.
+                    if (! $sentBack && ! $wrappingUp && UnfinishedReply::onlyAnnounces($this->textOf($response)) && ! $this->atTokenLimit($task, $usage)) {
+                        $sentBack = true;
+                        $messages[] = ['role' => 'assistant', 'content' => AssistantTurn::blocks($response)];
+                        $messages[] = ['role' => 'user', 'content' => [['type' => 'text', 'text' => self::ANNOUNCED_NOTE]]];
 
                         continue;
                     }
@@ -462,6 +479,8 @@ class AgentReplier
             return;
         }
 
+        $questions = $this->questionsIn($response);
+        $unfinished = $questions === null && UnfinishedReply::onlyAnnounces($text);
         [$text, $suggestions] = SuggestedReplies::extract($text);
 
         if (! $reply->task->isTriage() && self::hasUnfinishedPlan($text)) {
@@ -471,11 +490,16 @@ class AgentReplier
             $text .= "\n\n_(Reply cut short at the per-reply token limit.)_";
         }
 
+        if ($unfinished) {
+            $text = trim($text)."\n\n".UnfinishedReply::NOTICE;
+            $suggestions = [UnfinishedReply::CARRY_ON];
+        }
+
         if ($lookedAt !== null) {
             $text = trim($text)."\n\n".$lookedAt;
         }
 
-        $reply->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => trim($text), 'questions' => $this->questionsIn($response), 'suggested_replies' => $suggestions])->save();
+        $reply->fill(['status' => TaskMessage::STATUS_COMPLETE, 'body' => trim($text), 'questions' => $questions, 'suggested_replies' => $suggestions])->save();
         $task = $reply->task;
 
         // Approving a plan the build would refuse wastes everyone's time, so it stays an ordinary reply.
@@ -784,10 +808,9 @@ class AgentReplier
             $instructions .= "\n\n".SuggestedReplies::INSTRUCTIONS;
         }
 
-        // Overnight batch replies can't use tools, so they keep asking in their text.
-        if ($withQuestions) {
-            $instructions .= "\n\n".self::QUESTION_INSTRUCTIONS;
-        }
+        // Overnight batch replies can't use tools, so they keep asking in their text. Other instructions, such as those for
+        // several repositories, speak of tools, so they are told plainly that they have none.
+        $instructions .= "\n\n".($withQuestions ? self::QUESTION_INSTRUCTIONS : self::NO_TOOLS_INSTRUCTIONS);
 
         $blocks = [['text' => $instructions."\n\n".$project]];
 

@@ -187,7 +187,7 @@ class TaskPickUpController extends Controller
             ? collect([$main?->id, old('repository_id'), ...(array) old('also', [])])
             : collect([$suggested?->id]);
         $chosen = $chosen->filter()->map(fn ($id) => $repositories->firstWhere('id', (int) $id))->filter()->unique('id')->values();
-        $move = $ticket['source'] === 'jira' ? $this->picker->jiraMove($project, $request->user(), $ticket['reference']) : null;
+        $move = $ticket['source'] === 'jira' ? $this->picker->jiraMove($project, $request->user(), $ticket['reference'], $chosen->first()) : null;
 
         return view('tasks.pick-up-ticket', [
             'organisation' => $organisation,

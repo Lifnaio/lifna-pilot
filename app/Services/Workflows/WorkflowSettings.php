@@ -48,6 +48,8 @@ final readonly class WorkflowSettings
         public string $securityTicketLabels = 'security',
         public string $securityTicketPriority = '',
         public string $securityTicketAssignee = '',
+        /** What happens to the Jira ticket at each step (JiraSteps). Null follows what each Jira project had saved before workflows held this (A99). */
+        public ?array $jira = null,
     ) {}
 
     /** Unknown keys are dropped and missing ones take the behaviour workflows had before the option existed, so old versions keep working. */
@@ -77,10 +79,11 @@ final readonly class WorkflowSettings
             securityTicketLabels: $text('security.ticket_labels', 190, 'security'),
             securityTicketPriority: $text('security.ticket_priority', 60, ''),
             securityTicketAssignee: $text('security.ticket_assignee', 128, ''),
+            jira: JiraSteps::clean($settings['jira'] ?? null),
         );
     }
 
-    /** @return array<string, array<string, bool|int|string>> */
+    /** @return array<string, array<string, mixed>> */
     public function toArray(): array
     {
         return [
@@ -103,6 +106,7 @@ final readonly class WorkflowSettings
                 'ticket_priority' => $this->securityTicketPriority,
                 'ticket_assignee' => $this->securityTicketAssignee,
             ],
+            ...($this->jira === null ? [] : ['jira' => $this->jira]),
         ];
     }
 

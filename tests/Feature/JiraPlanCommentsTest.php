@@ -72,10 +72,7 @@ test('owners can turn on plan and test step comments for a Jira project, and the
         'api.atlassian.com/ex/jira/cloud-1/rest/api/3/project/SHOP/statuses' => Http::response([]),
     ]);
 
-    $this->actingAs($owner)->get(route('projects.settings', $project))
-        ->assertSeeInOrder(['The plan', 'Once someone approves it', 'Test steps in plain English', 'When someone reviews the pull request or moves the ticket to UAT']);
-
-    $this->put(route('projects.jira', $project), ['links' => [$project->id => [[
+    $this->actingAs($owner)->put(route('projects.jira', $project), ['links' => [$project->id => [[
         'key' => 'SHOP', 'purpose' => 'work', 'comment_on_plan' => '1', 'comment_test_steps' => '1',
     ]]]])->assertRedirect(route('projects.settings', $project).'#jira');
 
@@ -181,8 +178,8 @@ test('opening a pull request or merging never moves the ticket to UAT or posts t
 
     app(JiraFollowThrough::class)->reached($task, 'pr_opened');
     app(JiraFollowThrough::class)->reached($task, 'merged');
-    app(JiraFollowThrough::class)->move($task, 'pr_opened');
-    app(JiraFollowThrough::class)->move($task, 'merged');
+    acceptTicketUpdate($task, 'pr_opened');
+    acceptTicketUpdate($task, 'merged');
 
     Bus::assertNotDispatched(MoveJiraTicket::class);
     expect(jiraCommentsSent())->toBe([])->and(uatMovesSent())->toBe(0);
@@ -588,18 +585,15 @@ test('someone who can\'t change the settings is told who can', function () {
         ->assertSessionHas('warning', fn ($text) => str_contains($text, 'An owner or admin can change that'))->assertSessionMissing('warning_link');
 });
 
-test('plan and test step comments start ticked for a new Jira project and leave linked ones alone', function () {
+test('plan and test step comments start on for a new Jira project and leave linked ones alone', function () {
     [$owner, , $project] = planCommentsTeam();
-    config()->set('services.atlassian.client_id', 'client');
-    config()->set('services.atlassian.client_secret', 'secret');
-    Http::fake(['api.atlassian.com/*' => Http::response(['values' => [], 'isLast' => true])]);
 
-    $page = new DOMXPath(tap(new DOMDocument, fn ($dom) => @$dom->loadHTML($this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()->getContent())));
-    $checked = fn (int $row, string $name) => $page->query("//input[@type='checkbox' and @name='links[{$project->id}][{$row}][{$name}]']")->item(0)->hasAttribute('checked');
+    $this->actingAs($owner)->put(route('projects.jira', $project), ['links' => [$project->id => [['key' => 'SHOP', 'purpose' => 'work'], ['key' => 'WEB', 'purpose' => 'work']]]]);
+    $links = $project->jiraLinks()->get()->keyBy('jira_project_key');
 
-    expect($checked(0, 'comment_on_plan'))->toBeFalse()->and($checked(0, 'comment_test_steps'))->toBeFalse()
-        ->and($checked(1, 'comment_on_plan'))->toBeTrue()->and($checked(1, 'comment_test_steps'))->toBeTrue()
-        ->and($checked(1, 'comment_on_pr'))->toBeFalse();
+    expect($links['SHOP']->comment_on_plan_approved)->toBeFalse()->and($links['SHOP']->comment_test_steps)->toBeFalse()
+        ->and($links['WEB']->comment_on_plan_approved)->toBeTrue()->and($links['WEB']->comment_test_steps)->toBeTrue()
+        ->and($links['WEB']->comment_on_pull_request)->toBeFalse();
 });
 
 test('send to Jira leaves a merged, tested and archived task\'s ticket where the team put it', function () {

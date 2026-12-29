@@ -111,7 +111,7 @@ test('each Jira project says what it is set to do while its settings are folded'
             'Bottle shop · picks up tickets automatically',
             'What Pilot does', 'Builds changes',
             'Which tickets', 'Labelled AUC. Hides Code review and Released',
-            'Updates to Jira', 'Suggests Code review when picked up. Move to UAT sets Released. Comments with the pull request link and test steps',
+            'Updates to Jira', 'Set in the workflow, at each step', 'Open the Standard workflow',
             'Automatic pick-up', 'When a ticket is labelled lifna-pilot or reaches To Do',
             'Overnight planning', 'Tickets Pilot picks up automatically, and up to 7 To Do tickets a night',
         ]);
@@ -122,7 +122,7 @@ test('settings that are off read as off, and overnight planning needs pick-up to
     JiraProjectLink::create(['project_id' => $project->id, 'jira_project_key' => 'SHOP', 'purpose' => 'work', 'pickup_overnight' => true]);
 
     $page = $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()
-        ->assertSee('Leaves tickets as they are')->assertSee('People pick up tickets themselves')->assertSee('Plans straight away, at the normal price')
+        ->assertSee('Set in the workflow, at each step')->assertSee('People pick up tickets themselves')->assertSee('Plans straight away, at the normal price')
         ->assertDontSee('picks up tickets automatically');
 
     $badges = jiraSettingsXPath($page->getContent())->query('//*[@data-jira-link="SHOP"]//*[@data-row-badge]');

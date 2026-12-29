@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\JiraAccountMatch;
+use App\Models\JiraProjectLink;
 use App\Models\Organisation;
 use App\Services\CurrentOrganisation;
 use App\Services\Jira\JiraApp;
@@ -10,6 +11,7 @@ use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraNeedsReconnect;
 use App\Services\Jira\JiraPeople;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
@@ -29,6 +31,7 @@ class JiraConnectionController extends Controller
         private readonly JiraClient $jira,
         private readonly JiraConnectionService $connections,
         private readonly JiraApp $app,
+        private readonly WorkflowService $workflows,
     ) {}
 
     public function show(Request $request): View
@@ -58,6 +61,15 @@ class JiraConnectionController extends Controller
             'connection' => $connection,
             'sites' => $sites,
             'projects' => $projects,
+            'jiraRoutes' => $projects->flatMap->jiraLinks->map(function (JiraProjectLink $link) use ($organisation) {
+                $repository = $link->repositoryForTickets();
+                $workflow = $repository ? $this->workflows->workflowFor($repository) : $this->workflows->defaultFor($organisation);
+
+                return [
+                    'link' => $link, 'repository' => $repository, 'workflow' => $workflow, 'support' => $link->purpose === JiraProjectLink::PURPOSE_SUPPORT,
+                    'set' => $link->following($workflow->latestVersion->settings())->followsThrough(),
+                ];
+            }),
             'accountMatches' => $organisation->jiraAccountMatches()->with(['user:id,name', 'confirmer:id,name'])->get()->sortBy('user.name'),
             'canRemoveMatches' => $organisation->canApprovePlans($request->user()),
             'linkedCount' => $organisation->jiraConnections()->count(),

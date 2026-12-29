@@ -337,6 +337,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/settings/workflows/{workflow}', [WorkflowController::class, 'show'])->name('settings.workflows.show');
     Route::delete('/settings/workflows/{workflow}/draft', [WorkflowController::class, 'discardDraft'])->name('settings.workflows.draft.destroy');
     Route::put('/settings/workflows/{workflow}', [WorkflowController::class, 'update'])->name('settings.workflows.update');
+    Route::post('/settings/workflows/{workflow}/preview', [WorkflowController::class, 'preview'])->middleware('throttle:60,1')->name('settings.workflows.preview');
     Route::post('/settings/workflows/{workflow}/default', [WorkflowController::class, 'makeDefault'])->name('settings.workflows.default');
     Route::delete('/settings/workflows/{workflow}', [WorkflowController::class, 'destroy'])->name('settings.workflows.destroy');
 

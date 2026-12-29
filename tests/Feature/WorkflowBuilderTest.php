@@ -85,8 +85,8 @@ test('the wizard asks its questions in order and shows the steps in the four sta
 
     $this->actingAs($user)->get(route('settings.workflows.show', $workflow))
         ->assertOk()
-        ->assertSeeInOrder(['data-step-panel="plan"', 'data-step-panel="build"', 'data-step-panel="followups"', 'data-step-panel="uat"', 'data-step-panel="tickets"', 'data-step-panel="scan"', 'data-step-panel="check"'], false)
-        ->assertSee('A person merges. Pilot never merges or deploys')
+        ->assertSeeInOrder(['data-step-panel="plan"', 'data-step-panel="build"', 'data-step-panel="followups"', 'data-step-panel="uat"', 'data-step-panel="scan"', 'data-step-panel="check"'], false)
+        ->assertSee('Merges it. Pilot never merges or deploys')
         ->assertSee('Publish');
 
     $lanes = collect(WorkflowSteps::lanes(new WorkflowSettings));

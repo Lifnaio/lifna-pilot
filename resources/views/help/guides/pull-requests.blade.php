@@ -47,4 +47,4 @@
 <p>Every change is a new commit. Pilot never force-pushes and never merges anything into the base branch.</p>
 
 <h2>When the pull request is merged or closed</h2>
-<p>When a person merges the pull request, the task shows <strong>Merged</strong> and leaves the sidebar. If the task came from a GitHub issue, Pilot can close the issue too (see the repository's settings). If the task came from Jira, Pilot can move the ticket on (see <a href="{{ route('help.show', 'jira') }}">Link Jira</a>).</p>
+<p>When a person merges the pull request, the task shows <strong>Merged</strong> and leaves the sidebar. If the task came from a GitHub issue, Pilot can close the issue too (see the repository's settings). If the task came from Jira, its workflow can move the ticket on (see <a href="{{ route('help.show', 'jira') }}">Link Jira</a>).</p>

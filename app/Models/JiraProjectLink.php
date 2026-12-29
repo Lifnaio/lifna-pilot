@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Services\Workflows\JiraSteps;
+use App\Services\Workflows\WorkflowSettings;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -19,6 +21,27 @@ class JiraProjectLink extends Model
         self::PURPOSE_WORK => 'Plans and makes a code change for each ticket.',
         self::PURPOSE_SUPPORT => 'Investigates each ticket and drafts a reply for the reporter.',
     ];
+
+    /** The workflow whose rules this copy answers with. Never saved: see following(). */
+    private ?WorkflowSettings $workflow = null;
+
+    /**
+     * A copy that answers with what a workflow says happens to this Jira project's tickets (A99). Triage doesn't go through a
+     * workflow's steps, so support projects keep their own choices.
+     */
+    public function following(WorkflowSettings $settings): self
+    {
+        $copy = clone $this;
+        $copy->workflow = $this->purpose === self::PURPOSE_SUPPORT ? null : $settings;
+
+        return $copy;
+    }
+
+    /** @return array{status: string, comment: bool}|null this Jira project's choices at a step, when the workflow holds them */
+    private function chosenAt(string $stage): ?array
+    {
+        return $this->workflow?->jira[$stage]['projects'][$this->jira_project_key] ?? null;
+    }
 
     protected function casts(): array
     {
@@ -164,9 +187,8 @@ class JiraProjectLink extends Model
     ];
 
     /**
-     * The only stages a ticket's status can follow. Plan approval, pull requests and merges no longer move tickets on
-     * their own: picking up is the one automatic move for changes, and UAT waits for a person's click. Statuses saved
-     * for other stages before this are ignored.
+     * The stages whose status is kept here, on the Jira project: every one for support, and for changes the ones a workflow
+     * saved before A99 still follows. Statuses saved for other stages are ignored. Newer workflows name their own (JiraSteps).
      */
     public const MOVE_STAGES = [self::STAGE_PICKED_UP, self::STAGE_UAT, self::STAGE_COMMENT_POSTED];
 
@@ -177,9 +199,12 @@ class JiraProjectLink extends Model
      */
     public function stages(): array
     {
-        return $this->purpose === self::PURPOSE_SUPPORT
-            ? [self::STAGE_PICKED_UP, self::STAGE_COMMENT_POSTED]
-            : [self::STAGE_PICKED_UP, self::STAGE_PLAN_APPROVED, self::STAGE_PR_OPENED, self::STAGE_MERGED, self::STAGE_UAT];
+        return match (true) {
+            $this->purpose === self::PURPOSE_SUPPORT => [self::STAGE_PICKED_UP, self::STAGE_COMMENT_POSTED],
+            // Testing can still be asked for in a workflow without that step, so its comments keep their place.
+            $this->workflow !== null => array_values(array_unique([...JiraSteps::order($this->workflow), self::STAGE_PR_OPENED, self::STAGE_MERGED, self::STAGE_UAT])),
+            default => [self::STAGE_PICKED_UP, self::STAGE_PLAN_APPROVED, self::STAGE_PR_OPENED, self::STAGE_MERGED, self::STAGE_UAT],
+        };
     }
 
     /**
@@ -214,26 +239,62 @@ class JiraProjectLink extends Model
     /** The Jira status for a stage, or null when this Jira project leaves tickets alone at that stage. */
     public function statusFor(string $stage): ?string
     {
+        if (($chosen = $this->chosenAt($stage)) !== null) {
+            return $chosen['status'] !== '' && in_array($stage, JiraSteps::order($this->workflow), true) ? $chosen['status'] : null;
+        }
+
         return in_array($stage, $this->moveStages(), true) ? ($this->statusMoves()[$stage] ?? null) : null;
     }
 
     public function commentsOnPullRequest(): bool
     {
-        return $this->comment_on_pull_request && $this->purpose !== self::PURPOSE_SUPPORT;
+        return $this->chosenAt(self::STAGE_PR_OPENED)['comment'] ?? $this->comment_on_pull_request && $this->purpose !== self::PURPOSE_SUPPORT;
     }
 
     public function commentsOnPlanApproved(): bool
     {
-        return $this->comment_on_plan_approved && $this->purpose !== self::PURPOSE_SUPPORT;
+        return $this->chosenAt(self::STAGE_PLAN_APPROVED)['comment'] ?? $this->comment_on_plan_approved && $this->purpose !== self::PURPOSE_SUPPORT;
     }
 
     public function commentsTestSteps(): bool
     {
-        return $this->comment_test_steps && $this->purpose !== self::PURPOSE_SUPPORT;
+        return $this->chosenAt(self::STAGE_UAT)['comment'] ?? $this->comment_test_steps && $this->purpose !== self::PURPOSE_SUPPORT;
+    }
+
+    public function commentsAt(string $stage): bool
+    {
+        return match ($stage) {
+            self::STAGE_PLAN_APPROVED => $this->commentsOnPlanApproved(),
+            self::STAGE_PR_OPENED => $this->commentsOnPullRequest(),
+            self::STAGE_UAT => $this->commentsTestSteps(),
+            default => false,
+        };
+    }
+
+    /** Whether Pilot moves the ticket at this step without asking. Only a workflow that says so, for a status it names (A99). */
+    public function movesAutomatically(string $stage): bool
+    {
+        return ($this->workflow?->jira[$stage]['moves'] ?? null) === JiraSteps::AUTOMATIC;
+    }
+
+    /** Whether the step's comment goes straight away. Approving a plan is already a person's go-ahead for that text (A61). */
+    public function commentsAutomatically(string $stage): bool
+    {
+        if ($this->workflow?->jira !== null) {
+            return $this->workflow->jira[$stage]['comments'] === JiraSteps::AUTOMATIC;
+        }
+
+        return $stage === self::STAGE_PLAN_APPROVED || $this->workflow?->ticketUpdates === WorkflowSettings::TICKETS_AUTOMATIC;
+    }
+
+    /** Whether picking up a ticket also gives it to whoever picked it up. */
+    public function assignsAt(string $stage): bool
+    {
+        return $this->workflow?->jira[$stage]['assign'] ?? false;
     }
 
     public function followsThrough(): bool
     {
-        return $this->commentsOnPullRequest() || $this->commentsOnPlanApproved() || $this->commentsTestSteps() || array_filter(array_map(fn ($stage) => $this->statusFor($stage), $this->stages())) !== [];
+        return $this->assignsAt(self::STAGE_PICKED_UP) || $this->commentsOnPullRequest() || $this->commentsOnPlanApproved() || $this->commentsTestSteps() || array_filter(array_map(fn ($stage) => $this->statusFor($stage), $this->stages())) !== [];
     }
 }

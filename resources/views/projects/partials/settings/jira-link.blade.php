@@ -122,22 +122,29 @@
             @endif
         </x-summary-row>
 
-        <x-summary-row title="Updates to Jira" :summary="$summary?->updates() ?? 'Comments with the plan and test steps'" data-status-moves>
-            <fieldset class="space-y-3">
+        <x-summary-row title="Updates to Jira" :summary="$summary?->updates() ?? 'Set in the workflow, at each step'" data-status-moves>
+            <div class="space-y-3 group-has-[[data-purpose=support]_:checked]/link:hidden" data-updates-in-workflow>
+                <p class="text-sm text-fg-muted">The workflow decides when tickets move, get a comment or are assigned, with this project's own statuses.</p>
+                @if ($link && ($workflow = $jiraWorkflows[$link->id] ?? null))
+                    <x-lifna::button size="sm" variant="secondary" icon="lucide:workflow" :href="route('settings.workflows.show', $workflow)">Open the {{ $workflow->name }} workflow</x-lifna::button>
+                @else
+                    <p class="text-xs text-fg-muted">Save first, then set it up in the workflow.</p>
+                @endif
+            </div>
+            {{-- Triage has no workflow steps, so its two moves stay here. On the page either way, for switching "What Pilot does" before saving. --}}
+            <fieldset class="hidden space-y-3 group-has-[[data-purpose=support]_:checked]/link:block">
                 <legend class="{{ $legend }}">Move the ticket</legend>
                 <p class="text-sm text-fg-muted">Pilot always asks first. Nothing moves until someone says so on the task.</p>
                 @if ($statuses)
-                    {{-- Both sets are on the page so switching "What Pilot does" shows the right stages before saving. --}}
                     @foreach ([
-                        \App\Models\JiraProjectLink::STAGE_PICKED_UP => ['When it is picked up, suggest', 'No move', ''],
-                        \App\Models\JiraProjectLink::STAGE_UAT => ['When someone presses Move to UAT', 'Leave it where it is', 'group-has-[[data-purpose=support]_:checked]/link:hidden'],
-                        \App\Models\JiraProjectLink::STAGE_COMMENT_POSTED => ['When a reply is posted, suggest', 'No move', 'hidden group-has-[[data-purpose=support]_:checked]/link:grid'],
-                    ] as $stage => [$stageLabel, $none, $shown])
-                        <div class="grid items-center gap-1.5 sm:grid-cols-[15rem_minmax(0,1fr)] sm:gap-3 {{ $shown }}" data-stage="{{ $stage }}">
+                        \App\Models\JiraProjectLink::STAGE_PICKED_UP => 'When it is picked up, suggest',
+                        \App\Models\JiraProjectLink::STAGE_COMMENT_POSTED => 'When a reply is posted, suggest',
+                    ] as $stage => $stageLabel)
+                        <div class="grid items-center gap-1.5 sm:grid-cols-[15rem_minmax(0,1fr)] sm:gap-3" data-stage="{{ $stage }}">
                             <label for="{{ $dom }}-move-{{ $stage }}" class="text-sm text-fg">{{ $stageLabel }}</label>
                             <div class="sm:max-w-xs">
                                 <x-lifna::select id="{{ $dom }}-move-{{ $stage }}" name="{{ $field }}[moves][{{ $stage }}]">
-                                    <option value="">{{ $none }}</option>
+                                    <option value="">No move</option>
                                     @foreach ($statuses as $status)
                                         <option value="{{ $status['id'] }}" @selected(($moves[$stage] ?? null) === $status['id'])>Move to {{ $status['name'] }}</option>
                                     @endforeach
@@ -146,9 +153,6 @@
                         </div>
                     @endforeach
                 @elseif ($link)
-                    @foreach ($moves as $stage => $id)
-                        <input type="hidden" name="{{ $field }}[moves][{{ $stage }}]" value="{{ $id }}">
-                    @endforeach
                     <p class="text-xs text-fg-muted">
                         {{ $moves === [] ? 'Tickets are left as they are.' : 'Moves are chosen for '.count($moves).' '.\Illuminate\Support\Str::plural('stage', count($moves)).'.' }}
                         {{ $connection ? 'Pilot couldn\'t load this project\'s statuses from Jira just now.' : 'Link your Atlassian account to choose statuses.' }}
@@ -156,13 +160,6 @@
                 @else
                     <p class="text-xs text-fg-muted">Save first, then choose which statuses to move tickets to.</p>
                 @endif
-            </fieldset>
-            <fieldset class="group-has-[[data-purpose=support]_:checked]/link:hidden">
-                <legend class="{{ $legend }}">Comment on the ticket with</legend>
-                <x-lifna::checkbox :id="$dom.'-comment-pr'" :name="$field.'[comment_on_pr]'" value="1" :checked="$link?->comment_on_pull_request" label="The pull request link" description="When the pull request opens" />
-                {{-- Ticked for a project being linked now; a linked one keeps what its team chose (A68). --}}
-                <x-lifna::checkbox :id="$dom.'-comment-plan'" :name="$field.'[comment_on_plan]'" value="1" :checked="$link === null || $link->comment_on_plan_approved" label="The plan" description="Once someone approves it" />
-                <x-lifna::checkbox :id="$dom.'-comment-steps'" :name="$field.'[comment_test_steps]'" value="1" :checked="$link === null || $link->comment_test_steps" label="Test steps in plain English" description="When someone reviews the pull request or moves the ticket to UAT" />
             </fieldset>
             <p class="text-xs text-fg-muted">Moves and comments show in Jira as {{ $asApp ? 'the Pilot app' : 'whoever picked the ticket up' }}.</p>
         </x-summary-row>

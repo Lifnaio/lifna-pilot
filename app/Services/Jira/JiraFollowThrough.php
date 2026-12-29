@@ -18,6 +18,7 @@ use App\Services\AuditLogger;
 use App\Services\Workflows\WorkflowService;
 use Closure;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -73,6 +74,10 @@ class JiraFollowThrough
 
         if (! $link) {
             return;
+        }
+
+        if (! in_array($stage, [JiraProjectLink::STAGE_PICKED_UP, JiraProjectLink::STAGE_PLAN_APPROVED], true)) {
+            $task->withdrawPickupAssignment();
         }
 
         $sends = $this->automatic($task, $link, $stage);
@@ -143,7 +148,8 @@ class JiraFollowThrough
      */
     public function reconcileSuggestions(Task $task, JiraConnection|JiraAppInstallation $connection, string $current, string $category = ''): void
     {
-        $pending = $task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)->whereNotNull('target')->get();
+        $pending = $task->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)
+            ->where(fn (Builder $query) => $query->whereNotNull('target')->orWhere('assign', true))->get();
         $link = $pending->isEmpty() ? null : $this->linkFor($task);
 
         if (! $link) {
@@ -151,9 +157,13 @@ class JiraFollowThrough
         }
 
         foreach ($pending as $suggestion) {
-            if ($suggestion->target === $current || $this->isFurtherOn($link, $suggestion->stage, $current) || $this->wouldGoBack($task, $suggestion->stage, $category)) {
-                $suggestion->update($suggestion->comments || $suggestion->assign ? ['target' => null, 'target_name' => null] : ['status' => TicketSuggestion::STATUS_REPLACED]);
-            } elseif ($suggestion->target_name === null) {
+            $past = $this->isFurtherOn($link, $suggestion->stage, $current) || $this->wouldGoBack($task, $suggestion->stage, $category);
+
+            if ($past || $suggestion->target === $current) {
+                // Once the ticket has gone past this stage, so has giving it to whoever picked it up.
+                $assign = $suggestion->assign && ! $past;
+                $suggestion->update($suggestion->comments || $assign ? ['target' => null, 'target_name' => null, 'assign' => $assign] : ['status' => TicketSuggestion::STATUS_REPLACED]);
+            } elseif ($suggestion->target !== null && $suggestion->target_name === null) {
                 $suggestion->update(['target_name' => $this->statusName($task, $connection, $link, $suggestion->target)]);
             }
         }
@@ -203,6 +213,8 @@ class JiraFollowThrough
             return;
         }
 
+        // Part of it may have been withdrawn since this person's page loaded.
+        $suggestion->refresh();
         $send = $target === null ? $suggestion->target : ($target === '' ? null : $target);
         $this->audit->record($task->project->organisation, $actor, 'ticket.suggestion_accepted', $task, [
             'key' => $task->external_id, 'stage' => $suggestion->stage, 'suggested' => $suggestion->target, 'sent' => $send, 'changed' => $send !== $suggestion->target,
@@ -264,7 +276,8 @@ class JiraFollowThrough
     }
 
     /**
-     * Gives the ticket to whoever picked it up, where the workflow says to (A99).
+     * Gives the ticket to whoever picked it up, where the workflow says to (A99). It shares the testers' lock and looks at the
+     * task again just before writing, so a slow or late one never takes the ticket back from whoever has it next.
      *
      * @return Closure(JiraConnection|JiraAppInstallation, ?User, string): void
      */
@@ -278,17 +291,111 @@ class JiraFollowThrough
             }
 
             $accountId = $this->people->accountId($task, $owner, $connection);
+            $holder = $this->newHolder($task, $connection);
+            $lock = Cache::lock("pilot:jira-assign:{$task->id}", self::ASSIGN_LOCK_SECONDS);
 
-            if ($accountId === null) {
-                $this->failed($task, $user, $stage, "I couldn't tell for certain which Jira account is {$owner->name}'s, so I didn't assign the ticket. They can link their Atlassian account on Pilot's Jira page.");
+            try {
+                $lock->block(self::ASSIGN_WAIT_SECONDS);
+            } catch (LockTimeoutException) {
+                $over = $this->pickupOver($task);
+                $over === null
+                    ? $this->failed($task, $user, $stage, 'Another assignment of this ticket hasn\'t finished yet, so I didn\'t assign it. You can assign it in Jira yourself.')
+                    : $this->assignmentLeft($task, $user, $owner, $over);
 
                 return;
             }
 
-            $this->jira->assignTo($connection, $task->project->organisation->jira_cloud_id, $task->external_id, $accountId);
-            $this->audit->record($task->project->organisation, $user, 'jira.assigned_to_owner', $task, ['key' => $task->external_id, 'user_id' => $owner->id, 'name' => $owner->name, ...$this->as($connection)]);
-            $task->forceFill(['ticket_assignee' => mb_substr((string) $owner->name, 0, 255), 'ticket_assignee_user_id' => $owner->id])->saveQuietly();
+            $answered = true;
+
+            try {
+                if ($over = $this->pickupOver($task) ?? ($holder === null ? null : "{$holder} has been given it in Jira since.")) {
+                    $this->assignmentLeft($task, $user, $owner, $over);
+
+                    return;
+                }
+
+                if (Task::withoutGlobalScopes()->whereKey($task->id)->value('ticket_assignee_user_id') === $owner->id) {
+                    return;
+                }
+
+                if ($accountId === null) {
+                    $this->failed($task, $user, $stage, "I couldn't tell for certain which Jira account is {$owner->name}'s, so I didn't assign the ticket. They can link their Atlassian account on Pilot's Jira page.");
+
+                    return;
+                }
+
+                $this->jira->assignTo($connection, $task->project->organisation->jira_cloud_id, $task->external_id, $accountId);
+                $this->audit->record($task->project->organisation, $user, 'jira.assigned_to_owner', $task, ['key' => $task->external_id, 'user_id' => $owner->id, 'name' => $owner->name, ...$this->as($connection)]);
+                $task->forceFill(['ticket_assignee' => mb_substr((string) $owner->name, 0, 255), 'ticket_assignee_user_id' => $owner->id])->saveQuietly();
+            } catch (ConnectionException $e) {
+                // As for testers: Jira may still act on it, so the next assignment waits until it no longer can.
+                $answered = false;
+
+                throw $e;
+            } finally {
+                if ($answered) {
+                    $lock->release();
+                }
+            }
         };
+    }
+
+    /** Why giving the ticket to whoever picked it up is out of date, from the task as it is now. Null while it still holds. */
+    private function pickupOver(Task $task): ?string
+    {
+        $now = $task->fresh();
+
+        return match (true) {
+            $now === null || $now->pickupIsOver() => 'The task has moved on since it was picked up.',
+            $now->created_by !== $task->created_by => 'Someone else has picked the task up since.',
+            // A ticket made for a task that already had a pull request is picked up there and then, so only a new one counts.
+            $now->pull_request_url !== null && $task->pull_request_url === null => 'The task has moved on since it was picked up.',
+            default => null,
+        };
+    }
+
+    /** Who holds the ticket in Jira, when that isn't who Pilot last saw there or whoever picked it up. */
+    private function newHolder(Task $task, JiraConnection|JiraAppInstallation $connection): ?string
+    {
+        $seen = $task->fresh();
+
+        // Before the first look at the ticket, nobody can say whether its assignee is new.
+        if ($seen?->ticket_checked_at === null) {
+            return null;
+        }
+
+        $assignee = $this->jira->status($connection, $task->project->organisation->jira_cloud_id, $task->external_id)['assignee'] ?? null;
+
+        return $this->changedHands($seen, $assignee) ? $assignee['name'] : null;
+    }
+
+    /**
+     * Whether someone gave the ticket to another person since Pilot last read it. Being unassigned, or given to whoever
+     * picked it up, leaves nothing to protect.
+     *
+     * @param  array{name: string, email: ?string}|null  $assignee  who Jira says has it now
+     */
+    public function changedHands(Task $seen, ?array $assignee): bool
+    {
+        if ($assignee === null || $seen->ticket_checked_at === null || $assignee['name'] === $seen->ticket_assignee) {
+            return false;
+        }
+
+        $holder = $this->people->teammate($seen->project->organisation, $assignee)?->id;
+
+        return $holder === null || ! in_array($holder, [$seen->ticket_assignee_user_id, $seen->created_by], true);
+    }
+
+    private function assignmentLeft(Task $task, ?User $user, User $owner, string $reason): void
+    {
+        $task->withdrawPickupAssignment();
+        $this->audit->record($task->project->organisation, $user, 'jira.assign_outdated', $task, ['key' => $task->external_id, 'user_id' => $owner->id, 'name' => $owner->name, 'reason' => $reason]);
+
+        $task->messages()->create([
+            'role' => TaskMessage::ROLE_ASSISTANT,
+            'status' => TaskMessage::STATUS_COMPLETE,
+            'body' => "I didn't assign {$task->external_id} to {$owner->name} in Jira. {$reason} Whoever has the ticket now keeps it.",
+        ]);
     }
 
     /**

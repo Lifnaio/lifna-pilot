@@ -157,6 +157,38 @@ test('the ticket is assigned at pickup only where the workflow says so', functio
         ->and(AuditEvent::where('action', 'jira.assigned_to_owner')->count())->toBe(1);
 });
 
+test('a pick-up assignment waits for a person where the workflow asks first, and goes once the pull request opens', function () {
+    [$user, , $workflow, $task] = stepsTeam();
+    fakeStepsJira();
+    publishSteps($workflow, $user, $task, ['picked_up' => ['moves' => 'ask', 'assign' => '1']]);
+    $jira = app(JiraFollowThrough::class);
+
+    $jira->reached($task->fresh(), JiraProjectLink::STAGE_PICKED_UP);
+    $offer = $task->ticketSuggestions()->sole();
+    expect(stepsWrites())->toBe([])->and($offer->only(['status', 'target', 'assign']))->toBe(['status' => 'pending', 'target' => '101', 'assign' => true]);
+
+    $task->fresh()->update(['status' => Task::STATUS_PR_OPEN, 'branch' => 'pilot/x', 'pull_request_number' => 3, 'pull_request_url' => 'https://github.com/acme/shop/pull/3']);
+    expect($offer->fresh()->only(['status', 'target', 'assign']))->toBe(['status' => 'pending', 'target' => '101', 'assign' => false]);
+
+    $jira->accept($offer, $user);
+    expect(stepsWrites())->toBe(['POST /issue/SHOP-12/transitions'])->and($task->fresh()->ticket_assignee_user_id)->toBeNull();
+});
+
+test('an automatic pick-up assignment that runs late leaves a tester\'s ticket alone', function () {
+    [$user, $organisation, $workflow, $task] = stepsTeam();
+    fakeStepsJira('102', 'indeterminate');
+    publishSteps($workflow, $user, $task, ['picked_up' => ['moves' => 'automatic', 'assign' => '1']]);
+    $tester = User::factory()->create();
+    $organisation->members()->attach($tester->id, ['role' => OrganisationRole::Developer]);
+    $late = $task->fresh();
+    $task->update(['tester_id' => $tester->id, 'ticket_assignee' => $tester->name, 'ticket_assignee_user_id' => $tester->id]);
+
+    app(JiraFollowThrough::class)->move($late, JiraProjectLink::STAGE_PICKED_UP);
+
+    expect(array_filter(stepsWrites(), fn (string $write) => str_ends_with($write, '/assignee')))->toBe([])
+        ->and($task->fresh()->ticket_assignee_user_id)->toBe($tester->id);
+});
+
 test('a merge and a passed test move the ticket on where the workflow says so', function (string $stage, string $testing) {
     [$user, , $workflow, $task] = stepsTeam();
     fakeStepsJira('102', 'indeterminate');

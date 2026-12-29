@@ -60,7 +60,9 @@ class TicketSuggestionController extends Controller
         // A second tab, or a teammate who was quicker: nothing went wrong, so back to the task instead of an error page.
         if (! $suggestion->isPending()) {
             throw new HttpResponseException(redirect()->route('projects.tasks.show', [$project, $task])
-                ->with('status', 'This suggestion has already been answered. The ticket wasn\'t changed again.'));
+                ->with('status', $suggestion->status === TicketSuggestion::STATUS_REPLACED
+                    ? 'This suggestion was out of date, so Pilot withdrew it. The ticket wasn\'t changed.'
+                    : 'This suggestion has already been answered. The ticket wasn\'t changed again.'));
         }
     }
 }

@@ -11,12 +11,14 @@ use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
+use App\Models\TicketSuggestion;
 use App\Models\User;
 use App\Services\Accounts\AccountEraser;
 use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Jira\JiraPeople;
+use App\Services\Jira\JiraTicketStatus;
 use App\Services\OrganisationService;
 use App\Services\Tasks\PullRequestSync;
 use App\Services\Tasks\TaskTesting;
@@ -532,4 +534,177 @@ test('Move to UAT is followed even on a ticket Jira counts as done, because some
     askToTest($owner, $project, $task, $tester, ['move_to_uat' => '1']);
 
     expect(ticketWrites())->toBe(['move']);
+});
+
+/** An unanswered offer, from when Sam picked the ticket up, to give it to Sam. */
+function offerPickup(Task $task, array $with = []): TicketSuggestion
+{
+    return $task->ticketSuggestions()->create(['stage' => JiraProjectLink::STAGE_PICKED_UP, 'assign' => true, 'comments' => false, ...$with]);
+}
+
+/** Accepts it as someone whose page loaded before anything below happened. */
+function acceptPickup(TicketSuggestion $offer, User $by): void
+{
+    app(JiraFollowThrough::class)->accept($offer, $by);
+}
+
+test('a pick-up assignment accepted after the handover to UAT leaves the ticket with the tester', function () {
+    [$owner, $tester, $project, $task] = handoverTask();
+    handoverJira([jiraPerson('acc-priya', 'Priya Tester', 'priya@acme.test')], own: 'acc-sam');
+    $offer = offerPickup($task);
+    $alongside = offerPickup($task, ['target' => '10002', 'comments' => true]);
+    $other = $task->ticketSuggestions()->create(['stage' => JiraProjectLink::STAGE_PR_OPENED, 'target' => '10003', 'comments' => true]);
+
+    askToTest($owner, $project, $task, $tester);
+
+    // Only the assignment goes. The move and the comments still wait for an answer.
+    expect($offer->fresh()->status)->toBe(TicketSuggestion::STATUS_REPLACED)
+        ->and($alongside->fresh()->only(['status', 'target', 'comments', 'assign']))->toBe(['status' => 'pending', 'target' => '10002', 'comments' => true, 'assign' => false])
+        ->and($other->fresh()->only(['status', 'target', 'comments']))->toBe(['status' => 'pending', 'target' => '10003', 'comments' => true]);
+
+    $this->actingAs($owner)->post(route('projects.tasks.ticket-suggestions.accept', [$project, $task, $offer]))
+        ->assertSessionHas('status', fn (string $status) => str_contains($status, 'out of date'));
+    acceptPickup($offer, $owner);
+    acceptPickup($alongside, $owner);
+
+    expect(array_filter(ticketWrites(), fn (string $write) => str_starts_with($write, 'assign')))->toHaveCount(1)
+        ->and(ticketWrites())->toContain('assign: acc-priya')
+        ->and($task->fresh()->ticket_assignee_user_id)->toBe($tester->id);
+});
+
+test('a tester asked while a pick-up assignment is on its way keeps the ticket', function () {
+    [$owner, $tester, , $task] = handoverTask();
+    handoverJira();
+    $offer = offerPickup($task);
+    $this->mock(JiraPeople::class)->shouldReceive('accountId')->andReturnUsing(function () use ($task, $tester) {
+        Task::whereKey($task->id)->update(['tester_id' => $tester->id]);
+
+        return 'acc-sam';
+    });
+
+    acceptPickup($offer, $owner);
+
+    expect(ticketWrites())->toBe([])
+        ->and($task->fresh()->ticket_assignee_user_id)->toBeNull()
+        ->and(AuditEvent::where('action', 'jira.assign_outdated')->count())->toBe(1)
+        ->and($task->messages()->reorder('id', 'desc')->value('body'))->toContain("didn't assign SHOP-12 to Sam Picker");
+});
+
+test('owner and tester assignments at the same moment end with the tester, whichever reached Jira first', function (bool $ownerFirst) {
+    Sleep::fake(syncWithCarbon: true);
+    [$owner, $tester, $project, $task] = handoverTask();
+    $offer = offerPickup($task);
+    $during = $ownerFirst
+        ? fn () => askToTest($owner, $project, $task, $tester, ['assign_ticket' => '1'])
+        : fn () => acceptPickup($offer, $owner);
+    handoverJira([jiraPerson('acc-priya', 'Priya Tester', 'priya@acme.test')], own: 'acc-sam', assign: function () use (&$during) {
+        // The other assignment arrives while Jira is still answering this one.
+        if ($now = $during) {
+            $during = null;
+            $now();
+        }
+
+        return Http::response(null, 204);
+    });
+
+    if ($ownerFirst) {
+        acceptPickup($offer, $owner);
+        expect(ticketWrites())->toBe(['assign: acc-sam']);
+        $this->post(route('projects.tasks.jira.assign', [$project, $task]), ['tester_id' => $tester->id])->assertSessionHas('status');
+        expect(ticketWrites())->toBe(['assign: acc-sam', 'assign: acc-priya']);
+    } else {
+        askToTest($owner, $project, $task, $tester, ['assign_ticket' => '1']);
+        expect(ticketWrites())->toBe(['assign: acc-priya']);
+    }
+
+    expect($task->fresh()->ticket_assignee_user_id)->toBe($tester->id);
+})->with(['owner first' => true, 'tester first' => false]);
+
+test('asking again for the pick-up assignment writes to Jira once', function () {
+    [$owner, , , $task] = handoverTask();
+    handoverJira(own: 'acc-sam');
+    $offer = offerPickup($task);
+    $stale = TicketSuggestion::find($offer->id);
+
+    acceptPickup($offer, $owner);
+    acceptPickup($stale, $owner);
+    acceptPickup(offerPickup($task), $owner);
+
+    expect(ticketWrites())->toBe(['assign: acc-sam'])
+        ->and($task->fresh()->ticket_assignee_user_id)->toBe($owner->id)
+        ->and(AuditEvent::where('action', 'jira.assigned_to_owner')->count())->toBe(1);
+});
+
+test('a finished or archived task never takes its ticket back', function (Closure $end) {
+    [$owner, , , $task] = handoverTask();
+    handoverJira(own: 'acc-sam');
+    $offer = offerPickup($task);
+    $late = offerPickup($task);
+    $end($task);
+    // One the change itself could not withdraw, because it was already on its way.
+    TicketSuggestion::whereKey($late->id)->update(['status' => TicketSuggestion::STATUS_PENDING]);
+
+    acceptPickup($offer, $owner);
+    acceptPickup($late, $owner);
+
+    expect($offer->fresh()->status)->toBe(TicketSuggestion::STATUS_REPLACED)
+        ->and(ticketWrites())->toBe([])
+        ->and($task->fresh()->ticket_assignee_user_id)->toBeNull();
+})->with([
+    'merged' => [fn (Task $task) => $task->update(['status' => Task::STATUS_MERGED, 'merged_at' => now()])],
+    'closed' => [fn (Task $task) => $task->update(['status' => Task::STATUS_PR_CLOSED])],
+    'nothing to change' => [fn (Task $task) => $task->update(['status' => Task::STATUS_NOT_NEEDED])],
+    'archived' => [fn (Task $task) => $task->update(['archived_at' => now()])],
+]);
+
+test('when Jira never answers a pick-up assignment, a tester still ends up with the ticket', function () {
+    Sleep::fake(syncWithCarbon: true);
+    [$owner, $tester, $project, $task] = handoverTask();
+    $down = true;
+    handoverJira([jiraPerson('acc-priya', 'Priya Tester', 'priya@acme.test')], own: 'acc-sam', assign: function () use (&$down) {
+        return $down ? throw new ConnectionException('timed out') : Http::response(null, 204);
+    });
+
+    acceptPickup(offerPickup($task), $owner);
+    expect($task->fresh()->ticket_assignee_user_id)->toBeNull()
+        ->and($task->messages()->reorder('id', 'desc')->value('body'))->toContain('Jira could not be reached');
+
+    // Jira may still act on the first one, so nothing else is sent until it no longer can.
+    $down = false;
+    acceptPickup(offerPickup($task), $owner);
+    expect(ticketWrites())->toHaveCount(0)
+        ->and($task->messages()->reorder('id', 'desc')->value('body'))->toContain("hasn't finished yet");
+    askToTest($owner, $project, $task, $tester, ['assign_ticket' => '1']);
+    expect($task->fresh()->ticket_assignee_user_id)->toBeNull();
+
+    $this->travel(46)->seconds();
+    $this->post(route('projects.tasks.jira.assign', [$project, $task]), ['tester_id' => $tester->id])->assertSessionHas('status');
+    expect($task->fresh()->ticket_assignee_user_id)->toBe($tester->id)->and(ticketWrites())->toBe(['assign: acc-priya']);
+});
+
+test('someone given the ticket in Jira since keeps it', function (bool $seenByPilot) {
+    [$owner, , , $task] = handoverTask();
+    $task->forceFill(['ticket_assignee' => 'Lee Other', 'ticket_checked_at' => now()->subHour()])->saveQuietly();
+    handoverJira(own: 'acc-sam', holder: ['displayName' => 'Jo Newest']);
+    $offer = offerPickup($task);
+    $alongside = offerPickup($task, ['comments' => true]);
+
+    if ($seenByPilot) {
+        app(JiraTicketStatus::class)->refresh($task->fresh());
+        expect($offer->fresh()->status)->toBe(TicketSuggestion::STATUS_REPLACED)
+            ->and($alongside->fresh()->only(['status', 'comments', 'assign']))->toBe(['status' => 'pending', 'comments' => true, 'assign' => false]);
+    }
+    acceptPickup($offer, $owner);
+
+    expect(ticketWrites())->toBe([]);
+})->with(['read by Pilot already' => true, 'not read yet' => false]);
+
+test('a ticket still held by whoever had it at pick-up is given to whoever picked it up', function () {
+    [$owner, , , $task] = handoverTask();
+    $task->forceFill(['ticket_assignee' => 'Lee Other', 'ticket_checked_at' => now()->subHour()])->saveQuietly();
+    handoverJira(own: 'acc-sam', holder: ['displayName' => 'Lee Other']);
+
+    acceptPickup(offerPickup($task), $owner);
+
+    expect(ticketWrites())->toBe(['assign: acc-sam'])->and($task->fresh()->ticket_assignee_user_id)->toBe($owner->id);
 });

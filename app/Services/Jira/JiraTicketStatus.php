@@ -41,6 +41,10 @@ class JiraTicketStatus
             return null;
         }
 
+        if ($this->followThrough->changedHands($task, $status['assignee'])) {
+            $task->withdrawPickupAssignment();
+        }
+
         // Saved quietly: a status read is not activity, and must not reorder the sidebar or count as an update.
         $task->forceFill([
             'ticket_status' => mb_substr($status['name'], 0, 255) ?: null,

@@ -32,6 +32,8 @@ function initTools(form) {
         more.setAttribute('aria-expanded', String(open));
         // The box opens now, not when a tool takes focus: that would move the tool from under the finger.
         if (open) form.removeAttribute('data-idle');
+        // Escape is heard from inside the box. Someone already typing keeps their place, and their keyboard.
+        if (open && !form.contains(document.activeElement)) more.focus({ preventScroll: true });
         if (!open) panel.querySelectorAll('details[open]').forEach((menu) => { menu.open = false; });
     };
 

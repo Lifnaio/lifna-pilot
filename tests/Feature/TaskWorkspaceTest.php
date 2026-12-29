@@ -222,7 +222,7 @@ test('all tasks shows the four lists as tabs with counts, and a table of where e
     $this->actingAs($sam)->get(route('tasks.index', ['scope' => 'all']))->assertOk()
         ->assertSee('data-task-tab="all"', false)
         ->assertSee(', 2 tasks', false)
-        ->assertSeeInOrder(['Task', 'Where it is', 'Next', 'Repositories', 'Updated'])
+        ->assertSeeInOrder(['Task', 'Status', 'Waiting on', 'Repositories', 'Updated'])
         ->assertSeeInOrder(['Show VAT everywhere', 'Writing the change', 'Pilot', 'shop, api'], false)
         ->assertSeeInOrder(['Alex is reviewing', 'In review, #41', 'Reviewers'], false)
         ->assertSee('Showing 2 tasks.');
@@ -237,6 +237,26 @@ test('all tasks shows the four lists as tabs with counts, and a table of where e
         ->assertSee('data-task-row="'.$reviewing->id.'"', false)->assertSee('data-task-row="'.$both->id.'"', false);
     $this->get(route('tasks.index', ['scope' => 'all', 'state' => 'done']))
         ->assertSee('No tasks match');
+});
+
+test('all tasks says who holds each task from the reader\'s side, so a plan only an approver can approve is with someone else', function () {
+    [$owner, $organisation, $project, $shop] = workspaceTeam(OrganisationRole::Owner);
+    $owner->update(['name' => 'Olive Owner']);
+    $viewer = User::factory()->create();
+    $organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
+    $plan = workspaceTask($project, $shop, $owner, 'Plan the export', Task::STATUS_PLAN_READY);
+    $row = 'data-task-row="'.$plan->id.'"';
+    $list = fn (User $user, string $state) => $this->actingAs($user)->get(route('tasks.index', ['scope' => 'all', 'state' => $state]))->assertOk();
+
+    $list($owner, 'needs_you')->assertSeeInOrder([$row, 'Needs you', 'Plan to review', 'data-label="Waiting on"', 'You'], false)
+        ->assertDontSee('data-task-owner', false)->assertSee('data-clear-filters', false);
+    $list($owner, 'in_review')->assertDontSee($row, false);
+
+    $list($viewer, 'needs_you')->assertDontSee($row, false);
+    $list($viewer, 'in_review')->assertSeeInOrder([$row, 'started by Olive Owner', 'With someone else', 'Plan to review', 'An approver'], false);
+
+    $this->get(route('projects.tasks.show', [$project, $plan]))->assertOk()
+        ->assertSee('data-task-status-line="plan"', false)->assertSee('<span class="font-medium text-fg">With someone else</span> · plan to review', false);
 });
 
 test('finished and archived tasks stay findable: Completed keeps merged history, Archived lists the rest, search looks everywhere', function () {

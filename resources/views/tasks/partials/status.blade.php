@@ -18,7 +18,7 @@
         $reason === 'someone_else' => \Illuminate\Support\Str::before($attention['state']['label'], ' · '),
         $group === \App\Services\Tasks\TaskAttention::WORKING => 'Pilot is working',
         $group === \App\Services\Tasks\TaskAttention::DONE => 'Done',
-        default => 'Waiting',
+        default => \App\Services\Tasks\TaskAttention::NAMES[\App\Services\Tasks\TaskAttention::IN_REVIEW],
     };
     $label = match (true) {
         $task->isWaitingForPickup() => $task->statusLabel(),

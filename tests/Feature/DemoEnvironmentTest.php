@@ -1,7 +1,10 @@
 <?php
 
 use App\Actions\Fortify\CreateNewUser;
+use App\Models\JiraProjectLink;
 use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectRepository;
 use App\Models\Task;
 use App\Models\TaskMessage;
 use App\Models\TaskPlan;
@@ -37,6 +40,7 @@ use App\Services\Tasks\TaskTesting;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Features;
 
@@ -311,6 +315,89 @@ it('lists only accounts and scenarios that exist in this database in the guide',
         ->assertDontSee('Closed without merging');
 });
 
+/** The demo's CORE Jira project, with the repository its tickets go to. */
+function demoCore(): JiraProjectLink
+{
+    return RepositoryAccess::unrestricted(fn () => JiraProjectLink::query()->with('defaultRepository')->where('jira_project_key', 'CORE')->sole());
+}
+
+/** Saves CORE's page in Settings as Chris, with this repository or '' for the team's default. */
+function saveDemoCore(string|int $repository, array $fields = []): void
+{
+    $core = demoCore();
+    test()->actingAs(demoUser('chris'))->put(route('projects.jira', $core->project_id), ['links' => [$core->project_id => [
+        ['key' => 'CORE', 'was' => 'CORE', 'purpose' => 'work', 'repository' => $repository, ...$fields],
+    ]]])->assertSessionHasNoErrors();
+}
+
+it('sends CORE tickets to lifna-core on a new preview', function () {
+    seedDemo();
+
+    expect(demoCore()->defaultRepository->full_name)->toBe('Lifnaio/lifna-core');
+    $this->actingAs(demoUser('chris'))->get(route('settings.jira.project', demoCore()))->assertOk()->assertSee('Lifnaio/lifna-core');
+});
+
+it('mends CORE on an older preview, whichever version it says it holds', function (int $version) {
+    seedDemo();
+    demoCore()->update(['default_repository_id' => null]);
+    // Saving something else on its page is not a choice of repository, and stays.
+    saveDemoCore('', ['filter_label' => 'from-a-tester']);
+    $others = fn () => RepositoryAccess::unrestricted(fn () => JiraProjectLink::query()->where('jira_project_key', '!=', 'CORE')->orderBy('id')->get()->map->getAttributes()->all());
+    $before = $others();
+    app(DemoStore::class)->put(DemoSeeder::DATASET_VERSION, $version);
+
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful()
+        ->expectsOutputToContain("version {$version} to ".DemoSeeder::VERSION)
+        ->expectsOutputToContain('CORE to Lifnaio/lifna-core');
+
+    expect(demoCore()->defaultRepository->full_name)->toBe('Lifnaio/lifna-core')
+        ->and(demoCore()->filter_label)->toBe('from-a-tester')
+        ->and($others())->toBe($before)
+        ->and(app(DemoStore::class)->get(DemoSeeder::DATASET_VERSION))->toBe(DemoSeeder::VERSION);
+
+    // Nothing left to do on the next deployment.
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful()->expectsOutputToContain('Nothing was missing.');
+})->with([5, 6, 7]);
+
+it('keeps the repository a tester chose for CORE, the team\'s default included, when a version 6 preview is upgraded', function (string $choice) {
+    seedDemo();
+    $pilot = RepositoryAccess::unrestricted(fn () => ProjectRepository::query()->where('project_id', demoCore()->project_id)->where('full_name', 'Lifnaio/lifna-pilot')->sole());
+    $chosen = $choice === 'lifna-pilot' ? $pilot->id : null;
+    saveDemoCore($chosen ?? '');
+    app(DemoStore::class)->put(DemoSeeder::DATASET_VERSION, 6);
+
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful()->expectsOutputToContain('Left as it is.');
+
+    expect(demoCore()->default_repository_id)->toBe($chosen);
+})->with(['lifna-pilot', 'the team\'s default']);
+
+it('leaves an account whose GitHub link a tester removed alone when a version 6 preview is upgraded', function () {
+    seedDemo();
+    demoUser('sam')->forceFill(['github_user_id' => null, 'github_username' => null])->save();
+    app(DemoStore::class)->put(DemoSeeder::DATASET_VERSION, 6);
+
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful();
+
+    expect(demoUser('sam')->hasLinkedGitHub())->toBeFalse();
+});
+
+it('never touches a real installation\'s Jira projects', function () {
+    $link = JiraProjectLink::query()->create(['project_id' => Project::factory()->create()->id, 'jira_project_key' => 'CORE', 'purpose' => 'work']);
+
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful()->expectsOutputToContain('nothing to seed');
+
+    expect($link->fresh()->default_repository_id)->toBeNull();
+});
+
+it('says which commit is running, so a preview can be matched with its pull request', function () {
+    seedDemo();
+    config(['app.commit' => str_repeat('abc1234', 5).'abcde']);
+    $this->actingAs(demoUser('chris'))->get(route('demo.guide'))->assertOk()->assertSee('Running commit')->assertSee('abc1234');
+
+    config(['app.commit' => null]);
+    $this->get(route('demo.guide'))->assertOk()->assertSee('can\'t tell which commit', false);
+});
+
 it('refuses to seed without a configured password, and never prints one', function () {
     enableDemo(['pilot.demo.password' => '']);
 
@@ -366,6 +453,27 @@ it('has a Figma design that changed after its plan, and a new version follows it
     // Connecting is simulated too, start to finish.
     $this->delete(route('settings.figma.destroy'));
     $this->followingRedirects()->post(route('figma.connect'))->assertOk()->assertSee('Chris Archer');
+});
+
+it('still shows each version of a design after a deployment has wiped the disk', function () {
+    Storage::fake('local');
+    seedDemo();
+    $task = demoTask('journey');
+    $this->actingAs(demoUser('chris'))->post(route('projects.tasks.designs.check', [$task->project, $task]))->assertOk();
+    $desktop = $task->designs()->with('snapshots')->get()->firstWhere('node_id', '!=', DemoWorld::FIGMA_PHONE);
+    $phone = $task->designs()->with('snapshots')->get()->firstWhere('node_id', DemoWorld::FIGMA_PHONE);
+    [$before, $after] = $desktop->snapshots->sortBy('id')->values()->all();
+    Storage::disk('local')->deleteDirectory('designs');
+
+    $picture = fn ($design, $snapshot) => $this->get(route('projects.tasks.designs.image', [$task->project, $task, $design, $snapshot]))->assertOk()->getContent();
+    $bundled = fn (string $name) => file_get_contents(resource_path("demo/figma/{$name}.webp"));
+    expect($picture($desktop, $before))->toBe($bundled('desktop'))
+        ->and($picture($desktop, $after))->toBe($bundled('desktop-v2'))
+        ->and($picture($phone, $phone->snapshots->sole()))->toBe($bundled('phone'));
+
+    // A copy that is neither bundled version has no picture, rather than the wrong one.
+    $before->update(['height' => 700]);
+    $this->get(route('projects.tasks.designs.image', [$task->project, $task, $desktop, $before]))->assertNotFound();
 });
 
 it('labels every page as a demonstration, signed in or not', function () {

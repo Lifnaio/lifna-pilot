@@ -49,6 +49,8 @@ function findMessageElements(root, messages) {
     while (walker.nextNode()) {
         const node = walker.currentNode;
         if (wanted.has(node.nodeValue.trim()) && !node.parentElement.closest('script, template, [hidden]')) {
+            // The summary at the top of a form repeats each message, and the first field under it is rarely the one at fault.
+            if (node.parentElement.closest('[data-auth-errors]')) continue;
             found.push(node.parentElement.closest('[role="alert"]') ?? node.parentElement);
         }
     }

@@ -5,6 +5,7 @@ namespace App\Services\Jira;
 use App\Models\JiraProjectLink;
 use App\Models\Task;
 use App\Models\TicketSuggestion;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -16,7 +17,7 @@ use Throwable;
  */
 class JiraTicketStatus
 {
-    public function __construct(private readonly JiraClient $jira, private readonly JiraApp $jiraApp, private readonly JiraFollowThrough $followThrough, private readonly JiraPeople $people) {}
+    public function __construct(private readonly JiraClient $jira, private readonly JiraApp $jiraApp, private readonly JiraFollowThrough $followThrough, private readonly JiraPeople $people, private readonly WorkflowService $workflows) {}
 
     /**
      * Reads the ticket and saves what it found. Returns the status, or null when the ticket can't be read (no Jira
@@ -38,6 +39,10 @@ class JiraTicketStatus
 
         if ($status === null) {
             return null;
+        }
+
+        if ($this->followThrough->changedHands($task, $status['assignee'])) {
+            $task->withdrawPickupAssignment();
         }
 
         // Saved quietly: a status read is not activity, and must not reorder the sidebar or count as an update.
@@ -70,10 +75,11 @@ class JiraTicketStatus
         }
     }
 
-    /** The status the Jira project chose for Move to UAT, or any status with UAT in its name for teams that move tickets by hand. */
+    /** The status the workflow chose for Move to UAT, or any status with UAT in its name for teams that move tickets by hand. */
     private function inUat(Task $task, array $status): bool
     {
-        $link = $task->project->jiraLinks()->where('jira_project_key', strstr($task->external_id, '-', true))->first();
+        $link = $task->project->jiraLinks()->where('jira_project_key', strstr($task->external_id, '-', true))->first()
+            ?->following($this->workflows->settingsFor($task));
 
         return ($link && $link->statusFor(JiraProjectLink::STAGE_UAT) === $status['id'])
             || preg_match('/\bUAT\b/i', $status['name']) === 1;

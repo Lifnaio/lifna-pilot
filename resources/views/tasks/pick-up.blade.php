@@ -46,4 +46,6 @@
             </p>
         </div>
     </x-lifna::card>
+
+    @include('projects.partials.ticket-preview-dialog')
 </x-layouts.app>

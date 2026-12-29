@@ -4,34 +4,25 @@
         <x-lifna::card :level="2" title="Claude (Anthropic)" subtitle="Pilot uses this key for planning and implementing tasks in this organisation.">
             <x-slot:actions><x-lifna::brand-logo :brand="'claude'" size="lg" /></x-slot:actions>
             @if ($anthropic)
-                <div class="flex items-center gap-3 rounded-control border border-success-line bg-success-soft px-4 py-3">
-                    <x-lifna::status-dot tone="success" />
-                    <div class="min-w-0 flex-1 text-sm">
-                        <p class="font-medium text-success-fg">Connected · key ending <span class="font-mono">{{ $anthropic->key_hint }}</span></p>
-                        <p class="text-success-fg">Verified {{ $anthropic->verified_at?->diffForHumans() }}</p>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <span aria-hidden="true" class="inline-flex"><x-lifna::status-dot tone="success" :pulse="false" /></span>
+                    <div class="min-w-0 flex-[1_1_12rem] text-sm">
+                        <p class="font-medium text-fg">Connected · key ending <span class="font-mono">{{ $anthropic->key_hint }}</span></p>
+                        <p class="text-fg-muted">Verified {{ $anthropic->verified_at?->diffForHumans() }}</p>
                     </div>
-                    <form method="POST" action="{{ route('settings.ai.destroy') }}">
+                    <form method="POST" action="{{ route('settings.ai.destroy') }}" data-confirm="Remove this key? Pilot can't plan or build anything until someone adds another.">
                         @csrf
                         @method('DELETE')
                         <x-lifna::button variant="ghost" size="sm" icon="lucide:trash-2">Remove</x-lifna::button>
                     </form>
                 </div>
+                {{-- The key box stays folded, so nobody types over a working key by accident. A refused key opens it again. --}}
+                <x-lifna::disclosure id="replace-key" title="Replace key" class="mt-4" :open="$errors->has('api_key')">
+                    <div class="p-4 sm:p-5">@include('settings.partials.claude-key', ['label' => 'New API key', 'button' => 'Replace key'])</div>
+                </x-lifna::disclosure>
+            @else
+                @include('settings.partials.claude-key', ['label' => 'API key', 'button' => 'Save and verify'])
             @endif
-
-            <form method="POST" action="{{ route('settings.ai.update') }}" class="{{ $anthropic ? 'mt-5' : '' }} space-y-4">
-                @csrf
-                @method('PUT')
-                <div>
-                    <x-lifna::label for="api_key">{{ $anthropic ? 'Replace key' : 'API key' }}</x-lifna::label>
-                    <x-lifna::input id="api_key" name="api_key" type="password" required autocomplete="off" spellcheck="false" placeholder="sk-ant-…" :invalid="$errors->has('api_key')" />
-                    <x-lifna::field-error :messages="$errors->get('api_key')" />
-                    @if (\App\Services\Demo\DemoMode::active())
-                        <p class="mt-1 text-xs text-warning-fg" data-demo-hint>Demo: Claude is simulated, so enter <span class="font-mono">sk-ant-demo</span>. A key that looks real (<span class="font-mono">sk-ant-api…</span>) is refused.</p>
-                    @endif
-                    <p class="mt-1 text-xs text-fg-muted">Create a key in the Claude Console under API keys. Pilot checks it with Anthropic, stores it encrypted, and never shows it again. It is never sent to the machines that run code.</p>
-                </div>
-                <x-lifna::button icon="lucide:key-round">{{ $anthropic ? 'Replace key' : 'Save and verify' }}</x-lifna::button>
-            </form>
         </x-lifna::card>
 
         @if ($anthropic)
@@ -42,10 +33,8 @@
                     <fieldset class="space-y-2">
                         <legend class="sr-only">Chat model</legend>
                         @foreach (config('pilot.ai.chat_models') as $value => $label)
-                            <label class="flex cursor-pointer items-center gap-3 rounded-control border border-line px-4 py-3 text-sm hover:border-line-strong has-[:checked]:border-fg">
-                                <input type="radio" name="chat_model" value="{{ $value }}" @checked($anthropic->chatModel() === $value) class="text-accent-fg focus:ring-accent">
-                                <span class="text-fg">{{ $label }}</span>
-                            </label>
+                            @php([$model, $about] = \App\Services\AI\ModelName::parts($label))
+                            <x-lifna::choice-card name="chat_model" :value="$value" :label="$model" :description="$about" :checked="$anthropic->chatModel() === $value" />
                         @endforeach
                     </fieldset>
                     <x-lifna::field-error :messages="$errors->get('chat_model')" />
@@ -63,13 +52,7 @@
                 <fieldset class="space-y-2">
                     <legend class="sr-only">Plan detail</legend>
                     @foreach (\App\Enums\PlanDetail::cases() as $detail)
-                        <label class="flex cursor-pointer items-start gap-3 rounded-control border border-line px-4 py-3 text-sm hover:border-line-strong has-[:checked]:border-fg">
-                            <input type="radio" name="plan_detail" value="{{ $detail->value }}" @checked($organisation->planDetail() === $detail) class="mt-0.5 text-accent-fg focus:ring-accent">
-                            <span>
-                                <span class="block font-medium text-fg">{{ $detail->label() }}</span>
-                                <span class="block text-fg-muted">{{ $detail->description() }}</span>
-                            </span>
-                        </label>
+                        <x-lifna::choice-card name="plan_detail" :value="$detail->value" :label="$detail->label()" :description="$detail->description()" :checked="$organisation->planDetail() === $detail" />
                     @endforeach
                 </fieldset>
                 <x-lifna::field-error :messages="$errors->get('plan_detail')" />

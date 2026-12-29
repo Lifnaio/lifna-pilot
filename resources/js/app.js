@@ -14,14 +14,18 @@ import { initAttachmentPreview } from './attachment-preview';
 import { initFormErrors } from './form-errors';
 import { initNeedsYou } from './needs-you';
 import { initNavigation, initSubmitOnChange } from './navigation';
-import { initSidebarSearch } from './sidebar-search';
+import { initSidebarGroups } from './sidebar-groups';
+import { initThemeMenu } from './theme-menu';
+import { initGlobalSearch } from './global-search';
 import { initLazyFragments } from './lazy-fragment';
 import { initConfirm } from './confirm';
 import { initCopy } from './copy';
-import { initWorkflowBuilder } from './workflow-builder';
+import { initWorkflowBuilder, initWorkflowSummary } from './workflow-builder';
+import { initWorkflowJira } from './workflow-jira';
 import { initStartTask } from './start-task';
 import { initTicketSearch } from './ticket-search';
 import { initJiraSettings } from './jira-settings';
+import { initProfileForm } from './profile-form';
 
 // Icons are bundled so browsers never call the public Iconify API: self-hosted
 // installs must not make outbound requests the operator didn't configure.
@@ -34,7 +38,9 @@ initDesigns();
 initDeployLogs();
 initNavigation();
 initSubmitOnChange();
-initSidebarSearch();
+initSidebarGroups();
+initThemeMenu();
+initGlobalSearch();
 initTaskChat();
 initTaskWorkspace();
 initChatComposer();
@@ -45,10 +51,13 @@ initAddPerson();
 initMentions();
 initFormErrors();
 initLazyFragments();
+initWorkflowJira();
 initWorkflowBuilder();
+initWorkflowSummary();
 initStartTask();
 initTicketSearch();
 initJiraSettings();
+initProfileForm();
 initNeedsYou();
 const notifications = initNotifications();
 // The icon's number is asked for at the same moment as the bell, so the two agree.

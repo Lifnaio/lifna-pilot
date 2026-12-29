@@ -74,6 +74,11 @@ class DemoJiraClient extends JiraClient
         return collect(DemoWorld::jiraStatuses())->map(fn (array $status, $id) => ['id' => (string) $id, 'name' => $status['name'], 'category' => $status['category']])->values()->all();
     }
 
+    public function statusesOfEach(JiraConnection|JiraAppInstallation $connection, string $cloudId, array $projectKeys): array
+    {
+        return collect($projectKeys)->mapWithKeys(fn (string $key) => [$key => $this->statuses($connection, $cloudId, $key)])->all();
+    }
+
     public function addComment(JiraConnection|JiraAppInstallation $connection, string $cloudId, string $key, string $text, ?string $token = null): string
     {
         $id = (string) $this->store->next('jira:comment-id', 50001);

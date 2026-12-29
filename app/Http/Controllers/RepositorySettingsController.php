@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Services\AuditLogger;
 use App\Services\Repositories\BranchNamer;
+use App\Services\Repositories\RepositorySetup;
 use App\Services\Workflows\WorkflowService;
 use Closure;
 use Illuminate\Http\RedirectResponse;
@@ -15,7 +16,7 @@ use Illuminate\View\View;
 
 class RepositorySettingsController extends Controller
 {
-    public function edit(Project $project, ProjectRepository $repository, WorkflowService $workflows): View
+    public function edit(Project $project, ProjectRepository $repository, WorkflowService $workflows, RepositorySetup $setup): View
     {
         $this->authorize('view', $project);
         $this->authorize('update', $project);
@@ -23,6 +24,8 @@ class RepositorySettingsController extends Controller
         return view('projects.repositories.settings', [
             'project' => $project,
             'repository' => $repository,
+            'own' => $setup->own($repository),
+            'shared' => $setup->shared($repository),
             'defaultWorkflow' => $workflows->defaultFor($project->organisation),
             'workflows' => $project->organisation->workflows()->orderBy('name')->get(),
         ]);
@@ -65,6 +68,21 @@ class RepositorySettingsController extends Controller
         ]);
 
         return redirect()->route('projects.repositories.settings', [$project, $repository])->with('status', 'Repository settings saved.');
+    }
+
+    /** Hands one setting back, so the repository follows the default again, now and when the default changes. */
+    public function restore(Request $request, Project $project, ProjectRepository $repository, string $setting, AuditLogger $audit): RedirectResponse
+    {
+        $this->authorize('view', $project);
+        $this->authorize('update', $project);
+        abort_unless(in_array($setting, RepositorySetup::RESTORABLE, true), 404);
+
+        if ($repository->{$setting} !== null) {
+            $repository->update([$setting => null]);
+            $audit->record($project->organisation, $request->user(), 'repository.settings_updated', $repository, ['changed' => [$setting]]);
+        }
+
+        return redirect()->route('projects.repositories.settings', [$project, $repository])->with('status', 'This repository follows the default again.');
     }
 
     public function updateTickets(Request $request, Project $project, ProjectRepository $repository, AuditLogger $audit): RedirectResponse

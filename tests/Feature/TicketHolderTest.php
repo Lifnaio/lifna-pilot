@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Jira\JiraTicketStatus;
 use App\Services\Tasks\FinishedTicketSweep;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 const HOLDER_JIRA = 'api.atlassian.com/ex/jira/cloud-1/rest/api/3';
 
@@ -116,11 +117,11 @@ test('the sidebar flags a ticket in UAT with someone else and keeps it out of Ne
         'ticket_status' => 'UAT', 'ticket_in_uat' => true, 'ticket_assignee' => 'Alex McClune', 'ticket_checked_at' => now(),
         'pull_request_reviews' => ['octo' => ['state' => Task::REVIEW_APPROVED, 'at' => now()->toIso8601String()]],
     ]);
-    holderTask($project, $chris, ['title' => 'Mine to review', 'external_id' => 'SHOP-13', 'ticket_assignee' => 'Chris Archer', 'ticket_assignee_user_id' => $chris->id, 'ticket_checked_at' => now()]);
+    $open = holderTask($project, $chris, ['title' => 'Mine to review', 'external_id' => 'SHOP-13', 'ticket_assignee' => 'Chris Archer', 'ticket_assignee_user_id' => $chris->id, 'ticket_checked_at' => now()]);
     holderTask($project, $chris, ['title' => 'Being built elsewhere', 'external_id' => 'SHOP-14', 'ticket_status' => 'In Progress', 'ticket_assignee' => 'Sam Tester', 'ticket_checked_at' => now()]);
     Http::fake();
 
-    $page = $this->actingAs($chris)->get(route('dashboard'))
+    $page = $this->actingAs($chris)->get(route('projects.tasks.show', [$project, $open]))
         ->assertOk()
         ->assertSee('In UAT with Alex McClune')
         ->assertSee('With Sam Tester')
@@ -128,21 +129,22 @@ test('the sidebar flags a ticket in UAT with someone else and keeps it out of Ne
         ->assertDontSee('data-needs-you-count', false);
 
     // Only the ticket in UAT gets the pill; both held elsewhere are greyed with who has them.
-    expect(substr_count($page->getContent(), 'data-in-uat'))->toBe(1)
-        ->and(substr_count($page->getContent(), 'data-with-someone-else'))->toBe(2);
+    $sidebar = Str::between($page->getContent(), 'data-sidebar-tasks', 'data-sidebar-secondary');
+    expect(substr_count($sidebar, 'data-in-uat'))->toBe(1)
+        ->and(substr_count($sidebar, 'data-with-someone-else'))->toBe(2);
 });
 
 test('tasks waiting on other people share the open With someone else group, as designed', function () {
     [$chris, , $project] = holderTeam();
     foreach (range(1, 8) as $n) {
-        holderTask($project, $chris, ['title' => "Needs a look {$n}", 'external_id' => "SHOP-{$n}"]);
+        $open = holderTask($project, $chris, ['title' => "Needs a look {$n}", 'external_id' => "SHOP-{$n}"]);
     }
     foreach (range(20, 22) as $n) {
         holderTask($project, $chris, ['title' => "Testing {$n}", 'external_id' => "SHOP-{$n}", 'ticket_status' => 'UAT', 'ticket_in_uat' => true, 'ticket_assignee' => 'Alex McClune', 'ticket_checked_at' => now()]);
     }
     Http::fake();
 
-    $page = $this->actingAs($chris)->get(route('dashboard'))->assertOk()
+    $page = $this->actingAs($chris)->get(route('projects.tasks.show', [$project, $open]))->assertOk()
         ->assertSeeInOrder(['data-task-group="others"', 'With someone else'], false)
         ->assertDontSee('more</a>', false);
     $html = $page->getContent();
@@ -238,13 +240,13 @@ test('an approved pull request whose ticket someone else holds isn\'t waiting on
 
 test('each sidebar task shows its ticket number, and tasks without a ticket show none', function () {
     [$chris, , $project] = holderTeam();
-    holderTask($project, $chris, ['title' => 'Jira one', 'external_id' => 'WEB-5410']);
+    $open = holderTask($project, $chris, ['title' => 'Jira one', 'external_id' => 'WEB-5410']);
     holderTask($project, $chris, ['title' => 'Held one', 'external_id' => 'WEB-5411', 'ticket_status' => 'UAT', 'ticket_in_uat' => true, 'ticket_assignee' => 'Alex McClune', 'ticket_checked_at' => now()]);
     holderTask($project, $chris, ['title' => 'Issue one', 'source' => Task::SOURCE_GITHUB_ISSUE, 'external_id' => 'acme/shop#12']);
     holderTask($project, $chris, ['title' => 'Typed in', 'source' => Task::SOURCE_MANUAL, 'external_id' => null]);
     Http::fake();
 
-    $html = $this->actingAs($chris)->get(route('dashboard'))->assertOk()->getContent();
+    $html = $this->actingAs($chris)->get(route('projects.tasks.show', [$project, $open]))->assertOk()->getContent();
     $sidebar = substr($html, strpos($html, 'data-sidebar-tasks'), strpos($html, 'data-sidebar-secondary') - strpos($html, 'data-sidebar-tasks'));
 
     expect($sidebar)->toContain('data-ticket-ref="WEB-5410"')

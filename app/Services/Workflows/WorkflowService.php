@@ -114,7 +114,7 @@ class WorkflowService
             'repositories' => $repositories->mapWithKeys(function (ProjectRepository $repository) use ($rules) {
                 $version = $this->currentVersionFor($repository);
 
-                return [$repository->id => ['name' => $repository->full_name, 'workflow' => $version->workflow->name, ...$rules($version)]];
+                return [$repository->id => ['name' => $repository->full_name, 'workflow_id' => $version->workflow_id, 'workflow' => $version->workflow->name, ...$rules($version)]];
             }),
             'workflows' => $workflows->filter->latestVersion->mapWithKeys(fn (Workflow $workflow) => [$workflow->id => ['name' => $workflow->name, ...$rules($workflow->latestVersion)]]),
         ];
@@ -311,6 +311,6 @@ class WorkflowService
     {
         $old = Arr::dot($before->toArray());
 
-        return array_keys(array_filter(Arr::dot($after->toArray()), fn ($value, $key) => $old[$key] !== $value, ARRAY_FILTER_USE_BOTH));
+        return array_keys(array_filter(Arr::dot($after->toArray()), fn ($value, $key) => ($old[$key] ?? null) !== $value, ARRAY_FILTER_USE_BOTH));
     }
 }

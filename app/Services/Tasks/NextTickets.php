@@ -16,7 +16,7 @@ class NextTickets
     /** Each project searches Jira, GitHub and GitLab, so a big team's Overview would otherwise make dozens of calls. */
     public const MAX_PROJECTS = 5;
 
-    public function __construct(private readonly TicketBacklog $backlog) {}
+    public function __construct(private readonly TicketBacklog $backlog, private readonly TicketPicker $picker) {}
 
     /**
      * @return array{tickets: list<array<string, mixed>>, total: int, errors: list<string>, jira: ?string, github: ?Project, projects: int}
@@ -36,11 +36,8 @@ class NextTickets
             ]);
             $tickets = $tickets->merge(array_map(fn (array $ticket) => [
                 ...$ticket,
-                'details' => $ticket['details'],
                 'project' => $project,
-                // Nobody sees a repository in this list, so none is picked for them: the ticket's own Jira project and labels decide.
-                'repository' => null,
-            ], $backlog['tickets']));
+            ], $this->picker->withRepositories($project, $backlog['tickets'])));
 
             $result['errors'] = [...$result['errors'], ...array_values($backlog['errors'])];
             $result['jira'] ??= $backlog['jira'];

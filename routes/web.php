@@ -52,6 +52,8 @@ use App\Http\Controllers\RepositoryLogsController;
 use App\Http\Controllers\RepositoryNotesController;
 use App\Http\Controllers\RepositorySecurityController;
 use App\Http\Controllers\RepositorySettingsController;
+use App\Http\Controllers\RepositoryWorkspaceController;
+use App\Http\Controllers\SearchController;
 use App\Http\Controllers\ServiceWorkerController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SiteWatchController;
@@ -203,6 +205,9 @@ Route::middleware('auth')->group(function () {
     Route::delete('/settings/invitations/{invitation}', [InvitationController::class, 'destroy'])->name('member-invitations.destroy');
 
     // Tasks and repositories are the two things people work from; neither sits under a project in the interface.
+    // The search at the top of every page. Tickets come separately, because Jira, GitHub and GitLab take longer to answer.
+    Route::get('/search', [SearchController::class, 'show'])->middleware('throttle:120,1')->name('search');
+    Route::get('/search/tickets', [SearchController::class, 'tickets'])->middleware('throttle:40,1')->name('search.tickets');
     Route::get('/tasks', TaskIndexController::class)->name('tasks.index');
     // New task opens here: pick up a ticket, or go on to /tasks/create to describe the work.
     Route::get('/tasks/new', [TaskPickUpController::class, 'show'])->middleware('throttle:60,1')->name('tasks.new');
@@ -294,6 +299,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/repositories/{repository}/security/{vulnerability}/ticket', [RepositorySecurityController::class, 'ticket'])->scopeBindings()->name('projects.repositories.security.ticket');
     Route::post('/projects/{project}/repositories/{repository}/scan', [RepositoryHealthController::class, 'scan'])->scopeBindings()->name('projects.repositories.scan');
     Route::post('/projects/{project}/repositories/{repository}/suggestions/{check}', [RepositoryHealthController::class, 'createTask'])->scopeBindings()->name('projects.repositories.suggestions.task');
+    Route::get('/projects/{project}/repositories/{repository}/tasks', [RepositoryWorkspaceController::class, 'tasks'])->scopeBindings()->name('projects.repositories.tasks');
+    Route::get('/projects/{project}/repositories/{repository}/health', [RepositoryWorkspaceController::class, 'health'])->scopeBindings()->name('projects.repositories.health');
     Route::get('/projects/{project}/repositories/{repository}/notes', [RepositoryNotesController::class, 'show'])->scopeBindings()->name('projects.repositories.notes');
     Route::put('/projects/{project}/repositories/{repository}/notes', [RepositoryNotesController::class, 'update'])->scopeBindings()->name('projects.repositories.notes.update');
     Route::delete('/projects/{project}/repositories/{repository}/notes', [RepositoryNotesController::class, 'destroy'])->scopeBindings()->name('projects.repositories.notes.clear');
@@ -301,6 +308,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/projects/{project}/repositories/{repository}/notes/{note}/restore', [RepositoryNotesController::class, 'restore'])->scopeBindings()->name('projects.repositories.notes.restore');
     Route::get('/projects/{project}/repositories/{repository}/settings', [RepositorySettingsController::class, 'edit'])->scopeBindings()->name('projects.repositories.settings');
     Route::put('/projects/{project}/repositories/{repository}/settings', [RepositorySettingsController::class, 'update'])->scopeBindings()->name('projects.repositories.settings.update');
+    Route::delete('/projects/{project}/repositories/{repository}/settings/{setting}', [RepositorySettingsController::class, 'restore'])->scopeBindings()->name('projects.repositories.settings.restore');
     Route::put('/projects/{project}/repositories/{repository}/hosting', [RepositoryHostingController::class, 'update'])->scopeBindings()->name('projects.repositories.hosting');
     Route::put('/projects/{project}/repositories/{repository}/watch', [SiteWatchController::class, 'update'])->scopeBindings()->name('projects.repositories.watch');
     Route::post('/projects/{project}/repositories/{repository}/watch/check', [SiteWatchController::class, 'check'])->scopeBindings()->name('projects.repositories.watch.check');
@@ -310,6 +318,7 @@ Route::middleware('auth')->group(function () {
     Route::put('/projects/{project}/gitlab/token', [ProjectGitLabController::class, 'connect'])->middleware(['verified', 'throttle:10,1'])->name('projects.gitlab.connect');
     Route::delete('/projects/{project}/gitlab/token', [ProjectGitLabController::class, 'disconnect'])->name('projects.gitlab.disconnect');
     Route::resource('projects.repositories', ProjectRepositoryController::class)->only(['index', 'create', 'store', 'destroy'])->scoped();
+    Route::get('/projects/{project}/repositories/{repository}', [RepositoryWorkspaceController::class, 'show'])->scopeBindings()->name('projects.repositories.show');
 
     Route::get('/help', [HelpController::class, 'index'])->name('help.index');
     Route::get('/help/{guide}', [HelpController::class, 'show'])->where('guide', '[a-z-]+')->name('help.show');
@@ -335,8 +344,10 @@ Route::middleware('auth')->group(function () {
     Route::get('/settings/workflows', [WorkflowController::class, 'index'])->name('settings.workflows');
     Route::post('/settings/workflows', [WorkflowController::class, 'store'])->name('settings.workflows.store');
     Route::get('/settings/workflows/{workflow}', [WorkflowController::class, 'show'])->name('settings.workflows.show');
+    Route::get('/settings/workflows/{workflow}/edit', [WorkflowController::class, 'edit'])->name('settings.workflows.edit');
     Route::delete('/settings/workflows/{workflow}/draft', [WorkflowController::class, 'discardDraft'])->name('settings.workflows.draft.destroy');
     Route::put('/settings/workflows/{workflow}', [WorkflowController::class, 'update'])->name('settings.workflows.update');
+    Route::post('/settings/workflows/{workflow}/preview', [WorkflowController::class, 'preview'])->middleware('throttle:60,1')->name('settings.workflows.preview');
     Route::post('/settings/workflows/{workflow}/default', [WorkflowController::class, 'makeDefault'])->name('settings.workflows.default');
     Route::delete('/settings/workflows/{workflow}', [WorkflowController::class, 'destroy'])->name('settings.workflows.destroy');
 
@@ -350,6 +361,7 @@ Route::middleware('auth')->group(function () {
     Route::delete('/settings/logs/{provider}', [LogSettingsController::class, 'destroy'])->name('settings.logs.destroy');
 
     Route::get('/settings/jira', [JiraConnectionController::class, 'show'])->name('settings.jira');
+    Route::get('/settings/jira/projects/{link}', [ProjectJiraController::class, 'show'])->name('settings.jira.project');
     Route::post('/settings/jira/site', [JiraConnectionController::class, 'chooseSite'])->name('settings.jira.site');
     Route::delete('/settings/jira/site', [JiraConnectionController::class, 'disconnectSite'])->name('settings.jira.site.destroy');
     Route::delete('/settings/jira/link', [JiraConnectionController::class, 'unlink'])->name('settings.jira.unlink');

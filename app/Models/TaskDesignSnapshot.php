@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\Tasks\ChatImages;
+use App\Services\Tasks\DesignPictures;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -29,6 +30,6 @@ class TaskDesignSnapshot extends Model
 
     public function contents(): ?string
     {
-        return ChatImages::disk()?->get($this->path);
+        return app(DesignPictures::class)->read($this);
     }
 }

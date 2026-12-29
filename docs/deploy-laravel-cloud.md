@@ -8,7 +8,7 @@ How Lifna-managed Pilot is set up on Laravel Cloud. Self-hosters can ignore this
 - Laravel MySQL database attached. Cloud injects `DB_HOST`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD`.
 - Laravel Valkey cache attached. Cloud injects `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` and related variables.
 - No queue yet. Nothing in Pilot is queued so far, and password reset emails send immediately. Add a managed queue when the worker protocol lands (issue #222).
-- Object storage bucket for chat screenshots, **private**. Attach it to the environment as a disk named `chat-images` (Cloud injects its credentials) and set `PILOT_CHAT_IMAGES_DISK=chat-images`. Cloud's own disk is wiped on every deploy and isn't shared between replicas, so without a bucket screenshots disappear.
+- Object storage bucket for chat screenshots and saved Figma designs, **private**. Attach it to the environment as a disk named `chat-images` (Cloud injects its credentials) and set `PILOT_CHAT_IMAGES_DISK=chat-images`. Cloud's own disk is wiped on every deploy and isn't shared between replicas, so without a bucket screenshots and the pictures plans were written from disappear.
 - Scheduler on. Turn on **Scheduler** for the app compute so `pilot:poll-overnight` runs every five minutes and collects "Plan overnight" replies. Without it, a reply still arrives when someone opens the task.
 - No Reverb. The task page polls for updates.
 
@@ -80,4 +80,4 @@ Add `pilot.lifna.io` under Domains with wildcard off, then add the DNS record Cl
 
 With `PILOT_REGISTRATION=true`, open `https://pilot.lifna.io/register` and create your account. Then set `PILOT_REGISTRATION=false` and redeploy (`docs/releasing.md`); **/register** then shows a "Sign-ups are closed" page asking people to get an invitation. Further users can be created from a shell with `php artisan pilot:create-user email@example.com` (it prompts for the password, so it needs an interactive terminal).
 
-To see every team, run `php artisan pilot:super-admin you@example.com` from Cloud's Commands tab, then open **Super admin** in the sidebar (it asks for your password again, and for two-factor authentication to be on). `--revoke` takes it away. Nothing in the web app can grant it.
+To see every team, run `php artisan pilot:super-admin you@example.com` from Cloud's Commands tab, then open **Super admin** in the menu under your name (it asks for your password again, and for two-factor authentication to be on). `--revoke` takes it away. Nothing in the web app can grant it.

@@ -27,20 +27,15 @@ class JiraLinkSummary
 
     public function updates(): string
     {
-        $picked = $this->link->statusFor(JiraProjectLink::STAGE_PICKED_UP);
-        $uat = $this->link->statusFor(JiraProjectLink::STAGE_UAT);
-        $replied = $this->link->statusFor(JiraProjectLink::STAGE_COMMENT_POSTED);
-        $comments = array_keys(array_filter([
-            'the pull request link' => $this->link->commentsOnPullRequest(),
-            'the plan' => $this->link->commentsOnPlanApproved(),
-            'test steps' => $this->link->commentsTestSteps(),
-        ]));
+        if ($this->link->purpose !== JiraProjectLink::PURPOSE_SUPPORT) {
+            return 'Set in the workflow, at each step';
+        }
 
+        $picked = $this->link->statusFor(JiraProjectLink::STAGE_PICKED_UP);
+        $replied = $this->link->statusFor(JiraProjectLink::STAGE_COMMENT_POSTED);
         $parts = array_filter([
             $picked ? "Suggests {$this->names([$picked])} when picked up" : null,
-            $uat ? "Move to UAT sets {$this->names([$uat])}" : null,
             $replied ? "Suggests {$this->names([$replied])} after a reply" : null,
-            $comments !== [] ? 'Comments with '.Arr::join($comments, ', ', ' and ') : null,
         ]);
 
         return $parts === [] ? 'Leaves tickets as they are' : implode('. ', $parts);

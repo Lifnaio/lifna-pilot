@@ -10,8 +10,8 @@
     @php
         $tabs = [
             \App\Services\Tasks\TaskWorkspace::MINE => 'My tasks',
-            \App\Services\Tasks\TaskWorkspace::FEEDBACK => 'Awaiting my feedback',
-            \App\Services\Tasks\TaskWorkspace::ALL => 'All accessible',
+            \App\Services\Tasks\TaskWorkspace::FEEDBACK => 'Needs you',
+            \App\Services\Tasks\TaskWorkspace::ALL => 'All open',
             \App\Services\Tasks\TaskWorkspace::COMPLETED => 'Completed',
             \App\Services\Tasks\TaskWorkspace::ARCHIVED => 'Archived',
         ];
@@ -30,7 +30,7 @@
         <div class="min-w-0 flex-[1_1_14rem]">
             <x-lifna::search-input name="q" :value="$search" label="Search title or ticket" />
         </div>
-        <div class="flex-[1_1_9rem] sm:w-44 sm:flex-none">
+        <div class="flex-[1_1_12rem] sm:w-44 sm:flex-none">
             <label for="filter-repository" class="sr-only">Repository</label>
             <x-lifna::select id="filter-repository" name="repository" data-submit-on-change>
                 <option value="">Every repository</option>
@@ -39,15 +39,18 @@
                 @endforeach
             </x-lifna::select>
         </div>
-        <div class="flex-[1_1_9rem] sm:w-44 sm:flex-none">
-            <label for="filter-state" class="sr-only">State</label>
+        <div class="flex-[1_1_12rem] sm:w-52 sm:flex-none">
+            <label for="filter-state" class="sr-only">Status</label>
             <x-lifna::select id="filter-state" name="state" data-submit-on-change>
-                <option value="">Every state</option>
-                @foreach (\App\Http\Controllers\TaskIndexController::STATES as $key => $label)
+                <option value="">Every status</option>
+                @foreach (\App\Services\Tasks\TaskAttention::NAMES as $key => $label)
                     <option value="{{ $key }}" @selected($state === $key)>{{ $label }}</option>
                 @endforeach
             </x-lifna::select>
         </div>
+        @if ($filtered && $items->isNotEmpty())
+            <x-lifna::button variant="ghost" :href="route('tasks.index', ['scope' => $scope])" data-clear-filters>Clear filters</x-lifna::button>
+        @endif
         <noscript><x-lifna::button variant="secondary" icon="lucide:filter">Filter</x-lifna::button></noscript>
     </form>
 
@@ -57,7 +60,7 @@
             <h2 class="sr-only">{{ $heading }}</h2>
             <x-lifna::card padding="p-0">
                 @if ($filtered)
-                    <x-lifna::empty-state icon="lucide:search-x" title="No tasks match" description="Try another search, or show every repository and state.">
+                    <x-lifna::empty-state icon="lucide:search-x" title="No tasks match" description="Try another search, or show every repository and status.">
                         <x-slot:action>
                             <x-lifna::button variant="secondary" :href="route('tasks.index', ['scope' => $scope])">Clear filters</x-lifna::button>
                         </x-slot:action>
@@ -79,8 +82,8 @@
                 <thead class="border-b border-line text-left text-xs text-fg-muted">
                     <tr>
                         <th scope="col" class="px-4 py-2.5 font-medium">Task</th>
-                        <th scope="col" class="px-4 py-2.5 font-medium">Where it is</th>
-                        <th scope="col" class="px-4 py-2.5 font-medium">Next</th>
+                        <th scope="col" class="px-4 py-2.5 font-medium">Status</th>
+                        <th scope="col" class="px-4 py-2.5 font-medium">Waiting on</th>
                         <th scope="col" class="px-4 py-2.5 font-medium">Repositories</th>
                         <th scope="col" class="px-4 py-2.5 text-right font-medium">Updated</th>
                     </tr>
@@ -89,7 +92,7 @@
                     @foreach ($items as $item)
                         @php
                             $task = $item['task'];
-                            $group = $item['state']['group'];
+                            $group = \App\Services\Tasks\TaskAttention::holder($item);
                             $failing = in_array($item['state']['reason'], ['failed', 'checks'], true);
                             $tone = match (true) {
                                 $failing => 'danger',
@@ -107,6 +110,9 @@
                                 @if ($task->ticketRef())
                                     <span class="ml-2 font-mono text-xs text-fg-muted">{{ $task->ticketRef() }}</span>
                                 @endif
+                                @if ($task->created_by !== auth()->id() && $task->creator)
+                                    <span class="ml-2 text-xs text-fg-muted" data-task-owner>started by {{ $task->creator->name }}</span>
+                                @endif
                                 @if ($task->isArchived() && $scope !== \App\Services\Tasks\TaskWorkspace::ARCHIVED)
                                     <x-lifna::badge class="ml-2" icon="lucide:archive" data-archived-task>Archived</x-lifna::badge>
                                 @endif
@@ -114,13 +120,13 @@
                                     <span class="ml-2 inline-flex items-center gap-1 text-xs text-fg-muted" data-shared-task><iconify-icon icon="lucide:users" aria-hidden="true"></iconify-icon> Shared</span>
                                 @endif
                             </td>
-                            <td data-label="Where it is" class="px-4 py-3">
+                            <td data-label="Status" class="px-4 py-3">
                                 <span class="inline-flex items-center gap-2">
-                                    <x-lifna::status-dot :tone="$tone" :label="\App\Http\Controllers\TaskIndexController::STATES[$group]" :pulse="false" size="sm" />
+                                    <x-lifna::status-dot :tone="$tone" :label="\App\Services\Tasks\TaskAttention::NAMES[$group]" :pulse="false" size="sm" />
                                     <span @class(['text-danger-fg' => $failing])>{{ $item['state']['label'] }}</span>
                                 </span>
                             </td>
-                            <td data-label="Next" class="px-4 py-3">{{ $next ?? '—' }}</td>
+                            <td data-label="Waiting on" class="px-4 py-3">{{ $next ?? 'Nobody' }}</td>
                             <td data-label="Repositories" class="px-4 py-3 text-fg-muted">{{ $names->map(fn ($name) => \Illuminate\Support\Str::afterLast($name, '/'))->implode(', ') ?: '—' }}</td>
                             <td data-label="Updated" class="px-4 py-3 text-right font-mono text-xs tabular-nums text-fg-muted" title="{{ $task->updated_at->toDayDateTimeString() }}">{{ $task->updated_at->diffForHumans(short: true, syntax: \Carbon\CarbonInterface::DIFF_ABSOLUTE) }}</td>
                         </tr>

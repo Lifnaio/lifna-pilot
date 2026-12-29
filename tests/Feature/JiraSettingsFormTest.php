@@ -7,6 +7,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectRepository;
 use App\Models\User;
+use App\Services\Workflows\WorkflowService;
 use Illuminate\Support\Facades\Http;
 
 const FORM_JIRA = 'api.atlassian.com/ex/jira/cloud-1/rest/api/3';
@@ -81,18 +82,20 @@ function untouchedJiraForm(string $html): array
     return $data;
 }
 
-test('saving the page untouched changes nothing, whatever is folded away', function (array $with, bool $linked) {
-    [$owner, $project, $api, $shop] = jiraFormTeam($linked);
-    everyJiraSetting($project, $owner, $shop, $with);
-    everyJiraSetting($project, $owner, $shop, ['jira_project_key' => 'HELP', 'purpose' => 'support', 'default_repository_id' => null, 'plan_ahead_by' => null]);
+test('saving a page untouched changes nothing, whatever is folded away', function (array $with, bool $linked) {
+    [$owner, $project, , $shop] = jiraFormTeam($linked);
+    $work = everyJiraSetting($project, $owner, $shop, $with);
+    $support = everyJiraSetting($project, $owner, $shop, ['jira_project_key' => 'HELP', 'purpose' => 'support', 'default_repository_id' => null, 'plan_ahead_by' => null]);
     $state = fn () => [
         $project->jiraLinks()->orderBy('id')->get()->map(fn ($link) => $link->makeHidden(['created_at', 'updated_at'])->toArray())->all(),
         $project->repositories()->orderBy('id')->get(['id', 'jira_labels', 'jira_default'])->toArray(),
     ];
     $before = $state();
 
-    $page = $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()->getContent();
-    $this->put(route('projects.jira', $project), untouchedJiraForm($page))->assertSessionHasNoErrors()->assertRedirect(route('projects.settings', $project).'#jira');
+    foreach ([route('settings.jira.project', $work), route('settings.jira.project', $support), route('settings.jira')] as $url) {
+        $page = $this->actingAs($owner)->get($url)->assertOk()->getContent();
+        $this->put(route('projects.jira', $project), untouchedJiraForm($page))->assertSessionHasNoErrors()->assertRedirect($url);
+    }
 
     expect($state())->toEqual($before)
         ->and(AuditEvent::whereIn('action', ['project.jira_links_changed', 'project.jira_routes_changed'])->count())->toBe(0);
@@ -102,65 +105,140 @@ test('saving the page untouched changes nothing, whatever is folded away', funct
     'Jira not linked, so statuses can\'t be shown' => [[], false],
 ]);
 
-test('each Jira project says what it is set to do while its settings are folded', function () {
+test('a Jira project\'s page says what it is set to do while its settings are folded', function () {
     [$owner, $project, , $shop] = jiraFormTeam();
-    everyJiraSetting($project, $owner, $shop);
+    $link = everyJiraSetting($project, $owner, $shop);
 
-    $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()
+    $this->actingAs($owner)->get(route('settings.jira.project', $link))->assertOk()
         ->assertSeeInOrder([
-            'Bottle shop · picks up tickets automatically',
-            'What Pilot does', 'Builds changes',
+            'Bottle shop', 'SHOP in Jira',
+            'Repository and workflow', 'Follows the', 'Standard', 'the team default',
             'Which tickets', 'Labelled AUC. Hides Code review and Released',
-            'Updates to Jira', 'Suggests Code review when picked up. Move to UAT sets Released. Comments with the pull request link and test steps',
             'Automatic pick-up', 'When a ticket is labelled lifna-pilot or reaches To Do',
+            'Advanced', 'What Pilot does', 'Builds changes',
             'Overnight planning', 'Tickets Pilot picks up automatically, and up to 7 To Do tickets a night',
         ]);
 });
 
 test('settings that are off read as off, and overnight planning needs pick-up to be on', function () {
     [$owner, $project] = jiraFormTeam();
-    JiraProjectLink::create(['project_id' => $project->id, 'jira_project_key' => 'SHOP', 'purpose' => 'work', 'pickup_overnight' => true]);
+    $link = JiraProjectLink::create(['project_id' => $project->id, 'jira_project_key' => 'SHOP', 'purpose' => 'work', 'pickup_overnight' => true]);
 
-    $page = $this->actingAs($owner)->get(route('projects.settings', $project))->assertOk()
-        ->assertSee('Leaves tickets as they are')->assertSee('People pick up tickets themselves')->assertSee('Plans straight away, at the normal price')
-        ->assertDontSee('picks up tickets automatically');
+    $page = $this->actingAs($owner)->get(route('settings.jira.project', $link))->assertOk()
+        ->assertSee('People pick up tickets themselves')->assertSee('Plans straight away, at the normal price');
 
     $badges = jiraSettingsXPath($page->getContent())->query('//*[@data-jira-link="SHOP"]//*[@data-row-badge]');
-    expect(collect($badges)->map(fn ($badge) => trim($badge->textContent))->all())->toBe(['Off', 'Off']);
+    expect(collect($badges)->map(fn ($badge) => trim($badge->textContent))->all())->toBe(['Off', 'Off'])
+        ->and(jiraSettingsXPath($page->getContent())->query('//details[@id="advanced"][not(@open)]')->length)->toBe(1);
 });
 
-test('a paused pick-up is open and says why', function () {
+test('a paused pick-up is open and says why, and the list says so too', function () {
     [$owner, $project, , $shop] = jiraFormTeam();
-    everyJiraSetting($project, $owner, $shop, ['pickup_trigger' => 'status', 'pickup_status_ids' => null]);
+    $link = everyJiraSetting($project, $owner, $shop, ['pickup_trigger' => 'status', 'pickup_status_ids' => null]);
 
-    $page = $this->actingAs($owner)->get(route('projects.settings', $project))->assertSee('automatic pick-up is paused')->getContent();
+    $list = $this->actingAs($owner)->get(route('settings.jira'))->getContent();
+    expect(jiraSettingsXPath($list)->query('//*[@data-jira-route="SHOP"]')->item(0)->textContent)->toContain('Paused');
+
+    $page = $this->get(route('settings.jira.project', $link))->getContent();
     $open = jiraSettingsXPath($page)->query('//*[@data-jira-link="SHOP"]//details[@data-summary-row][@open]');
     expect($open->length)->toBeGreaterThan(0)->and($open->item(0)->textContent)->toContain('Paused')->toContain('Choose at least one status to pick up from.');
 });
 
-test('the repository list shows only rules that exist, with each repository\'s own provider', function () {
-    [$owner, $project, $api, $shop] = jiraFormTeam();
-    everyJiraSetting($project, $owner, $shop, ['default_repository_id' => null]);
+test('the routing rules are folded, show only rules that exist, and name each repository\'s own provider', function () {
+    [$owner, , $api, $shop] = jiraFormTeam();
 
-    $xpath = jiraSettingsXPath($this->actingAs($owner)->get(route('projects.settings', $project))->getContent());
+    $xpath = jiraSettingsXPath($this->actingAs($owner)->get(route('settings.jira'))->getContent());
     $rule = fn (string $query) => $xpath->query($query)->item(0);
 
-    expect($rule("//*[@data-label-rule='{$api->id}']")->hasAttribute('hidden'))->toBeTrue()
+    expect($xpath->query('//details[@id="routing"][not(@open)]')->length)->toBe(1)
+        ->and($rule("//*[@data-label-rule='{$api->id}']")->hasAttribute('hidden'))->toBeTrue()
         ->and($rule("//*[@data-label-rule='{$shop->id}']")->hasAttribute('hidden'))->toBeFalse()
         ->and($rule("//*[@data-label-rule='{$shop->id}']//*[@data-rule-shown]")->textContent)->toContain('AUC')->toContain('auc-web')
-        ->and($rule("//*[@data-label-rule='{$shop->id}']")->ownerDocument->saveHTML($rule("//*[@data-label-rule='{$shop->id}']")))->toContain('gitlab')
-        ->and($rule("//*[@data-project-rule='SHOP']")->hasAttribute('hidden'))->toBeTrue();
+        ->and($rule("//*[@data-label-rule='{$shop->id}']")->ownerDocument->saveHTML($rule("//*[@data-label-rule='{$shop->id}']")))->toContain('gitlab');
 });
 
 test('refused labels come back on show, ready to correct', function () {
     [$owner, $project, $api, $shop] = jiraFormTeam();
-    everyJiraSetting($project, $owner, $shop);
 
-    $page = $this->actingAs($owner)->from(route('projects.settings', $project))->followingRedirects()->put(route('projects.jira', $project), [
-        'links' => [$project->id => [['key' => 'SHOP', 'purpose' => 'work']]],
+    $page = $this->actingAs($owner)->from(route('settings.jira'))->followingRedirects()->put(route('projects.jira', $project), [
         'routes' => [$project->id => [$api->id => 'needs work!', $shop->id => 'AUC']],
     ])->assertSee('Labels are letters, numbers, dots, dashes and underscores')->getContent();
     $xpath = jiraSettingsXPath($page);
-    expect($xpath->query("//*[@data-label-rule='{$api->id}'][not(@hidden)]//*[@data-rule-edit][not(@hidden)]//input[@value='needs work!']")->length)->toBe(1)
+    expect($xpath->query('//details[@id="routing"][@open]')->length)->toBe(1)
+        ->and($xpath->query("//*[@data-label-rule='{$api->id}'][not(@hidden)]//*[@data-rule-edit][not(@hidden)]//input[@value='needs work!']")->length)->toBe(1)
         ->and($xpath->query("//*[@data-label-rule='{$shop->id}']//*[@data-rule-edit][@hidden]")->length)->toBe(1);
+});
+
+test('a Jira project can\'t be connected twice, and the one already there keeps its settings', function () {
+    [$owner, $project, $api, $shop] = jiraFormTeam();
+    $link = everyJiraSetting($project, $owner, $shop);
+    $help = everyJiraSetting($project, $owner, $shop, ['jira_project_key' => 'HELP']);
+    $before = [$link->fresh()->toArray(), $help->fresh()->toArray()];
+    $save = fn (array $fields) => $this->actingAs($owner)->from(route('settings.jira'))->put(route('projects.jira', $project), ['links' => [$project->id => [$fields]]]);
+    $error = ["links.{$project->id}.0.key" => 'SHOP is already connected. Open it in the list to change what it does.'];
+
+    $save(['key' => ' shop ', 'new' => '1', 'repository' => $api->id])->assertSessionHasErrors();
+    $save(['key' => 'shop', 'new' => '1', 'repository' => $api->id])->assertSessionHasErrors($error);
+    $save(['key' => 'SHOP', 'was' => 'HELP'])->assertSessionHasErrors($error);
+    $save(['key' => '', 'new' => '1'])->assertSessionHasErrors(["links.{$project->id}.0.key" => 'Choose a Jira project to connect.']);
+
+    expect([$link->fresh()->toArray(), $help->fresh()->toArray()])->toEqual($before)
+        ->and($project->jiraLinks()->count())->toBe(2)
+        ->and(AuditEvent::where('action', 'project.jira_links_changed')->count())->toBe(0);
+
+    // The picker doesn't offer it either.
+    $this->get(route('settings.jira'))->assertSee('Already connected');
+});
+
+test('saving one Jira project leaves the others exactly as they were', function () {
+    [$owner, $project, $api, $shop] = jiraFormTeam();
+    $link = everyJiraSetting($project, $owner, $shop);
+    $help = everyJiraSetting($project, $owner, $shop, ['jira_project_key' => 'HELP']);
+    $before = $help->fresh()->toArray();
+
+    $this->actingAs($owner)->put(route('projects.jira', $project), ['links' => [$project->id => [['key' => 'SHOP', 'was' => 'SHOP', 'purpose' => 'work', 'repository' => $api->id]]]])
+        ->assertRedirect(route('settings.jira.project', $link));
+
+    expect($link->fresh()->default_repository_id)->toBe($api->id)->and($help->fresh()->toArray())->toEqual($before);
+});
+
+test('only people who manage the repositories open a Jira project\'s settings, and never another team\'s', function () {
+    [$owner, $project, , $shop] = jiraFormTeam();
+    $link = everyJiraSetting($project, $owner, $shop);
+    [$outsider] = jiraFormTeam();
+    $developer = User::factory()->create();
+    $project->organisation->members()->attach($developer, ['role' => OrganisationRole::Developer->value]);
+
+    $this->actingAs($outsider)->get(route('settings.jira.project', $link))->assertNotFound();
+    $this->actingAs($outsider)->get(route('settings.jira'))->assertOk()->assertDontSee(route('settings.jira.project', $link));
+    $this->actingAs($developer)->get(route('settings.jira.project', $link))->assertForbidden();
+    $this->actingAs($developer)->put(route('projects.jira', $project), ['links' => [$project->id => [['key' => 'WEB', 'new' => '1']]]])->assertForbidden();
+});
+
+test('the list says which repository and workflow each Jira project ends up with, and where that comes from', function () {
+    [$owner, $project, , $shop] = jiraFormTeam();
+    $careful = app(WorkflowService::class)->defaultFor($project->organisation)->replicate();
+    $careful->fill(['name' => 'Careful', 'is_default' => false])->save();
+    $careful->versions()->save(app(WorkflowService::class)->defaultFor($project->organisation)->latestVersion->replicate());
+    $shop->update(['workflow_id' => $careful->id]);
+    everyJiraSetting($project, $owner, $shop);
+    everyJiraSetting($project, $owner, $shop, ['jira_project_key' => 'HELP', 'default_repository_id' => null]);
+
+    $xpath = jiraSettingsXPath($this->actingAs($owner)->get(route('settings.jira'))->assertOk()->getContent());
+    $row = fn (string $key) => preg_replace('/\s+/', ' ', $xpath->query("//*[@data-jira-route='{$key}']")->item(0)->textContent);
+
+    expect($row('SHOP'))->toContain('acme/shop')->toContain('Chosen for this project')->toContain('Careful')->toContain('Repository\'s own workflow')
+        ->and($row('HELP'))->toContain('acme/api')->toContain('Team default')->toContain('Standard')->toContain('Team default workflow');
+});
+
+test('twenty-five Jira projects can be searched, without asking Jira about each one', function () {
+    [$owner, $project, , $shop] = jiraFormTeam();
+    foreach (range(1, 25) as $number) {
+        JiraProjectLink::create(['project_id' => $project->id, 'jira_project_key' => "SITE{$number}", 'purpose' => 'work', 'default_repository_id' => $number % 2 ? $shop->id : null]);
+    }
+
+    $page = $this->actingAs($owner)->get(route('settings.jira'))->assertOk()->assertSee('Search projects, repositories or workflows')->getContent();
+
+    expect(jiraSettingsXPath($page)->query('//*[@data-jira-route]')->length)->toBe(25);
+    Http::assertNotSent(fn ($request) => str_ends_with($request->url(), '/statuses'));
 });

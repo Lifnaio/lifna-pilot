@@ -90,7 +90,8 @@ test('Needs you leads the Overview, with my own tasks first and tasks with someo
     ]);
 
     $html = $this->actingAs($sam)->get(route('dashboard'))->assertOk()
-        ->assertSeeInOrder(['Needs your attention', 'Sam questions', 'Reply from Pilot to read', 'Alex plan', 'started by Alex', 'Waiting on someone else', 'Sam in UAT', 'In UAT with Tess Tester', 'Tickets to pick up', 'Recent activity', 'Team tasks in progress'])
+        ->assertSeeInOrder(['data-summary', 'data-needs-you-total', 'Sam questions', 'Reply from Pilot to read', 'Alex plan', 'started by Alex', 'Tickets to pick up', 'data-working-total', 'data-with-others-total', 'Sam in UAT', 'In UAT with Tess Tester', 'Recent activity', 'Team merges this month'], false)
+        ->assertSee(route('projects.tickets', $project))
         ->getContent();
 
     expect($html)->toMatch('/data-needs-you-total[^>]*>\s*2\s*</');
@@ -116,7 +117,7 @@ test('Pick up next on the Overview gathers my tickets from every project, newest
         ->assertDontSee('<html', false)
         ->assertSeeInOrder(['Add an RSS feed', 'Fix VAT rounding', 'Gift wrap option'])
         ->assertDontSee('Already picked up')
-        ->assertSee(route('projects.jira.store', $blog), false)
+        ->assertSee('href="'.e(route('tasks.new', ['source' => 'jira', 'q' => 'BLOG-3'])).'"', false)
         ->getContent();
 
     expect(substr_count($html, 'data-ticket="SHOP-12"'))->toBe(1);
@@ -129,7 +130,7 @@ test('only people who can start tasks get tickets to pick up on the Overview', f
     $viewer = User::factory()->create();
     $organisation->members()->attach($viewer->id, ['role' => OrganisationRole::Viewer]);
 
-    $this->actingAs($viewer)->get(route('dashboard'))->assertOk()->assertDontSee('Tickets to pick up');
+    $this->actingAs($viewer)->get(route('dashboard'))->assertOk()->assertDontSee('Tickets to pick up')->assertDontSee('data-all-tickets', false);
     $this->actingAs($viewer)->get(route('dashboard.tickets'))->assertOk()->assertDontSee('Fix VAT rounding');
 
     Http::assertNothingSent();
@@ -148,7 +149,7 @@ test('Pick up next on the Overview never searches another team\'s projects', fun
     Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'cloud-2') || str_contains($r->url(), 'rival/secret') || str_contains((string) ($r['jql'] ?? ''), 'SECRET'));
 });
 
-test('Overview counts every task in a section, not just the eight shown, and links to the rest', function () {
+test('Overview counts every task in a section, not just the few shown, and links to the rest', function () {
     [$sam, $organisation] = nextTeam(OrganisationRole::Owner);
     $project = nextProject($organisation, 'Shop', 'acme/shop', 'SHOP');
     $alex = User::factory()->create(['name' => 'Alex']);
@@ -161,12 +162,42 @@ test('Overview counts every task in a section, not just the eight shown, and lin
     $html = $this->actingAs($sam)->get(route('dashboard'))->assertOk()
         ->assertSee('See all 10')
         ->assertSee('across the team')
-        ->assertSee('Team tasks in progress')
+        // The summary carries the same totals and jumps to each list.
+        ->assertSee('data-stat="needs-you">10<', false)->assertSee('data-stat="working">10<', false)
+        ->assertSee('href="#needs-you"', false)->assertSee('id="needs-you"', false)
+        ->assertSee('href="#working"', false)->assertSee('id="working"', false)
+        ->assertSee('href="#with-others"', false)->assertSee('id="with-others"', false)
         ->getContent();
+    preg_match('/data-summary.*?<\/ul>/s', $html, $summary);
+    preg_match('/id="needs-you".*?<\/section>/s', $html, $needsYou);
 
     expect($html)->toMatch('/data-needs-you-total[^>]*>\s*10\s*</')
         ->toMatch('/data-working-total[^>]*>\s*10\s*</')
-        ->and(substr_count($html, 'Alex building'))->toBe(8);
+        ->and(substr_count($summary[0], '<li'))->toBe(4)
+        ->and(substr_count($needsYou[0], '>Plan to review '))->toBe(5)
+        ->and(substr_count($html, 'Alex building'))->toBe(3);
+});
+
+test('See all beside the tasks with someone else opens those tasks and no others', function () {
+    [$sam, $organisation] = nextTeam();
+    $project = nextProject($organisation, 'Shop', 'acme/shop', 'SHOP');
+    $alex = User::factory()->create(['name' => 'Alex']);
+    $organisation->members()->attach($alex->id, ['role' => OrganisationRole::Owner]);
+    foreach (range(1, 9) as $n) {
+        // Sam doesn't approve plans here, so a plan waits on someone who does.
+        nextTask($project, $alex, "Plan for an approver {$n}", Task::STATUS_PLAN_READY);
+    }
+    nextTask($project, $alex, 'Alex building', Task::STATUS_IMPLEMENTING);
+    $list = route('tasks.index', ['scope' => 'all', 'state' => 'in_review']);
+
+    $this->actingAs($sam)->get(route('dashboard'))->assertOk()->assertSee('See all 9')->assertSee(e($list), false);
+
+    preg_match('/data-task-list="all".*?<\/table>/s', $this->get($list)->assertOk()->getContent(), $m);
+    expect(substr_count($m[0], 'data-task-row='))->toBe(9)
+        ->and($m[0])->toContain('Plan for an approver 9')->not->toContain('Alex building');
+
+    // For the person who can approve them, the same plans need them and are not with someone else.
+    $this->actingAs($alex)->get($list)->assertOk()->assertDontSee('data-task-row=', false);
 });
 
 test('a missing GitHub username is asked for on its own, without also saying nothing is assigned', function () {

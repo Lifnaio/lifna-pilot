@@ -13,7 +13,7 @@ use Illuminate\View\View;
  */
 class DashboardTicketController extends Controller
 {
-    private const LIMIT = 6;
+    private const LIMIT = 5;
 
     public function __invoke(Request $request, CurrentOrganisation $current, NextTickets $next): View
     {

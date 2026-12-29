@@ -26,6 +26,14 @@ class TaskAttention
 
     public const DONE = 'done';
 
+    /** What each group is called on every screen, always from the point of view of the person looking. */
+    public const NAMES = [
+        self::NEEDS_YOU => 'Needs you',
+        self::WORKING => 'Pilot is working',
+        self::IN_REVIEW => 'With someone else',
+        self::DONE => 'Done',
+    ];
+
     /** A new comment on the task's Jira ticket. */
     public const JIRA_COMMENT = 'jira_comment';
 
@@ -216,6 +224,17 @@ class TaskAttention
             fn ($a, $b) => array_search($a['state']['group'], self::ORDER, true) <=> array_search($b['state']['group'], self::ORDER, true),
             fn ($a, $b) => $b['task']->updated_at <=> $a['task']->updated_at,
         ])->values();
+    }
+
+    /**
+     * Who holds the task as this person sees it. A plan only an approver can approve is Needs you for the
+     * approver and With someone else for everybody else.
+     *
+     * @param  array{task: Task, state: array<string, mixed>, mine: bool}  $item  from forUser()
+     */
+    public static function holder(array $item): string
+    {
+        return $item['state']['group'] === self::NEEDS_YOU && ! $item['mine'] ? self::IN_REVIEW : $item['state']['group'];
     }
 
     /**

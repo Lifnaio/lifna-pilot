@@ -22,6 +22,38 @@ function initIdle(form, body) {
     rest();
 }
 
+// On a phone the tools open from one button. The box keeps focus when it is tapped, so the keyboard doesn't go down and up.
+function initTools(form) {
+    const more = form.querySelector('[data-composer-more]');
+    const panel = form.querySelector('[data-composer-panel]');
+    if (!more || !panel) return;
+    const toggle = (open) => {
+        panel.toggleAttribute('data-open', open);
+        more.setAttribute('aria-expanded', String(open));
+        // The box opens now, not when a tool takes focus: that would move the tool from under the finger.
+        if (open) form.removeAttribute('data-idle');
+        // Escape is heard from inside the box. Someone already typing keeps their place, and their keyboard.
+        if (open && !form.contains(document.activeElement)) more.focus({ preventScroll: true });
+        if (!open) panel.querySelectorAll('details[open]').forEach((menu) => { menu.open = false; });
+    };
+
+    more.addEventListener('mousedown', (event) => event.preventDefault());
+    // Pressing anything that can't take focus itself, such as "Attach a file", moves focus to the page behind. That would close
+    // the panel before the tap finished, and the file picker would never open.
+    panel.addEventListener('mousedown', (event) => { if (!event.target.closest('button, summary, a, input')) event.preventDefault(); });
+    more.addEventListener('click', () => toggle(!panel.hasAttribute('data-open')));
+    panel.querySelector('[data-insert-mention]')?.addEventListener('click', () => toggle(false));
+    panel.addEventListener('change', (event) => { if (event.target.type === 'file') toggle(false); });
+    document.addEventListener('click', (event) => { if (!panel.contains(event.target) && !more.contains(event.target)) toggle(false); });
+    form.addEventListener('focusout', (event) => { if (event.relatedTarget && !form.contains(event.relatedTarget)) toggle(false); });
+    // Before the menus inside see it: Escape closes the innermost one first.
+    form.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || !panel.hasAttribute('data-open') || panel.querySelector('details[open], [aria-haspopup][aria-expanded="true"]')) return;
+        toggle(false);
+        more.focus();
+    }, true);
+}
+
 export function initChatComposer(root = document) {
     // Delegated because the chat, and its suggestions, are swapped out each time the poller refreshes it.
     if (root === document) {
@@ -66,6 +98,7 @@ export function initChatComposer(root = document) {
         // Text files, such as a log, go in their own input; they show as named chips beside the screenshots.
         const docInput = form.querySelector('[data-chat-files]');
         initIdle(form, body);
+        initTools(form);
         const docTypes = (form.dataset.fileExtensions || '').split(',').filter(Boolean);
         const maxDocs = Number(form.dataset.maxFiles);
         const maxDocBytes = Number(form.dataset.maxFileBytes);

@@ -97,6 +97,7 @@ Keep it in the deploy commands, so every deployment applies any newer version of
 - With demo mode off (production, or any environment without `PILOT_DEMO=true`) it prints one line and succeeds, so the same deploy commands are safe on the target environment.
 - On a preview's first deployment it runs the migrations and seeds, in about a second.
 - On every later deployment it upgrades the data in place: it adds any account, team, membership, repository, workflow or scenario that is missing (a preview seeded by an older version gains Blake, Jamie and the newer scenarios), and keeps everything that is already there exactly as testers left it. It reports the dataset version it moved from and to, what it added, and any scenario it couldn't build.
+- It corrects one earlier mistake: CORE's tickets go to lifna-core, unless someone connected CORE again or changed its repository in Settings. The log says when it left CORE alone.
 - Each fixture is found by what identifies it (an email, a team's name and owner, a repository's full name, a scenario's ticket or title) and recorded in a ledger with the dataset version, so running it twice, or after an interrupted run, never makes duplicates. Each scenario is built in its own transaction.
 - Accounts it adds use `PILOT_DEMO_PASSWORD`; accounts already there keep their password.
 - If demo mode is asked for somewhere unsafe, it fails the deployment with the reason.
@@ -197,5 +198,5 @@ It sets every test account's password to the new secret and changes nothing else
 
 - Simulated work runs after the response in the web process. A long chain (a multi-repository change followed by several failed-check fixes) takes up to a minute or two of one PHP worker.
 - The task page shows background progress as it polls; Task details catch up when the page is reloaded.
-- Chat screenshots need the preview bucket; without it they are lost on the next deployment.
+- Chat screenshots need the preview bucket; without it they are lost on the next deployment. The Figma pictures don't: they ship with Pilot, so each saved version is still shown after a deployment.
 - Lifna Cloud's own demo data lives in lifna-core and isn't part of this.

@@ -63,10 +63,8 @@ test('a Jira ticket previews with its details, description, links and attachment
         ->assertSee('receipt.png')
         ->assertSee('https://acme.atlassian.net/secure/attachment/10001/receipt.png')
         ->assertSee('https://acme.atlassian.net/browse/SHOP-12')
-        ->assertSee('name="key" value="SHOP-12"', false)
-        ->assertSee('name="repository_id" value="'.$repository->id.'"', false)
-        ->assertSee('Pick up')
-        ->assertSee('Overnight');
+        ->assertSee('href="'.e(route('tasks.new', ['source' => 'jira', 'q' => 'SHOP-12', 'repository' => $repository->id])).'"', false)
+        ->assertSee('Pick up');
 
     Http::assertSent(fn (Request $r) => str_contains($r->url(), '/rest/api/3/issue/SHOP-12')
         && $r->hasHeader('Authorization', 'Bearer at-live')
@@ -105,7 +103,7 @@ test('the preview names the repository a label routes the ticket to', function (
     Http::fake(['api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/SHOP-12*' => Http::response(previewIssue())]);
 
     $this->actingAs($user)->get(route('projects.jira.preview', [$project, 'SHOP-12']))
-        ->assertOk()->assertSee('Goes to acme/web');
+        ->assertOk()->assertSee('Suggested repository: acme/web');
 });
 
 test('only tickets from Jira projects linked to this project can be previewed', function () {
@@ -170,6 +168,6 @@ test('Jira ticket titles on the Tickets tab open the preview, and still link to 
     $this->actingAs($user)->get(route('projects.tickets', [$project, 'source' => 'jira']))
         ->assertOk()
         ->assertSee('href="https://acme.atlassian.net/browse/SHOP-12"', false)
-        ->assertSee('data-jira-preview="'.e(route('projects.jira.preview', [$project, 'SHOP-12', 'repository' => $repository->id])).'"', false)
+        ->assertSee('data-jira-preview="'.e(route('projects.jira.preview', [$project, 'SHOP-12'])).'"', false)
         ->assertSee('data-jira-preview-dialog', false);
 });

@@ -186,7 +186,7 @@ test('people who can\'t approve plans aren\'t told a plan needs them', function 
 
     $this->actingAs($viewer)->get(route('dashboard'))
         ->assertSee('Nothing needs you right now.')
-        ->assertSeeInOrder(['Waiting on someone else', 'Add VAT', 'Plan to review']);
+        ->assertSeeInOrder(['With someone else', 'Add VAT', 'Plan to review']);
 });
 
 test('the Overview lists everything that needs me and groups the rest', function () {
@@ -199,10 +199,10 @@ test('the Overview lists everything that needs me and groups the rest', function
 
     $this->actingAs($user)->get(route('dashboard'))
         ->assertOk()
-        ->assertSeeInOrder(['Needs your attention', 'Reply from Pilot to read', 'Pilot is working'])
+        ->assertSeeInOrder(['data-needs-you-total', 'Reply from Pilot to read', 'Pilot is working'])
         ->assertSee('Build failed, try again')
         ->assertSee('Approved, ready to merge')
-        ->assertSeeInOrder(['Pilot is working', 'Speed up search', 'Waiting on someone else', 'Tidy footer']);
+        ->assertSeeInOrder(['Pilot is working', 'Speed up search', 'With someone else', 'Tidy footer']);
 });
 
 test('another team\'s tasks never show in my sidebar or Overview', function () {
@@ -407,7 +407,7 @@ test('people added to a task see it under Needs you and are emailed too, but not
     $other = attentionTask($project, $owner, 'Not shared', Task::STATUS_PLANNING);
     attentionReply($other);
 
-    $this->actingAs($client)->get(route('tasks.index', ['scope' => 'all']))
+    $this->actingAs($client)->get(route('projects.tasks.show', [$project, $other, 'scope' => 'all']))
         ->assertSee('aria-label="1 task needs you"', false)
         ->assertSeeInOrder(['data-task-group="you"', 'Fix the basket', 'Reply from Pilot to read', 'data-task-group="others"', 'Not shared'], false)
         ->assertSee('data-shared-task', false);

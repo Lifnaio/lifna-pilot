@@ -35,7 +35,7 @@ class TaskJiraController extends Controller
         }
 
         return $request->user()->can('update', $project)
-            ? $back->with('warning', $result['text'].' Turn on what you want posted, then press Send to Jira again.')->with('warning_link', ['label' => 'Choose Jira updates in Settings', 'url' => route('projects.settings', $project).'#jira'])
+            ? $back->with('warning', $result['text'].' Turn on what you want posted, then press Send to Jira again.')->with('warning_link', ['label' => 'Choose Jira updates in Settings', 'url' => route('settings.jira')])
             : $back->with('warning', $result['text'].' An owner or admin can change that in Settings.');
     }
 

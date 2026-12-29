@@ -115,7 +115,7 @@ test('owners turn on planning ahead for a Jira project, with a nightly cap, and 
     $this->actingAs($owner)->put(route('projects.jira', $project), ['links' => [$project->id => [
         ['key' => 'SHOP', 'purpose' => 'work', 'plan_ahead' => '1', 'plan_ahead_per_night' => '25', 'plan_ahead_comment' => '1'],
         ['key' => 'HELP', 'purpose' => 'support', 'plan_ahead' => '1'],
-    ]]])->assertRedirect(route('projects.settings', $project).'#jira');
+    ]]])->assertRedirect(route('settings.jira'));
 
     $shop = JiraProjectLink::where('jira_project_key', 'SHOP')->sole();
     expect($shop->plan_ahead_by)->toBe($owner->id)
@@ -127,7 +127,7 @@ test('owners turn on planning ahead for a Jira project, with a nightly cap, and 
     $event = AuditEvent::where('action', 'project.jira_links_changed')->latest('id')->first();
     expect($event->metadata['to'])->toContain('SHOP work plan-ahead:25 plan-ahead-comment');
 
-    $this->get(route('projects.settings', $project))->assertSee('To Do tickets nobody has picked up')->assertSee('from 1 AM UK time')->assertSee('Runs as Pat Planner.');
+    $this->get(route('settings.jira.project', $shop))->assertSee('To Do tickets nobody has picked up')->assertSee('from 1 AM UK time')->assertSee('Runs as Pat Planner.');
 
     $this->put(route('projects.jira', $project), ['links' => [$project->id => [['key' => 'SHOP', 'plan_ahead' => '1', 'plan_ahead_per_night' => '500']]]])
         ->assertSessionHasErrors('links.*.*.plan_ahead_per_night');

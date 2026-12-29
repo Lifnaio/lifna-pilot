@@ -19,20 +19,21 @@
 </dl>
 <p>Support triage tasks from Jira have their own statuses: <strong>Triaging</strong>, <strong>Comment ready</strong> when a draft reply is waiting to be reviewed, and <strong>Comment posted</strong> once someone has posted it to Jira.</p>
 
-<h2>Needs you, working, in review</h2>
+<h2>Who has the task</h2>
 <ul>
     <li><strong>Needs you</strong> (amber dot): questions to answer, a reply from Pilot that needs yours, a plan or Jira comment to approve, a failed step to try again, or a pull request approved and ready to merge. Plans and comments only count for people who can approve them.</li>
-    <li><strong>Working</strong> (pulsing purple dot): the agent is planning or writing the change.</li>
-    <li><strong>In review</strong> (grey dot): a pull request is open on GitHub, waiting for reviewers.</li>
+    <li><strong>Pilot is working</strong> (pulsing purple dot): the agent is planning or writing the change.</li>
+    <li><strong>With someone else</strong>: a pull request waiting for reviewers, testing or a ticket a teammate has, or a plan only an approver can approve.</li>
+    <li><strong>Done</strong> (green dot): merged, closed or answered. Nothing is left for anyone to do.</li>
 </ul>
 
 <h2>Progress steps</h2>
-<p><strong>Pilot state</strong> in Task details shows where the task is: Plan, Implement, Awaiting feedback or Done. Open the workflow's name to see each step, who did it and when. When a step is waiting on you, <strong>Open</strong> takes you straight to what needs doing.</p>
+<p><strong>Stage</strong>, at the top of Task details, shows where the task is: Plan, Implement, Awaiting feedback or Done. Open the workflow's name to see each step, who did it and when. When a step is waiting on you, <strong>Open</strong> takes you straight to what needs doing.</p>
 <p>Testing comes before or after the merge, or is left out, depending on the workflow the repository follows. A task keeps the workflow it started with, even if someone changes it later. See <a href="{{ route('help.show', 'testing') }}">Testing a change</a>.</p>
 <p>For a Jira ticket, Pilot checks the ticket's status and assignee every few minutes and whenever you open the task. When the ticket is in UAT, the testing step shows its Jira status and who it is assigned to. When it is assigned to someone else and its pull request is open, the sidebar shows <strong>With</strong> and their name and lists it under <strong>With someone else</strong> instead of asking you to review or merge it. Questions, plans and failed steps still need the team.</p>
 
 <h2>What's waiting on me?</h2>
-<p><strong>Needs your attention</strong> on the Overview, the bell in the header and the <strong>Awaiting my feedback</strong> list all show every task with questions to answer, replies from Pilot, plans to approve, Jira comments to post, failed steps or pull requests ready to merge, across all your repositories. If you're in more than one team, the bell also lists the other teams' tasks under each team's name. Under Needs your attention, the Overview shows what Pilot is working on and what is waiting on someone else.</p>
+<p><strong>Needs you</strong> on the Overview, the bell in the header and the <strong>Needs you</strong> tab on All tasks show every task with questions to answer, replies from Pilot, plans to approve, Jira comments to post, failed steps or pull requests ready to merge, across all your repositories. If you're in more than one team, the bell also lists the other teams' tasks under each team's name. Under it, the Overview shows what Pilot is working on and what is with someone else. On <strong>All tasks</strong>, <strong>Waiting on</strong> names who has to act next, which may not be the person who started the task.</p>
 <p>If a task you picked up or were added to has needed you for 10 minutes, Pilot emails you once about it, so nothing is sent if you've already dealt with it. Approved pull requests aren't emailed, because GitHub already tells you. Choose which emails you get under <strong>Settings</strong>, <strong>Notifications</strong>.</p>
 <p>You can also get push notifications on your phone, tablet or computer, and see the number of tasks waiting on you on Pilot's icon. Turn them on under <strong>Settings</strong>, <strong>Notifications</strong>, on each device you want them on. On an iPhone or iPad, add Pilot to the Home Screen first: in Safari, choose <strong>Share</strong>, then <strong>Add to Home Screen</strong>, and open Pilot from its new icon.</p>
 

@@ -203,7 +203,7 @@ test('adding a GitLab project links it to the Pilot project and scans it', funct
         ->and($repository->fresh()->health_report['file_count'])->toBe(3)
         ->and(AuditEvent::where('action', 'project.repository.added')->value('metadata'))->toEqualCanonicalizing(['full_name' => 'project/pathauto_extra', 'host' => 'git.drupalcode.org']);
 
-    $this->get(route('projects.repositories.index', $project))->assertSee('project/pathauto_extra')->assertSee('data-brand-logo="gitlab"', false);
+    $this->get(route('repositories.index'))->assertSee('project/pathauto_extra')->assertSee('data-brand-logo="gitlab"', false);
 
     $this->post(route('projects.repositories.store', $project), ['source' => 'gitlab:git.drupalcode.org:77'])
         ->assertSessionHasErrors(['gitlab_project_id' => 'That repository is already connected to this team.']);
@@ -251,7 +251,7 @@ test('removing your token is recorded, and the repositories it linked stop being
         ->and($repository->fresh()->gitlab_connection_id)->toBeNull()
         ->and(AuditEvent::where('action', 'gitlab.connection.removed')->value('metadata'))->toEqualCanonicalizing(['host' => 'git.drupalcode.org', 'token_hint' => '9911']);
 
-    $this->get(route('projects.repositories.index', $project))->assertSee('the GitLab token that linked it was removed');
+    $this->get(route('projects.repositories.health', [$project, $repository]))->assertSee('The GitLab token that linked it was removed');
 
     $result = app(RepositoryTools::class)->start($repository->fresh())->run('read_file', ['path' => 'README.md']);
     expect($result['error'])->toBeTrue()->and($result['content'])->toContain("Nobody's GitLab token is linked to project/pathauto_extra");
@@ -405,7 +405,7 @@ test('the tickets tab lists a GitLab repository\'s open issues, read with the li
         ->assertSee('Aliases break on save')
         ->assertSee('Add Drupal 11 support')
         ->assertSee('data-brand-logo="gitlab"', false)
-        ->assertSee(route('projects.gitlab-issues.store', $project), false)
+        ->assertSee('href="'.e(route('tasks.new', ['source' => 'gitlab', 'q' => 'project/pathauto_extra#5'])).'"', false)
         ->assertDontSee('Your GitHub username');
 
     Http::assertSent(fn (Request $r) => str_starts_with($r->url(), GITLAB_API.'/projects/77/issues?') && $r['state'] === 'opened'
@@ -496,7 +496,7 @@ test('picking up a GitLab issue starts a task with the issue as untrusted text, 
     $this->post(route('projects.gitlab-issues.store', $project), ['repository_id' => $repository->id, 'number' => 5]);
     expect(Task::count())->toBe(1);
 
-    $this->get(route('projects.tickets', [$project, 'scope' => 'all']))->assertSee('Task ·');
+    $this->get(route('projects.tickets', [$project, 'scope' => 'all']))->assertSee('Open task');
 
     $this->post(route('projects.gitlab-issues.store', $project), ['repository_id' => $repository->id, 'number' => 99])->assertSessionHas('error');
 });

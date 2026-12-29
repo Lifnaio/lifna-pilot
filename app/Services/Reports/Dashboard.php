@@ -20,6 +20,11 @@ use Illuminate\Support\Collection;
  */
 class Dashboard
 {
+    /** Enough to start on; the heading counts them all and links to the rest. */
+    private const NEEDS_YOU_LIMIT = 5;
+
+    private const OTHERS_LIMIT = 3;
+
     public function __construct(
         private readonly SpendReport $spend,
         private readonly TaskAttention $attention,
@@ -53,18 +58,17 @@ class Dashboard
         $others = $items->where('mine', false);
 
         return [
-            'waiting' => $waiting->take(8),
+            'waiting' => $waiting->take(self::NEEDS_YOU_LIMIT),
             'waitingCount' => $waiting->count(),
             // Everything the person isn't holding: what Pilot is doing, and what sits with a teammate or on GitHub.
-            'working' => $others->where('state.group', TaskAttention::WORKING)->take(8)->values(),
+            'working' => $others->where('state.group', TaskAttention::WORKING)->take(self::OTHERS_LIMIT)->values(),
             'workingCount' => $others->where('state.group', TaskAttention::WORKING)->count(),
-            'withOthers' => $others->whereIn('state.group', [TaskAttention::NEEDS_YOU, TaskAttention::IN_REVIEW])->take(8)->values(),
-            // Counted before the lists are cut to eight, so a heading's number is never just the rows shown.
+            'withOthers' => $others->whereIn('state.group', [TaskAttention::NEEDS_YOU, TaskAttention::IN_REVIEW])->take(self::OTHERS_LIMIT)->values(),
+            // Counted before the lists are cut, so a heading's number is never just the rows shown.
             'withOthersCount' => $others->whereIn('state.group', [TaskAttention::NEEDS_YOU, TaskAttention::IN_REVIEW])->count(),
             'recent' => $this->recent($tasks),
             'pullRequests' => $tasks()->notArchived()->where('status', Task::STATUS_PR_OPEN)->latest('updated_at')->limit(5)->get(),
             'stats' => [
-                'active' => $tasks()->notArchived()->openWork()->count(),
                 'pull_requests' => $tasks()->notArchived()->where('status', Task::STATUS_PR_OPEN)->count(),
                 'merged' => $tasks()->where('status', Task::STATUS_MERGED)->where('merged_at', '>=', now()->startOfMonth())->count(),
                 'overnight' => TaskMessage::query()->where('status', TaskMessage::STATUS_QUEUED)->whereHas('task', fn ($query) => $query->whereIn('project_id', $projectIds))->count(),
@@ -78,6 +82,8 @@ class Dashboard
             'setup' => $user->can('manageIntegrations', $organisation) ? $this->setup($organisation, $user, $projects) : [],
             'hasRepositories' => $projects->isNotEmpty() && Project::whereIn('id', $projectIds)->whereHas('repositories')->exists(),
             'pickUp' => $pickUp,
+            // Every ticket the team can pick up is listed from its first project, as the repository defaults are.
+            'ticketsProject' => $pickUp ? $projects->sortBy('id')->first() : null,
             // A brand-new team sees only the setup list; a team already using Pilot keeps its tasks in view.
             'firstRun' => ! Task::query()->whereIn('project_id', $projectIds)->exists(),
             // Someone who can't change integrations is told whether Pilot is ready, instead of being shown steps they can't do.

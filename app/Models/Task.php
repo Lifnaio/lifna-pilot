@@ -45,6 +45,14 @@ class Task extends Model
                 );
             }
         });
+
+        // However the task moved on, an unanswered offer to give its ticket to whoever picked it up goes.
+        static::saved(function (Task $task) {
+            if ($task->source === self::SOURCE_JIRA && (($task->wasChanged('pull_request_url') && $task->pull_request_url !== null)
+                || ($task->wasChanged(['tester_id', 'status', 'merged_at', 'archived_at']) && $task->pickupIsOver()))) {
+                $task->withdrawPickupAssignment();
+            }
+        });
     }
 
     public const SOURCE_MANUAL = 'manual';
@@ -630,6 +638,21 @@ class Task extends Model
         }
 
         return $this->created_by === $user->id || $this->collaborators()->whereKey($user->id)->exists();
+    }
+
+    /** Whether the task is past the point where its ticket belongs with whoever picked it up: handed to a tester, finished, archived or deleted. */
+    public function pickupIsOver(): bool
+    {
+        return $this->tester_id !== null || $this->isArchived() || $this->trashed() || $this->merged_at !== null
+            || in_array($this->status, [...self::FINISHED, ...self::DONE_WITHOUT_CHANGE], true) || $this->testRuns()->exists();
+    }
+
+    /** Stops offering to give the ticket to whoever picked it up. A move or comment suggested with it still waits for an answer. */
+    public function withdrawPickupAssignment(): void
+    {
+        $pending = fn () => $this->ticketSuggestions()->where('status', TicketSuggestion::STATUS_PENDING)->where('assign', true);
+        $pending()->whereNull('target')->where('comments', false)->update(['status' => TicketSuggestion::STATUS_REPLACED]);
+        $pending()->update(['assign' => false]);
     }
 
     /** @return HasMany<TicketSuggestion, $this> */

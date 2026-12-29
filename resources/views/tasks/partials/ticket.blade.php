@@ -63,7 +63,7 @@
                 <dd class="mt-1 text-fg">
                     @switch ($jiraUpdate['state'])
                         @case ('unlinked')
-                            <p>Pilot won't change this ticket: the {{ $jiraUpdate['key'] }} Jira project isn't linked in your team's repository defaults.</p>
+                            <p>Pilot won't change this ticket: the {{ $jiraUpdate['key'] }} Jira project isn't connected in your team's Jira settings.</p>
                             @break
                         @case ('off')
                             <p>Pilot won't change this ticket: no status moves or comments are chosen for {{ $jiraUpdate['key'] }}.</p>
@@ -86,7 +86,7 @@
                         <p class="mt-1" data-test-result-not-posted>{{ $testResultNotPosted }}</p>
                     @endif
                     @if ((in_array($jiraUpdate['state'], ['unlinked', 'off'], true) || ($planNotPosted['off'] ?? false)) && auth()->user()->can('update', $project))
-                        <a href="{{ route('projects.settings', $project) }}#jira" class="text-xs font-medium text-accent-fg hover:underline">Choose Jira updates in Settings</a>
+                        <a href="{{ route('settings.jira') }}" class="text-xs font-medium text-accent-fg hover:underline">Choose Jira updates in Settings</a>
                     @endif
                     @if ($canMoveToUat && $canApprove)
                         <form method="POST" action="{{ route('projects.tasks.jira.uat', [$project, $task]) }}" class="mt-3" data-move-to-uat>

@@ -204,3 +204,20 @@ test('blocked_at cannot be set through mass assignment', function () {
 
     expect($person->fresh()->isBlocked())->toBeFalse();
 });
+
+test('a team\'s members link to their own pages', function () {
+    $person = peoplePerson();
+
+    asPeopleAdmin($this)->get(route('admin.teams.show', $person->organisations()->sole()))
+        ->assertOk()
+        ->assertSee(route('admin.users.show', $person));
+});
+
+test('turning off someone\'s two-factor asks first', function () {
+    $person = peoplePerson();
+    $person->forceFill(['two_factor_secret' => 'set', 'two_factor_confirmed_at' => now()])->save();
+
+    asPeopleAdmin($this)->get(route('admin.users.show', $person))
+        ->assertOk()
+        ->assertSee('data-confirm="Turn off two-factor for Sam Patel?', false);
+});

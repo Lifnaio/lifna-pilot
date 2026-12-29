@@ -252,7 +252,13 @@ final class DemoWorld
     /** @return array<string, string> */
     public static function jiraProjects(): array
     {
-        return ['PIL' => 'Lifna Pilot', 'CORE' => 'Lifna Cloud', 'FERN' => 'Fernhill Pottery'];
+        return ['PIL' => 'Lifna Pilot', 'CORE' => 'Lifna Cloud', 'FERN' => 'Fernhill Pottery',
+            // Not connected and without tickets, so connecting projects and a workflow with many of them can be tried at a large team's size.
+            'ALDER' => 'Alder Joinery', 'BEACON' => 'Beacon Hill School', 'BRIAR' => 'Briar Books', 'CEDAR' => 'Cedar Lodge', 'COVE' => 'Cove Kayaks',
+            'DALE' => 'Dale Cycles', 'EMBER' => 'Ember Coffee', 'FINCH' => 'Finch and Co', 'GLEN' => 'Glenside Theatre', 'HARBR' => 'Harbour Arts',
+            'IVY' => 'Ivy Lane Florist', 'JUNIP' => 'Juniper Gardens', 'KILN' => 'The Kiln Studio', 'LARCH' => 'Larch Outdoors', 'MOSS' => 'Moss Farm Shop',
+            'NORTH' => 'Northfield Library', 'OAK' => 'Oak Street Dental', 'PINE' => 'Pinewood Camping', 'QUAY' => 'Quayside Market', 'ROWAN' => 'Rowan Brewery',
+            'SLATE' => 'Slate Quarry Museum', 'THORN' => 'Thornbridge Festival', 'WILLOW' => 'Willow Tree Nursery'];
     }
 
     /**

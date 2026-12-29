@@ -9,14 +9,16 @@ use App\Services\CurrentOrganisation;
 use App\Services\Hosting\HostingProviders;
 use App\Services\Logs\LogProviders;
 use App\Services\Repositories\RepositoryAccess;
+use App\Services\Repositories\RepositoryStatus;
 use App\Services\Workflows\WorkflowService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 /** The team's repositories in one list, grouped by the GitHub or GitLab organisation they live in. */
 class RepositoryIndexController extends Controller
 {
-    public function __invoke(Request $request, CurrentOrganisation $current, Billing $billing, WorkflowService $workflows, HostingProviders $hosting, LogProviders $logs): View
+    public function __invoke(Request $request, CurrentOrganisation $current, Billing $billing, WorkflowService $workflows, HostingProviders $hosting, LogProviders $logs, RepositoryStatus $status): View
     {
         $organisation = $current->for($request->user());
         abort_unless($organisation, 404);
@@ -24,18 +26,16 @@ class RepositoryIndexController extends Controller
         $projects = $organisation->projects()->with('jiraLinks')->orderBy('id')->get();
         $repositories = ProjectRepository::query()
             ->whereIn('project_id', $projects->pluck('id'))
-            ->with('workflow:id,name')
-            ->withCount(['siteFindings as open_findings_count' => fn ($query) => $query->open()])
+            ->with(['workflow:id,name', ...RepositoryStatus::relations()])
             ->orderBy('full_name')
             ->get()
             ->each(fn (ProjectRepository $repository) => $repository->setRelation('project', $projects->firstWhere('id', $repository->project_id)));
 
-        $openTasks = Task::query()->pickedUp()->notArchived()
-            ->whereIn('project_id', $projects->pluck('id'))
-            ->whereNotIn('tasks.status', [...Task::FINISHED, ...Task::DONE_WITHOUT_CHANGE])
-            ->join('task_repositories', 'task_repositories.task_id', '=', 'tasks.id')
-            ->selectRaw('task_repositories.project_repository_id as repository_id, count(*) as open_tasks')
-            ->groupBy('task_repositories.project_repository_id')
+        // The same tasks a repository's Tasks tab lists, so the two numbers always agree.
+        $openTasks = DB::table('task_repositories')
+            ->whereIn('task_id', Task::query()->pickedUp()->notArchived()->openWork()->accessibleTo($request->user())->whereIn('project_id', $projects->pluck('id'))->select('tasks.id'))
+            ->selectRaw('project_repository_id as repository_id, count(*) as open_tasks')
+            ->groupBy('project_repository_id')
             ->pluck('open_tasks', 'repository_id');
 
         // What a repository sets for itself instead of following the team defaults.
@@ -80,6 +80,7 @@ class RepositoryIndexController extends Controller
                 ->when($search !== '', fn ($list) => $list->filter(fn (ProjectRepository $repository) => str_contains(mb_strtolower($repository->full_name), mb_strtolower($search))))
                 ->groupBy(fn (ProjectRepository $repository) => $repository->owner()),
             'openTasks' => $openTasks,
+            'status' => $status,
             'canManage' => $request->user()->can('createProject', $organisation),
             'canManageAccess' => $request->user()->can('manageWorkflows', $organisation),
             'followsProvider' => $organisation->repository_access === RepositoryAccess::MODE_PROVIDER,

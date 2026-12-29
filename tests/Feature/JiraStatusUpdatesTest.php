@@ -60,7 +60,7 @@ function movesSent(): array
         ->map(fn ($pair) => $pair[0]->data())->values()->all();
 }
 
-test('owners map each stage to one of the Jira project\'s statuses, and the change is audited', function () {
+test('a Jira project points to its workflow for updates, and a save without them keeps what older workflows follow', function () {
     config()->set('services.atlassian.client_id', 'client');
     config()->set('services.atlassian.client_secret', 'secret');
     [$owner, , $project] = movesTeam();
@@ -72,19 +72,16 @@ test('owners map each stage to one of the Jira project\'s statuses, and the chan
         ]]]),
     ]);
 
-    $this->actingAs($owner)->get(route('projects.settings', $project))
-        ->assertSee('Updates to Jira')
-        ->assertSee('Pilot always asks first. Nothing moves until someone says so on the task.')
-        ->assertSee('When someone presses Move to UAT')
-        ->assertDontSee('Pull request merged')
-        ->assertSee('Move to In review')
-        ->assertSeeInOrder(['Comment on the ticket with', 'The pull request link']);
+    $this->actingAs($owner)->get(route('settings.jira.project', $project->jiraLinks()->sole()))
+        ->assertSeeInOrder(['Follows the', 'Standard', 'the team default'])
+        ->assertDontSee('When someone presses Move to UAT')
+        ->assertDontSee('The pull request link');
 
     $this->put(route('projects.jira', $project), ['links' => [$project->id => [[
         'key' => 'SHOP', 'purpose' => 'work',
         'moves' => ['picked_up' => '10002', 'uat' => '10003'],
         'comment_on_pr' => '1',
-    ]]]])->assertRedirect(route('projects.settings', $project).'#jira');
+    ]]]])->assertRedirect(route('settings.jira.project', $project->jiraLinks()->sole()));
 
     $link = $project->jiraLinks()->sole();
     expect($link->statusMoves())->toBe(['picked_up' => '10002', 'uat' => '10003'])
@@ -92,7 +89,10 @@ test('owners map each stage to one of the Jira project\'s statuses, and the chan
         ->and(AuditEvent::where('action', 'project.jira_links_changed')->latest('id')->first()->metadata['to'])
         ->toBe(['SHOP work picked_up->10002 uat->10003 comment-on-pr']);
 
-    $this->actingAs($owner)->get(route('projects.settings', $project))->assertSee('<option value="10002" selected>Move to In review</option>', false);
+    // As the page sends it now: only the moves triage uses, and nothing about comments.
+    $this->put(route('projects.jira', $project), ['links' => [$project->id => [['key' => 'SHOP', 'purpose' => 'work', 'moves' => ['picked_up' => '10002', 'comment_posted' => '']]]]]);
+    expect($link->refresh()->statusMoves())->toBe(['picked_up' => '10002', 'uat' => '10003'])
+        ->and($link->comment_on_pull_request)->toBeTrue();
 });
 
 test('unknown stages and made-up status ids are refused', function () {
@@ -141,7 +141,7 @@ test('a ticket is moved as the person who picked it up', function () {
     [$picker, , , $task] = movesTeam(['picked_up' => '10002']);
     fakeTicket('10001');
 
-    app(JiraFollowThrough::class)->move($task, 'picked_up');
+    acceptTicketUpdate($task, 'picked_up');
 
     expect(movesSent())->toBe([['transition' => ['id' => 't10002']]]);
     Http::assertSent(fn (Request $request) => $request->hasHeader('Authorization', 'Bearer at-live'));
@@ -157,7 +157,7 @@ test('stages left as they are send nothing to Jira', function () {
     Http::fake();
 
     app(JiraFollowThrough::class)->reached($task, 'picked_up');
-    app(JiraFollowThrough::class)->move($task, 'picked_up');
+    acceptTicketUpdate($task, 'picked_up');
 
     Bus::assertNotDispatched(MoveJiraTicket::class);
     Http::assertNothingSent();
@@ -169,8 +169,8 @@ test('tickets not from Jira, or from a Jira project that isn\'t linked, are left
     $task->update(['external_id' => 'OTHER-4']);
     Http::fake();
 
-    app(JiraFollowThrough::class)->move($manual, 'picked_up');
-    app(JiraFollowThrough::class)->move($task, 'picked_up');
+    acceptTicketUpdate($manual, 'picked_up');
+    acceptTicketUpdate($task, 'picked_up');
 
     Http::assertNothingSent();
 });
@@ -181,7 +181,7 @@ test('another team\'s settings for the same Jira project key never move this tea
     $project->jiraLinks()->delete();
     Http::fake();
 
-    app(JiraFollowThrough::class)->move($task, 'picked_up');
+    acceptTicketUpdate($task, 'picked_up');
 
     Http::assertNothingSent();
 });
@@ -190,11 +190,11 @@ test('a ticket already in the status, or further on, is not moved back', functio
     [, , , $task] = movesTeam(['picked_up' => '10002', 'uat' => '10003']);
 
     fakeTicket('10002');
-    app(JiraFollowThrough::class)->move($task, 'picked_up');
+    acceptTicketUpdate($task, 'picked_up');
     expect(movesSent())->toBe([]);
 
     fakeTicket('10003');
-    app(JiraFollowThrough::class)->move($task, 'picked_up');
+    acceptTicketUpdate($task, 'picked_up');
     expect(movesSent())->toBe([])
         ->and(AuditEvent::whereIn('action', ['jira.status_moved', 'jira.status_move_failed'])->count())->toBe(0);
 });
@@ -203,7 +203,7 @@ test('when Jira\'s workflow has no way to the status, the task says so and the f
     [$picker, , , $task] = movesTeam(['picked_up' => '10002']);
     fakeTicket('10001', ['10003' => 'Done']);
 
-    app(JiraFollowThrough::class)->move($task, 'picked_up');
+    acceptTicketUpdate($task, 'picked_up');
 
     expect(movesSent())->toBe([])
         ->and($task->messages()->sole()->body)->toContain('I couldn\'t update SHOP-12 in Jira for "picked up"')->toContain('no move to that status')
@@ -217,7 +217,7 @@ test('a refused move is explained without stopping the task', function () {
     $task->update(['status' => Task::STATUS_IMPLEMENTING]);
     fakeTicket('10001', moveStatus: 403);
 
-    app(JiraFollowThrough::class)->move($task, 'picked_up');
+    acceptTicketUpdate($task, 'picked_up');
 
     expect($task->messages()->sole()->body)->toContain('Sam Picker\'s Atlassian link isn\'t allowed to change this ticket')
         ->and($task->fresh()->status)->toBe(Task::STATUS_IMPLEMENTING);
@@ -228,12 +228,12 @@ test('if the person who picked it up unlinked Atlassian or left, nothing is sent
     Http::fake();
 
     $organisation->jiraConnections()->delete();
-    app(JiraFollowThrough::class)->move($task, 'picked_up');
+    acceptTicketUpdate($task, 'picked_up');
     expect($task->messages()->reorder('id', 'desc')->first()->body)->toContain('Sam Picker needs to link their Atlassian account again.');
 
     $organisation->jiraConnections()->create(['user_id' => $picker->id, 'access_token' => 'at-live', 'refresh_token' => 'rt-1', 'expires_at' => now()->addHour()]);
     $organisation->members()->detach($picker->id);
-    app(JiraFollowThrough::class)->move($task, 'picked_up');
+    acceptTicketUpdate($task, 'picked_up');
     expect($task->messages()->reorder('id', 'desc')->first()->body)->toContain('no longer in this team');
 
     Http::assertNothingSent();
@@ -279,9 +279,9 @@ test('support tickets can move when the reply is posted, and ignore change stage
     fakeTicket('10001');
 
     app(JiraFollowThrough::class)->move($task, 'plan_approved');
-    app(JiraFollowThrough::class)->move($task, 'pr_opened');
+    acceptTicketUpdate($task, 'pr_opened');
     Http::assertNothingSent();
 
-    app(JiraFollowThrough::class)->move($task, 'comment_posted');
+    acceptTicketUpdate($task, 'comment_posted');
     expect(movesSent())->toBe([['transition' => ['id' => 't10003']]]);
 });

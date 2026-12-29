@@ -9,7 +9,7 @@
     $fromTicket = $task->external_id && $designs->contains('source', \App\Models\TaskDesign::SOURCE_TICKET);
 @endphp
 @if ($designs->isNotEmpty() || ($figmaAvailable && $canEditDesigns))
-<x-task.details-card title="Designs" collapsible :open="true" :summary="$designs->isEmpty() ? 'None' : ($connectFirst ? $links : $frames)" data-task-designs>
+<x-task.details-card title="Designs" collapsible :open="$changed->isNotEmpty() || $connectFirst" :summary="$designs->isEmpty() ? 'None' : ($connectFirst ? $links : $frames)" data-task-designs>
     @if ($changed->isNotEmpty())
         <x-slot:verdict><x-lifna::badge tone="warning">Changed</x-lifna::badge></x-slot:verdict>
     @endif

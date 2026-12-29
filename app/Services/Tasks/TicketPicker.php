@@ -18,6 +18,7 @@ use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraNeedsReconnect;
 use App\Services\Repositories\RepositoryAccess;
 use App\Services\Repositories\RepositoryUnavailable;
+use App\Services\Workflows\WorkflowSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -94,9 +95,45 @@ class TicketPicker
         $searched = $repository || $source === 'jira' ? 0 : $project->repositories()->where('show_issues', true)
             ->selectRaw('provider, count(*) as total')->groupBy('provider')->pluck('total')->max();
 
+        $result['tickets'] = $this->withRepositories($project, $result['tickets']);
+
+        return [...$result, 'scope' => $filters['scope'], 'limited' => $searched > TicketBacklog::MAX_REPOSITORIES];
+    }
+
+    /**
+     * The Tickets page: the backlog with every filter. A bare number names a ticket, so it is looked up in each repository
+     * and Jira project whatever the other filters say, as a typed Jira key already is.
+     *
+     * @param  array{source: string, scope: string, status: string, label: string, text: string, hide_imported: bool, use_saved: bool, can_see_all: bool, jira_project?: ?string}  $filters
+     * @return array{tickets: list<array<string, mixed>>, errors: array<string, string>, more: array<string, bool>, jira: ?string, github: ?string, gitlab: ?string}
+     */
+    public function browse(Project $project, User $user, array $filters, ?ProjectRepository $repository = null): array
+    {
+        $number = TicketReference::number($filters['text']);
+        $result = $number === null
+            ? $this->backlog->list($project, $user, [...$filters, 'repository' => $repository?->id])
+            : $this->numbered($project, $user, $filters['source'], $number, null);
+        $tickets = $this->withRepositories($project, $result['tickets']);
+
+        // A Jira ticket that nothing sends anywhere could still belong to the chosen repository, so it stays in the list.
+        $result['tickets'] = array_values(array_filter($tickets, fn (array $ticket) => $number !== null || ! $repository
+            || $ticket['repository'] === null || $ticket['repository'] === $repository->full_name));
+
+        return $result;
+    }
+
+    /**
+     * Adds the repository each Jira ticket would be suggested for. An issue already has its own.
+     *
+     * @param  list<array<string, mixed>>  $tickets
+     * @return list<array<string, mixed>>
+     */
+    public function withRepositories(Project $project, array $tickets): array
+    {
         // Tickets from one Jira project with the same labels go to the same repository, so each combination is worked out once.
         $suggested = [];
-        $result['tickets'] = array_map(function (array $ticket) use ($project, &$suggested) {
+
+        return array_map(function (array $ticket) use ($project, &$suggested) {
             if ($ticket['source'] !== 'jira') {
                 return $ticket;
             }
@@ -105,9 +142,7 @@ class TicketPicker
             $suggested[$key] ??= $this->suggest($project, $ticket);
 
             return [...$ticket, 'repository' => $suggested[$key]['repository']?->full_name];
-        }, $result['tickets']);
-
-        return [...$result, 'scope' => $filters['scope'], 'limited' => $searched > TicketBacklog::MAX_REPOSITORIES];
+        }, $tickets);
     }
 
     /**
@@ -172,22 +207,52 @@ class TicketPicker
         return $task ?? throw new InvalidArgumentException("{$ticket['reference']} wasn't found, or your account can't see it.");
     }
 
-    /** What the team has set Jira to do when a ticket is picked up: the status it moves to, or null when it stays put. */
-    public function jiraMove(Project $project, User $user, string $key): ?string
+    /**
+     * What picking up a Jira ticket does to it in Jira, in words, under each of these workflows' settings. The page shows the one
+     * for the workflow the task would follow, which changes with the repository.
+     *
+     * @param  array<int|string, WorkflowSettings>  $settings
+     * @param  array<string, mixed>  $ticket  from find()
+     * @return array<int|string, string>
+     */
+    public function pickupEffects(Project $project, User $user, array $ticket, array $settings): array
     {
-        $prefix = Str::before($key, '-');
-        $target = $project->jiraLinks()->where('jira_project_key', $prefix)->first()?->statusFor(JiraProjectLink::STAGE_PICKED_UP);
-        $connection = $target !== null ? $this->connection($project, $user) : null;
+        $prefix = Str::before($ticket['reference'], '-');
+        $link = $project->jiraLinks()->where('jira_project_key', $prefix)->first();
+        $connection = $link ? $this->connection($project, $user) : null;
+        $names = [];
 
-        if (! $connection) {
-            return $target !== null ? 'the status your team chose' : null;
+        if ($connection) {
+            try {
+                $names = array_column($this->jiraIssues->jiraStatuses($project, $connection, $prefix), 'name', 'id');
+            } catch (JiraNeedsReconnect|RequestException|ConnectionException) {
+                // The move is still described, only without the status's name.
+            }
         }
 
-        try {
-            return collect($this->jiraIssues->jiraStatuses($project, $connection, $prefix))->firstWhere('id', $target)['name'] ?? 'the status your team chose';
-        } catch (JiraNeedsReconnect|RequestException|ConnectionException) {
-            return 'the status your team chose';
-        }
+        return array_map(function (WorkflowSettings $chosen) use ($link, $ticket, $names): string {
+            $rules = $link?->following($chosen);
+            $target = $rules?->statusFor(JiraProjectLink::STAGE_PICKED_UP);
+            $move = $target === null ? null : ($names[$target] ?? 'the status your team chose');
+            // A ticket that already has the status it would move to stays where it is.
+            $move = $move !== null && strcasecmp($move, $ticket['status']) === 0 ? null : $move;
+            $assigns = (bool) $rules?->assignsAt(JiraProjectLink::STAGE_PICKED_UP);
+            $key = $ticket['reference'];
+
+            if ($move === null && ! $assigns) {
+                return 'Its status and assignee in Jira stay as they are.';
+            }
+
+            if ($rules->movesAutomatically(JiraProjectLink::STAGE_PICKED_UP)) {
+                $does = implode(' and ', array_filter([$move !== null ? "moves {$key} to {$move}" : null, $assigns ? ($move !== null ? 'assigns it to you' : "assigns {$key} to you") : null]));
+
+                return "Pilot {$does} in Jira by itself, and asks you first if the ticket is somewhere unexpected.";
+            }
+
+            $does = implode(' and ', array_filter([$move !== null ? "moving {$key} to {$move}" : null, $assigns ? ($move !== null ? 'assigning it to you' : "assigning {$key} to you") : null]));
+
+            return "Pilot suggests {$does} in Jira, and waits for you to accept.".($assigns ? '' : ' Its assignee doesn\'t change.');
+        }, $settings);
     }
 
     /** @return array{ticket: ?array<string, mixed>, error: ?string, jira: ?string} */

@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Demo\DemoStore;
 use App\Services\Demo\DemoWorld;
 use App\Services\Demo\Simulated\DemoOutboxTransport;
+use App\Services\Feedback\CurrentRelease;
 use App\Services\Repositories\RepositoryAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -26,7 +27,7 @@ class DemoGuideController extends Controller
 
     public function __construct(private readonly DemoStore $store, private readonly RepositoryAccess $access) {}
 
-    public function guide(Request $request): View
+    public function guide(Request $request, CurrentRelease $release): View
     {
         $user = $request->user();
         $existing = User::query()->whereIn('email', collect(array_keys(DemoWorld::people()))->map(fn ($key) => DemoWorld::email($key)))->pluck('email')->all();
@@ -47,6 +48,7 @@ class DemoGuideController extends Controller
             'me' => DemoWorld::personOf($user),
             'scenarios' => $scenarios,
             'repositories' => DemoWorld::repositories(),
+            'commit' => $release->shortCommit(),
         ]);
     }
 

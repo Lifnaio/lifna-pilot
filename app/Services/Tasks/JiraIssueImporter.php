@@ -28,8 +28,8 @@ class JiraIssueImporter
 
     public const PROJECT_PATTERN = '/^[A-Z][A-Z0-9_]{0,49}$/';
 
-    /** A single Jira status, chosen from the project's own workflow, is passed as "status:<id>". */
-    public const STATUS_ID_PATTERN = '/^status:([1-9][0-9]{0,17})$/';
+    /** A Jira status, chosen from the projects' own, is passed as "status:<id>", or with every id it has where several projects share its name. */
+    public const STATUS_ID_PATTERN = '/^status:([1-9][0-9]{0,17}(?:,[1-9][0-9]{0,17}){0,99})$/';
 
     public const LABEL_PATTERN = '/^[A-Za-z0-9_.-]{1,100}$/';
 
@@ -59,7 +59,7 @@ class JiraIssueImporter
         }
 
         $status = (string) ($filters['status'] ?? 'open');
-        $clauses[] = preg_match(self::STATUS_ID_PATTERN, $status, $match) ? "status = {$match[1]}" : match ($status) {
+        $clauses[] = preg_match(self::STATUS_ID_PATTERN, $status, $match) ? (str_contains($match[1], ',') ? "status in ({$match[1]})" : "status = {$match[1]}") : match ($status) {
             'todo' => 'statusCategory = "To Do"',
             'in_progress' => 'statusCategory = "In Progress"',
             'any' => null,
@@ -220,7 +220,33 @@ class JiraIssueImporter
         }
         $cloudId = $project->organisation->jira_cloud_id;
 
-        return Cache::remember("pilot:jira-statuses:{$connection->id}:{$cloudId}:{$jiraProject}", 600, fn () => $this->jira->statuses($connection, $cloudId, $jiraProject));
+        return Cache::remember($this->statusesKey($connection, $cloudId, $jiraProject), 600, fn () => $this->jira->statuses($connection, $cloudId, $jiraProject));
+    }
+
+    /**
+     * The same for many Jira projects at once, kept as long. One that can't be read just now is left out.
+     *
+     * @param  list<string>  $jiraProjects
+     * @return array<string, list<array{id: string, name: string, category: string}>>
+     */
+    public function jiraStatusesOfEach(Organisation $organisation, JiraConnection $connection, array $jiraProjects): array
+    {
+        $cloudId = $organisation->jira_cloud_id;
+        $jiraProjects = array_values(array_filter($jiraProjects, fn (string $key) => preg_match(self::PROJECT_PATTERN, $key) === 1));
+        $kept = array_filter(array_combine($jiraProjects, array_map(fn (string $key) => Cache::get($this->statusesKey($connection, $cloudId, $key)), $jiraProjects)), is_array(...));
+        $missing = array_values(array_diff($jiraProjects, array_keys($kept)));
+        $read = $missing === [] ? [] : $this->jira->statusesOfEach($connection, $cloudId, $missing);
+
+        foreach ($read as $key => $statuses) {
+            Cache::put($this->statusesKey($connection, $cloudId, $key), $statuses, 600);
+        }
+
+        return [...$kept, ...$read];
+    }
+
+    private function statusesKey(JiraConnection $connection, string $cloudId, string $jiraProject): string
+    {
+        return "pilot:jira-statuses:{$connection->id}:{$cloudId}:{$jiraProject}";
     }
 
     /**

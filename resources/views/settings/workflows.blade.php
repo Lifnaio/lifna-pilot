@@ -50,7 +50,7 @@
                             </p>
                         </div>
                         <div class="flex flex-shrink-0 items-center gap-1">
-                            <x-lifna::button variant="secondary" size="sm" :icon="$canManage ? 'lucide:pencil' : 'lucide:eye'" :href="route('settings.workflows.show', $workflow)"><span>{{ $canManage ? 'Edit' : 'View' }}<span class="sr-only"> {{ $workflow->name }}</span></span></x-lifna::button>
+                            <x-lifna::button variant="secondary" size="sm" :href="route('settings.workflows.show', $workflow)"><span>Open<span class="sr-only"> {{ $workflow->name }}</span></span></x-lifna::button>
                             @if ($canManage && ! $workflow->is_default)
                                 <x-lifna::dropdown :id="'workflow-actions-'.$workflow->id" icon="lucide:ellipsis" :ariaLabel="'More actions for '.$workflow->name" align="right" variant="ghost" size="sm">
                                     <form method="POST" action="{{ route('settings.workflows.default', $workflow) }}">

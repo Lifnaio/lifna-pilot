@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\GitLabConnection;
 use App\Services\CurrentOrganisation;
 use App\Services\Figma\FigmaClient;
 use App\Services\GitHub\GitHubApp;
@@ -39,8 +40,14 @@ class SettingsController extends Controller
                 $installations->isEmpty() ? 'neutral' : 'success', $installations->isEmpty() ? 'Not set up' : 'Connected', route('repositories.add')];
         }
         if ($gitlab->hosts() !== []) {
-            $mine = $organisation->gitlabConnections()->where('user_id', $request->user()->id)->count();
-            $code[] = ['gitlab', 'GitLab', 'Each person connects their own GitLab account', $mine ? 'success' : 'neutral', $mine ? 'Connected' : 'Not connected', route('settings.account').'#gitlab', false];
+            $mine = $organisation->gitlabConnections()->where('user_id', $request->user()->id)->get();
+            // An expired token still looks linked, so say so. The day it expires on is left alone, because hosts differ on when that day ends.
+            $expired = $mine->filter(fn (GitLabConnection $each) => $each->expires_at?->endOfDay()->isPast())->pluck('host');
+            $code[] = match (true) {
+                $expired->isNotEmpty() => ['gitlab', 'GitLab', 'Your token for '.$expired->join(', ', ' and ').' has expired. Replace it to carry on.', 'warning', 'Token expired', route('settings.account').'#gitlab', false],
+                $mine->isNotEmpty() => ['gitlab', 'GitLab', 'Connected as '.$mine->pluck('gitlab_username')->unique()->join(', ', ' and '), 'success', 'Connected', route('settings.account').'#gitlab', false],
+                default => ['gitlab', 'GitLab', 'Each person connects their own GitLab account', 'neutral', 'Not connected', route('settings.account').'#gitlab', false],
+            };
         }
 
         $tickets = [['jira', 'Jira', $organisation->hasJiraSite() ? $organisation->jira_site_name : 'Pick up and update Jira tickets from Pilot',
@@ -63,9 +70,11 @@ class SettingsController extends Controller
             $previews[] = [$provider->name(), $provider->name(), 'Read-only search of live errors while planning', $logged->has($key) ? 'success' : 'neutral', $logged->has($key) ? 'Connected' : 'Not set up', route('settings.logs')];
         }
 
+        // GitLab and Figma belong to each person; everything else is shared by the team.
+        $personal = ['gitlab', 'figma'];
         // The first field names the brand, for its logo. The last field says whether managing needs the integrations permission (hosting, logs and the GitHub app do).
         $groups = collect(['Code' => $code, 'Tickets' => $tickets, 'Design' => $design, 'Previews and logs' => $previews])
-            ->map(fn (array $rows) => array_map(fn (array $row) => [...$row, 'can' => ($row[6] ?? true) === false || $admin], $rows))
+            ->map(fn (array $rows) => array_map(fn (array $row) => [...$row, 'mine' => in_array($row[0], $personal, true), 'can' => ($row[6] ?? true) === false || $admin], $rows))
             ->filter();
 
         return view('settings.integrations', ['organisation' => $organisation, 'groups' => $groups]);

@@ -14,14 +14,15 @@
 <p>You see tickets your own accounts can see. Owners and admins can also search and pick up Jira tickets assigned to other people, once they are reassigned or unassigned. A ticket that is done, in review or in testing has to be moved back in Jira first.</p>
 <p>To see GitHub issues assigned to you, link your GitHub account under <strong>Settings</strong>, <strong>Your account</strong>.</p>
 
-<h2>More filters</h2>
-<p><strong>More filters</strong> opens the full ticket list, where you can filter by status and label, or hide tickets already picked up.</p>
+<h2>All your tickets in one list</h2>
+<p>The Overview, <strong>Tickets</strong> and <strong>New task</strong> show tickets the same way. A ticket you can start has <strong>Pick up</strong>, which shows you its repository first. A ticket that is already a task has <strong>Open task</strong>. Any other says why it can't be picked up.</p>
+<p>On <strong>Tickets</strong>, open <strong>Filters</strong> to choose a status, label or repository, or to hide tickets already picked up. A Jira ticket with no suggested repository is shown whichever repository you choose.</p>
 
 <h2>Which repository a ticket goes to</h2>
 <p>A GitHub or GitLab issue goes to its own repository, and you can add others. For a Jira ticket, Pilot suggests a repository when your team has set labels or a default for it. Change it, or add more, before you pick the ticket up.</p>
 
 <h2>Plan overnight at half price</h2>
-<p>Tick <strong>Plan overnight at half price</strong> under <strong>Advanced options</strong> when you start a task. The agent's first reply goes through Anthropic's batch service, which costs half as much. It is usually ready within a few hours, and always within a day. While you wait, <strong>Reply now</strong> in the task chat gets an answer straight away at the normal price.</p>
+<p>Tick <strong>Plan overnight at half price</strong> under <strong>Advanced options</strong> when you start a task, or choose it from the menu beside <strong>Pick up</strong> in a ticket list. The agent's first reply goes through Anthropic's batch service, which costs half as much. It is usually ready within a few hours, and always within a day. While you wait, <strong>Reply now</strong> in the task chat gets an answer straight away at the normal price.</p>
 
 <h2>Writing a task yourself</h2>
 <p>If the work isn't in a ticket, choose <strong>New task</strong>, then <strong>Describe a new task</strong>. Say what needs doing in plain words. A title is optional: Pilot suggests one.</p>
@@ -31,4 +32,4 @@
 <p>A team can have Pilot pick up Jira tickets automatically when they get a label or reach a status. See <a href="{{ route('help.show', 'jira') }}">Link Jira</a>.</p>
 
 <h2>Tickets planned overnight</h2>
-<p>A team can have Pilot plan its Jira tickets in To Do each night, so a plan is waiting when someone picks a ticket up. These tickets show <strong>Plan ready</strong>, <strong>Planning overnight</strong> or <strong>Needs design</strong> on the Tickets tab. Choose <strong>View</strong> to read the plan, or <strong>Pick up</strong> to make it yours: the plan comes with it, and you can approve it or ask for changes as usual. Nobody can approve the plan or chat with the agent until someone picks the ticket up. If Claude thinks a ticket needs design before it can be built, it says what needs designing instead of writing a plan.</p>
+<p>A team can have Pilot plan its Jira tickets in To Do each night, so a plan is waiting when someone picks a ticket up. These tickets show <strong>Plan ready</strong>, <strong>Planning overnight</strong> or <strong>Needs design</strong> beside the ticket. Choose those words to read the plan, or <strong>Pick up</strong> to make it yours: the plan comes with it, and you can approve it or ask for changes as usual. Nobody can approve the plan or chat with the agent until someone picks the ticket up. If Claude thinks a ticket needs design before it can be built, it says what needs designing instead of writing a plan.</p>

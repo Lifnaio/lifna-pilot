@@ -16,6 +16,7 @@ use App\Services\Billing\Billing;
 use App\Services\Hosting\PreviewFinder;
 use App\Services\Jira\JiraFollowThrough;
 use App\Services\Jira\JiraTicketStatus;
+use App\Services\Search\RecentTasks;
 use App\Services\Tasks\CheckFix;
 use App\Services\Tasks\ConflictResolver;
 use App\Services\Tasks\DesignChanges;
@@ -34,6 +35,7 @@ use App\Services\Tasks\TaskCollaborators;
 use App\Services\Tasks\TaskDesigns;
 use App\Services\Tasks\TaskLifecycle;
 use App\Services\Tasks\TaskLiveSite;
+use App\Services\Tasks\TaskNextAction;
 use App\Services\Tasks\TaskProgress;
 use App\Services\Tasks\TaskRepositories;
 use App\Services\Tasks\TaskService;
@@ -94,6 +96,8 @@ class TaskController extends Controller
     public function show(Request $request, Project $project, Task $task): View
     {
         $this->authorize('view', $project);
+
+        app(RecentTasks::class)->remember($request, $task);
 
         // Only on the full page: the chat partial is polled and shouldn't call the hosting platform.
         $data = $this->viewData($request, $project, $task);
@@ -255,7 +259,7 @@ class TaskController extends Controller
         $task->load('creator:id,name,github_user_id', 'repository', 'repositories', 'latestMessage', 'workflowVersion.workflow:id,name', 'planReviewer:id,name', 'tester:id,name');
         $task->setRelation('project', $project);
 
-        return [
+        $data = [
             'project' => $project,
             'task' => $task,
             'attention' => $attention = $this->attention->forUser($request->user(), collect([$task]))->first(),
@@ -336,6 +340,21 @@ class TaskController extends Controller
             'canSetUpLogs' => $request->user()->can('manageIntegrations', $project->organisation),
             ...$this->designData($request, $project, $task),
         ];
+
+        // Last, because it only leads to cards the page is about to show; while Pilot is working most of them wait.
+        $settled = ! $data['pending'];
+
+        return [...$data, 'nextAction' => app(TaskNextAction::class)->for($task, $attention, [
+            'questions' => $data['openQuestions'] !== null,
+            'testing' => ($data['openTest'] ?? null) || ($data['testingReady'] ?? null),
+            'review' => $settled && ($data['reviewDue'] ?? false),
+            'part_built' => $settled && ($data['partBuilt'] ?? null),
+            'check' => $settled && $task->status === Task::STATUS_PR_OPEN && $task->hasFailingChecks(),
+            'conflicts' => $data['conflictMessageId'] !== null,
+            'jira_comment' => $data['jiraCommentId'] !== null,
+            'jira_unreadable' => $data['jiraUnreadable'] !== null,
+            'comment' => $data['jiraComments']->where('status', 'proposed')->last()?->id,
+        ])];
     }
 
     /**

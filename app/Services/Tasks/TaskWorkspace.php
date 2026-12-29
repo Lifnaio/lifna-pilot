@@ -29,8 +29,8 @@ class TaskWorkspace
 
     public const SCOPES = [
         self::MINE => 'My tasks',
-        self::FEEDBACK => 'Awaiting my feedback',
-        self::ALL => 'All accessible tasks',
+        self::FEEDBACK => 'Needs you',
+        self::ALL => 'All open tasks',
         self::COMPLETED => 'Completed tasks',
     ];
 
@@ -53,8 +53,8 @@ class TaskWorkspace
         }
 
         if (is_string($asked) && isset(self::SCOPES[$asked])) {
-            // A search is a one-off look, so it leaves the sidebar's own list as the person chose it.
-            if (filled($request->query('q'))) {
+            // The All tasks page has its own tabs, and Needs you opens one of them. Neither changes what the sidebar lists elsewhere.
+            if ($request->routeIs('tasks.index')) {
                 return $asked;
             }
 
@@ -117,9 +117,7 @@ class TaskWorkspace
 
         $tasks = $this->query($user, $projects->pluck('id')->all(), $scope, filled($search))
             ->when($repositoryId, fn (Builder $query) => $query->onRepository($repositoryId))
-            ->when(filled($search), fn (Builder $query) => $query->where(fn (Builder $match) => $match
-                ->where('title', 'like', '%'.addcslashes((string) $search, '%_\\').'%')
-                ->orWhere('external_id', 'like', '%'.addcslashes((string) $search, '%_\\').'%')))
+            ->when(filled($search), fn (Builder $query) => $this->search($query, (string) $search))
             ->with('latestMessage:id,task_id,role,status,error,questions', 'planReviewer:id,name', 'tester:id,name', 'creator:id,name', 'repository:id,project_id,full_name,provider', 'repositories:project_repositories.id,project_repositories.full_name')
             ->withSharedCount()
             ->latest('updated_at')
@@ -130,6 +128,47 @@ class TaskWorkspace
         $items = $this->attention->forUser($user, $tasks);
 
         return $scope === self::FEEDBACK ? $items->where('mine', true)->values() : $items;
+    }
+
+    /** How many open tasks on a repository this person can see. */
+    public function openOn(User $user, ProjectRepository $repository): int
+    {
+        return $this->query($user, [$repository->project_id], self::ALL)->onRepository($repository->id)->count();
+    }
+
+    /**
+     * Every word has to match something about the task: its title, its ticket, or who is testing it or reviewing its plan.
+     * The task the text names exactly comes first, so a limit never leaves it out.
+     *
+     * @param  Builder<Task>  $query
+     */
+    private function search(Builder $query, string $search): void
+    {
+        foreach (preg_split('/\s+/u', trim($search), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
+            $like = '%'.addcslashes($word, '%_\\').'%';
+            $query->where(fn (Builder $match) => $match
+                ->where('title', 'like', $like)
+                ->orWhere('external_id', 'like', $like)
+                ->orWhereHas('tester', fn (Builder $person) => $person->where('name', 'like', $like))
+                ->orWhereHas('planReviewer', fn (Builder $person) => $person->where('name', 'like', $like)));
+        }
+
+        $exact = mb_strtolower(trim($search));
+        $number = TicketReference::number($search);
+        $query->orderByRaw(
+            'case when lower(external_id) = ? or external_id like ? or external_id like ? then 0 when lower(title) = ? then 1 else 2 end',
+            [$exact, $number ? "%#{$number}" : $exact, $number ? "%-{$number}" : $exact, $exact],
+        );
+    }
+
+    /** Whether the text names this task: its ticket, its ticket's number, or its whole title. */
+    public function named(Task $task, string $search): bool
+    {
+        $number = TicketReference::number($search);
+        $ticket = mb_strtolower((string) $task->external_id);
+
+        return in_array(mb_strtolower(trim($search)), array_filter([$ticket, mb_strtolower($task->title)]), true)
+            || ($number && preg_match('/[#-]'.$number.'$/', $ticket) === 1);
     }
 
     /**
@@ -147,7 +186,7 @@ class TaskWorkspace
     }
 
     /**
-     * Who the task waits on now, for the All tasks page's Next column: this person, Pilot, a named
+     * Who the task waits on now, for the All tasks page's Waiting on column: this person, Pilot, a named
      * teammate, or no one once it is done.
      *
      * @param  array{task: Task, state: array<string, mixed>, mine: bool}  $item
@@ -170,10 +209,10 @@ class TaskWorkspace
     }
 
     /**
-     * How many tasks each of the four lists holds, for the All tasks page's tabs. Awaiting my
-     * feedback depends on each task's state, so it is worked out from the open tasks themselves.
+     * How many tasks each of the four lists holds, for the All tasks page's tabs. Needs
+     * you depends on each task's state, so it is worked out from the open tasks themselves.
      *
-     * @param  Collection<int, array<string, mixed>>|null  $open  the All accessible list, when already loaded
+     * @param  Collection<int, array<string, mixed>>|null  $open  the All open list, when already loaded
      * @return array<string, int>
      */
     public function counts(User $user, Organisation $organisation, ?Collection $open = null): array
@@ -238,12 +277,11 @@ class TaskWorkspace
         } else {
             // Three holders, as designed: this person, Pilot, or anyone else (a teammate, a tester, a reviewer on GitHub).
             // Each row's own label says what it is waiting for, so the group heading doesn't have to.
-            [$mine, $rest] = $shown->partition(fn (array $item) => $item['mine'] && $item['state']['reason'] !== 'someone_else');
-            [$working, $others] = $rest->partition(fn (array $item) => $item['state']['reason'] !== 'someone_else' && $item['state']['group'] === TaskAttention::WORKING);
+            $held = $shown->groupBy(fn (array $item) => TaskAttention::holder($item));
             $groups = [
-                ['key' => 'you', 'title' => 'Needs you', 'items' => $mine->values()],
-                ['key' => 'pilot', 'title' => 'Pilot is working', 'items' => $working->values()],
-                ['key' => 'others', 'title' => 'With someone else', 'items' => $others->values()],
+                ['key' => 'you', 'title' => TaskAttention::NAMES[TaskAttention::NEEDS_YOU], 'items' => $held->get(TaskAttention::NEEDS_YOU, collect())],
+                ['key' => 'pilot', 'title' => TaskAttention::NAMES[TaskAttention::WORKING], 'items' => $held->get(TaskAttention::WORKING, collect())],
+                ['key' => 'others', 'title' => TaskAttention::NAMES[TaskAttention::IN_REVIEW], 'items' => $held->get(TaskAttention::IN_REVIEW, collect())],
             ];
         }
 

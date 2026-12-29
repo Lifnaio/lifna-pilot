@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\JiraProjectLink;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\TaskTestRun;
@@ -78,6 +79,10 @@ class TaskTestingController extends Controller
         $posted = $posts ? $this->jira->postTestResult($run->fresh(), $request->user()) : null;
         if ($offered && ! $posts) {
             $this->jira->keepTestResult($run, $request->user());
+        }
+        // After the result, so whoever Jira tells about the move finds the reason on the ticket.
+        if ($data['result'] === 'passed') {
+            $this->jira->reached($task->fresh(), JiraProjectLink::STAGE_TESTED);
         }
 
         return redirect()->route('projects.tasks.show', [$project, $task])->with($posts && $posted !== true ? 'warning' : 'status', ($data['result'] === 'passed'

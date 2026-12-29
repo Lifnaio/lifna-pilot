@@ -1,8 +1,11 @@
 <?php
 
 use App\Models\ProjectRepository;
+use App\Models\Task;
+use App\Models\TicketSuggestion;
 use App\Models\User;
 use App\Models\Workflow;
+use App\Services\Jira\JiraFollowThrough;
 use App\Services\Workflows\WorkflowService;
 use App\Services\Workflows\WorkflowSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -52,4 +55,13 @@ function fakeComposer(string $lock = "{\"content-hash\": \"new\"}\n", int $exitC
     });
 
     return $runs;
+}
+
+/** A task reaches a stage and a person accepts what Pilot suggests for its ticket. */
+function acceptTicketUpdate(Task $task, string $stage): void
+{
+    $jira = app(JiraFollowThrough::class);
+    $jira->reached($task, $stage);
+    $task->ticketSuggestions()->where('stage', $stage)->where('status', TicketSuggestion::STATUS_PENDING)->get()
+        ->each(fn (TicketSuggestion $suggestion) => $jira->accept($suggestion, $task->creator ?? User::factory()->create()));
 }

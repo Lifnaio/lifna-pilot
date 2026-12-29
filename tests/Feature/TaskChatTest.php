@@ -1133,7 +1133,8 @@ test('the progress panel follows a task from planning to an open pull request', 
     $task = Task::sole();
 
     $this->get(route('projects.tasks.show', [$project, $task]))
-        ->assertSeeInOrder(['id="task-progress"', 'data-lifecycle', 'Plan', 'Implement', 'Awaiting feedback', 'Done', 'data-workflow-steps', 'Plan review', 'Building', 'Pull request', 'Testing', 'Merged', 'data-outstanding', 'Pilot has questions. Reply to carry on.'], false)
+        ->assertSeeInOrder(['id="task-progress"', 'data-lifecycle', 'Plan', 'Implement', 'Awaiting feedback', 'Done', 'data-workflow-steps', 'Plan review', 'Building', 'Pull request', 'Testing', 'Merged'], false)
+        ->assertSee('Pilot carries on once you ')
         ->assertSee('Waiting on you');
 });
 
@@ -3273,7 +3274,7 @@ test('settings offer the newer models, with Opus 5.6 as the default and never Fa
     [$admin, $project] = taskTeam(OrganisationRole::Admin);
 
     $this->actingAs($admin)->get(route('settings.ai'))->assertOk()
-        ->assertSeeInOrder(['Claude Opus 5.6', 'Claude Sonnet 5.6', 'Claude Fable 5.2 (most capable, about twice the cost of Opus)', 'Claude Opus 5.5', 'zero data retention'])
+        ->assertSeeInOrder(['Claude Opus 5.6', 'Claude Sonnet 5.6', 'Claude Fable 5.2', 'Most capable, about twice the cost of Opus', 'Claude Opus 5.5', 'zero data retention'])
         ->assertDontSee('Claude Sonnet 5.5');
 
     expect($project->organisation->aiCredentials()->sole()->chatModel())->toBe('claude-opus-5-6');

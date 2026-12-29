@@ -38,7 +38,7 @@ test('repository defaults bring the team\'s workflow, Jira, issues, hosting and 
         ->assertOk()
         ->assertSeeInOrder([
             'Repository defaults', 'Workflow', 'Change in Workflows',
-            'Jira projects', 'on Acme', 'SHOP', 'Which repository tickets go to', 'From Jira project', 'Everything else goes to',
+            'Jira', 'SHOP', 'Open Jira settings',
             'Issues', 'acme/shop', 'acme/site',
             'Preview sites', 'Upsun project ID',
             'Watch the live site',
@@ -46,7 +46,8 @@ test('repository defaults bring the team\'s workflow, Jira, issues, hosting and 
             'Branches and workflow',
         ])
         ->assertDontSee('Delete group')
-        ->assertSee('action="'.route('projects.jira', $project).'"', false)
+        // Jira has one page of its own, so nothing about it can be changed in two places.
+        ->assertDontSee('action="'.route('projects.jira', $project).'"', false)
         ->assertSee(route('settings.jira'))->assertSee(route('settings.hosting'))->assertSee(route('settings.logs'));
 });
 
@@ -55,7 +56,7 @@ test('without team connections, each section says where to connect instead of sh
 
     $this->actingAs($user)->get(route('projects.settings', $project))
         ->assertOk()
-        ->assertSee('Connect your team\'s Jira site first', false)
+        ->assertSee('Connect Jira')
         ->assertSee('No hosting is connected for this team yet.')
         ->assertSee('Logz.io isn\'t connected for this team yet.', false)
         ->assertDontSee('name="links[', false)
@@ -87,16 +88,15 @@ test('saving one repository\'s issue settings returns to that section and keeps 
         ->and($site->fresh()->issueLabels())->toBe([]);
 });
 
-test('the team Jira page lists the linked Jira projects and sends people to the repository defaults', function () {
+test('the team Jira page lists the connected Jira projects, each opening on its own page', function () {
     [$user, , $project] = projectSettingsTeam();
-    JiraProjectLink::create(['project_id' => $project->id, 'jira_project_key' => 'SHOP', 'purpose' => 'work']);
+    $link = JiraProjectLink::create(['project_id' => $project->id, 'jira_project_key' => 'SHOP', 'purpose' => 'work']);
 
     $this->actingAs($user)->get(route('settings.jira'))
         ->assertOk()
         ->assertSee('data-jira-project-list', false)
         ->assertSee('SHOP')
-        ->assertSee(route('settings.defaults').'#jira')
-        ->assertDontSee('name="links[', false);
+        ->assertSee(route('settings.jira.project', $link));
 });
 
 test('repository settings keep branches and point to the repository defaults for integrations', function () {
@@ -105,8 +105,8 @@ test('repository settings keep branches and point to the repository defaults for
     $this->actingAs($user)->get(route('projects.repositories.settings', [$project, $shop]))
         ->assertOk()
         ->assertSee('Branch name pattern')
-        ->assertSee('data-integrations-moved', false)
-        ->assertSee(route('settings.defaults'))
+        ->assertSee('data-shared-settings', false)
+        ->assertSee(route('settings.jira'))
         ->assertDontSee('Watch the live site')
         ->assertDontSee('name="issue_labels"', false);
 });
@@ -128,7 +128,7 @@ test('another team can neither see a project\'s settings nor change its Jira lin
     $this->put(route('projects.jira', $project), ['links' => [$project->id => [['key' => 'SHOP']]]])->assertNotFound();
     // Fields keyed by another project are ignored on your own project's form.
     $this->put(route('projects.jira', $theirProject), ['links' => [$project->id => [['key' => 'SHOP']], $theirProject->id => [['key' => 'WEB']]]])
-        ->assertRedirect(route('projects.settings', $theirProject).'#jira');
+        ->assertRedirect(route('settings.jira.project', $theirProject->jiraLinks()->sole()));
 
     expect($project->jiraLinks()->count())->toBe(0)
         ->and($theirProject->jiraLinks()->pluck('jira_project_key')->all())->toBe(['WEB']);

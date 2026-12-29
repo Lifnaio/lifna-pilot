@@ -5,7 +5,7 @@
 
     <div class="mb-6 grid grid-cols-2 overflow-hidden rounded-card border border-line bg-surface shadow-surface lg:grid-cols-4 [&>*]:border-line max-lg:[&>*:nth-child(even)]:border-l max-lg:[&>*:nth-child(n+3)]:border-t lg:[&>*+*]:border-l">
         @foreach ([
-            ['Teams', number_format($summary['teams']), number_format($summary['workspaces']).' personal workspaces, '.number_format($summary['active_teams']).' of '.number_format($summary['teams'] + $summary['workspaces']).' active this month', 'lucide:building-2'],
+            ['Teams', number_format($summary['teams']), number_format($summary['workspaces']).' personal '.str('workspace')->plural($summary['workspaces']).', '.number_format($summary['active_teams']).' of '.number_format($summary['teams'] + $summary['workspaces']).' active this month', 'lucide:building-2'],
             ['People', number_format($summary['users']), number_format($summary['new_users']).' joined in the last 30 days', 'lucide:users'],
             ['Tasks', number_format($summary['tasks']), number_format($summary['tasks_this_month']).' this month, '.number_format($summary['merged_this_month']).' merged'.($summary['merge_rate'] === null ? '' : ', '.$summary['merge_rate'].'% of pull requests merged'), 'lucide:list-checks'],
             ['Estimated AI spend this month', $money($summary['spend_month']), $money($summary['spend_last_month']).' last month', 'lucide:wallet'],
@@ -13,7 +13,7 @@
             <div class="px-4 py-3.5">
                 <div class="flex items-center gap-1.5 text-xs text-fg-muted"><iconify-icon icon="{{ $icon }}" class="text-fg-subtle"></iconify-icon> {{ $label }}</div>
                 <div class="mt-1 font-mono text-lg font-medium tabular-nums tracking-tight text-fg" data-stat="{{ \Illuminate\Support\Str::slug($label) }}">{{ $value }}</div>
-                <p class="mt-0.5 text-2xs text-fg-subtle">{{ $detail }}</p>
+                <p class="mt-0.5 text-2xs text-fg-muted">{{ $detail }}</p>
             </div>
         @endforeach
     </div>

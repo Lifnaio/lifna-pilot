@@ -83,10 +83,10 @@ test('the wizard asks its questions in order and shows the steps in the four sta
     [$user, $organisation] = builderTeam();
     $workflow = app(WorkflowService::class)->defaultFor($organisation);
 
-    $this->actingAs($user)->get(route('settings.workflows.show', $workflow))
+    $this->actingAs($user)->get(route('settings.workflows.edit', $workflow))
         ->assertOk()
-        ->assertSeeInOrder(['data-step-panel="plan"', 'data-step-panel="build"', 'data-step-panel="followups"', 'data-step-panel="uat"', 'data-step-panel="tickets"', 'data-step-panel="scan"', 'data-step-panel="check"'], false)
-        ->assertSee('A person merges. Pilot never merges or deploys')
+        ->assertSeeInOrder(['data-step-panel="plan"', 'data-step-panel="build"', 'data-step-panel="followups"', 'data-step-panel="uat"', 'data-step-panel="scan"', 'data-step-panel="check"'], false)
+        ->assertSee('Merges it. Pilot never merges or deploys')
         ->assertSee('Publish');
 
     $lanes = collect(WorkflowSteps::lanes(new WorkflowSettings));
@@ -102,7 +102,7 @@ test('a draft changes nothing until it is published, and can be discarded', func
     $workflow = $service->defaultFor($organisation);
 
     $this->actingAs($user)->put(route('settings.workflows.update', $workflow), builderForm(['check_fix_limit' => '5', 'action' => 'draft']))
-        ->assertRedirect(route('settings.workflows.show', $workflow));
+        ->assertRedirect(route('settings.workflows.edit', $workflow));
 
     $workflow->refresh();
     expect($workflow->versions()->count())->toBe(1)
@@ -110,7 +110,7 @@ test('a draft changes nothing until it is published, and can be discarded', func
         ->and($service->currentVersionFor($repository)->settings()->checkFixLimit)->toBe(3)
         ->and(AuditEvent::where('action', 'workflow.draft_saved')->sole()->metadata['changed'])->toBe(['code_review.check_fix_limit']);
 
-    $this->get(route('settings.workflows.show', $workflow))->assertSee('Draft')->assertSee('Discard draft');
+    $this->get(route('settings.workflows.edit', $workflow))->assertSee('Draft')->assertSee('Discard draft');
 
     $this->delete(route('settings.workflows.draft.destroy', $workflow))->assertRedirect();
     expect($workflow->fresh()->draft())->toBeNull()
@@ -144,7 +144,7 @@ test('a workflow that contradicts itself is kept as a draft and not published', 
     $workflow = app(WorkflowService::class)->defaultFor($organisation);
 
     $this->actingAs($user)->put(route('settings.workflows.update', $workflow), builderForm(['security_scan' => 'daily', 'security_tickets' => 'create', 'action' => 'publish']))
-        ->assertRedirect(route('settings.workflows.show', $workflow).'#step-check')
+        ->assertRedirect(route('settings.workflows.edit', $workflow).'#step-check')
         ->assertSessionHas('error');
 
     $workflow->refresh();
@@ -152,7 +152,7 @@ test('a workflow that contradicts itself is kept as a draft and not published', 
         ->and($workflow->draft()->securityScan)->toBe('daily')
         ->and(session('error'))->toContain('Choose the Jira project');
 
-    $this->get(route('settings.workflows.show', $workflow))->assertSee('data-workflow-problems', false);
+    $this->get(route('settings.workflows.edit', $workflow))->assertSee('data-workflow-problems', false);
 
     $contradiction = new WorkflowSettings(build: false);
     expect(implode(' ', $contradiction->problems()))->toContain('turn off UAT');
@@ -190,7 +190,7 @@ test('the wizard\'s one testing question sets whether and when a change is teste
 test('saving a draft comes back to the step that was open, and only to a real step', function () {
     [$user, $organisation] = builderTeam();
     $workflow = app(WorkflowService::class)->defaultFor($organisation);
-    $show = route('settings.workflows.show', $workflow);
+    $show = route('settings.workflows.edit', $workflow);
 
     $this->actingAs($user)->put(route('settings.workflows.update', $workflow), builderForm(['check_fix_limit' => '5', 'action' => 'draft', 'step' => 'followups']))
         ->assertRedirect($show.'#step-followups');
@@ -203,7 +203,7 @@ test('people who can\'t change a workflow see what it does without the questions
     $workflow = app(WorkflowService::class)->defaultFor($organisation);
 
     $this->actingAs($user)->get(route('settings.workflows.show', $workflow))
-        ->assertOk()->assertSee('data-view-only', false)->assertSee('Owners and admins can change workflows.')
+        ->assertOk()->assertSee('Owners and admins can change workflows.')
         ->assertDontSee('data-next', false)->assertDontSee('data-workflow-publish', false);
 });
 
@@ -211,7 +211,7 @@ test('only owners and admins save, publish or discard a draft', function (Organi
     [$user, $organisation] = builderTeam($role);
     $workflow = app(WorkflowService::class)->defaultFor($organisation);
 
-    $this->actingAs($user)->get(route('settings.workflows.show', $workflow))->assertOk()->assertDontSee('Save draft');
+    $this->actingAs($user)->get(route('settings.workflows.edit', $workflow))->assertForbidden();
     $this->put(route('settings.workflows.update', $workflow), builderForm(['check_fix_limit' => '9', 'action' => 'draft']))->assertForbidden();
     $this->delete(route('settings.workflows.draft.destroy', $workflow))->assertForbidden();
 
@@ -224,6 +224,7 @@ test('another team can\'t open, draft or discard a workflow', function () {
     [$outsider] = builderTeam(OrganisationRole::Owner);
 
     $this->actingAs($outsider)->get(route('settings.workflows.show', $workflow))->assertNotFound();
+    $this->get(route('settings.workflows.edit', $workflow))->assertNotFound();
     $this->put(route('settings.workflows.update', $workflow), builderForm(['action' => 'draft', 'check_fix_limit' => '9']))->assertNotFound();
     $this->delete(route('settings.workflows.draft.destroy', $workflow))->assertNotFound();
 

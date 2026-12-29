@@ -508,6 +508,39 @@ test('Figma is asked at most every ten minutes, and a frame is read again at mos
     expect(count(Http::recorded()))->toBe($before);
 });
 
+test('a plan keeps the picture it was written from when the design changes', function () {
+    [$user, $project, $task, $plan] = figmaPlannedTask($file = new ArrayObject);
+    $design = $task->designs()->sole();
+    $before = $design->latestSnapshot;
+    $address = fn ($snapshot) => route('projects.tasks.designs.image', [$project, $task, $design, $snapshot]);
+    $picture = $this->actingAs($user)->get($address($before))->assertOk()->getContent();
+
+    $file['frame'] = figmaFrame('Save');
+    $file['shade'] = 10;
+    app(TaskDesigns::class)->read($task->designs()->with('user.figmaConnection')->get(), $design->user->figmaConnection);
+    $after = $design->fresh()->latestSnapshot;
+
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee($address($before), false)->assertSee($address($after), false)->assertSee('In Figma now');
+    expect($after->id)->not->toBe($before->id)
+        ->and($plan->fresh()->designs[0]['snapshot'])->toBe($before->id)
+        ->and($this->get($address($before))->assertOk()->getContent())->toBe($picture)
+        ->and($this->get($address($after))->assertOk()->getContent())->not->toBe($picture)
+        ->and(getimagesizefromstring($picture))->not->toBeFalse();
+});
+
+test('a saved picture whose file is gone is not found, and never replaced by the design as it is now', function () {
+    [$user, $project, $task] = figmaPlannedTask($file = new ArrayObject);
+    $design = $task->designs()->sole();
+    $before = $design->latestSnapshot;
+    $file['frame'] = figmaFrame('Save');
+    app(TaskDesigns::class)->read($task->designs()->with('user.figmaConnection')->get(), $design->user->figmaConnection);
+    Storage::disk('local')->delete($before->path);
+
+    $this->actingAs($user)->get(route('projects.tasks.designs.image', [$project, $task, $design, $before]))->assertNotFound();
+    $this->get(route('projects.tasks.designs.image', [$project, $task, $design, $design->fresh()->latestSnapshot]))->assertOk();
+    $this->get(route('projects.tasks.show', [$project, $task]))->assertOk()->assertSee('Saved picture not available');
+});
+
 test('only approvers can say a plan still stands', function () {
     [, $project, $task, $plan] = figmaPlannedTask($file = new ArrayObject);
     $developer = User::factory()->create();

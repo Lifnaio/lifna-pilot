@@ -10,6 +10,7 @@ use App\Services\Jira\JiraClient;
 use App\Services\Jira\JiraConnectionService;
 use App\Services\Jira\JiraNeedsReconnect;
 use App\Services\Jira\JiraPeople;
+use App\Services\Jira\JiraSettings;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
@@ -29,6 +30,7 @@ class JiraConnectionController extends Controller
         private readonly JiraClient $jira,
         private readonly JiraConnectionService $connections,
         private readonly JiraApp $app,
+        private readonly JiraSettings $settings,
     ) {}
 
     public function show(Request $request): View
@@ -50,14 +52,16 @@ class JiraConnectionController extends Controller
             }
         }
 
-        $projects = $organisation->hasJiraSite() ? $organisation->projects()->with('jiraLinks')->orderBy('name')->get()->filter(fn ($project) => $request->user()->can('update', $project))->values() : collect();
+        // Everyone links their own account here. Which Jira projects the team uses is for people who can change its repositories.
+        $project = $organisation->hasJiraSite() ? $organisation->projects()->orderBy('id')->first() : null;
+        $project = $project && $request->user()->can('update', $project) ? $project : null;
 
         return view('settings.jira', [
             'organisation' => $organisation,
             'configured' => $this->jira->isConfigured(),
             'connection' => $connection,
             'sites' => $sites,
-            'projects' => $projects,
+            ...($project ? $this->settings->forTeam($organisation, $project, $request->user()) : ['project' => null, 'rows' => collect()]),
             'accountMatches' => $organisation->jiraAccountMatches()->with(['user:id,name', 'confirmer:id,name'])->get()->sortBy('user.name'),
             'canRemoveMatches' => $organisation->canApprovePlans($request->user()),
             'linkedCount' => $organisation->jiraConnections()->count(),

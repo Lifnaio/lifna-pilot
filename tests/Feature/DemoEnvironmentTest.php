@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Fortify\CreateNewUser;
+use App\Models\JiraProjectLink;
 use App\Models\Organisation;
 use App\Models\Task;
 use App\Models\TaskMessage;
@@ -310,6 +311,22 @@ it('lists only accounts and scenarios that exist in this database in the guide',
         ->assertDontSee(DemoWorld::email('blake'))
         ->assertSee(DemoWorld::email('jamie'))
         ->assertDontSee('Closed without merging');
+});
+
+it('sends CORE tickets to lifna-core, mends that once on an older preview, and keeps what a tester chooses after', function () {
+    seedDemo();
+    $core = fn () => RepositoryAccess::unrestricted(fn () => JiraProjectLink::query()->with('defaultRepository')->where('jira_project_key', 'CORE')->sole());
+    expect($core()->defaultRepository->full_name)->toBe('Lifnaio/lifna-core');
+    $this->actingAs(demoUser('chris'))->get(route('settings.jira.project', $core()))->assertOk()->assertSee('Lifnaio/lifna-core');
+
+    $core()->update(['default_repository_id' => null]);
+    app(DemoStore::class)->put(DemoSeeder::DATASET_VERSION, 5);
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful();
+    expect($core()->defaultRepository->full_name)->toBe('Lifnaio/lifna-core');
+
+    $core()->update(['default_repository_id' => null]);
+    $this->artisan('lifna:demo:seed', ['--if-enabled' => true])->assertSuccessful();
+    expect($core()->default_repository_id)->toBeNull();
 });
 
 it('says which commit is running, so a preview can be matched with its pull request', function () {

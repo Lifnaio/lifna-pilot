@@ -11,6 +11,7 @@ use App\Models\TicketSuggestion;
 use App\Models\User;
 use App\Models\Workflow;
 use App\Services\Jira\JiraFollowThrough;
+use App\Services\Tasks\JiraPickup;
 use App\Services\Workflows\JiraSteps;
 use App\Services\Workflows\WorkflowOverview;
 use App\Services\Workflows\WorkflowService;
@@ -379,4 +380,54 @@ test('with twenty-seven Jira projects each one\'s statuses are read once, and on
     // Kept for a while, so only the one that failed is asked again.
     $this->get(route('settings.workflows.edit', $workflow))->assertOk();
     expect($asked())->toBe(28);
+});
+
+test('twenty-five Jira projects are picked up into their own repository and workflow, moved once each, and keep their workflow version', function () {
+    [$user, $organisation, $standard, $task, $shop] = stepsTeam();
+    $project = $task->project;
+    $project->jiraLinks()->delete();
+    $shop->update(['jira_default' => true]);
+    $careful = app(WorkflowService::class)->create($organisation, $user, 'Careful');
+    $site = ProjectRepository::factory()->for($project)->create(['full_name' => 'acme/site', 'workflow_id' => $careful->id]);
+    $keys = array_map(fn (int $number) => "SITE{$number}", range(1, 25));
+    foreach ($keys as $index => $key) {
+        $project->jiraLinks()->create(['jira_project_key' => $key, 'purpose' => 'work', 'pickup_by' => $user->id, 'default_repository_id' => $index % 2 ? $site->id : null]);
+    }
+    Http::fake([
+        STEPS_API.'/project/*/statuses' => Http::response([['name' => 'Bug', 'statuses' => [['id' => '301', 'name' => 'Working', 'statusCategory' => ['key' => 'indeterminate']]]]]),
+        STEPS_API.'/search/jql' => function (Request $request) {
+            preg_match('/project = "(\w+)"/', $request['jql'], $match);
+
+            return Http::response(['issues' => [['key' => "{$match[1]}-1", 'fields' => ['summary' => "Fix {$match[1]}", 'labels' => ['lifna-pilot'], 'status' => ['id' => '300', 'name' => 'To do', 'statusCategory' => ['key' => 'new']]]]], 'isLast' => true]);
+        },
+        STEPS_API.'/issue/*/transitions' => fn (Request $request) => $request->method() === 'GET'
+            ? Http::response(['transitions' => [['id' => 't301', 'name' => 'Go', 'to' => ['id' => '301', 'name' => 'Working']]]]) : Http::response(null, 204),
+        STEPS_API.'/issue/*' => function (Request $request) {
+            preg_match('#/issue/([\w-]+)#', $request->url(), $match);
+
+            return Http::response(['key' => $match[1], 'fields' => ['summary' => "Fix {$match[1]}", 'labels' => ['lifna-pilot'], 'status' => ['id' => '300', 'name' => 'To do', 'statusCategory' => ['key' => 'new']]]]);
+        },
+        'api.atlassian.com/*' => Http::response(['values' => [], 'isLast' => true]),
+    ]);
+    $moves = ['picked_up' => ['moves' => 'automatic', 'projects' => array_fill_keys($keys, ['status' => '301'])]];
+    foreach ([$standard, $careful] as $workflow) {
+        $this->actingAs($user)->put(route('settings.workflows.update', $workflow), stepsForm($moves, ['name' => $workflow->name]))->assertSessionHasNoErrors()->assertSessionMissing('error');
+    }
+
+    expect(app(JiraPickup::class)->run())->toBe(25);
+    $picked = Task::query()->whereIn('external_id', array_map(fn ($key) => "{$key}-1", $keys))->get()->keyBy('external_id');
+    $versions = [$shop->id => $standard->fresh()->latestVersion->id, $site->id => $careful->fresh()->latestVersion->id];
+    expect($picked)->toHaveCount(25);
+    foreach ($keys as $index => $key) {
+        expect($picked["{$key}-1"]->project_repository_id)->toBe($index % 2 ? $site->id : $shop->id)
+            ->and($picked["{$key}-1"]->workflow_version_id)->toBe($versions[$index % 2 ? $site->id : $shop->id]);
+    }
+    expect(collect(stepsWrites())->sort()->values()->all())->toBe(collect($keys)->map(fn ($key) => "POST /issue/{$key}-1/transitions")->sort()->values()->all());
+
+    // A new version, and another run, change nothing for the tasks already started.
+    $this->put(route('settings.workflows.update', $careful), stepsForm($moves, ['name' => 'Careful', 'plan_approvals' => '2']))->assertSessionHasNoErrors()->assertSessionMissing('error');
+    expect($careful->fresh()->latestVersion->id)->not->toBe($versions[$site->id])
+        ->and(app(JiraPickup::class)->run())->toBe(0)
+        ->and(Task::query()->where('project_repository_id', $site->id)->pluck('workflow_version_id')->unique()->all())->toBe([$versions[$site->id]])
+        ->and(stepsWrites())->toHaveCount(25);
 });

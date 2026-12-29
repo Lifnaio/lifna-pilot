@@ -94,7 +94,7 @@ class DemoSeeder
     private array $added = [];
 
     /** Raised when fixtures are added or reshaped, so the report says which version a preview now holds. */
-    public const VERSION = 5;
+    public const VERSION = 6;
 
     /** Ledger in the demo store: fixture key => [id, version], plus the dataset version last applied. */
     public const LEDGER = 'fixtures';
@@ -443,14 +443,22 @@ class DemoSeeder
         }
 
         $moves = [JiraProjectLink::STAGE_PICKED_UP => DemoWorld::jiraStatusId('In Progress'), JiraProjectLink::STAGE_UAT => DemoWorld::jiraStatusId('UAT')];
-        foreach (['PIL' => 'Lifnaio', 'CORE' => 'Lifnaio', 'FERN' => 'fernhill'] as $key => $owner) {
-            if (JiraProjectLink::query()->where('project_id', $this->projects[$owner]->id)->where('jira_project_key', $key)->exists()) {
+        // PIL has none of its own, to show a Jira project that follows the team. The others' tickets belong to one repository.
+        foreach (['PIL' => ['Lifnaio', null], 'CORE' => ['Lifnaio', 'Lifnaio/lifna-core'], 'FERN' => ['fernhill', 'fernhill/fernhill-drupal']] as $key => [$owner, $repository]) {
+            $repositoryId = $repository ? $this->repositories[$repository]->id : null;
+            $link = JiraProjectLink::query()->where('project_id', $this->projects[$owner]->id)->where('jira_project_key', $key)->first();
+            if ($link) {
+                // Before version 6 CORE's tickets went to the wrong repository. Mended once, so a tester's own later choice stays.
+                if ($key === 'CORE' && $link->default_repository_id === null && (int) $this->store->get(self::DATASET_VERSION, 1) < 6) {
+                    $link->update(['default_repository_id' => $repositoryId]);
+                    $this->added[] = 'CORE\'s repository';
+                }
+
                 continue;
             }
             JiraProjectLink::query()->create([
                 'project_id' => $this->projects[$owner]->id, 'jira_project_key' => $key, 'purpose' => JiraProjectLink::PURPOSE_WORK,
-                // fernhill's tickets go to its own repository: a per-repository override of the team default.
-                'default_repository_id' => $owner === 'fernhill' ? collect($this->repositories)->first(fn ($repository, $name) => str_starts_with($name, 'fernhill/'))?->id : null,
+                'default_repository_id' => $repositoryId,
                 'status_moves' => $moves, 'comment_on_pull_request' => true, 'comment_test_steps' => true,
             ]);
         }

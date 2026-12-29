@@ -53,8 +53,8 @@ class TaskWorkspace
         }
 
         if (is_string($asked) && isset(self::SCOPES[$asked])) {
-            // A search is a one-off look, so it leaves the sidebar's own list as the person chose it.
-            if (filled($request->query('q'))) {
+            // The All tasks page has its own tabs, and Needs you opens one of them. Neither changes what the sidebar lists elsewhere.
+            if ($request->routeIs('tasks.index')) {
                 return $asked;
             }
 

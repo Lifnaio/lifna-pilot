@@ -53,10 +53,11 @@ cp .env.example .env && php artisan key:generate
 php artisan migrate
 ./vendor/bin/pest
 npm test
+npm run build && npm run test:browser
 ./vendor/bin/pint
 ```
 
-CI runs Pint, `composer audit`, `npm test` (the conversation's scripts, in `tests/js/`) and Pest against SQLite and MySQL 8.
+CI runs Pint, `composer audit`, `npm test` (the conversation's scripts, in `tests/js/`), Pest against SQLite and MySQL 8, and `npm run test:browser` (Playwright, in `tests/browser/`, against a demo Pilot it seeds itself, so every integration is simulated).
 
 ## Code map
 

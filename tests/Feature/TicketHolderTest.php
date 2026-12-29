@@ -120,7 +120,7 @@ test('the sidebar flags a ticket in UAT with someone else and keeps it out of Ne
     holderTask($project, $chris, ['title' => 'Being built elsewhere', 'external_id' => 'SHOP-14', 'ticket_status' => 'In Progress', 'ticket_assignee' => 'Sam Tester', 'ticket_checked_at' => now()]);
     Http::fake();
 
-    $page = $this->actingAs($chris)->get(route('dashboard'))
+    $page = $this->actingAs($chris)->get(route('repositories.index'))
         ->assertOk()
         ->assertSee('In UAT with Alex McClune')
         ->assertSee('With Sam Tester')
@@ -142,7 +142,7 @@ test('tasks waiting on other people share the open With someone else group, as d
     }
     Http::fake();
 
-    $page = $this->actingAs($chris)->get(route('dashboard'))->assertOk()
+    $page = $this->actingAs($chris)->get(route('repositories.index'))->assertOk()
         ->assertSeeInOrder(['data-task-group="others"', 'With someone else'], false)
         ->assertDontSee('more</a>', false);
     $html = $page->getContent();
@@ -244,7 +244,7 @@ test('each sidebar task shows its ticket number, and tasks without a ticket show
     holderTask($project, $chris, ['title' => 'Typed in', 'source' => Task::SOURCE_MANUAL, 'external_id' => null]);
     Http::fake();
 
-    $html = $this->actingAs($chris)->get(route('dashboard'))->assertOk()->getContent();
+    $html = $this->actingAs($chris)->get(route('repositories.index'))->assertOk()->getContent();
     $sidebar = substr($html, strpos($html, 'data-sidebar-tasks'), strpos($html, 'data-sidebar-secondary') - strpos($html, 'data-sidebar-tasks'));
 
     expect($sidebar)->toContain('data-ticket-ref="WEB-5410"')

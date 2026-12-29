@@ -40,7 +40,7 @@ test('settings is one list, Personal then Team, in a sidebar that takes the task
     expect($this->get(route('reports.spend'))->assertOk()->getContent())->toContain('data-settings-sidebar')->not->toContain('data-sidebar-tasks');
 
     // Task pages keep the task sidebar.
-    expect($this->get(route('dashboard'))->getContent())->toContain('data-sidebar-tasks')->not->toContain('data-settings-sidebar');
+    expect($this->get(route('repositories.index'))->getContent())->toContain('data-sidebar-tasks')->not->toContain('data-settings-sidebar');
 });
 
 test('Back to tasks returns to the task page, list and filters someone had open', function () {

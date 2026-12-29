@@ -272,18 +272,6 @@ form[data-chat-composer] #chat-model-button { min-width: 4.75rem; }
     @apply sr-only;
 }
 
-/* The collapsed task rail (64em and up). The task list itself is dropped there: a column of unlabelled
-   dots says nothing, so one link back to the list takes its place, with an amber mark when something needs you. */
-#sidebar:not([data-collapsed='true']) [data-sidebar-rail-only] {
-    display: none;
-}
-
-@media not all and (min-width: 64em) {
-    #sidebar [data-sidebar-rail-only] {
-        display: none;
-    }
-}
-
 /* The task search is typed into, so it can't be lifna-ui's field-trigger like the controls around it, and lifna-ui's own
    input has a darker border and a shadow. This gives it field-trigger's box; a quiet search-input there would replace it. */
 [data-sidebar-search] input {
@@ -301,7 +289,7 @@ form[data-chat-composer] #chat-model-button { min-width: 4.75rem; }
 }
 
 @media (min-width: 64em) {
-    /* The header's two buttons sit inside a landmark wrapper, so lifna-ui's rail stacking doesn't reach them. */
+    /* The header's two buttons share a row, so lifna-ui's rail stacking doesn't reach them. */
     #sidebar[data-collapsed='true'] [data-sidebar-tools] {
         flex-direction: column;
         align-items: stretch;
@@ -313,7 +301,8 @@ form[data-chat-composer] #chat-model-button { min-width: 4.75rem; }
         justify-content: center;
     }
 
-    #sidebar [data-rail-tasks][data-rail-alert]::after {
+    /* The rail drops the count beside Needs you, so an amber mark stands in for it. */
+    #sidebar[data-collapsed='true'] [data-rail-tasks][data-rail-alert]::after {
         content: '';
         position: absolute;
         top: 0.375rem;

@@ -17,8 +17,8 @@ test('signed-in pages set the theme before first paint, under the CSP nonce, and
     expect($response->getContent())
         ->toContain('<script  nonce="'.$nonce[1].'" >')
         ->toContain("localStorage.getItem('lifna-theme')")
-        ->toContain('data-theme-choice="dark"')
-        ->toContain('data-theme-choice="system"');
+        ->toContain('data-theme-option="dark"')
+        ->toContain('data-theme-option="system"');
 });
 
 test('guest pages follow the saved theme too', function () {

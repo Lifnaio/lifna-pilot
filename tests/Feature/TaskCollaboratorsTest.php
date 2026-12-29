@@ -225,16 +225,15 @@ test('shared tasks are marked in the sidebar, on the project page and on the ove
         ->and(Task::withSharedCount()->find($solo->id)->shared_with_count)->toBe(0);
 
     $this->actingAs($people['sam'])->get(route('dashboard'))
-        ->assertSee('shared with 2 others')
-        ->assertSee('data-shared-task="true"', false);
-    $this->actingAs($people['sam'])->get(route('dashboard'))->assertSee('shared with 2 others');
+        ->assertSee('shared with 2 others');
+    $this->get(route('repositories.index'))->assertSee('data-shared-task="true"', false);
 
     // Someone who left the team no longer makes the task look shared.
     $project->organisation->members()->detach([$people['priya']->id, $people['rae']->id]);
     expect(Task::withSharedCount()->find($task->id)->shared_with_count)->toBe(0);
     $this->actingAs($people['sam'])->get(route('dashboard'))
-        ->assertDontSee('shared with')
-        ->assertDontSee('data-shared-task="true"', false);
+        ->assertDontSee('shared with');
+    $this->get(route('repositories.index'))->assertDontSee('data-shared-task="true"', false);
 });
 
 test('people can be added from beside Send in the chat box, landing back at the conversation', function () {

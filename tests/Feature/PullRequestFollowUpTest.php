@@ -1082,7 +1082,7 @@ test('the sidebar marks a task whose checks are failing', function () {
     $task->update(['checks_state' => Task::CHECKS_FAILING, 'checks_sha' => 'old', 'checks_failing' => 'tests']);
     config()->set('services.github.app_id', null);
 
-    $this->actingAs($user)->get(route('dashboard'))
+    $this->actingAs($user)->get(route('repositories.index'))
         ->assertSeeInOrder(['data-task-reason="checks"', 'Docs', 'Checks failing'], false);
 });
 

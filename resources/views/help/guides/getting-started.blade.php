@@ -16,7 +16,7 @@
     <li><strong>Connect GitHub or GitLab.</strong> See <a href="{{ route('help.show', 'github') }}">Link GitHub</a>.</li>
     <li><strong>Add a repository.</strong> Open <strong>Repositories</strong> in the sidebar and choose <strong>Add repository</strong>.</li>
     <li><strong>Add a Claude API key.</strong> An owner or admin opens <strong>Settings</strong>, <strong>AI providers</strong>, pastes a key from the Claude Console and chooses <strong>Save and verify</strong>. Pilot stores it encrypted and never shows it again.</li>
-    <li><strong>Choose a workflow.</strong> Keep the {{ \App\Models\Workflow::DEFAULT_NAME }} workflow, or open <strong>Workflows</strong> to start from another template.</li>
+    <li><strong>Choose a workflow.</strong> Keep the {{ \App\Models\Workflow::DEFAULT_NAME }} workflow, or open <strong>Settings</strong>, then <strong>Workflows</strong>, to start from another template.</li>
     <li><strong>Start your first task</strong>, as below.</li>
 </ol>
 <p>Linking Jira (see <a href="{{ route('help.show', 'jira') }}">Link Jira</a>) and inviting people are optional and listed apart. People who can't change integrations see a short note instead, saying whether Pilot is ready for them yet.</p>

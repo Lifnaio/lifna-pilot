@@ -13,6 +13,33 @@ export function matcher(query) {
     };
 }
 
+// A group someone folds stays folded on the next page, in this browser. A search opens every group, which isn't remembered.
+export function initSidebarGroups(storage = window.localStorage) {
+    const KEY = 'pilot-task-groups';
+    const read = () => {
+        try {
+            return JSON.parse(storage.getItem(KEY)) ?? {};
+        } catch {
+            return {};
+        }
+    };
+    const folded = read();
+
+    document.querySelectorAll('[data-sidebar-tasks] [data-task-group]').forEach((group) => {
+        const key = group.dataset.taskGroup;
+        if (folded[key]) group.open = false;
+        group.querySelector('summary')?.addEventListener('click', () => {
+            // The click hasn't opened or closed it yet.
+            if (document.querySelector('[data-sidebar-search] input[type="search"]')?.value.trim()) return;
+            try {
+                storage.setItem(KEY, JSON.stringify({ ...read(), [key]: group.open }));
+            } catch {
+                // Storage can be full or refused; the group still folds on this page.
+            }
+        });
+    });
+}
+
 export function initSidebarSearch() {
     const form = document.querySelector('[data-sidebar-search]');
     const list = document.querySelector('[data-sidebar-tasks]');
@@ -59,8 +86,6 @@ export function initSidebarSearch() {
         // Read out as it changes; seen only when there is nothing else to see.
         status.textContent = !query ? '' : found === 0 ? 'Nothing in this list matches.' : `${found} ${found === 1 ? 'task matches' : 'tasks match'}`;
         status.classList.toggle('sr-only', !query || found > 0);
-        const scroller = list.closest('nav');
-        if (scroller) scroller.scrollTop = 0;
     };
 
     const reset = () => {

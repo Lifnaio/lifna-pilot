@@ -54,7 +54,7 @@ test('members can view the team\'s tasks', function () {
     [$user, $organisation] = memberOf(OrganisationRole::Viewer);
     $project = Project::factory()->for($organisation)->create(['name' => 'Visible']);
 
-    $this->actingAs($user)->get(route('dashboard'))->assertOk()->assertSee('Tasks');
+    $this->actingAs($user)->get(route('dashboard'))->assertOk()->assertSee('All tasks');
 });
 
 test('another organisation\'s project is a 404, not a 403', function () {

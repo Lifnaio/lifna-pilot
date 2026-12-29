@@ -47,6 +47,7 @@ CI runs these on every pull request. Run them before you push:
 ```bash
 ./vendor/bin/pest          # with DDEV, use the command below
 npm test                   # the scripts in tests/js/
+npm run build && npm run test:browser   # tests/browser/, in Chromium at four window sizes (once: npx playwright install chromium)
 ./vendor/bin/pint --test   # code style; ./vendor/bin/pint fixes it
 composer audit
 npm audit --audit-level=high
@@ -73,4 +74,4 @@ DB_CONNECTION=mysql DB_DATABASE=pilot DB_HOST=127.0.0.1 DB_USERNAME=root DB_PASS
 - No secrets in code, logs, test fixtures or screenshots.
 - No runtime calls to third-party CDNs. Fonts and icons are bundled at build time.
 - Comments that explain why, not what.
-- Passing CI: `npm run build`, `npm test`, Pint, `composer audit`, `npm audit` and Pest on SQLite and MySQL.
+- Passing CI: `npm run build`, `npm test`, `npm run test:browser`, Pint, `composer audit`, `npm audit` and Pest on SQLite and MySQL.

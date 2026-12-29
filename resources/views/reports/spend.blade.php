@@ -97,7 +97,7 @@
                                                 @if ($column === 'Task' && $row['extra'])
                                                     <a href="{{ route('projects.tasks.show', [$row['extra'], $row['id']]) }}" class="hover:underline">{{ $row['label'] ?: 'Untitled task' }}</a>
                                                 @else
-                                                    {{ $row['label'] ?: 'Unknown' }}
+                                                    {{ $column === 'Model' && $row['label'] ? \App\Services\AI\ModelName::fromId($row['label']) : ($row['label'] ?: 'Unknown') }}
                                                 @endif
                                                 {{-- On a phone the two counts sit under the name, so names keep the width. --}}
                                                 <span class="mt-0.5 block text-xs tabular-nums text-fg-muted sm:hidden">{{ number_format($row['replies']) }} {{ \Illuminate\Support\Str::plural('reply', $row['replies']) }} · {{ number_format($row['tokens']) }} tokens</span>

@@ -10,7 +10,7 @@
         ->map(fn ($label, $channel) => ['name' => "{$channel}_{$kind[0]}", 'checked' => $user->{"{$channel}_{$kind[0]}"}])->all()], $kinds);
 @endphp
 <x-settings-page current="notifications" title="Notifications" subtitle="Yours, in every team you belong to.">
-    <x-lifna::settings-section id="push" title="Push notifications" description="Alerts on this device, even when Pilot is closed. Your device's own notification settings and Focus modes still apply.">
+    <x-lifna::settings-section id="push" title="Push notifications" description="Alerts on this device, even when Pilot is closed. Your device's own notification settings and Focus modes still apply. Turning push on or off here takes effect straight away; every other switch on this page waits for its Save button.">
         @if ($push)
             <x-lifna::push-device app="Pilot" :device="$thisDevice?->name" :registered="$thisDevice && $thisDevice->stopped_at === null" />
         @else
@@ -49,7 +49,7 @@
             :description="($push ? 'Push arrives straight away. ' : '').'Email goes to '.$user->email.', and Pilot waits '.\App\Services\Tasks\AttentionEmails::DELAY_MINUTES.' minutes first in case you\'ve already dealt with it. Requests from a teammate are emailed at once.'">
             <x-lifna::preference-grid :columns="$channels" :rows="$rows" />
             <x-slot:footer>
-                <x-lifna::button size="sm">Save</x-lifna::button>
+                <x-lifna::button size="sm">Save what to send</x-lifna::button>
             </x-slot:footer>
         </x-lifna::settings-section>
     </form>

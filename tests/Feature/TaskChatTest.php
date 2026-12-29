@@ -3273,7 +3273,7 @@ test('settings offer the newer models, with Opus 5.6 as the default and never Fa
     [$admin, $project] = taskTeam(OrganisationRole::Admin);
 
     $this->actingAs($admin)->get(route('settings.ai'))->assertOk()
-        ->assertSeeInOrder(['Claude Opus 5.6', 'Claude Sonnet 5.6', 'Claude Fable 5.2 (most capable, about twice the cost of Opus)', 'Claude Opus 5.5', 'zero data retention'])
+        ->assertSeeInOrder(['Claude Opus 5.6', 'Claude Sonnet 5.6', 'Claude Fable 5.2', 'Most capable, about twice the cost of Opus', 'Claude Opus 5.5', 'zero data retention'])
         ->assertDontSee('Claude Sonnet 5.5');
 
     expect($project->organisation->aiCredentials()->sole()->chatModel())->toBe('claude-opus-5-6');

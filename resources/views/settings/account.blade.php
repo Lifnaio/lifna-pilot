@@ -3,7 +3,7 @@
     <div class="space-y-6">
         <x-lifna::card :level="2" title="Profile" subtitle="Your name is shown to your teammates on tasks, approvals and invitations.">
             @php($profileErrors = $errors->getBag('updateProfileInformation'))
-            <form method="POST" action="{{ route('user-profile-information.update') }}" class="space-y-4" data-profile-form>
+            <form method="POST" action="{{ route('user-profile-information.update') }}" class="space-y-4" data-profile-form data-saved-email="{{ $user->email }}">
                 @csrf
                 @method('PUT')
                 <div>
@@ -17,18 +17,16 @@
                     <x-lifna::field-error :messages="$profileErrors->get('email')" />
                     <p class="mt-1 text-xs text-fg-muted">You sign in with this address, and password reset links are sent to it.</p>
                 </div>
-                <div>
+                {{-- Hidden by the page's script until the address changes. Without the script it stays in view. --}}
+                <div data-email-password>
                     <x-lifna::label for="profile_current_password">Current password</x-lifna::label>
                     <x-lifna::input id="profile_current_password" name="current_password" type="password" autocomplete="current-password" :invalid="$profileErrors->has('current_password')" />
                     <x-lifna::field-error :messages="$profileErrors->get('current_password')" />
-                    <p class="mt-1 text-xs text-fg-muted">Only needed when you change your email address.</p>
+                    <p class="mt-1 text-xs text-fg-muted">Needed to change your email address.</p>
                 </div>
                 <x-lifna::button icon="lucide:check">Save profile</x-lifna::button>
             </form>
-        </x-lifna::card>
-
-        <x-lifna::card :level="2" title="Password" subtitle="Your password and two-factor authentication are under Sign-in and security." data-account-password>
-            <x-lifna::button variant="secondary" icon="lucide:key-round" :href="route('settings.security').'#change-password'">Change password</x-lifna::button>
+            <p class="mt-5 text-sm text-fg-muted">Your password and two-factor authentication are under <a href="{{ route('settings.security') }}#change-password" class="font-medium text-accent-fg hover:text-fg hover:underline">Sign-in and security</a>.</p>
         </x-lifna::card>
 
         <x-lifna::card :level="2" title="GitHub account" id="github" class="scroll-mt-20" subtitle="Link your own GitHub account so Pilot knows which issues and pull requests are yours." data-github-account>

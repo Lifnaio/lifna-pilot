@@ -31,33 +31,43 @@
                     <div class="flex flex-wrap items-center gap-3">
                         <x-lifna::badge tone="success" icon="lucide:shield-check">On</x-lifna::badge>
                         <p class="text-xs text-fg-muted">
-                            Turned on {{ $user->two_factor_confirmed_at->diffForHumans() }} ·
-                            {{ $recoveryCodesLeft }} recovery {{ str('code')->plural($recoveryCodesLeft) }} left
+                            Turned on {{ $user->two_factor_confirmed_at->diffForHumans() }}
                         </p>
                     </div>
 
-                    <form method="POST" action="{{ route('settings.two-factor.recovery-codes.regenerate') }}" class="space-y-3">
-                        @csrf
-                        <div>
-                            <x-lifna::label for="two_factor_current_password">Current password</x-lifna::label>
-                            <x-lifna::input id="two_factor_current_password" name="current_password" type="password" required autocomplete="current-password" :invalid="$twoFactorErrors->has('current_password')" />
-                            <x-lifna::field-error :messages="$twoFactorErrors->get('current_password')" />
-                        </div>
-                        <div class="flex flex-wrap justify-end gap-2">
-                            <x-lifna::button variant="secondary" icon="lucide:refresh-cw" formaction="{{ route('settings.two-factor.recovery-codes.regenerate') }}">
-                                New recovery codes
-                            </x-lifna::button>
-                            @if ($requiredBy)
-                                <x-lifna::button variant="secondary" icon="lucide:smartphone" name="_method" value="DELETE" formaction="{{ route('settings.two-factor.destroy') }}">
-                                    Move to a new phone
-                                </x-lifna::button>
-                            @else
-                                <x-lifna::button variant="danger" icon="lucide:shield-off" name="_method" value="DELETE" formaction="{{ route('settings.two-factor.destroy') }}">
-                                    Turn off
-                                </x-lifna::button>
-                            @endif
-                        </div>
-                    </form>
+                    {{-- Each has its own form, so making new codes and turning two-factor off can't be mixed up. Both ask for the password. --}}
+                    @php($removing = $twoFactorErrors->any() && old('_method') === 'DELETE')
+                    <div class="divide-y divide-line overflow-hidden rounded-control border border-line">
+                        <x-lifna::disclosure id="recovery-codes" title="Recovery codes" :framed="false" :open="$twoFactorErrors->any() && ! $removing" :summary="$recoveryCodesLeft.' recovery '.str('code')->plural($recoveryCodesLeft).' left'">
+                            <form method="POST" action="{{ route('settings.two-factor.recovery-codes.regenerate') }}" class="space-y-3 p-4 sm:p-5">
+                                @csrf
+                                <p class="text-sm text-fg-muted">New codes replace the ones you have now, which stop working.</p>
+                                <div>
+                                    <x-lifna::label for="codes_current_password">Current password</x-lifna::label>
+                                    <x-lifna::input id="codes_current_password" name="current_password" type="password" required autocomplete="current-password" :invalid="! $removing && $twoFactorErrors->has('current_password')" />
+                                    <x-lifna::field-error :messages="$removing ? [] : $twoFactorErrors->get('current_password')" />
+                                </div>
+                                <x-lifna::button variant="secondary" icon="lucide:refresh-cw">New recovery codes</x-lifna::button>
+                            </form>
+                        </x-lifna::disclosure>
+                        <x-lifna::disclosure id="remove-two-factor" :title="$requiredBy ? 'Move to a new phone' : 'Turn off two-factor'" :framed="false" :open="$removing">
+                            <form method="POST" action="{{ route('settings.two-factor.destroy') }}" class="space-y-3 p-4 sm:p-5">
+                                @csrf
+                                @method('DELETE')
+                                <p class="text-sm text-fg-muted">{{ $requiredBy ? 'Pilot forgets this phone, then asks you to set up the new one.' : 'You\'ll sign in with your password or GitHub alone, and your recovery codes stop working.' }}</p>
+                                <div>
+                                    <x-lifna::label for="two_factor_current_password">Current password</x-lifna::label>
+                                    <x-lifna::input id="two_factor_current_password" name="current_password" type="password" required autocomplete="current-password" :invalid="$removing && $twoFactorErrors->has('current_password')" />
+                                    <x-lifna::field-error :messages="$removing ? $twoFactorErrors->get('current_password') : []" />
+                                </div>
+                                @if ($requiredBy)
+                                    <x-lifna::button variant="secondary" icon="lucide:smartphone">Move to a new phone</x-lifna::button>
+                                @else
+                                    <x-lifna::button variant="danger" icon="lucide:shield-off">Turn off</x-lifna::button>
+                                @endif
+                            </form>
+                        </x-lifna::disclosure>
+                    </div>
                     @if ($requiredBy)
                         <p class="text-xs text-fg-muted">{{ $requiredBy->name }} requires two-factor authentication, so you can move it to a new phone but not turn it off.</p>
                     @endif
@@ -72,5 +82,18 @@
                 </div>
             @endif
         </x-lifna::card>
+
+        @if (\App\Http\Controllers\GitHubSignInController::enabled())
+            <x-lifna::card :level="2" title="Other ways to sign in" data-sign-in-methods>
+                <div class="flex flex-wrap items-center gap-3">
+                    <x-lifna::brand-logo brand="github" />
+                    <div class="min-w-0 flex-[1_1_12rem] text-sm">
+                        <p class="font-medium text-fg">GitHub</p>
+                        <p class="text-fg-muted">{{ $user->hasLinkedGitHub() ? "You can sign in as {$user->github_username}." : 'Link your GitHub account to sign in with it.' }}</p>
+                    </div>
+                    <x-lifna::button size="sm" variant="secondary" :href="route('settings.account').'#github'">{{ $user->hasLinkedGitHub() ? 'Manage' : 'Link account' }}</x-lifna::button>
+                </div>
+            </x-lifna::card>
+        @endif
     </div>
 </x-settings-page>

@@ -21,12 +21,21 @@ class BranchNamer
 
     public function branch(ProjectRepository $repository, Task $task): string
     {
-        $name = $this->fill($repository->branch_pattern ?: self::DEFAULT_BRANCH_PATTERN, [
+        $pattern = $repository->branch_pattern ?: self::DEFAULT_BRANCH_PATTERN;
+        $values = [
             'task' => (string) $task->id,
             'slug' => Str::limit(Str::slug($task->title), 40, ''),
             'issue' => $this->issueNumber($task),
             'jira' => $this->jiraKey($task),
-        ]);
+        ];
+
+        // Without its ticket, "feature/{jira}" would come out as "feature" for every such task, and Git can't keep that beside "feature/ABC-1".
+        preg_match_all('/\{([a-z]+)\}/', $pattern, $used);
+        if ($used[1] !== [] && implode('', array_intersect_key($values, array_flip($used[1]))) === '') {
+            $pattern = Str::replaceFirst($used[0][0], trim("task-{$values['task']}-{$values['slug']}", '-'), $pattern);
+        }
+
+        $name = $this->fill($pattern, $values);
 
         // A token with no value (no Jira key yet, say) leaves separators behind; tidy them so the name stays valid.
         $name = preg_replace(['#[-_.]{2,}#', '#/[-_.]+#', '#[-_.]+/#', '#/{2,}#'], ['-', '/', '/', '/'], $name);

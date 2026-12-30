@@ -14,7 +14,7 @@
                     :placeholder="\App\Services\Repositories\BranchNamer::DEFAULT_BRANCH_PATTERN" :invalid="$errors->has('branch_pattern')" class="font-mono" />
                 <p class="mt-1 text-xs text-fg-muted">
                     Use <code>{task}</code> (task number), <code>{slug}</code> (from the title), <code>{issue}</code> (GitHub issue number) or <code>{jira}</code> (Jira ticket key, for tickets imported from Jira).
-                    For example <code>feature/{jira}-{slug}</code>. Empty placeholders are dropped, and Pilot adds <code>-2</code> if a branch already exists.
+                    For example <code>feature/{jira}-{slug}</code>. Empty placeholders are dropped, a task with none to fill in uses its number and title instead, and Pilot adds <code>-2</code> if a branch already exists.
                 </p>
                 <x-lifna::field-error :messages="$errors->get('branch_pattern')" />
             </div>

@@ -88,3 +88,19 @@ test('branch names follow the pattern and drop empty placeholders', function () 
     expect($namer->title($repository, $issueTask, 'Add gift wrap'))->toBe('#12 Add gift wrap')
         ->and($namer->title($repository, $task, 'Fix basket'))->toBe('Fix basket');
 });
+
+test('a pattern with only a ticket in it still names a branch for a task without one', function (string $pattern, string $expected) {
+    [, $project, $repository] = settingsTeam();
+    $repository->branch_pattern = $pattern;
+    $task = Task::factory()->for($project)->create(['title' => 'Fix the empty basket!']);
+
+    expect(app(BranchNamer::class)->branch($repository, $task))->toBe(str_replace('ID', (string) $task->id, $expected));
+
+    $task->update(['source' => Task::SOURCE_JIRA, 'external_id' => 'SHOP-12', 'external_url' => 'https://acme.atlassian.net/browse/SHOP-12']);
+    expect(app(BranchNamer::class)->branch($repository, $task))->toBe(str_replace(['task-ID-fix-the-empty-basket'], 'SHOP-12', $expected));
+})->with([
+    'after a folder' => ['feature/{jira}', 'feature/task-ID-fix-the-empty-basket'],
+    'on its own' => ['{jira}', 'task-ID-fix-the-empty-basket'],
+    'before more words' => ['feature/{jira}-pilot', 'feature/task-ID-fix-the-empty-basket-pilot'],
+    'with an issue number too' => ['feature/{jira}-{issue}', 'feature/task-ID-fix-the-empty-basket'],
+]);
